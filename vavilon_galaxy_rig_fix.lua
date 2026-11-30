@@ -52,6 +52,7 @@ local state = {
     SkinLists = {},
     HitboxCache = setmetatable({}, { __mode = "k" }),
     LastConfig = "",
+    PlayerTags = {},
     KorbloxCache = setmetatable({}, { __mode = "k" }),
 }
 
@@ -289,6 +290,49 @@ FLAT_KNIFE_MOUNT_ROTATIONS = {
     xmas24 = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0), -- tip -1, v3-handle
     xmas25 = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0), -- tip -1, v3-verts
 }
+
+local function _tagOf(plr)
+    if not plr then return nil end
+    local tag = state.PlayerTags[plr.UserId]
+    if tag == "whitelist" or tag == "priority" then return tag end
+    return nil
+end
+
+local function _charPlayer(inst)
+    local model = inst
+    while model and model ~= workspace do
+        if model:IsA("Model") then
+            local plr = services.Players:GetPlayerFromCharacter(model)
+            if plr then return plr end
+        end
+        model = model.Parent
+    end
+    return nil
+end
+
+local function _avoidWhitelist(origin, direction, maxDist)
+    local dist = maxDist or 500
+    if dist < 10 then dist = 10 end
+    if dist > 2000 then dist = 2000 end
+    local dir = direction
+    local ignore = { camera }
+    if LocalPlayer.Character then table.insert(ignore, LocalPlayer.Character) end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = ignore
+    for attempt = 1, 10 do
+        local hit = workspace:Raycast(origin, dir * dist, params)
+        if not hit then return dir end
+        local plr = _charPlayer(hit.Instance)
+        if not plr or _tagOf(plr) ~= "whitelist" then return dir end
+        local angle = math.rad(6 + attempt * 4)
+        local side = Vector3.new(0, 1, 0):Cross(dir)
+        if side.Magnitude < 0.001 then side = Vector3.new(1, 0, 0) else side = side.Unit end
+        local axis = (attempt % 2 == 0) and Vector3.new(0, 1, 0) or side
+        dir = CFrame.fromAxisAngle(axis, angle):VectorToWorldSpace(dir)
+    end
+    return dir
+end
 
 local skinLoaderLoaded = false
 local _skinOk, _skinErr = pcall(function()
@@ -1615,9 +1659,11 @@ end
 local function _camGetBestTarget()
     local Closest = nil
     local Distance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
+    local pClosest = nil
+    local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = services.UIS:GetMouseLocation()
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character then
+        if plr ~= LocalPlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
             local Character = plr.Character
             local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
             if HumanoidRootPart then
@@ -1644,12 +1690,17 @@ local function _camGetBestTarget()
                             local behindRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                             Magnitude = behindRoot and (behindRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
                         end
-                        if Magnitude < Distance then Closest = plr Distance = Magnitude end
+                        local useP = (_tagOf(plr) == "priority")
+                        local lim = useP and pDistance or Distance
+                        if Magnitude < lim then
+                            if useP then pClosest = plr pDistance = Magnitude else Closest = plr Distance = Magnitude end
+                        end
                     end
                 end
             end
         end
     end
+    if pClosest then return pClosest end
     return Closest
 end
 
@@ -1760,8 +1811,11 @@ local function _getTarget()
     local mpos = Vector2.new(mouse.X, mouse.Y)
     local best = nil
     local bestDist = settings.Silent.FOV
+    local pBest = nil
+    local pBestDist = settings.Silent.FOV
     for _, v in pairs(services.Players:GetPlayers()) do
-        if v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
+        local tag = _tagOf(v)
+        if tag ~= "whitelist" and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
             if not _checkKnock(v.Character) then
                 local part
                 if settings.Silent.AimPart == "Closest Part" then
@@ -1784,14 +1838,17 @@ local function _getTarget()
                     if on then
                         local vec = Vector2.new(pos.X, pos.Y)
                         local dist = (vec - mpos).Magnitude
-                        if dist < bestDist then
+                        local useP = (tag == "priority")
+                        local lim = useP and pBestDist or bestDist
+                        if dist < lim then
+                            local good = true
                             if settings.Silent.Wall then
                                 local ray = Ray.new(camera.CFrame.Position, (part.Position - camera.CFrame.Position).Unit * 500)
                                 local hit = workspace:FindPartOnRayWithIgnoreList(ray, {LocalPlayer.Character, camera})
-                                if hit and hit:IsDescendantOf(v.Character) then bestDist = dist best = part end
-                            else
-                                bestDist = dist
-                                best = part
+                                good = hit ~= nil and hit:IsDescendantOf(v.Character)
+                            end
+                            if good then
+                                if useP then pBestDist = dist pBest = part else bestDist = dist best = part end
                             end
                         end
                     end
@@ -1799,6 +1856,7 @@ local function _getTarget()
             end
         end
     end
+    if pBest then return pBest end
     return best
 end
 
@@ -1817,10 +1875,14 @@ if _ok then
         if settings.Silent.Enabled then
             local target = _getTarget()
             if target then
-                return (target.Position - origin).Unit, math.min((target.Position - origin).Magnitude, maxDist or 200)
+                local dir = (target.Position - origin).Unit
+                dir = _avoidWhitelist(origin, dir, maxDist or 200)
+                return dir, math.min((target.Position - origin).Magnitude, maxDist or 200)
             end
         end
-        return _old(origin, maxDist)
+        local fdir, fdist = _old(origin, maxDist)
+        fdir = _avoidWhitelist(origin, fdir, fdist)
+        return fdir, fdist
     end
 end
 
@@ -3234,6 +3296,76 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "Teleport Keybind", settings.Teleport.Bind, function(v) settings.Teleport.Bind = v end) yOff = yOff + 44
             _makeText(panel, yOff, "Click anywhere to teleport to that position (when enabled).", 50) yOff = yOff + 60
 
+        elseif tabName == "Targets" then
+            _makeText(panel, yOff, "Click a player to cycle: None / Whitelist / Priority", 24) yOff = yOff + 30
+            local tagColors = {
+                None = Color3.fromRGB(160, 160, 170),
+                Whitelist = Color3.fromRGB(90, 220, 130),
+                Priority = Color3.fromRGB(255, 200, 90),
+            }
+            local list = {}
+            for _, v in ipairs(services.Players:GetPlayers()) do
+                if v ~= LocalPlayer then table.insert(list, v) end
+            end
+            table.sort(list, function(a, b) return a.Name:lower() < b.Name:lower() end)
+            if #list == 0 then
+                _makeText(panel, yOff, "No other players in the server.", 22) yOff = yOff + 28
+            end
+            for _, v in ipairs(list) do
+                local cur = state.PlayerTags[v.UserId]
+                local tagName = cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or "None"
+                local row = Instance.new("TextButton")
+                row.Size = UDim2.new(1, -20, 0, 32)
+                row.Position = UDim2.new(0, 10, 0, yOff)
+                row.BackgroundColor3 = _inputColor()
+                row.BackgroundTransparency = 0.4
+                row.Text = ""
+                row.AutoButtonColor = true
+                row.ZIndex = 5
+                row.Parent = panel
+                Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+                local nm = Instance.new("TextLabel")
+                nm.Size = UDim2.new(0.6, 0, 1, 0)
+                nm.BackgroundTransparency = 1
+                nm.Text = "  " .. v.Name
+                nm.TextColor3 = themes[state.Current].Text
+                nm.TextSize = 13
+                nm.Font = Enum.Font.GothamBold
+                nm.TextXAlignment = Enum.TextXAlignment.Left
+                nm.ZIndex = 6
+                nm.Parent = row
+                local st = Instance.new("TextLabel")
+                st.Size = UDim2.new(0.4, -8, 1, 0)
+                st.Position = UDim2.new(0.6, 0, 0, 0)
+                st.BackgroundTransparency = 1
+                st.Text = tagName
+                st.TextColor3 = tagColors[tagName]
+                st.TextSize = 12
+                st.Font = Enum.Font.Gotham
+                st.TextXAlignment = Enum.TextXAlignment.Right
+                st.ZIndex = 6
+                st.Parent = row
+                table.insert(state.Elements, { type = "button", btn = row })
+                row.MouseEnter:Connect(function() _playHover() end)
+                row.MouseButton1Click:Connect(function()
+                    _playClick()
+                    local c2 = state.PlayerTags[v.UserId]
+                    if not c2 then
+                        state.PlayerTags[v.UserId] = "whitelist"
+                    elseif c2 == "whitelist" then
+                        state.PlayerTags[v.UserId] = "priority"
+                    else
+                        state.PlayerTags[v.UserId] = nil
+                    end
+                    local now = state.PlayerTags[v.UserId]
+                    st.Text = now == "whitelist" and "Whitelist" or now == "priority" and "Priority" or "None"
+                    st.TextColor3 = tagColors[st.Text]
+                end)
+                yOff = yOff + 38
+            end
+            yOff = yOff + 6
+            _makeText(panel, yOff, "Whitelist: bullets avoid them, silent aim / camlock / hitbox / ESP skip them. Priority: always targeted first when several players overlap.", 50) yOff = yOff + 60
+
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
                 settings.Avatar.Headless = v
@@ -3842,6 +3974,8 @@ _saveConfig = function(name)
     local _cfgPath = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
+        local targetTags = {}
+        for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
             Theme = state.Current,
             MenuKey = settings.MenuKey,
@@ -3861,6 +3995,7 @@ _saveConfig = function(name)
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
+            TargetTags = targetTags,
             ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
@@ -3950,6 +4085,12 @@ _loadConfig = function(name)
             if type(data.Background.Custom) == "string" then settings.Background.Custom = data.Background.Custom end
             pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
         end
+        if type(data.TargetTags) == "table" then
+            for k, tg in pairs(data.TargetTags) do
+                local uid = tonumber(k)
+                if uid and (tg == "whitelist" or tg == "priority") then state.PlayerTags[uid] = tg end
+            end
+        end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
             if type(data.ESP.Bind) == "string" then settings.ESP.Bind = data.ESP.Bind end
@@ -4013,7 +4154,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
 end))
 
 local _tabList = {
-    "Combat", "Atmosphere", "Misc", "Teleport",
+    "Combat", "Atmosphere", "Misc", "Teleport", "Targets",
     "Avatar", "Skin Changer", "FPS",
     "Theme", "Settings", "Configs"
 }
@@ -4023,6 +4164,7 @@ local _tabIcons = {
     Atmosphere = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
     Teleport = "rbxassetid://10723434236",
+    Targets = "rbxassetid://10734920149",
     Avatar = "rbxassetid://10734920149",
     ["Skin Changer"] = "rbxassetid://10734975486",
     FPS = "rbxassetid://10723395708",
@@ -4042,6 +4184,7 @@ local _tabDescriptions = {
     Atmosphere = "Fog, custom sky, contrast and time",
     Misc = "Speed, jump, spider, ESP, anti stomp",
     Teleport = "Click teleport with a keybind",
+    Targets = "Whitelist and priority players",
     Avatar = "Headless and Korblox leg",
     ["Skin Changer"] = "Skins apply live to held weapons",
     FPS = "FPS counter and unlock",
@@ -4210,7 +4353,7 @@ end))
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     for _, v in pairs(services.Players:GetPlayers()) do
-        if v ~= LocalPlayer and v.Character then
+        if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
             local root = v.Character:FindFirstChild("HumanoidRootPart")
             if root then
                 local c = state.HitboxCache[root]
@@ -4282,7 +4425,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     local espBox = espOn and settings.ESP.Box
     local espName = espOn and settings.ESP.Name
     for _, v in pairs(services.Players:GetPlayers()) do
-        if v ~= LocalPlayer then
+        if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" then
             local o = state.ESPPool[v.UserId]
             if espOn and v.Character then
                 local root = v.Character:FindFirstChild("HumanoidRootPart")
@@ -4401,12 +4544,7 @@ end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
     task.wait(0.5)
-    if settings.Avatar.Headless then
-        local head = char:FindFirstChild("Head")
-        local face = char:FindFirstChild("Face")
-        if head then head.Transparency = 1 end
-        if face then face.Transparency = 1 end
-    end
+    settings.Avatar.Headless = false
     if settings.Avatar.NoAccessories then
         pcall(function()
             for _, acc in ipairs(char:GetChildren()) do
