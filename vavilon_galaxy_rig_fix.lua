@@ -2946,9 +2946,43 @@ local function _buildPageContent(page, tabName)
                 "[DrumGun]", "[AUG]", "[Rifle]",
             }
 
+            local moduleSkins = {}
+            pcall(function()
+                local mod = services.ReplicatedStorage:FindFirstChild("SkinModules")
+                if mod then
+                    local ok, tbl = pcall(require, mod)
+                    if ok and type(tbl) == "table" then moduleSkins = tbl end
+                end
+            end)
+
+            local function _getWeaponSkins(weaponKey, fallback)
+                local merged, seen = {}, {}
+                local function add(n)
+                    if type(n) == "string" and n ~= "" and not seen[n] then
+                        seen[n] = true
+                        table.insert(merged, n)
+                    end
+                end
+                local entry = moduleSkins[weaponKey]
+                if type(entry) ~= "table" then
+                    entry = moduleSkins[weaponKey:gsub("%[", ""):gsub("%]", "")]
+                end
+                if type(entry) == "table" then
+                    local names = {}
+                    for n in pairs(entry) do
+                        if type(n) == "string" then table.insert(names, n) end
+                    end
+                    table.sort(names)
+                    for _, n in ipairs(names) do add(n) end
+                end
+                for _, n in ipairs(fallback) do add(n) end
+                return merged
+            end
+
             for _, weaponKey in ipairs(weaponOrder) do
                 local config = weaponConfigs[weaponKey]
                 if config then
+                    local skinsList = _getWeaponSkins(weaponKey, config.skins)
                     local row = Instance.new("Frame")
                     row.Size = UDim2.new(1, -20, 0, 34)
                     row.Position = UDim2.new(0, 10, 0, yOff)
@@ -2980,21 +3014,21 @@ local function _buildPageContent(page, tabName)
                     Instance.new("UICorner", mainBtn).CornerRadius = UDim.new(0, 6)
 
                     local scroll = Instance.new("ScrollingFrame")
-                    scroll.Size = UDim2.new(0, 160, 0, math.min(#config.skins * 28, 220))
+                    scroll.Size = UDim2.new(0, 160, 0, math.min(#skinsList * 28, 220))
                     scroll.Position = UDim2.new(1, -170, 0, 34)
                     scroll.BackgroundColor3 = themes[state.Current].Panel
                     scroll.BackgroundTransparency = 0.1
                     scroll.BorderSizePixel = 0
                     scroll.Visible = false
                     scroll.ZIndex = 10
-                    scroll.CanvasSize = UDim2.new(0, 0, 0, #config.skins * 28)
+                    scroll.CanvasSize = UDim2.new(0, 0, 0, #skinsList * 28)
                     scroll.ScrollBarThickness = 2
                     scroll.ScrollBarImageColor3 = themes[state.Current].Accent
                     scroll.Parent = row
                     Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 6)
 
                     local optionButtons = {}
-                    for i, opt in ipairs(config.skins) do
+                    for i, opt in ipairs(skinsList) do
                         local optBtn = Instance.new("TextButton")
                         optBtn.Size = UDim2.new(1, 0, 0, 26)
                         optBtn.Position = UDim2.new(0, 0, 0, (i - 1) * 28)
