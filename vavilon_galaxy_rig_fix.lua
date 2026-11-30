@@ -1,8 +1,4 @@
 --!nolint
-local APPROVED_USERS = {
-    3367521079, 3896577121, 1715910240, 8108047344
-}
-
 local services = {
     Players = game:GetService("Players"),
     TweenService = game:GetService("TweenService"),
@@ -21,26 +17,6 @@ local services = {
 }
 
 local LocalPlayer = services.Players.LocalPlayer
-
-local function IsApproved(userId)
-    for _, id in ipairs(APPROVED_USERS) do
-        if id == userId then return true end
-    end
-    return false
-end
-
-if not IsApproved(LocalPlayer.UserId) then
-    local inviteLink = "/configure"
-    if setclipboard then
-        pcall(setclipboard, inviteLink)
-    elseif toclipboard then
-        pcall(toclipboard, inviteLink)
-    elseif set_clipboard then
-        pcall(set_clipboard, inviteLink)
-    end
-    LocalPlayer:Kick("cracked by /configure.")
-    return
-end
 
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local mouse = LocalPlayer:GetMouse()
@@ -61,7 +37,7 @@ local DAHOOD_DEFAULT_FOG = {
 }
 
 local state = {
-    Current = "Baby Blue",
+    Current = "Dark",
     Values = {},
     Elements = {},
     Pages = {},
@@ -69,26 +45,18 @@ local state = {
     ThemeButtons = {},
     SkinDropdowns = {},
     KillBtn = nil,
-    Whitelist = { Users = {}, Rows = {}, ListFrame = nil, CountLabel = nil },
 }
 
-local themes = {
-    ["Baby Blue"] = { Main = Color3.fromRGB(215, 235, 255), Sidebar = Color3.fromRGB(170, 210, 250), Content = Color3.fromRGB(238, 246, 255), Panel = Color3.fromRGB(200, 225, 250), Accent = Color3.fromRGB(120, 180, 240), AccentLight = Color3.fromRGB(200, 225, 250), Text = Color3.fromRGB(60, 120, 185), Stroke = Color3.fromRGB(160, 200, 240), Outline = Color3.fromRGB(75, 120, 175) },
-    ["Baby Pink"] = { Main = Color3.fromRGB(255, 220, 235), Sidebar = Color3.fromRGB(255, 190, 215), Content = Color3.fromRGB(255, 240, 248), Panel = Color3.fromRGB(255, 210, 230), Accent = Color3.fromRGB(255, 150, 195), AccentLight = Color3.fromRGB(255, 215, 235), Text = Color3.fromRGB(220, 90, 150), Stroke = Color3.fromRGB(255, 180, 215), Outline = Color3.fromRGB(185, 85, 135) },
-    Pink = { Main = Color3.fromRGB(255, 230, 240), Sidebar = Color3.fromRGB(255, 190, 215), Content = Color3.fromRGB(255, 245, 250), Panel = Color3.fromRGB(255, 235, 245), Accent = Color3.fromRGB(255, 130, 180), AccentLight = Color3.fromRGB(255, 220, 235), Text = Color3.fromRGB(255, 110, 165), Stroke = Color3.fromRGB(255, 150, 190), Outline = Color3.fromRGB(180, 70, 120) },
-    Purple = { Main = Color3.fromRGB(235, 220, 255), Sidebar = Color3.fromRGB(190, 160, 235), Content = Color3.fromRGB(248, 243, 255), Panel = Color3.fromRGB(230, 215, 250), Accent = Color3.fromRGB(145, 100, 220), AccentLight = Color3.fromRGB(220, 200, 250), Text = Color3.fromRGB(120, 75, 190), Stroke = Color3.fromRGB(170, 125, 225), Outline = Color3.fromRGB(85, 55, 145) },
-    Yellow = { Main = Color3.fromRGB(255, 245, 190), Sidebar = Color3.fromRGB(255, 220, 120), Content = Color3.fromRGB(255, 252, 230), Panel = Color3.fromRGB(255, 240, 185), Accent = Color3.fromRGB(235, 175, 45), AccentLight = Color3.fromRGB(255, 235, 160), Text = Color3.fromRGB(190, 130, 20), Stroke = Color3.fromRGB(245, 195, 70), Outline = Color3.fromRGB(160, 115, 20) },
-    Green = { Main = Color3.fromRGB(220, 250, 225), Sidebar = Color3.fromRGB(150, 220, 170), Content = Color3.fromRGB(240, 255, 242), Panel = Color3.fromRGB(210, 245, 215), Accent = Color3.fromRGB(75, 175, 105), AccentLight = Color3.fromRGB(185, 235, 195), Text = Color3.fromRGB(50, 135, 75), Stroke = Color3.fromRGB(105, 195, 130), Outline = Color3.fromRGB(40, 110, 65) },
-    Blue = { Main = Color3.fromRGB(220, 240, 255), Sidebar = Color3.fromRGB(150, 200, 245), Content = Color3.fromRGB(240, 250, 255), Panel = Color3.fromRGB(210, 235, 255), Accent = Color3.fromRGB(70, 145, 220), AccentLight = Color3.fromRGB(185, 220, 250), Text = Color3.fromRGB(45, 110, 185), Stroke = Color3.fromRGB(100, 165, 230), Outline = Color3.fromRGB(35, 90, 150) },
-    Orange = { Main = Color3.fromRGB(255, 230, 205), Sidebar = Color3.fromRGB(255, 175, 120), Content = Color3.fromRGB(255, 245, 235), Panel = Color3.fromRGB(255, 220, 190), Accent = Color3.fromRGB(235, 120, 50), AccentLight = Color3.fromRGB(255, 205, 165), Text = Color3.fromRGB(190, 85, 25), Stroke = Color3.fromRGB(245, 145, 75), Outline = Color3.fromRGB(160, 75, 20) },
-    ["Cotton Candy"] = { Main = Color3.fromRGB(255, 225, 245), Sidebar = Color3.fromRGB(220, 200, 255), Content = Color3.fromRGB(250, 240, 255), Panel = Color3.fromRGB(240, 215, 250), Accent = Color3.fromRGB(255, 155, 220), AccentLight = Color3.fromRGB(245, 220, 255), Text = Color3.fromRGB(190, 90, 200), Stroke = Color3.fromRGB(220, 165, 245), Outline = Color3.fromRGB(155, 85, 175) },
-    ["Sunset"] = { Main = Color3.fromRGB(255, 215, 200), Sidebar = Color3.fromRGB(255, 160, 130), Content = Color3.fromRGB(255, 240, 230), Panel = Color3.fromRGB(255, 200, 175), Accent = Color3.fromRGB(240, 105, 90), AccentLight = Color3.fromRGB(255, 210, 190), Text = Color3.fromRGB(190, 65, 55), Stroke = Color3.fromRGB(245, 155, 130), Outline = Color3.fromRGB(160, 55, 45) },
-    ["Mint Chip"] = { Main = Color3.fromRGB(215, 245, 235), Sidebar = Color3.fromRGB(150, 220, 200), Content = Color3.fromRGB(235, 252, 245), Panel = Color3.fromRGB(200, 240, 225), Accent = Color3.fromRGB(70, 180, 150), AccentLight = Color3.fromRGB(190, 235, 220), Text = Color3.fromRGB(45, 130, 105), Stroke = Color3.fromRGB(115, 205, 180), Outline = Color3.fromRGB(35, 110, 90) },
-    ["Lavender Haze"] = { Main = Color3.fromRGB(235, 225, 255), Sidebar = Color3.fromRGB(195, 175, 245), Content = Color3.fromRGB(245, 240, 255), Panel = Color3.fromRGB(225, 210, 250), Accent = Color3.fromRGB(160, 120, 230), AccentLight = Color3.fromRGB(225, 210, 250), Text = Color3.fromRGB(115, 75, 185), Stroke = Color3.fromRGB(180, 145, 235), Outline = Color3.fromRGB(90, 60, 150) },
-    ["Strawberry Lemonade"] = { Main = Color3.fromRGB(255, 235, 235), Sidebar = Color3.fromRGB(255, 210, 145), Content = Color3.fromRGB(255, 250, 235), Panel = Color3.fromRGB(255, 225, 200), Accent = Color3.fromRGB(255, 130, 150), AccentLight = Color3.fromRGB(255, 225, 200), Text = Color3.fromRGB(200, 80, 100), Stroke = Color3.fromRGB(255, 175, 175), Outline = Color3.fromRGB(180, 70, 90) },
-    ["Ocean Breeze"] = { Main = Color3.fromRGB(205, 240, 250), Sidebar = Color3.fromRGB(130, 210, 235), Content = Color3.fromRGB(230, 248, 252), Panel = Color3.fromRGB(190, 230, 245), Accent = Color3.fromRGB(50, 165, 210), AccentLight = Color3.fromRGB(180, 225, 245), Text = Color3.fromRGB(35, 115, 155), Stroke = Color3.fromRGB(105, 195, 225), Outline = Color3.fromRGB(25, 90, 130) },
-    ["Peach Fuzz"] = { Main = Color3.fromRGB(255, 230, 215), Sidebar = Color3.fromRGB(255, 185, 155), Content = Color3.fromRGB(255, 244, 235), Panel = Color3.fromRGB(255, 215, 195), Accent = Color3.fromRGB(245, 145, 115), AccentLight = Color3.fromRGB(255, 220, 205), Text = Color3.fromRGB(200, 95, 70), Stroke = Color3.fromRGB(250, 180, 155), Outline = Color3.fromRGB(170, 80, 55) },
-}
+local themes = {
+    Dark = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(232, 232, 240), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+    ["Dark Blue"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(88, 155, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+    ["Dark Purple"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(155, 110, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+    ["Dark Red"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 95, 95), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+    ["Dark Green"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(95, 220, 135), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+    ["Dark Orange"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 160, 80), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+    ["Dark Pink"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 120, 180), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+    ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+}
 
 local function _darken(color, amount)
     return Color3.new(
@@ -1457,7 +1425,7 @@ local function _camGetBestTarget()
     local Distance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = services.UIS:GetMouseLocation()
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and not state.Whitelist.Users[plr.UserId] and plr.Character then
+        if plr ~= LocalPlayer and plr.Character then
             local Character = plr.Character
             local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
             if HumanoidRootPart then
@@ -1605,7 +1573,7 @@ local function _getTarget()
     local best = nil
     local bestDist = settings.Silent.FOV
     for _, v in pairs(services.Players:GetPlayers()) do
-        if v ~= LocalPlayer and not state.Whitelist.Users[v.UserId] and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
+        if v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
             if not _checkKnock(v.Character) then
                 local part
                 if settings.Silent.AimPart == "Closest Part" then
@@ -1753,10 +1721,10 @@ _main.Name = "_main"
 _main.Size = UDim2.fromOffset(680, 480)
 _main.Position = UDim2.fromScale(0.5, 0.5)
 _main.AnchorPoint = Vector2.new(0.5, 0.5)
-_main.BackgroundColor3 = themes["Baby Blue"].Main
+_main.BackgroundColor3 = themes["Dark"].Main
 _main.BorderSizePixel = 0
 _main.Parent = ScreenGui
-Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 18)
+Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 12)
 
 local _dragBar = Instance.new("Frame")
 _dragBar.Size = UDim2.new(1, 0, 0, 44)
@@ -1788,15 +1756,15 @@ end)
 
 local _sidebar = Instance.new("Frame")
 _sidebar.Size = UDim2.new(0, 195, 1, 0)
-_sidebar.BackgroundColor3 = themes["Baby Blue"].Sidebar
+_sidebar.BackgroundColor3 = themes["Dark"].Sidebar
 _sidebar.BorderSizePixel = 0
 _sidebar.Parent = _main
-Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 18)
+Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 12)
 
 local _sidebarFill = Instance.new("Frame")
 _sidebarFill.Size = UDim2.new(0, 30, 1, 0)
 _sidebarFill.Position = UDim2.new(1, -30, 0, 0)
-_sidebarFill.BackgroundColor3 = themes["Baby Blue"].Sidebar
+_sidebarFill.BackgroundColor3 = themes["Dark"].Sidebar
 _sidebarFill.BorderSizePixel = 0
 _sidebarFill.Parent = _sidebar
 
@@ -1804,11 +1772,11 @@ local _title = Instance.new("TextLabel")
 _title.Size = UDim2.new(1, 0, 0, 45)
 _title.Position = UDim2.new(0, 0, 0, 8)
 _title.BackgroundTransparency = 1
-_title.Text = "mona:3"
-_title.TextColor3 = themes["Baby Blue"].Accent
+_title.Text = "allu v3"
+_title.TextColor3 = themes["Dark"].Accent
 _title.TextXAlignment = Enum.TextXAlignment.Center
 _title.TextYAlignment = Enum.TextYAlignment.Center
-_title.Font = Enum.Font.FredokaOne
+_title.Font = Enum.Font.GothamBold
 _title.TextSize = 26
 _title.Parent = _sidebar
 
@@ -1831,7 +1799,7 @@ _tabLayout.Parent = _tabHolder
 local _profile = Instance.new("Frame")
 _profile.Size = UDim2.new(1, -16, 0, 70)
 _profile.Position = UDim2.new(0, 8, 1, -78)
-_profile.BackgroundColor3 = themes["Baby Blue"].AccentLight
+_profile.BackgroundColor3 = themes["Dark"].AccentLight
 _profile.BorderSizePixel = 0
 _profile.ZIndex = 10
 _profile.Parent = _sidebar
@@ -1850,8 +1818,8 @@ _displayName.Size = UDim2.new(1, -65, 0, 26)
 _displayName.Position = UDim2.new(0, 60, 0.5, -18)
 _displayName.BackgroundTransparency = 1
 _displayName.Text = LocalPlayer.DisplayName
-_displayName.TextColor3 = themes["Baby Blue"].Text
-_displayName.Font = Enum.Font.FredokaOne
+_displayName.TextColor3 = themes["Dark"].Text
+_displayName.Font = Enum.Font.GothamBold
 _displayName.TextSize = 14
 _displayName.TextXAlignment = Enum.TextXAlignment.Left
 _displayName.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1863,7 +1831,7 @@ _username.Size = UDim2.new(1, -65, 0, 18)
 _username.Position = UDim2.new(0, 60, 0.5, 8)
 _username.BackgroundTransparency = 1
 _username.Text = "@" .. LocalPlayer.Name
-_username.TextColor3 = themes["Baby Blue"].Text
+_username.TextColor3 = themes["Dark"].Text
 _username.Font = Enum.Font.Gotham
 _username.TextSize = 10
 _username.TextXAlignment = Enum.TextXAlignment.Left
@@ -1879,12 +1847,12 @@ task.spawn(function()
 end)
 
 local _content = Instance.new("Frame")
-_content.Size = UDim2.new(1, -215, 1, -30)
+_content.Size = UDim2.new(1, -215, 1, -40)
 _content.Position = UDim2.new(0, 205, 0, 15)
-_content.BackgroundColor3 = themes["Baby Blue"].Content
+_content.BackgroundColor3 = themes["Dark"].Content
 _content.BorderSizePixel = 0
 _content.Parent = _main
-Instance.new("UICorner", _content).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", _content).CornerRadius = UDim.new(0, 10)
 
 local _pageHolder = Instance.new("Frame")
 _pageHolder.Size = UDim2.new(1, -30, 1, -65)
@@ -1913,7 +1881,7 @@ local function _makeToggle(parent, y, text, key, val, cb)
     local container = Instance.new("Frame")
     container.Size = UDim2.new(0, 44, 0, 24)
     container.Position = UDim2.new(1, -52, 0.5, -12)
-    container.BackgroundColor3 = val and themes[state.Current].Accent or Color3.fromRGB(200, 200, 210)
+    container.BackgroundColor3 = val and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94)
     container.BackgroundTransparency = val and 0.3 or 0.4
     container.BorderSizePixel = 0
     container.Parent = row
@@ -1922,7 +1890,7 @@ local function _makeToggle(parent, y, text, key, val, cb)
     local thumb = Instance.new("Frame")
     thumb.Size = UDim2.new(0, 18, 0, 18)
     thumb.Position = val and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
-    thumb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    thumb.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
     thumb.BorderSizePixel = 0
     thumb.Parent = container
     Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
@@ -1932,7 +1900,7 @@ local function _makeToggle(parent, y, text, key, val, cb)
 
     local function anim(t)
         services.TweenService:Create(container, TweenInfo.new(0.2), {
-            BackgroundColor3 = t and themes[state.Current].Accent or Color3.fromRGB(200, 200, 210),
+            BackgroundColor3 = t and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94),
             BackgroundTransparency = t and 0.3 or 0.4
         }):Play()
         services.TweenService:Create(thumb, TweenInfo.new(0.2), {
@@ -2029,7 +1997,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     local track = Instance.new("Frame")
     track.Size = UDim2.new(1, 0, 0.3, 0)
     track.Position = UDim2.new(0, 0, 0.5, -0.15)
-    track.BackgroundColor3 = Color3.fromRGB(200, 200, 210)
+    track.BackgroundColor3 = Color3.fromRGB(82, 82, 94)
     track.BackgroundTransparency = 0.5
     track.BorderSizePixel = 0
     track.Active = true
@@ -2049,7 +2017,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     local thumb = Instance.new("Frame")
     thumb.Size = UDim2.new(0, 16, 0, 16)
     thumb.Position = UDim2.new(p, -8, 0.5, -8)
-    thumb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    thumb.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
     thumb.BorderSizePixel = 0
     thumb.Parent = trackC
     Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
@@ -2337,7 +2305,7 @@ local function _updateUITheme()
     for _, e in pairs(state.Elements) do
         if e.type == "toggle" then
             e.label.TextColor3 = t.Text
-            e.container.BackgroundColor3 = e.isOn and t.Accent or Color3.fromRGB(200, 200, 210)
+            e.container.BackgroundColor3 = e.isOn and t.Accent or Color3.fromRGB(82, 82, 94)
         elseif e.type == "slider" then
             e.label.TextColor3 = t.Text
             e.valLabel.TextColor3 = t.Accent
@@ -2426,7 +2394,7 @@ local function _applyTheme(name)
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
         btn.BackgroundColor3 = selected and t.Accent or t.AccentLight
-        btn.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text
+        btn.TextColor3 = selected and t.Main or t.Text
     end
     for _, page in pairs(state.Pages) do
         local panel = page:FindFirstChild("_panel")
@@ -2459,171 +2427,28 @@ local function _showPage(name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
             BackgroundColor3 = sel and themes[state.Current].Accent or themes[state.Current].AccentLight
         }):Play()
-        btn.TextColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
+        btn.TextColor3 = sel and themes[state.Current].Main or themes[state.Current].Text
     end
 end
 
-local function _wlApplyRowVisual(plr)
-    local row = state.Whitelist.Rows[plr.UserId]
-    if not row or not row.Parent then return end
-    local hl = row:FindFirstChild("_highlight")
-    local dot = row:FindFirstChild("_dot")
-    local status = row:FindFirstChild("_status")
-    local on = state.Whitelist.Users[plr.UserId] == true
-    if hl then hl.Visible = on end
-    if dot then dot.BackgroundColor3 = on and Color3.fromRGB(80, 220, 140) or Color3.fromRGB(180, 180, 190) end
-    if status then
-        status.Text = on and "WHITELISTED" or "Not whitelisted"
-        status.TextColor3 = on and Color3.fromRGB(60, 200, 120) or themes[state.Current].Text
-    end
-end
-
-local function _wlRefreshCount()
-    if not state.Whitelist.CountLabel or not state.Whitelist.CountLabel.Parent then return end
-    local n = 0
-    for _ in pairs(state.Whitelist.Users) do n += 1 end
-    state.Whitelist.CountLabel.Text = "Whitelisted: " .. tostring(n) .. " player" .. (n == 1 and "" or "s")
-end
-
-local function _wlToggle(plr)
-    if plr == LocalPlayer then return end
-    if state.Whitelist.Users[plr.UserId] then state.Whitelist.Users[plr.UserId] = nil else state.Whitelist.Users[plr.UserId] = true end
-    _wlApplyRowVisual(plr)
-    _wlRefreshCount()
-end
-
-local function _wlBuildRow(plr, order)
-    if not state.Whitelist.ListFrame or not state.Whitelist.ListFrame.Parent then return end
-    if state.Whitelist.Rows[plr.UserId] and state.Whitelist.Rows[plr.UserId].Parent then return end
-    if plr == LocalPlayer then return end
-
-    local row = Instance.new("TextButton")
-    row.Name = "WL_" .. plr.UserId
-    row.Size = UDim2.new(1, -16, 0, 46)
-    row.BackgroundColor3 = themes[state.Current].AccentLight
-    row.BackgroundTransparency = 0.45
-    row.BorderSizePixel = 0
-    row.Text = ""
-    row.AutoButtonColor = false
-    row.LayoutOrder = order or 0
-    row.Parent = state.Whitelist.ListFrame
-    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
-
-    local hl = Instance.new("Frame")
-    hl.Name = "_highlight"
-    hl.Size = UDim2.fromScale(1, 1)
-    hl.BackgroundColor3 = themes[state.Current].Accent
-    hl.BackgroundTransparency = 0.55
-    hl.BorderSizePixel = 0
-    hl.Visible = false
-    hl.ZIndex = 0
-    hl.Parent = row
-    Instance.new("UICorner", hl).CornerRadius = UDim.new(0, 10)
-
-    local avatar = Instance.new("ImageLabel")
-    avatar.Name = "_avatar"
-    avatar.Size = UDim2.fromOffset(34, 34)
-    avatar.Position = UDim2.new(0, 8, 0.5, -17)
-    avatar.BackgroundTransparency = 1
-    avatar.ZIndex = 2
-    avatar.Parent = row
-    Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
-    task.spawn(function()
-        local ok, img = pcall(function()
-            return services.Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
-        end)
-        if ok and avatar.Parent then avatar.Image = img end
-    end)
-
-    local dot = Instance.new("Frame")
-    dot.Name = "_dot"
-    dot.Size = UDim2.fromOffset(10, 10)
-    dot.Position = UDim2.new(0, 48, 0, 12)
-    dot.BackgroundColor3 = Color3.fromRGB(180, 180, 190)
-    dot.BorderSizePixel = 0
-    dot.ZIndex = 2
-    dot.Parent = row
-    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-
-    local nameLbl = Instance.new("TextLabel")
-    nameLbl.Name = "_name"
-    nameLbl.Size = UDim2.new(1, -110, 0, 20)
-    nameLbl.Position = UDim2.new(0, 62, 0, 5)
-    nameLbl.BackgroundTransparency = 1
-    nameLbl.Text = plr.DisplayName .. "  (@" .. plr.Name .. ")"
-    nameLbl.TextColor3 = themes[state.Current].Text
-    nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 13
-    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLbl.ZIndex = 2
-    nameLbl.Parent = row
-
-    local status = Instance.new("TextLabel")
-    status.Name = "_status"
-    status.Size = UDim2.new(1, -110, 0, 16)
-    status.Position = UDim2.new(0, 62, 0, 25)
-    status.BackgroundTransparency = 1
-    status.Text = "Not whitelisted"
-    status.TextColor3 = themes[state.Current].Text
-    status.Font = Enum.Font.Gotham
-    status.TextSize = 11
-    status.TextXAlignment = Enum.TextXAlignment.Left
-    status.ZIndex = 2
-    status.Parent = row
-
-    row.MouseButton1Click:Connect(function() _playClick() _wlToggle(plr) end)
-    row.MouseEnter:Connect(function() _playHover() services.TweenService:Create(row, TweenInfo.new(0.12), { BackgroundTransparency = 0.25 }):Play() end)
-    row.MouseLeave:Connect(function() services.TweenService:Create(row, TweenInfo.new(0.12), { BackgroundTransparency = 0.45 }):Play() end)
-
-    state.Whitelist.Rows[plr.UserId] = row
-    _wlApplyRowVisual(plr)
-end
-
-local function _wlRemoveRow(plr)
-    local row = state.Whitelist.Rows[plr.UserId]
-    if row then row:Destroy() state.Whitelist.Rows[plr.UserId] = nil end
-    _wlRefreshCount()
-end
-
-local function _wlRebuildAll()
-    if not state.Whitelist.ListFrame or not state.Whitelist.ListFrame.Parent then return end
-    for _, row in pairs(state.Whitelist.Rows) do
-        if row and row.Parent then row:Destroy() end
-    end
-    state.Whitelist.Rows = {}
-    local order = 0
-    for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer then order += 1 _wlBuildRow(plr, order) end
-    end
-    _wlRefreshCount()
-end
-
-services.Players.PlayerAdded:Connect(function(plr)
-    if state.Whitelist.ListFrame and state.Whitelist.ListFrame.Parent then
-        task.defer(function() _wlBuildRow(plr, 999) end)
-    end
-end)
 services.Players.PlayerRemoving:Connect(function(plr)
-    state.Whitelist.Users[plr.UserId] = nil
-    _wlRemoveRow(plr)
     if _Camlock.Target == plr then _camDisable() end
 end)
 
 local _tabList = {
     "Combat", "Atmosphere", "Misc", "Teleport",
     "Avatar", "Skin Changer", "FPS",
-    "Whitelist", "Theme", "Settings"
+    "Theme", "Settings"
 }
 
 for _, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
     btn.Name = tabName .. "_btn"
     btn.Size = UDim2.new(1, 0, 0, 42)
-    btn.BackgroundColor3 = themes["Baby Blue"].AccentLight
+    btn.BackgroundColor3 = themes["Dark"].AccentLight
     btn.BorderSizePixel = 0
     btn.Text = tabName
-    btn.TextColor3 = themes["Baby Blue"].Text
+    btn.TextColor3 = themes["Dark"].Text
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
     btn.Parent = _tabHolder
@@ -2643,79 +2468,20 @@ for _, tabName in ipairs(_tabList) do
     pTitle.Size = UDim2.new(1, 0, 0, 38)
     pTitle.BackgroundTransparency = 1
     pTitle.Text = tabName
-    pTitle.TextColor3 = themes["Baby Blue"].Accent
-    pTitle.Font = Enum.Font.FredokaOne
+    pTitle.TextColor3 = themes["Dark"].Accent
+    pTitle.Font = Enum.Font.GothamBold
     pTitle.TextSize = 24
     pTitle.TextXAlignment = Enum.TextXAlignment.Left
     pTitle.Parent = page
 
-    if tabName == "Whitelist" then
-        local panel = Instance.new("Frame")
-        panel.Name = "_panel"
-        panel.Size = UDim2.new(1, 0, 1, -48)
-        panel.Position = UDim2.new(0, 0, 0, 45)
-        panel.BackgroundColor3 = themes["Baby Blue"].Panel
-        panel.BorderSizePixel = 0
-        panel.Parent = page
-        Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
-
-        local header = Instance.new("TextLabel")
-        header.Size = UDim2.new(1, -20, 0, 26)
-        header.Position = UDim2.new(0, 10, 0, 8)
-        header.BackgroundTransparency = 1
-        header.Text = "Click a player to whitelist / unwhitelist them"
-        header.TextColor3 = themes["Baby Blue"].Text
-        header.Font = Enum.Font.GothamBold
-        header.TextSize = 13
-        header.TextXAlignment = Enum.TextXAlignment.Left
-        header.Parent = panel
-        table.insert(state.Elements, { type = "text", label = header })
-
-        local count = Instance.new("TextLabel")
-        count.Name = "_wlCount"
-        count.Size = UDim2.new(1, -20, 0, 22)
-        count.Position = UDim2.new(0, 10, 0, 32)
-        count.BackgroundTransparency = 1
-        count.Text = "Whitelisted: 0 players"
-        count.TextColor3 = themes["Baby Blue"].Accent
-        count.Font = Enum.Font.GothamBold
-        count.TextSize = 12
-        count.TextXAlignment = Enum.TextXAlignment.Left
-        count.Parent = panel
-        table.insert(state.Elements, { type = "text", label = count })
-        state.Whitelist.CountLabel = count
-
-        local list = Instance.new("ScrollingFrame")
-        list.Name = "_wlList"
-        list.Size = UDim2.new(1, -16, 1, -66)
-        list.Position = UDim2.new(0, 8, 0, 58)
-        list.BackgroundTransparency = 1
-        list.BorderSizePixel = 0
-        list.ScrollBarThickness = 3
-        list.ScrollBarImageColor3 = themes["Baby Blue"].Accent
-        list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        list.CanvasSize = UDim2.new(0, 0, 0, 0)
-        list.ScrollingDirection = Enum.ScrollingDirection.Y
-        list.Parent = panel
-        state.Whitelist.ListFrame = list
-
-        local layout = Instance.new("UIListLayout")
-        layout.Padding = UDim.new(0, 6)
-        layout.SortOrder = Enum.SortOrder.LayoutOrder
-        layout.Parent = list
-
-        _wlRebuildAll()
-        _wlRefreshCount()
-
-    else
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
         panel.Size = UDim2.new(1, 0, 1, -48)
         panel.Position = UDim2.new(0, 0, 0, 45)
-        panel.BackgroundColor3 = themes["Baby Blue"].Panel
+        panel.BackgroundColor3 = themes["Dark"].Panel
         panel.BorderSizePixel = 0
         panel.ScrollBarThickness = 0
-        panel.ScrollBarImageColor3 = themes["Baby Blue"].Accent
+        panel.ScrollBarImageColor3 = themes["Dark"].Accent
         panel.AutomaticCanvasSize = Enum.AutomaticSize.Y
         panel.CanvasSize = UDim2.new(0, 0, 0, 0)
         panel.ScrollingDirection = Enum.ScrollingDirection.Y
@@ -2841,9 +2607,9 @@ for _, tabName in ipairs(_tabList) do
             timeDisplay.Position = UDim2.new(0, 0, 0, yOff)
             timeDisplay.BackgroundTransparency = 1
             timeDisplay.Text = "12:00"
-            timeDisplay.TextColor3 = themes["Baby Blue"].Accent
+            timeDisplay.TextColor3 = themes["Dark"].Accent
             timeDisplay.TextSize = 40
-            timeDisplay.Font = Enum.Font.FredokaOne
+            timeDisplay.Font = Enum.Font.GothamBold
             timeDisplay.Parent = panel
             table.insert(state.Elements, { type = "text", label = timeDisplay })
             yOff = yOff + 55
@@ -3039,9 +2805,9 @@ for _, tabName in ipairs(_tabList) do
             fpsDisplay.Position = UDim2.new(0, 0, 0, yOff)
             fpsDisplay.BackgroundTransparency = 1
             fpsDisplay.Text = "FPS: 60"
-            fpsDisplay.TextColor3 = themes["Baby Blue"].Accent
+            fpsDisplay.TextColor3 = themes["Dark"].Accent
             fpsDisplay.TextSize = 36
-            fpsDisplay.Font = Enum.Font.FredokaOne
+            fpsDisplay.Font = Enum.Font.GothamBold
             fpsDisplay.Parent = panel
             settings.FPS.Display = fpsDisplay
             table.insert(state.Elements, { type = "text", label = fpsDisplay })
@@ -3065,7 +2831,7 @@ for _, tabName in ipairs(_tabList) do
             title.Size = UDim2.new(1, 0, 0, 35)
             title.BackgroundTransparency = 1
             title.Text = "Choose a color theme"
-            title.TextColor3 = themes["Baby Blue"].Text
+            title.TextColor3 = themes["Dark"].Text
             title.Font = Enum.Font.GothamBold
             title.TextSize = 15
             title.TextXAlignment = Enum.TextXAlignment.Left
@@ -3087,17 +2853,15 @@ for _, tabName in ipairs(_tabList) do
             gridL.Parent = grid
 
             local allThemes = {
-                "Baby Blue", "Baby Pink",
-                "Pink", "Purple", "Yellow", "Green", "Blue", "Orange",
-                "Cotton Candy", "Sunset", "Mint Chip", "Lavender Haze",
-                "Strawberry Lemonade", "Ocean Breeze", "Peach Fuzz"
+                "Dark", "Dark Blue", "Dark Purple", "Dark Red",
+                "Dark Green", "Dark Orange", "Dark Pink", "Dark Cyan"
             }
             for _, n in ipairs(allThemes) do
                 local tBtn = Instance.new("TextButton")
                 tBtn.BackgroundColor3 = themes[n].Accent
                 tBtn.BorderSizePixel = 0
                 tBtn.Text = n
-                tBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+                tBtn.TextColor3 = Color3.fromRGB(18, 18, 22)
                 tBtn.Font = Enum.Font.Gotham
                 tBtn.TextSize = 11
                 tBtn.Parent = grid
@@ -3117,16 +2881,16 @@ for _, tabName in ipairs(_tabList) do
             yOff = yOff + 330
 
         elseif tabName == "Settings" then
-            _makeKeybind(panel, yOff, "Menu Toggle", "F6", function(v) end) yOff = yOff + 54
+            _makeKeybind(panel, yOff, "Menu Toggle", "RightShift", function(v) end) yOff = yOff + 54
 
             local kill = Instance.new("TextButton")
             kill.Name = "_kill"
             kill.Size = UDim2.new(0.6, 0, 0, 48)
             kill.Position = UDim2.new(0.2, 0, 0, yOff)
-            kill.BackgroundColor3 = themes["Baby Blue"].Accent
+            kill.BackgroundColor3 = themes["Dark"].Accent
             kill.BackgroundTransparency = 0.15
             kill.Text = "CLOSE UI"
-            kill.TextColor3 = Color3.fromRGB(255, 255, 255)
+            kill.TextColor3 = Color3.fromRGB(18, 18, 22)
             kill.Font = Enum.Font.GothamBold
             kill.TextSize = 18
             kill.Parent = panel
@@ -3141,7 +2905,6 @@ for _, tabName in ipairs(_tabList) do
         end
 
         panel.CanvasSize = UDim2.new(0, 0, 0, yOff + 20)
-    end
 
     btn.MouseEnter:Connect(function() _playHover() end)
     btn.MouseButton1Click:Connect(function() _playClick() _showPage(tabName) end)
@@ -3244,7 +3007,7 @@ end)
 services.RunService.RenderStepped:Connect(function()
     if settings.ESP.Enabled and settings.ESP.Active then
         for _, v in pairs(services.Players:GetPlayers()) do
-            if v ~= LocalPlayer and not state.Whitelist.Users[v.UserId] and v.Character then
+            if v ~= LocalPlayer and v.Character then
                 local root = v.Character:FindFirstChild("HumanoidRootPart")
                 if root then
                     if settings.ESP.Box then
@@ -3292,7 +3055,7 @@ services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
         local key = input.KeyCode.Name
-        if key == "F6" then
+        if key == "RightShift" then
             _main.Visible = not _main.Visible
             return
         end
@@ -3337,5 +3100,17 @@ LocalPlayer.CharacterAdded:Connect(function(char)
     _camDisable()
 end)
 
-_applyTheme("Baby Blue")
+local _hint = Instance.new("TextLabel")
+_hint.Size = UDim2.new(1, -231, 0, 14)
+_hint.Position = UDim2.new(0, 205, 1, -8)
+_hint.AnchorPoint = Vector2.new(0, 1)
+_hint.BackgroundTransparency = 1
+_hint.Text = "RightShift to toggle"
+_hint.TextColor3 = Color3.fromRGB(130, 130, 140)
+_hint.TextSize = 11
+_hint.Font = Enum.Font.Gotham
+_hint.TextXAlignment = Enum.TextXAlignment.Right
+_hint.Parent = _main
+
+_applyTheme("Dark")
 _showPage("Combat")
