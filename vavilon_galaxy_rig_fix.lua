@@ -2114,11 +2114,16 @@ local KNIFE_OFFSETS = {
 local KNIFE_FINE_OFFSETS = {}
 local SKIN_REFERENCE_CFRAMES = {}
 
--- Game-native hand joint: the game's own skin Motor6D template is
--- P0 = RightHand, C0 = (0, -0.15, 0) with identity rotation, C1 = identity.
--- Skin models in SkinModules/Knives are authored for this exact frame, so the
--- clone must be anchored to a hand-aligned Handle.R, not to the tool grip frame.
-local GAME_HAND_JOINT_C0 = CFrame.new(0, -0.15, 0)
+-- Game-native hand joint, verified against an in-game native skin (Kingpin):
+-- Motor6D Handle.R with P0 = RightHand, C0 = (0, 0, -0.042) rotated -90 deg
+-- about X, C1 = identity. Cross-checked: Handle = Hand * RightGripC0 * C1grip^-1
+-- and Handle.R = Handle * (0.771, 0.265, 0.028) * GripRot reproduce this exact
+-- C0. Skin models in SkinModules/Knives are authored for this frame (blade
+-- along +Y = hand forward), so the clone must be anchored here.
+local GAME_HAND_JOINT_C0 = CFrame.new(-0.000366, -0.002258, -0.041735)
+    * CFrame.Angles(math.rad(-90), 0, 0)
+-- The game welds a skin mesh to its Handle.R at (0, 0, -0.1) (Kingpin runtime).
+local DEFAULT_MESH_SIT = CFrame.new(0, 0, -0.1)
 
 local function ensureCloneAnimator(container)
     if not container then return nil end
@@ -2837,11 +2842,27 @@ local function playCloneMeshAnim(st, skinNorm)
         end
     end
     if not folder then return end
-    local meshId = nil
+    local MESH_ANIM_TOKENS = { "knife", "draw", "idle", "spin", "animation" }
+    local MESH_ANIM_SKIP = { "char", "gun", "rev", "rpg", "shotgun", "reload" }
+    local meshId, meshRank = nil, math.huge
     for _, d in ipairs(folder:GetDescendants()) do
-        if d:IsA("Animation") and isMeshAnimName(norm(d.Name)) then
-            meshId = d.AnimationId
-            break
+        if d:IsA("Animation") and d.AnimationId ~= "" then
+            local dn = norm(d.Name)
+            local skipped = false
+            for _, tok in ipairs(MESH_ANIM_SKIP) do
+                if dn:find(tok, 1, true) then
+                    skipped = true
+                    break
+                end
+            end
+            if not skipped then
+                for i, tok in ipairs(MESH_ANIM_TOKENS) do
+                    if dn:find(tok, 1, true) and i < meshRank then
+                        meshId, meshRank = d.AnimationId, i
+                        break
+                    end
+                end
+            end
         end
     end
     if not meshId then return end
@@ -3420,10 +3441,21 @@ local function applyKnifeSkin(tool, skinName)
     st.skinName = skinName
     toolState[tool] = st
 
-    if KNIFE_ANIMS[skinNorm] or sourceHandleR or sourceHasRig then
-        local rightHand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
-        if not rightHand then return end
-        local offset = userKnifeOffset(skinNorm)
+    local rightHand = character:FindFirstChild("RightHand")
+    local useGameJoint = rightHand ~= nil
+    if not rightHand then
+        rightHand = character:FindFirstChild("Right Arm")
+    end
+    if rightHand and (useGameJoint or KNIFE_ANIMS[skinNorm] or sourceHandleR or sourceHasRig) then
+        local offset
+        if not useGameJoint then
+            local animOffset = KNIFE_OFFSETS[skinNorm]
+            offset = animOffset and (animOffset * userKnifeOffset(skinNorm)) or userKnifeOffset(skinNorm)
+        elseif sourceHandleR or sourceHasRig then
+            offset = userKnifeOffset(skinNorm)
+        else
+            offset = DEFAULT_MESH_SIT * userKnifeOffset(skinNorm)
+        end
         local anchor = Instance.new("Part")
         anchor.Name = "Handle.R"
         anchor.Transparency = 1
