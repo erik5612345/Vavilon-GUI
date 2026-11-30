@@ -129,7 +129,8 @@ local function _defaultSettings()
         MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
-    Trigger = { Enabled = false, Mode = "Toggle", Active = false, Bind = "V", FOV = 60 },
+    Fire = { Enabled = false, Delay = 0.15 },
+    Protect = { Enabled = false, Distance = 150, Camlock = true, Shoot = true },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -3098,6 +3099,7 @@ end
 
 local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
+local _protectTarget, _protectHealth, _protectNext, _protectUntil = nil, nil, 0, 0
 
 _updateFovCircle = function()
     pcall(function()
@@ -3150,6 +3152,9 @@ local function _killAll()
         settings.Spider.Enabled = false settings.Spider.Active = false
         settings.Hitbox.Enabled = false
         settings.ESP.Enabled = false settings.ESP.Active = false
+        settings.Fire.Enabled = false
+        settings.Protect.Enabled = false
+        _protectTarget = nil
         settings.Avatar.Headless = false
         settings.Avatar.Korblox = false
         if LocalPlayer.Character then
@@ -3268,18 +3273,18 @@ local function _buildPageContent(page, tabName)
         local yOff = 0
 
         if tabName == "Combat" then
-            _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
-            _makeCheck(panel, yOff, "Trigger Bot", "trigger_enabled", settings.Trigger.Enabled, settings.Trigger.Mode, function(v, m)
-                settings.Trigger.Enabled = v
-                if m then
-                    settings.Trigger.Mode = m
-                end
-                if not v or (m and m ~= "Always") then settings.Trigger.Active = false end
+            _makeText(panel, yOff, "━━━ Auto Fire ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Auto Fire (hold LMB)", "autofire_enabled", settings.Fire.Enabled, function(v) settings.Fire.Enabled = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Shot Delay", "autofire_delay", settings.Fire.Delay, 0.05, 2, 0.05, function(v) settings.Fire.Delay = v end) yOff = yOff + 42
+
+            _makeText(panel, yOff, "━━━ Auto Protect ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Auto Protect", "protect_enabled", settings.Protect.Enabled, function(v)
+                settings.Protect.Enabled = v
+                if not v then _protectTarget = nil end
             end) yOff = yOff + 38
-            if settings.Trigger.Mode ~= "Always" then
-                _makeKeybind(panel, yOff, "Trigger Keybind", settings.Trigger.Bind, function(v) settings.Trigger.Bind = v end) yOff = yOff + 40
-            end
-            _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.Trigger.FOV, 5, 500, 1, function(v) settings.Trigger.FOV = v end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Protect Distance", "protect_dist", settings.Protect.Distance, 10, 500, 1, function(v) settings.Protect.Distance = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Camlock Attacker", "protect_cam", settings.Protect.Camlock, function(v) settings.Protect.Camlock = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Shoot Attacker", "protect_shoot", settings.Protect.Shoot, function(v) settings.Protect.Shoot = v end) yOff = yOff + 42
 
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 30
             _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
@@ -3932,12 +3937,12 @@ local function _buildPageContent(page, tabName)
             _makeButton(panel, yOff, "Save Config", function()
                 _saveConfig(_cfgBox.Text)
                 state.LastConfig = _cfgBox.Text
-                _showPage("Configs")
+                _showPageFn("Configs")
             end) yOff = yOff + 40
             _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 40
             _makeButton(panel, yOff, "Delete Config", function()
                 _deleteConfig(_cfgBox.Text)
-                _showPage("Configs")
+                _showPageFn("Configs")
             end) yOff = yOff + 46
 
             _makeText(panel, yOff, "Saved configs (click to select):", 22) yOff = yOff + 26
@@ -4225,7 +4230,9 @@ _saveConfig = function(name)
                 PredictionZ = settings.Camlock.PredictionZ, MaxDistance = settings.Camlock.MaxDistance,
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
-            Trigger = { Enabled = settings.Trigger.Enabled, Mode = settings.Trigger.Mode, Bind = settings.Trigger.Bind, FOV = settings.Trigger.FOV },
+            Fire = { Enabled = settings.Fire.Enabled, Delay = settings.Fire.Delay },
+            Protect = { Enabled = settings.Protect.Enabled, Distance = settings.Protect.Distance, Camlock = settings.Protect.Camlock, Shoot = settings.Protect.Shoot },
+            Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
@@ -4304,11 +4311,33 @@ _loadConfig = function(name)
                 for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
             end
         end
-        if type(data.Trigger) == "table" then
-            if data.Trigger.Enabled ~= nil then settings.Trigger.Enabled = data.Trigger.Enabled end
-            if type(data.Trigger.Mode) == "string" then settings.Trigger.Mode = data.Trigger.Mode end
-            if type(data.Trigger.Bind) == "string" then settings.Trigger.Bind = data.Trigger.Bind end
-            if type(data.Trigger.FOV) == "number" then settings.Trigger.FOV = data.Trigger.FOV end
+        if type(data.Fire) == "table" then
+            if data.Fire.Enabled ~= nil then settings.Fire.Enabled = data.Fire.Enabled end
+            if type(data.Fire.Delay) == "number" then settings.Fire.Delay = math.clamp(data.Fire.Delay, 0.05, 2) end
+        end
+        if type(data.Protect) == "table" then
+            if data.Protect.Enabled ~= nil then settings.Protect.Enabled = data.Protect.Enabled end
+            if type(data.Protect.Distance) == "number" then settings.Protect.Distance = data.Protect.Distance end
+            if data.Protect.Camlock ~= nil then settings.Protect.Camlock = data.Protect.Camlock end
+            if data.Protect.Shoot ~= nil then settings.Protect.Shoot = data.Protect.Shoot end
+        end
+        if type(data.Avatar) == "table" then
+            if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
+            if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox end
+            if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
+            if LocalPlayer.Character then
+                pcall(function()
+                    local head = LocalPlayer.Character:FindFirstChild("Head")
+                    local face = LocalPlayer.Character:FindFirstChild("Face")
+                    if head then head.Transparency = settings.Avatar.Headless and 1 or 0 end
+                    if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
+                    if settings.Avatar.NoAccessories then
+                        for _, acc in ipairs(LocalPlayer.Character:GetChildren()) do
+                            if acc:IsA("Accessory") then acc:Destroy() end
+                        end
+                    end
+                end)
+            end
         end
         if type(data.AntiStomp) == "table" then
             if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
@@ -4412,6 +4441,15 @@ _resetToDefaults = function()
     lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
     lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
     _applyContrast(0)
+    _protectTarget = nil
+    if LocalPlayer.Character then
+        pcall(function()
+            local head = LocalPlayer.Character:FindFirstChild("Head")
+            local face = LocalPlayer.Character:FindFirstChild("Face")
+            if head then head.Transparency = 0 end
+            if face then face.Transparency = 0 end
+        end)
+    end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
     pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
     _applyTheme("Dark")
@@ -4778,16 +4816,68 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     end
 end))
 
-local _triggerNext = 0
+local _fireHeld, _fireNext = false, 0
+table.insert(state.Connections, mouse.Button1Down:Connect(function()
+    _fireHeld = true
+end))
+table.insert(state.Connections, mouse.Button1Up:Connect(function()
+    _fireHeld = false
+end))
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
-    local want = settings.Trigger.Enabled and (settings.Trigger.Mode == "Always" or settings.Trigger.Active)
-    if not want then return end
-    if _main.Visible then return end
-    local target = _getTarget(settings.Trigger.FOV)
-    if target and os.clock() >= _triggerNext then
-        _triggerNext = os.clock() + 0.12
-        local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-        if tool then pcall(function() tool:Activate() end) end
+    if not settings.Fire.Enabled or not _fireHeld or _main.Visible then return end
+    if os.clock() < _fireNext then return end
+    local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+    if tool then
+        _fireNext = os.clock() + settings.Fire.Delay
+        pcall(function() tool:Activate() end)
+    end
+end))
+
+local _protectNextShoot = 0
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not (settings.Protect.Enabled and hum and char) then _protectHealth = nil return end
+    local mrp = char:FindFirstChild("HumanoidRootPart")
+    if not mrp then return end
+    if _protectHealth and hum.Health < _protectHealth - 0.01 and os.clock() >= _protectNext then
+        local attacker, best = nil, settings.Protect.Distance
+        for _, v in ipairs(services.Players:GetPlayers()) do
+            if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
+                local vr = v.Character:FindFirstChild("HumanoidRootPart")
+                if vr and v.Character:FindFirstChildOfClass("Tool") then
+                    local d = (vr.Position - mrp.Position).Magnitude
+                    if d < best then
+                        best = d
+                        attacker = v
+                    end
+                end
+            end
+        end
+        if attacker then
+            _protectNext = os.clock() + 3
+            _protectTarget = attacker
+            _protectUntil = os.clock() + 12
+            state.PlayerTags[attacker.UserId] = "priority"
+            if settings.Protect.Camlock and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
+                _Camlock.Active = true
+                _Camlock.Target = attacker
+            end
+        end
+    end
+    _protectHealth = hum.Health
+    if _protectTarget then
+        local tchar = _protectTarget.Character
+        local alive = _protectTarget.Parent and tchar and tchar:FindFirstChild("Humanoid") and tchar.Humanoid.Health > 0
+        if not alive or os.clock() > _protectUntil then
+            _protectTarget = nil
+        elseif settings.Protect.Shoot and os.clock() >= _protectNextShoot and not _main.Visible then
+            local tool = char:FindFirstChildOfClass("Tool")
+            if tool then
+                _protectNextShoot = os.clock() + math.max(settings.Fire.Delay, 0.15)
+                pcall(function() tool:Activate() end)
+            end
+        end
     end
 end))
 
@@ -4808,8 +4898,6 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 if not settings.ESP.Active then settings.ESP.Box = false settings.ESP.Name = false end
             end
         end
-        if key == settings.Trigger.Bind and settings.Trigger.Enabled and settings.Trigger.Mode == "Toggle" then settings.Trigger.Active = not settings.Trigger.Active end
-        if key == settings.Trigger.Bind and settings.Trigger.Enabled and settings.Trigger.Mode == "Hold" then settings.Trigger.Active = true end
         if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
             if settings.Camlock.Mode == "Hold" then
                 _camEnable()
@@ -4826,20 +4914,22 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
             _camDisable()
         end
     end
-    if settings.Trigger.Enabled and settings.Trigger.Mode == "Hold" and input.KeyCode == _camGetKeyCode(settings.Trigger.Bind) then
-        settings.Trigger.Active = false
-    end
 end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
     task.spawn(function()
-        for _ = 1, 10 do
-            task.wait(0.3)
+        for _ = 1, 40 do
+            task.wait(0.25)
             pcall(function()
                 local head = char:FindFirstChild("Head")
                 local face = char:FindFirstChild("Face")
                 if head then head.Transparency = settings.Avatar.Headless and 1 or 0 end
                 if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
+                if settings.Avatar.NoAccessories then
+                    for _, acc in ipairs(char:GetChildren()) do
+                        if acc:IsA("Accessory") then acc:Destroy() end
+                    end
+                end
             end)
         end
     end)
