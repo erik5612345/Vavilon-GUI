@@ -131,6 +131,8 @@ local settings = {
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.7, Color = Color3.fromRGB(145, 100, 220), Enabled = false },
     Avatar = { Headless = false, Korblox = false },
+    AntiStomp = { Enabled = false },
+    Sky = { Preset = "Default", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
     FPS = { Unlock = false, Cap = 60, Show = true, Display = nil },
     MenuKey = "RightShift",
@@ -1966,51 +1968,66 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     end
 end))
 
-local _topbar = Instance.new("Frame")
-_topbar.Size = UDim2.new(1, 0, 0, 46)
-_topbar.BackgroundColor3 = themes["Dark"].Sidebar
-_topbar.BorderSizePixel = 0
-_topbar.Parent = _main
-Instance.new("UICorner", _topbar).CornerRadius = UDim.new(0, 12)
-
-local _topbarFill = Instance.new("Frame")
-_topbarFill.Size = UDim2.new(1, 0, 0, 24)
-_topbarFill.Position = UDim2.new(0, 0, 1, -24)
-_topbarFill.BackgroundColor3 = themes["Dark"].Sidebar
-_topbarFill.BorderSizePixel = 0
-_topbarFill.Parent = _topbar
+local _sidebar = Instance.new("Frame")
+_sidebar.Name = "_sidebar"
+_sidebar.Size = UDim2.new(0, 205, 1, 0)
+_sidebar.BackgroundColor3 = themes["Dark"].Sidebar
+_sidebar.BorderSizePixel = 0
+_sidebar.Parent = _main
+Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 12)
 
 local _title = Instance.new("TextLabel")
-_title.Size = UDim2.new(0, 220, 1, 0)
-_title.Position = UDim2.new(0, 16, 0, 0)
+_title.Size = UDim2.new(1, -56, 0, 40)
+_title.Position = UDim2.new(0, 16, 0, 8)
 _title.BackgroundTransparency = 1
 _title.Text = "Vavilon"
 _title.TextColor3 = themes["Dark"].Text
 _title.TextXAlignment = Enum.TextXAlignment.Left
 _title.TextYAlignment = Enum.TextYAlignment.Center
 _title.Font = Enum.Font.GothamBold
-_title.TextSize = 18
+_title.TextSize = 20
 _title.ZIndex = 5
-_title.Parent = _topbar
+_title.Parent = _sidebar
+
+local _brandTag = Instance.new("TextLabel")
+_brandTag.Size = UDim2.new(0, 32, 0, 18)
+_brandTag.Position = UDim2.new(0, 16, 0, 44)
+_brandTag.BackgroundColor3 = themes["Dark"].Accent
+_brandTag.BorderSizePixel = 0
+_brandTag.Text = "v4"
+_brandTag.TextColor3 = themes["Dark"].Main
+_brandTag.Font = Enum.Font.GothamBold
+_brandTag.TextSize = 11
+_brandTag.ZIndex = 5
+_brandTag.Parent = _sidebar
+Instance.new("UICorner", _brandTag).CornerRadius = UDim.new(0, 6)
+
+local _sidebarLine = Instance.new("Frame")
+_sidebarLine.Size = UDim2.new(1, -24, 0, 1)
+_sidebarLine.Position = UDim2.new(0, 12, 0, 70)
+_sidebarLine.BackgroundColor3 = themes["Dark"].Outline
+_sidebarLine.BackgroundTransparency = 0.7
+_sidebarLine.BorderSizePixel = 0
+_sidebarLine.ZIndex = 5
+_sidebarLine.Parent = _sidebar
 
 local _tabRow = Instance.new("Frame")
-_tabRow.Size = UDim2.new(1, -250, 1, 0)
-_tabRow.Position = UDim2.new(0, 235, 0, 0)
+_tabRow.Size = UDim2.new(1, -16, 0, 386)
+_tabRow.Position = UDim2.new(0, 8, 0, 78)
 _tabRow.BackgroundTransparency = 1
 _tabRow.ZIndex = 5
-_tabRow.Parent = _topbar
+_tabRow.Parent = _sidebar
 
 local _tabLayout = Instance.new("UIListLayout")
-_tabLayout.Padding = UDim.new(0, 3)
-_tabLayout.FillDirection = Enum.FillDirection.Horizontal
-_tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-_tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+_tabLayout.Padding = UDim.new(0, 4)
+_tabLayout.FillDirection = Enum.FillDirection.Vertical
+_tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
 _tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
 _tabLayout.Parent = _tabRow
 
 local _content = Instance.new("Frame")
-_content.Size = UDim2.new(1, -24, 1, -92)
-_content.Position = UDim2.new(0, 12, 0, 54)
+_content.Size = UDim2.new(1, -229, 1, -60)
+_content.Position = UDim2.new(0, 217, 0, 12)
 _content.BackgroundColor3 = themes["Dark"].Content
 _content.BorderSizePixel = 0
 _content.Parent = _main
@@ -2024,15 +2041,15 @@ _pageHolder.Parent = _content
 
 local _footerAvatar = Instance.new("ImageLabel")
 _footerAvatar.Size = UDim2.fromOffset(26, 26)
-_footerAvatar.Position = UDim2.new(0, 12, 1, -32)
+_footerAvatar.Position = UDim2.new(0, 12, 1, -44)
 _footerAvatar.BackgroundTransparency = 1
 _footerAvatar.ZIndex = 5
 _footerAvatar.Parent = _main
 Instance.new("UICorner", _footerAvatar).CornerRadius = UDim.new(1, 0)
 
 local _footerName = Instance.new("TextLabel")
-_footerName.Size = UDim2.new(0, 220, 0, 26)
-_footerName.Position = UDim2.new(0, 44, 1, -32)
+_footerName.Size = UDim2.new(1, -70, 0, 26)
+_footerName.Position = UDim2.new(0, 46, 1, -44)
 _footerName.BackgroundTransparency = 1
 _footerName.Text = LocalPlayer.DisplayName
 _footerName.TextColor3 = themes["Dark"].Text
@@ -2581,7 +2598,7 @@ local function _replaceThemeColors(root, oldT, newT)
     apply(root)
 end
 
-local _applyTheme
+local _applyTheme, _applySky, _customSky
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig
 
 local function _killAll()
@@ -2628,6 +2645,7 @@ local function _killAll()
         end)
     end
     state.ESPPool = {}
+    if _customSky then pcall(function() _customSky:Destroy() end) end
     ScreenGui:Destroy()
 end
 
@@ -2789,6 +2807,53 @@ local function _buildPageContent(page, tabName)
             end)
             yOff = yOff + 50
 
+            _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 30
+            _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Custom" }, 1, function(i, v)
+                settings.Sky.Preset = v
+                _applySky(v, settings.Sky.Custom)
+                if _hint and _hint.Parent then
+                    _hint.Text = "Sky: " .. v
+                    task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+                end
+            end) yOff = yOff + 46
+
+            local _skyLbl = Instance.new("TextLabel")
+            _skyLbl.Size = UDim2.new(0.35, 0, 0, 30)
+            _skyLbl.Position = UDim2.new(0, 10, 0, yOff)
+            _skyLbl.BackgroundTransparency = 1
+            _skyLbl.Text = "Sky ID"
+            _skyLbl.TextColor3 = themes[state.Current].Text
+            _skyLbl.TextSize = 13
+            _skyLbl.Font = Enum.Font.GothamBold
+            _skyLbl.TextXAlignment = Enum.TextXAlignment.Left
+            _skyLbl.Parent = panel
+            table.insert(state.Elements, { type = "text", label = _skyLbl })
+
+            local _skyBox = Instance.new("TextBox")
+            _skyBox.Size = UDim2.new(0.45, 0, 0, 30)
+            _skyBox.Position = UDim2.new(0.5, 0, 0, yOff)
+            _skyBox.BackgroundColor3 = _inputColor()
+            _skyBox.BackgroundTransparency = 0.35
+            _skyBox.BorderSizePixel = 0
+            _skyBox.PlaceholderText = "asset id"
+            _skyBox.PlaceholderColor3 = themes[state.Current].Text
+            _skyBox.Text = settings.Sky.Custom or ""
+            _skyBox.TextColor3 = themes[state.Current].Text
+            _skyBox.Font = Enum.Font.Gotham
+            _skyBox.TextSize = 12
+            _skyBox.ClearTextOnFocus = false
+            _skyBox.TextXAlignment = Enum.TextXAlignment.Center
+            _skyBox.Parent = panel
+            Instance.new("UICorner", _skyBox).CornerRadius = UDim.new(0, 6)
+            table.insert(state.Elements, { type = "textbox", label = _skyLbl, box = _skyBox })
+            _skyBox.FocusLost:Connect(function(enterPressed)
+                if not enterPressed then return end
+                settings.Sky.Custom = _skyBox.Text
+                settings.Sky.Preset = "Custom"
+                _applySky("Custom", _skyBox.Text)
+            end)
+            yOff = yOff + 40
+
         elseif tabName == "Misc" then
             _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
                 settings.Speed.Enabled = v
@@ -2816,6 +2881,9 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "ESP Toggle", settings.ESP.Bind, function(v) settings.ESP.Bind = v end) yOff = yOff + 50
+            _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
+                settings.AntiStomp.Enabled = v
+            end) yOff = yOff + 38
 
         elseif tabName == "Teleport" then
             _makeToggle(panel, yOff, "Mouse Teleport", "tp_enabled", settings.Teleport.Enabled, function(v)
@@ -2835,7 +2903,7 @@ local function _buildPageContent(page, tabName)
                     if face then face.Transparency = v and 1 or 0 end
                 end
             end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Korblox (Left Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
 
         elseif tabName == "Skin Changer" then
             _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", true, function(v)
@@ -3127,8 +3195,10 @@ _applyTheme = function(name)
     state.Current = name
     if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
     _main.BackgroundColor3 = t.Main
-    _topbar.BackgroundColor3 = t.Sidebar
-    _topbarFill.BackgroundColor3 = t.Sidebar
+    _sidebar.BackgroundColor3 = t.Sidebar
+    _sidebarLine.BackgroundColor3 = t.Outline
+    _brandTag.BackgroundColor3 = t.Accent
+    _brandTag.TextColor3 = t.Main
     _content.BackgroundColor3 = t.Content
     _title.TextColor3 = t.Text
     _footerName.TextColor3 = t.Text
@@ -3189,6 +3259,34 @@ end
 
 _configFile = "vavilon_config.json"
 
+_applySky = function(name, customId)
+    pcall(function()
+        if _customSky then _customSky:Destroy() _customSky = nil end
+        if name == "Default" or not name then return end
+        local sets = {
+            ["Setting Sun"] = { 626460377, 626460216, 626460513, 626473032, 626458639, 626460625 },
+            ["Fade Blue"] = { 153695414, 153695352, 153695452, 153695320, 153695383, 153695471 },
+            ["Classic Blue"] = { 92464172, 92464250, 92464217, 92464234, 92464189, 92464157 },
+        }
+        local ids
+        if name == "Custom" then
+            local num = tostring(customId or ""):match("%d+")
+            if not num or num == "" then return end
+            ids = { num, num, num, num, num, num }
+        else
+            ids = sets[name]
+            if not ids then return end
+        end
+        local sky = Instance.new("Sky")
+        local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
+        for i, f in ipairs(faces) do
+            sky[f] = "rbxassetid://" .. ids[i]
+        end
+        sky.Parent = services.Lighting
+        _customSky = sky
+    end)
+end
+
 _getConfigPath = function(name)
     if name and name ~= "" then
         local safe = name:lower():gsub("[^%w%-_]", "")
@@ -3243,6 +3341,8 @@ _saveConfig = function(name)
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
             Teleport = { Enabled = settings.Teleport.Enabled, Bind = settings.Teleport.Bind },
+            AntiStomp = { Enabled = settings.AntiStomp.Enabled },
+            Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
@@ -3318,6 +3418,14 @@ _loadConfig = function(name)
         if type(data.Teleport) == "table" then
             if data.Teleport.Enabled ~= nil then settings.Teleport.Enabled = data.Teleport.Enabled end
             if type(data.Teleport.Bind) == "string" then settings.Teleport.Bind = data.Teleport.Bind end
+        end
+        if type(data.AntiStomp) == "table" then
+            if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
+        end
+        if type(data.Sky) == "table" then
+            if type(data.Sky.Preset) == "string" then settings.Sky.Preset = data.Sky.Preset end
+            if type(data.Sky.Custom) == "string" then settings.Sky.Custom = data.Sky.Custom end
+            _applySky(settings.Sky.Preset, settings.Sky.Custom)
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
@@ -3419,8 +3527,8 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
-    Atmosphere = "Fog, contrast and server time",
-    Misc = "Speed, jump, spider and ESP",
+    Atmosphere = "Fog, custom sky, contrast and time",
+    Misc = "Speed, jump, spider, ESP, anti stomp",
     Teleport = "Click teleport with a keybind",
     Avatar = "Headless and Korblox leg",
     ["Skin Changer"] = "Skins apply live to held weapons",
@@ -3433,8 +3541,7 @@ local _tabDescriptions = {
 for _, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
     btn.Name = tabName .. "_btn"
-    btn.Size = UDim2.new(0, 0, 0, 30)
-    btn.AutomaticSize = Enum.AutomaticSize.X
+    btn.Size = UDim2.new(1, 0, 0, 34)
     btn.BackgroundColor3 = themes["Dark"].AccentLight
     btn.BorderSizePixel = 0
     btn.Text = ""
@@ -3443,9 +3550,12 @@ for _, tabName in ipairs(_tabList) do
     btn.TextSize = 12
     btn.Parent = _tabRow
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local _btnPad = Instance.new("UIPadding")
+    _btnPad.PaddingLeft = UDim.new(0, 12)
+    _btnPad.Parent = btn
     local _btnLayout = Instance.new("UIListLayout")
     _btnLayout.FillDirection = Enum.FillDirection.Horizontal
-    _btnLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    _btnLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
     _btnLayout.VerticalAlignment = Enum.VerticalAlignment.Center
     _btnLayout.Padding = UDim.new(0, 6)
     _btnLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -3466,7 +3576,7 @@ for _, tabName in ipairs(_tabList) do
     _btnLbl.Text = tabName
     _btnLbl.TextColor3 = themes["Dark"].Text
     _btnLbl.Font = Enum.Font.GothamBold
-    _btnLbl.TextSize = 12
+    _btnLbl.TextSize = 13
     _btnLbl.ZIndex = 6
     _btnLbl.LayoutOrder = 2
     _btnLbl.Parent = btn
@@ -3523,6 +3633,18 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if settings.AntiStomp.Enabled then
+        local _asc = LocalPlayer.Character
+        local _ase = _asc and _asc:FindFirstChild("BodyEffects")
+        local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
+        if _ako and _ako.Value == true and (not state._lastAntiStomp or tick() - state._lastAntiStomp > 1) then
+            state._lastAntiStomp = tick()
+            pcall(function()
+                local MainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                if MainEvent then MainEvent:FireServer("GettingUp") end
+            end)
+        end
+    end
     if settings.Speed.Enabled and settings.Speed.Active then
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
@@ -3589,17 +3711,17 @@ end))
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
-        local lul = char:FindFirstChild("LeftUpperLeg")
-        local lll = char:FindFirstChild("LeftLowerLeg")
-        local lf = char:FindFirstChild("LeftFoot")
+        local rul = char:FindFirstChild("RightUpperLeg")
+        local rll = char:FindFirstChild("RightLowerLeg")
+        local rf = char:FindFirstChild("RightFoot")
         if settings.Avatar.Korblox then
-            if lul then lul.Transparency = 1 end
-            if lll then lll.Transparency = 1 end
-            if lf then lf.Transparency = 1 end
+            if rul then rul.Transparency = 1 end
+            if rll then rll.Transparency = 1 end
+            if rf then rf.Transparency = 1 end
         else
-            if lul then lul.Transparency = 0 end
-            if lll then lll.Transparency = 0 end
-            if lf then lf.Transparency = 0 end
+            if rul then rul.Transparency = 0 end
+            if rll then rll.Transparency = 0 end
+            if rf then rf.Transparency = 0 end
         end
     end
 end))
