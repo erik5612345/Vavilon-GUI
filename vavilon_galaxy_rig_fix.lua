@@ -52,6 +52,7 @@ local state = {
     SkinLists = {},
     HitboxCache = setmetatable({}, { __mode = "k" }),
     LastConfig = "",
+    KorbloxCache = setmetatable({}, { __mode = "k" }),
 }
 
 local themes = {
@@ -116,7 +117,6 @@ ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
 
 local settings = {
-    Time = { Override = false, Target = services.Lighting.ClockTime },
     Silent = { Enabled = true, FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
@@ -128,16 +128,17 @@ local settings = {
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     Teleport = { Enabled = false, Bind = "T", Active = false },
-    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(145, 100, 220) },
+    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
-    Hitbox = { HeadSize = 1, Transparency = 0.7, Color = Color3.fromRGB(145, 100, 220), Enabled = false },
-    Avatar = { Headless = false, Korblox = false },
+    Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
+    Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sky = { Preset = "Default", Custom = "" },
+    Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
-    FPS = { Unlock = false, Cap = 60, Show = true, Display = nil },
+    FPS = { Unlock = true, Cap = 1000, Show = true, Display = nil },
     MenuKey = "RightShift",
     UIScale = 1,
 }
@@ -1442,6 +1443,19 @@ if _skinOk then
 else
     warn("[Vavilon] SkinChanger init failed:", _skinErr)
 end
+task.spawn(function()
+    pcall(function()
+        local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
+        if sm and services.ContentProvider then
+            local toLoad = {}
+            for _, d in ipairs(sm:GetDescendants()) do
+                if #toLoad >= 500 then break end
+                if d:IsA("MeshPart") or d:IsA("Texture") or d:IsA("Decal") then table.insert(toLoad, d) end
+            end
+            services.ContentProvider:PreloadAsync(toLoad)
+        end
+    end)
+end)
 
 local weaponConfigs = {
     ['[Double-Barrel SG]'] = { name = "Double-Barrel SG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
@@ -1810,14 +1824,14 @@ if _ok then
     end
 end
 
-local _spreadLib
+local _spreadLib, _originalRoll
 pcall(function()
     local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GunHandler")
     _spreadLib = require(gunHandlerScript:WaitForChild("Spread"))
 end)
 
 if _spreadLib and type(_spreadLib.roll) == "function" then
-    local _originalRoll = _spreadLib.roll
+    _originalRoll = _spreadLib.roll
     local function _scaleVec(v)
         if typeof(v) ~= "Vector3" then return v end
         return v * (settings.Silent.Spread / 100)
@@ -1902,47 +1916,103 @@ Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 12)
 local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
-local _resizeGripR = Instance.new("Frame")
-_resizeGripR.Size = UDim2.new(0, 8, 1, 0)
-_resizeGripR.Position = UDim2.new(1, -4, 0, 0)
-_resizeGripR.BackgroundTransparency = 1
-_resizeGripR.Active = true
-_resizeGripR.ZIndex = 30
-_resizeGripR.Parent = _main
-local _resizeGripB = Instance.new("Frame")
-_resizeGripB.Size = UDim2.new(1, 0, 0, 8)
-_resizeGripB.Position = UDim2.new(0, 0, 1, -4)
-_resizeGripB.BackgroundTransparency = 1
-_resizeGripB.Active = true
-_resizeGripB.ZIndex = 30
-_resizeGripB.Parent = _main
-local _resizing = false
+
+local _BG_PRESETS = {
+    None = nil,
+    Galaxy = { colors = { Color3.fromRGB(8, 6, 24), Color3.fromRGB(48, 24, 96), Color3.fromRGB(14, 10, 40) }, spin = true },
+    Nebula = { colors = { Color3.fromRGB(30, 8, 48), Color3.fromRGB(96, 24, 120), Color3.fromRGB(16, 10, 32) }, spin = true },
+    Aurora = { colors = { Color3.fromRGB(6, 26, 30), Color3.fromRGB(20, 96, 84), Color3.fromRGB(10, 20, 46) }, spin = true },
+    Sunset = { colors = { Color3.fromRGB(40, 16, 60), Color3.fromRGB(200, 80, 60), Color3.fromRGB(255, 150, 90) }, spin = false },
+    Samurai = { colors = { Color3.fromRGB(16, 8, 8), Color3.fromRGB(96, 16, 16), Color3.fromRGB(40, 10, 10) }, spin = false },
+    Candy = { colors = { Color3.fromRGB(60, 16, 56), Color3.fromRGB(220, 90, 170), Color3.fromRGB(120, 70, 200) }, spin = true },
+}
+
+local _bgFrame = Instance.new("Frame")
+_bgFrame.Name = "_bgFrame"
+_bgFrame.Size = UDim2.new(1, 0, 1, 0)
+_bgFrame.BackgroundColor3 = Color3.new(1, 1, 1)
+_bgFrame.BorderSizePixel = 0
+_bgFrame.ZIndex = 0
+_bgFrame.Visible = false
+_bgFrame.Parent = _main
+Instance.new("UICorner", _bgFrame).CornerRadius = UDim.new(0, 12)
+local _bgGrad = Instance.new("UIGradient")
+_bgGrad.Rotation = 90
+_bgGrad.Parent = _bgFrame
+local _bgImage = Instance.new("ImageLabel")
+_bgImage.Name = "_bgImage"
+_bgImage.Size = UDim2.new(1, 0, 1, 0)
+_bgImage.BackgroundTransparency = 1
+_bgImage.Image = ""
+_bgImage.ScaleType = Enum.ScaleType.Crop
+_bgImage.ZIndex = 0
+_bgImage.Visible = false
+_bgImage.Parent = _main
+Instance.new("UICorner", _bgImage).CornerRadius = UDim.new(0, 12)
+
+local _gripCorner = Instance.new("Frame")
+_gripCorner.Size = UDim2.new(0, 18, 0, 18)
+_gripCorner.Position = UDim2.new(1, -14, 1, -14)
+_gripCorner.BackgroundColor3 = Color3.new(1, 1, 1)
+_gripCorner.BackgroundTransparency = 0.75
+_gripCorner.Active = true
+_gripCorner.ZIndex = 30
+_gripCorner.Parent = _main
+Instance.new("UICorner", _gripCorner).CornerRadius = UDim.new(0, 4)
+local _gripR = Instance.new("Frame")
+_gripR.Size = UDim2.new(0, 6, 1, -40)
+_gripR.Position = UDim2.new(1, -3, 0, 20)
+_gripR.BackgroundColor3 = Color3.new(1, 1, 1)
+_gripR.BackgroundTransparency = 0.82
+_gripR.Active = true
+_gripR.ZIndex = 30
+_gripR.Parent = _main
+Instance.new("UICorner", _gripR).CornerRadius = UDim.new(1, 0)
+local _gripB = Instance.new("Frame")
+_gripB.Size = UDim2.new(1, -40, 0, 6)
+_gripB.Position = UDim2.new(0, 20, 1, -3)
+_gripB.BackgroundColor3 = Color3.new(1, 1, 1)
+_gripB.BackgroundTransparency = 0.82
+_gripB.Active = true
+_gripB.ZIndex = 30
+_gripB.Parent = _main
+Instance.new("UICorner", _gripB).CornerRadius = UDim.new(1, 0)
+
+local _resizeMode = nil
 local _resizeStart = nil
-local _startScale = 1
-_resizeGripR.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        _resizing = true
-        _resizeStart = input.Position
-        _startScale = _uiScale.Scale
-    end
+local _startSize = nil
+local function _beginResize(mode, input)
+    _resizeMode = mode
+    _resizeStart = input.Position
+    _startSize = _main.Size
+end
+_gripCorner.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then _beginResize("both", input) end
 end)
-_resizeGripB.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        _resizing = true
-        _resizeStart = input.Position
-        _startScale = _uiScale.Scale
-    end
+_gripR.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then _beginResize("w", input) end
+end)
+_gripB.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then _beginResize("h", input) end
 end)
 table.insert(state.Connections, services.UIS.InputChanged:Connect(function(input)
-    if _resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = (input.Position.X - _resizeStart.X) + (input.Position.Y - _resizeStart.Y)
-        _uiScale.Scale = math.clamp(_startScale + delta / 1400, 0.7, 2)
-        settings.UIScale = _uiScale.Scale
+    if not _resizeMode then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local dx = input.Position.X - _resizeStart.X
+    local dy = input.Position.Y - _resizeStart.Y
+    local w = math.clamp(_startSize.X.Offset + dx, 640, 1600)
+    local h = math.clamp(_startSize.Y.Offset + dy, 380, 900)
+    if _resizeMode == "both" then
+        _main.Size = UDim2.fromOffset(w, h)
+    elseif _resizeMode == "w" then
+        _main.Size = UDim2.new(0, w, _startSize.Y.Scale, _startSize.Y.Offset)
+    else
+        _main.Size = UDim2.new(_startSize.X.Scale, _startSize.X.Offset, 0, h)
     end
 end))
 table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        _resizing = false
+        _resizeMode = nil
     end
 end))
 
@@ -2835,7 +2905,7 @@ local function _replaceThemeColors(root, oldT, newT)
     apply(root)
 end
 
-local _applyTheme, _applySky, _customSky, _fovCircle, _updateFovCircle
+local _applyTheme, _applySky, _customSky, _fovCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig
 
 _updateFovCircle = function()
@@ -2864,6 +2934,9 @@ local function _killAll()
     pcall(function()
         settings.Silent.Enabled = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
+        if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
+            pcall(function() _spreadLib.roll = _originalRoll end)
+        end
         settings.Speed.Enabled = false settings.Speed.Active = false
         settings.Jump.Enabled = false settings.Jump.Active = false
         settings.Spider.Enabled = false settings.Spider.Active = false
@@ -2894,9 +2967,16 @@ local function _killAll()
         services.Lighting.Brightness = 2
         pcall(function() if setfpscap then setfpscap(60) end end)
         if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
-            shared.Saved.GunModifiers.SkinChanger.Enabled = false
+            local _sc = shared.Saved.GunModifiers.SkinChanger
+            _sc.Enabled = false
+            if type(_sc.Skins) == "table" then
+                for k in pairs(_sc.Skins) do _sc.Skins[k] = "Default" end
+            end
         end
-        if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
+        if shared.VavilonSkinReset then
+            pcall(shared.VavilonSkinReset)
+            task.delay(0.25, function() pcall(shared.VavilonSkinReset) end)
+        end
         for _, pl in ipairs(services.Players:GetPlayers()) do
             if pl.Character then
                 local root = pl.Character:FindFirstChild("HumanoidRootPart")
@@ -2935,6 +3015,12 @@ local function _killAll()
     state.ESPPool = {}
     state.HitboxCache = setmetatable({}, { __mode = "k" })
     if _customSky then pcall(function() _customSky:Destroy() end) end
+    if _skyStash then
+        for _, atm in ipairs(_skyStash) do
+            pcall(function() atm.Parent = services.Lighting end)
+        end
+        _skyStash = nil
+    end
     ScreenGui:Destroy()
 end
 
@@ -3021,7 +3107,7 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Fog Intensity", "fog_intensity", settings.Fog.Intensity, 0, 2000, 1, function(v)
                 settings.Fog.Intensity = v
                 services.Lighting.FogEnd = v
-                services.Lighting.FogStart = math.round(v * 0.1)
+                services.Lighting.FogStart = 0
             end)
             yOff = yOff + 40
 
@@ -3054,36 +3140,6 @@ local function _buildPageContent(page, tabName)
                 if fogSw then fogSw.BackgroundColor3 = DAHOOD_DEFAULT_FOG.FogColor end
             end)
             yOff = yOff + 46
-
-            _makeText(panel, yOff, "━━━ Time Changer ━━━", 24) yOff = yOff + 30
-            local timeDisplay = Instance.new("TextLabel")
-            timeDisplay.Size = UDim2.new(1, 0, 0, 50)
-            timeDisplay.Position = UDim2.new(0, 0, 0, yOff)
-            timeDisplay.BackgroundTransparency = 1
-            timeDisplay.Text = "12:00"
-            timeDisplay.TextColor3 = themes["Dark"].Accent
-            timeDisplay.TextSize = 40
-            timeDisplay.Font = Enum.Font.GothamBold
-            timeDisplay.Parent = panel
-            table.insert(state.Elements, { type = "text", label = timeDisplay })
-            yOff = yOff + 55
-
-            _makeSlider(panel, yOff, "Time (Hour)", "time_hour", settings.Time.Target, 0, 24, 0.1, function(v)
-                settings.Time.Target = v
-                local h = math.floor(v)
-                local m = math.floor((v - h) * 60)
-                timeDisplay.Text = string.format("%02d:%02d", h, m)
-                if settings.Time.Override then
-                    services.Lighting:SetAttribute("DayTimeValue", v)
-                end
-            end)
-            yOff = yOff + 42
-
-            _makeToggle(panel, yOff, "Override Server Time", "time_override", settings.Time.Override, function(v)
-                settings.Time.Override = v
-                if v then services.Lighting:SetAttribute("DayTimeValue", settings.Time.Target) else services.Lighting:SetAttribute("DayTimeValue", nil) end
-            end)
-            yOff = yOff + 50
 
             _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 30
             _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, settings.Sky.Preset) or 1, function(i, v)
@@ -3175,7 +3231,7 @@ local function _buildPageContent(page, tabName)
                 settings.Teleport.Enabled = v
                 if not v then settings.Teleport.Active = false end
             end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Teleport Toggle", settings.Teleport.Bind, function(v) settings.Teleport.Bind = v end) yOff = yOff + 44
+            _makeKeybind(panel, yOff, "Teleport Keybind", settings.Teleport.Bind, function(v) settings.Teleport.Bind = v end) yOff = yOff + 44
             _makeText(panel, yOff, "Click anywhere to teleport to that position (when enabled).", 50) yOff = yOff + 60
 
         elseif tabName == "Avatar" then
@@ -3186,6 +3242,16 @@ local function _buildPageContent(page, tabName)
                     local face = LocalPlayer.Character:FindFirstChild("Face")
                     if head then head.Transparency = v and 1 or 0 end
                     if face then face.Transparency = v and 1 or 0 end
+                end
+            end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
+                settings.Avatar.NoAccessories = v
+                if v and LocalPlayer.Character then
+                    pcall(function()
+                        for _, acc in ipairs(LocalPlayer.Character:GetChildren()) do
+                            if acc:IsA("Accessory") then acc:Destroy() end
+                        end
+                    end)
                 end
             end) yOff = yOff + 40
             _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
@@ -3401,7 +3467,7 @@ local function _buildPageContent(page, tabName)
             local title = Instance.new("TextLabel")
             title.Size = UDim2.new(1, 0, 0, 35)
             title.BackgroundTransparency = 1
-            title.Text = "Choose a color theme"
+            title.Text = "Choose a background"
             title.TextColor3 = themes["Dark"].Text
             title.Font = Enum.Font.GothamBold
             title.TextSize = 15
@@ -3411,7 +3477,7 @@ local function _buildPageContent(page, tabName)
             yOff = yOff + 40
 
             local grid = Instance.new("Frame")
-            grid.Size = UDim2.new(1, -10, 0, 320)
+            grid.Size = UDim2.new(1, -10, 0, 140)
             grid.Position = UDim2.new(0, 5, 0, yOff)
             grid.BackgroundTransparency = 1
             grid.Parent = panel
@@ -3423,33 +3489,54 @@ local function _buildPageContent(page, tabName)
             gridL.VerticalAlignment = Enum.VerticalAlignment.Top
             gridL.Parent = grid
 
-            local allThemes = {
-                "Dark", "Dark Blue", "Dark Purple", "Dark Red",
-                "Dark Green", "Dark Orange", "Dark Pink", "Dark Cyan"
-            }
-            for _, n in ipairs(allThemes) do
+            local bgNames = { "None", "Galaxy", "Nebula", "Aurora", "Sunset", "Samurai", "Candy" }
+            for _, n in ipairs(bgNames) do
+                local preset = _BG_PRESETS[n]
                 local tBtn = Instance.new("TextButton")
-                tBtn.BackgroundColor3 = themes[n].Accent
+                tBtn.BackgroundColor3 = preset and preset.colors[2] or Color3.fromRGB(40, 40, 48)
                 tBtn.BorderSizePixel = 0
                 tBtn.Text = n
-                tBtn.TextColor3 = Color3.fromRGB(18, 18, 22)
+                tBtn.TextColor3 = Color3.fromRGB(235, 235, 240)
                 tBtn.Font = Enum.Font.Gotham
                 tBtn.TextSize = 11
                 tBtn.Parent = grid
                 Instance.new("UICorner", tBtn).CornerRadius = UDim.new(0, 8)
-                local sel = Instance.new("UIStroke")
-                sel.Name = "_selected"
-                sel.Color = Color3.fromRGB(255, 255, 255)
-                sel.Thickness = 2
-                sel.Enabled = false
-                sel.Parent = tBtn
-                state.ThemeButtons[n] = tBtn
                 tBtn.MouseButton1Click:Connect(function()
                     _playClick()
-                    _applyTheme(n)
+                    settings.Background.Preset = n
+                    _applyBackground(n, settings.Background.Custom)
                 end)
             end
-            yOff = yOff + 330
+            yOff = yOff + 150
+
+            _makeText(panel, yOff, "━━━ Custom Pictures ━━━", 24) yOff = yOff + 30
+            pcall(function()
+                if makefolder and isfolder and not isfolder("vavilon_bg") then makefolder("vavilon_bg") end
+            end)
+            local bgFiles = {}
+            pcall(function()
+                if listfiles and isfolder and isfolder("vavilon_bg") then
+                    for _, f in ipairs(listfiles("vavilon_bg")) do
+                        local ext = tostring(f):lower():match("%.(%w+)$")
+                        if ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "webp" or ext == "gif" then table.insert(bgFiles, f) end
+                    end
+                end
+            end)
+            if #bgFiles == 0 then
+                _makeText(panel, yOff, "Put .png/.jpg pictures into the vavilon_bg folder (executor workspace folder), then reopen this tab.", 40) yOff = yOff + 46
+            elseif not getcustomasset then
+                _makeText(panel, yOff, "Your executor has no getcustomasset - custom pictures unavailable.", 22) yOff = yOff + 26
+            else
+                for _, f in ipairs(bgFiles) do
+                    local fname = tostring(f):match("[^/\\]+$") or tostring(f)
+                    _makeButton(panel, yOff, fname, function()
+                        settings.Background.Preset = "Custom"
+                        settings.Background.Custom = f
+                        _applyBackground("Custom", f)
+                    end)
+                    yOff = yOff + 38
+                end
+            end
 
         elseif tabName == "Configs" then
             _makeText(panel, yOff, "Config name (empty = default)", 24) yOff = yOff + 28
@@ -3480,6 +3567,7 @@ local function _buildPageContent(page, tabName)
                 state.LastConfig = _cfgBox.Text
                 _showPage("Configs")
             end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 40
             _makeButton(panel, yOff, "Delete Config", function()
                 _deleteConfig(_cfgBox.Text)
                 _showPage("Configs")
@@ -3493,7 +3581,7 @@ local function _buildPageContent(page, tabName)
                 for _, nm in ipairs(saved) do
                     _makeButton(panel, yOff, nm, function()
                         state.LastConfig = nm
-                        _loadConfig(nm)
+                        _cfgBox.Text = nm
                     end)
                     yOff = yOff + 38
                 end
@@ -3607,7 +3695,24 @@ _configFile = "vavilon_config.json"
 _applySky = function(name, customId)
     pcall(function()
         if _customSky then _customSky:Destroy() _customSky = nil end
-        if name == "Default" or not name then return end
+        if name == "Default" or not name then
+            if _skyStash then
+                for _, atm in ipairs(_skyStash) do
+                    pcall(function() atm.Parent = services.Lighting end)
+                end
+                _skyStash = nil
+            end
+            return
+        end
+        if not _skyStash then
+            _skyStash = {}
+            for _, atm in ipairs(services.Lighting:GetChildren()) do
+                if atm:IsA("Atmosphere") then
+                    atm.Parent = nil
+                    table.insert(_skyStash, atm)
+                end
+            end
+        end
         local sets = {
             ["Setting Sun"] = { 626460377, 626460216, 626460513, 626473032, 626458639, 626460625 },
             ["Fade Blue"] = { 153695414, 153695352, 153695452, 153695320, 153695383, 153695471 },
@@ -3640,6 +3745,62 @@ _applySky = function(name, customId)
         end
         sky.Parent = services.Lighting
         _customSky = sky
+    end)
+end
+
+table.insert(state.Connections, services.Lighting.ChildAdded:Connect(function(ch)
+    if _customSky and ch:IsA("Atmosphere") then
+        task.defer(function()
+            if _customSky and ch.Parent == services.Lighting then
+                ch.Parent = nil
+                if _skyStash then table.insert(_skyStash, ch) end
+            end
+        end)
+    end
+end))
+
+_applyBackground = function(name, customPath)
+    pcall(function()
+        if _bgGradTween then
+            pcall(function() _bgGradTween:Cancel() end)
+            _bgGradTween = nil
+        end
+        if _bgImage then _bgImage.Visible = false end
+        if _bgFrame then _bgFrame.Visible = false end
+        _sidebar.BackgroundTransparency = 0
+        _content.BackgroundTransparency = 0
+        if not name or name == "None" then return end
+        if name == "Custom" then
+            if not (getcustomasset and customPath and customPath ~= "") then return end
+            local ok, content = pcall(getcustomasset, customPath)
+            if ok and type(content) == "string" and content ~= "" then
+                _bgImage.Image = content
+                _bgImage.Visible = true
+                _sidebar.BackgroundTransparency = 0.35
+                _content.BackgroundTransparency = 0.35
+            end
+            return
+        end
+        local preset = _BG_PRESETS[name]
+        if not preset then return end
+        _bgFrame.Visible = true
+        local grad = _bgFrame:FindFirstChildOfClass("UIGradient")
+        if grad then
+            local keys = {}
+            local n = #preset.colors
+            for i, c in ipairs(preset.colors) do
+                table.insert(keys, ColorSequenceKeypoint.new((i - 1) / math.max(n - 1, 1), c))
+            end
+            grad.Color = ColorSequence.new(keys)
+            if preset.spin then
+                _bgGradTween = services.TweenService:Create(grad, TweenInfo.new(26, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 0), { Rotation = 360 })
+                _bgGradTween:Play()
+            else
+                grad.Rotation = 90
+            end
+        end
+        _sidebar.BackgroundTransparency = 0.35
+        _content.BackgroundTransparency = 0.35
     end)
 end
 
@@ -3699,13 +3860,13 @@ _saveConfig = function(name)
             Teleport = { Enabled = settings.Teleport.Enabled, Bind = settings.Teleport.Bind },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
+            Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
-            Time = { Override = settings.Time.Override, Target = settings.Time.Target },
             FPS = { Unlock = settings.FPS.Unlock, Cap = settings.FPS.Cap },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
@@ -3784,6 +3945,11 @@ _loadConfig = function(name)
             if type(data.Sky.Custom) == "string" then settings.Sky.Custom = data.Sky.Custom end
             _applySky(settings.Sky.Preset, settings.Sky.Custom)
         end
+        if type(data.Background) == "table" then
+            if type(data.Background.Preset) == "string" then settings.Background.Preset = data.Background.Preset end
+            if type(data.Background.Custom) == "string" then settings.Background.Custom = data.Background.Custom end
+            pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
+        end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
             if type(data.ESP.Bind) == "string" then settings.ESP.Bind = data.ESP.Bind end
@@ -3818,20 +3984,9 @@ _loadConfig = function(name)
             if type(data.Fog.Contrast) == "number" then settings.Fog.Contrast = data.Fog.Contrast end
             services.Lighting.FogColor = settings.Fog.Color
             services.Lighting.FogEnd = settings.Fog.Intensity
-            services.Lighting.FogStart = math.round(settings.Fog.Intensity * 0.1)
+            services.Lighting.FogStart = 0
             if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = settings.Fog.Color end
             _applyContrast(settings.Fog.Contrast)
-        end
-        if type(data.Time) == "table" then
-            if type(data.Time.Target) == "number" then settings.Time.Target = data.Time.Target end
-            if data.Time.Override ~= nil then
-                settings.Time.Override = data.Time.Override
-                if data.Time.Override then
-                    services.Lighting:SetAttribute("DayTimeValue", settings.Time.Target)
-                else
-                    services.Lighting:SetAttribute("DayTimeValue", nil)
-                end
-            end
         end
         if type(data.FPS) == "table" then
             if data.FPS.Unlock ~= nil then settings.FPS.Unlock = data.FPS.Unlock end
@@ -4093,17 +4248,24 @@ end))
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
-        local rul = char:FindFirstChild("RightUpperLeg")
-        local rll = char:FindFirstChild("RightLowerLeg")
-        local rf = char:FindFirstChild("RightFoot")
-        if settings.Avatar.Korblox then
-            if rul then rul.Transparency = 1 end
-            if rll then rll.Transparency = 1 end
-            if rf then rf.Transparency = 1 end
-        else
-            if rul then rul.Transparency = 0 end
-            if rll then rll.Transparency = 0 end
-            if rf then rf.Transparency = 0 end
+        for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
+            local p = char:FindFirstChild(pn)
+            if p then
+                local kc = state.KorbloxCache[p]
+                if settings.Avatar.Korblox then
+                    if not kc then
+                        kc = { mat = p.Material, col = p.Color }
+                        state.KorbloxCache[p] = kc
+                    end
+                    p.Transparency = 0
+                    p.Color = Color3.fromRGB(220, 228, 255)
+                    p.Material = Enum.Material.ForceField
+                elseif kc then
+                    p.Material = kc.mat
+                    p.Color = kc.col
+                    p.Transparency = 0
+                end
+            end
         end
     end
 end))
@@ -4245,10 +4407,19 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
         if head then head.Transparency = 1 end
         if face then face.Transparency = 1 end
     end
+    if settings.Avatar.NoAccessories then
+        pcall(function()
+            for _, acc in ipairs(char:GetChildren()) do
+                if acc:IsA("Accessory") then acc:Destroy() end
+            end
+        end)
+    end
     _camDisable()
 end))
 
 _applyTheme("Dark")
+pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
+pcall(function() if setfpscap then setfpscap(1000) end end)
 _showPage("Combat")
 task.spawn(function() pcall(_loadConfig) end)
 end, function(e)
