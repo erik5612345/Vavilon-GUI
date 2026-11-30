@@ -160,8 +160,81 @@ shared.Saved = {
     },
 }
 
+FLAT_KNIFE_MOUNT_ROTATIONS = {
+    arcane = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    banana = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.4247, 0, 0), -- tip +1, long Y
+    banhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    batsharp = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    blackmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    bluemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    boxcutter = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    boy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0096, 0), -- tip +1, long Y
+    brownmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    buster = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    cartoon = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0551, 0, 0), -- tip -1, long Y
+    cat = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
+    cyankarambit = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    default = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    dragon = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0192, 0.0037), -- tip +1, long Y
+    dualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
+    duck = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    emerald = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    ["emerald-bayonet"] = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4596, -0.0317, 0.0013), -- tip +1, long Y
+    etheral = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5006, -0.0136, 0.0063), -- tip +1, long X
+    galactic = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    ["galactic-red"] = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    girl = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.1504, -0.1377, 0), -- tip +1, long Y
+    golden = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    gothic = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    gpoii = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.0758, 0, 0), -- tip +1, long Y
+    greenmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    grumpy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0154, 0.0023, -0.0061), -- tip +1, long Y
+    halloween23 = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.1677, 0.2552, 0), -- tip -1, long Y
+    icedout = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    katar = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    kitchen = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
+    kunai = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
+    love = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.5152, 0.0005, -0.017), -- tip +1, long Y
+    metal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.2769, 0.0005, -0.0001), -- tip -1, long Y
+    military = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    music = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    mystical = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    nightmare = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    orangemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    penguinicecream = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
+    pink = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    pinkmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    portal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0.1817, 0.0425, -0.0052), -- tip -1, long Y
+    purplemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    rankedbayonet = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4595, -0.0317, 0.0013), -- tip +1, long Y
+    raygun = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4638, 0, 0), -- tip +1, long X
+    redmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    redtiger = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    reporterhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    reptile = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    rgbdualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
+    rgbkarambit = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0.0115, 0, 0), -- tip +1, long Z
+    rosekarambit = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.5066, 0.1647, 0), -- tip -1, long Y
+    scissor = CFrame.new(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0), -- tip -1, long X
+    screwdriver = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    shader = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0038, 0.0011, 0), -- tip +1, long X
+    shadow = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    shark = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.1571, 0, 0.0549), -- tip +1, long Y
+    shortcake = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    shrimp = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0862, 0, 0), -- tip -1, long Y
+    soulii = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    spatula = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    spooky = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0152, 0.0127, -0.0001), -- tip +1, long Y
+    sushi = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    undead = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    vip = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.2063, 0, 0), -- tip +1, long Y
+    void = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1538, 0.0427, 0), -- tip +1, long X
+    wildwest = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0624, 0, -0.0005), -- tip +1, long Y
+    wire = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+}
+
 local skinLoaderLoaded = false
-pcall(function()
+local _skinOk, _skinErr = pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
         function LPH_JIT_MAX(...) return ... end
@@ -596,79 +669,6 @@ pcall(function()
 -- tip direction (+X), blade wide axis -> up, assembly bbox center
 -- aligned with the Default knife center. Skins missing here (private
 -- meshes) fall back to the bbox heuristic below.
-local FLAT_KNIFE_MOUNT_ROTATIONS = {
-    arcane = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    banana = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.4247, 0, 0), -- tip +1, long Y
-    banhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
-    batsharp = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    blackmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    bluemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    boxcutter = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    boy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0096, 0), -- tip +1, long Y
-    brownmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    buster = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
-    cartoon = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0551, 0, 0), -- tip -1, long Y
-    cat = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
-    cyankarambit = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    default = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    dragon = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0192, 0.0037), -- tip +1, long Y
-    dualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
-    duck = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    emerald = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    ["emerald-bayonet"] = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4596, -0.0317, 0.0013), -- tip +1, long Y
-    etheral = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5006, -0.0136, 0.0063), -- tip +1, long X
-    galactic = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    ["galactic-red"] = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    girl = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.1504, -0.1377, 0), -- tip +1, long Y
-    golden = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    gothic = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    gpoii = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.0758, 0, 0), -- tip +1, long Y
-    greenmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    grumpy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0154, 0.0023, -0.0061), -- tip +1, long Y
-    halloween23 = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.1677, 0.2552, 0), -- tip -1, long Y
-    icedout = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    katar = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
-    kitchen = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
-    kunai = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
-    love = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.5152, 0.0005, -0.017), -- tip +1, long Y
-    metal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.2769, 0.0005, -0.0001), -- tip -1, long Y
-    military = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
-    music = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    mystical = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    nightmare = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
-    orangemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    penguinicecream = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
-    pink = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    pinkmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    portal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0.1817, 0.0425, -0.0052), -- tip -1, long Y
-    purplemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    rankedbayonet = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4595, -0.0317, 0.0013), -- tip +1, long Y
-    raygun = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4638, 0, 0), -- tip +1, long X
-    redmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    redtiger = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    reporterhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
-    reptile = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    rgbdualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
-    rgbkarambit = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0.0115, 0, 0), -- tip +1, long Z
-    rosekarambit = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.5066, 0.1647, 0), -- tip -1, long Y
-    scissor = CFrame.new(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0), -- tip -1, long X
-    screwdriver = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    shader = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0038, 0.0011, 0), -- tip +1, long X
-    shadow = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    shark = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.1571, 0, 0.0549), -- tip +1, long Y
-    shortcake = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    shrimp = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0862, 0, 0), -- tip -1, long Y
-    soulii = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    spatula = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-    spooky = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0152, 0.0127, -0.0001), -- tip +1, long Y
-    sushi = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
-    undead = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
-    vip = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.2063, 0, 0), -- tip +1, long Y
-    void = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1538, 0.0427, 0), -- tip +1, long X
-    wildwest = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0624, 0, -0.0005), -- tip +1, long Y
-    wire = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
-}
-
             local cFrame = CFrame.new(-0.00207519531, 0.0318723917, 0.0401077271, 0, 0, -1, 0, 1, 0, 1, 0, 0)
             t13.value11 = { ["[Silencer]:Electric"] = cFrame, ["[Glock]:Electric"] = cFrame }
             function t13.value12(p19, p20, p21)
@@ -1067,9 +1067,7 @@ local FLAT_KNIFE_MOUNT_ROTATIONS = {
                 if v316 then
                     local v339 = t13.value12(p36, p37, v314)
                     if v312 and v339 == CFrame.new() then
-                        local k = p37:lower():gsub(" ", "")
-                        local v339m = FLAT_KNIFE_MOUNT_ROTATIONS[k] or FLAT_KNIFE_MOUNT_ROTATIONS[v316.Name:lower():gsub(" ", "")]
-                        if v339m then v339 = v339m end
+                        v339 = FLAT_KNIFE_MOUNT_ROTATIONS[p37:lower():gsub(" ", "")] or FLAT_KNIFE_MOUNT_ROTATIONS[v316.Name:lower():gsub(" ", "")] or v339
                     end
                     local v340 = t13.value13(Default, v316, v339)
                     t13.value2[p36].HiddenParts = v51(p36, Default, v340)
@@ -1176,6 +1174,11 @@ local FLAT_KNIFE_MOUNT_ROTATIONS = {
                     if p39.Parent == LocalPlayer.Character then t13.value17(p39, v413) end
                 end
             end
+            function t13.value18p(p39)
+                local _sok, _serr = _pcall(t13.value18, p39)
+                if not _sok then v16(_serr) end
+            end
+
             local function v54(p40)
                 if not p40 then return end
                 local _next = next
@@ -1184,10 +1187,10 @@ local FLAT_KNIFE_MOUNT_ROTATIONS = {
                     local v432
                     v431, v432 = _next(v430, v431)
                     if not v431 then break end
-                    if v432:IsA("Tool") then t13.value18(v432) end
+                    if v432:IsA("Tool") then t13.value18p(v432) end
                 end
                 p40.ChildAdded:Connect(function(child)
-                    if child:IsA("Tool") then wait(0.1) t13.value18(child) end
+                    if child:IsA("Tool") then wait(0.1) t13.value18p(child) end
                 end)
             end
             local function v55(p41)
@@ -1198,10 +1201,10 @@ local FLAT_KNIFE_MOUNT_ROTATIONS = {
                     local v437
                     v436, v437 = _next(v435, v436)
                     if not v436 then break end
-                    if v437:IsA("Tool") then t13.value18(v437) end
+                    if v437:IsA("Tool") then t13.value18p(v437) end
                 end
                 p41.ChildAdded:Connect(function(child)
-                    if child:IsA("Tool") then wait(0.1) t13.value18(child) end
+                    if child:IsA("Tool") then wait(0.1) t13.value18p(child) end
                 end)
             end
             v47()
@@ -1225,7 +1228,7 @@ local FLAT_KNIFE_MOUNT_ROTATIONS = {
                         local v444
                         v443, v444 = _next(v442, v443)
                         if not v443 then break end
-                        if v444:IsA("Tool") then t13.value18(v444) end
+                        if v444:IsA("Tool") then t13.value18p(v444) end
                     end
                 end
                 local Backpack3 = LocalPlayer:FindFirstChildOfClass("Backpack")
@@ -1236,7 +1239,7 @@ local FLAT_KNIFE_MOUNT_ROTATIONS = {
                         local v450
                         v449, v450 = _next(v448, v449)
                         if not v449 then break end
-                        if v450:IsA("Tool") then t13.value18(v450) end
+                        if v450:IsA("Tool") then t13.value18p(v450) end
                     end
                 end
                 local v451
@@ -1266,8 +1269,12 @@ local FLAT_KNIFE_MOUNT_ROTATIONS = {
             end)
         end)()
     end
-    skinLoaderLoaded = true
 end)
+if _skinOk then
+    skinLoaderLoaded = true
+else
+    warn("[Vavilon] SkinChanger init failed:", _skinErr)
+end
 
 local weaponConfigs = {
     ['[Double-Barrel SG]'] = { name = "Double-Barrel SG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow" } },
@@ -1718,7 +1725,7 @@ end
 
 local _main = Instance.new("Frame")
 _main.Name = "_main"
-_main.Size = UDim2.fromOffset(680, 480)
+_main.Size = UDim2.fromOffset(980, 520)
 _main.Position = UDim2.fromScale(0.5, 0.5)
 _main.AnchorPoint = Vector2.new(0.5, 0.5)
 _main.BackgroundColor3 = themes["Dark"].Main
@@ -1727,7 +1734,7 @@ _main.Parent = ScreenGui
 Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 12)
 
 local _dragBar = Instance.new("Frame")
-_dragBar.Size = UDim2.new(1, 0, 0, 44)
+_dragBar.Size = UDim2.new(1, 0, 0, 46)
 _dragBar.BackgroundTransparency = 1
 _dragBar.ZIndex = 100
 _dragBar.Parent = _main
@@ -1754,111 +1761,104 @@ services.UIS.InputEnded:Connect(function(input)
     end
 end)
 
-local _sidebar = Instance.new("Frame")
-_sidebar.Size = UDim2.new(0, 195, 1, 0)
-_sidebar.BackgroundColor3 = themes["Dark"].Sidebar
-_sidebar.BorderSizePixel = 0
-_sidebar.Parent = _main
-Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 12)
+local _topbar = Instance.new("Frame")
+_topbar.Size = UDim2.new(1, 0, 0, 46)
+_topbar.BackgroundColor3 = themes["Dark"].Sidebar
+_topbar.BorderSizePixel = 0
+_topbar.Parent = _main
+Instance.new("UICorner", _topbar).CornerRadius = UDim.new(0, 12)
 
-local _sidebarFill = Instance.new("Frame")
-_sidebarFill.Size = UDim2.new(0, 30, 1, 0)
-_sidebarFill.Position = UDim2.new(1, -30, 0, 0)
-_sidebarFill.BackgroundColor3 = themes["Dark"].Sidebar
-_sidebarFill.BorderSizePixel = 0
-_sidebarFill.Parent = _sidebar
+local _topbarFill = Instance.new("Frame")
+_topbarFill.Size = UDim2.new(1, 0, 0, 24)
+_topbarFill.Position = UDim2.new(0, 0, 1, -24)
+_topbarFill.BackgroundColor3 = themes["Dark"].Sidebar
+_topbarFill.BorderSizePixel = 0
+_topbarFill.Parent = _topbar
 
 local _title = Instance.new("TextLabel")
-_title.Size = UDim2.new(1, 0, 0, 45)
-_title.Position = UDim2.new(0, 0, 0, 8)
+_title.Size = UDim2.new(0, 220, 1, 0)
+_title.Position = UDim2.new(0, 16, 0, 0)
 _title.BackgroundTransparency = 1
-_title.Text = "allu v3"
-_title.TextColor3 = themes["Dark"].Accent
-_title.TextXAlignment = Enum.TextXAlignment.Center
+_title.Text = "Vavilon"
+_title.TextColor3 = themes["Dark"].Text
+_title.TextXAlignment = Enum.TextXAlignment.Left
 _title.TextYAlignment = Enum.TextYAlignment.Center
 _title.Font = Enum.Font.GothamBold
-_title.TextSize = 26
-_title.Parent = _sidebar
+_title.TextSize = 18
+_title.ZIndex = 5
+_title.Parent = _topbar
 
-local _tabHolder = Instance.new("ScrollingFrame")
-_tabHolder.Size = UDim2.new(1, -16, 1, -155)
-_tabHolder.Position = UDim2.new(0, 8, 0, 58)
-_tabHolder.BackgroundTransparency = 1
-_tabHolder.BorderSizePixel = 0
-_tabHolder.ScrollBarThickness = 3
-_tabHolder.ScrollBarImageTransparency = 0.4
-_tabHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
-_tabHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
-_tabHolder.Parent = _sidebar
+local _tabRow = Instance.new("Frame")
+_tabRow.Size = UDim2.new(1, -250, 1, 0)
+_tabRow.Position = UDim2.new(0, 235, 0, 0)
+_tabRow.BackgroundTransparency = 1
+_tabRow.ZIndex = 5
+_tabRow.Parent = _topbar
 
 local _tabLayout = Instance.new("UIListLayout")
-_tabLayout.Padding = UDim.new(0, 6)
+_tabLayout.Padding = UDim.new(0, 3)
+_tabLayout.FillDirection = Enum.FillDirection.Horizontal
+_tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-_tabLayout.Parent = _tabHolder
-
-local _profile = Instance.new("Frame")
-_profile.Size = UDim2.new(1, -16, 0, 70)
-_profile.Position = UDim2.new(0, 8, 1, -78)
-_profile.BackgroundColor3 = themes["Dark"].AccentLight
-_profile.BorderSizePixel = 0
-_profile.ZIndex = 10
-_profile.Parent = _sidebar
-Instance.new("UICorner", _profile).CornerRadius = UDim.new(0, 10)
-
-local _avatar = Instance.new("ImageLabel")
-_avatar.Size = UDim2.fromOffset(46, 46)
-_avatar.Position = UDim2.new(0, 8, 0.5, -23)
-_avatar.BackgroundTransparency = 1
-_avatar.ZIndex = 11
-_avatar.Parent = _profile
-Instance.new("UICorner", _avatar).CornerRadius = UDim.new(1, 0)
-
-local _displayName = Instance.new("TextLabel")
-_displayName.Size = UDim2.new(1, -65, 0, 26)
-_displayName.Position = UDim2.new(0, 60, 0.5, -18)
-_displayName.BackgroundTransparency = 1
-_displayName.Text = LocalPlayer.DisplayName
-_displayName.TextColor3 = themes["Dark"].Text
-_displayName.Font = Enum.Font.GothamBold
-_displayName.TextSize = 14
-_displayName.TextXAlignment = Enum.TextXAlignment.Left
-_displayName.TextTruncate = Enum.TextTruncate.AtEnd
-_displayName.ZIndex = 11
-_displayName.Parent = _profile
-
-local _username = Instance.new("TextLabel")
-_username.Size = UDim2.new(1, -65, 0, 18)
-_username.Position = UDim2.new(0, 60, 0.5, 8)
-_username.BackgroundTransparency = 1
-_username.Text = "@" .. LocalPlayer.Name
-_username.TextColor3 = themes["Dark"].Text
-_username.Font = Enum.Font.Gotham
-_username.TextSize = 10
-_username.TextXAlignment = Enum.TextXAlignment.Left
-_username.TextTruncate = Enum.TextTruncate.AtEnd
-_username.ZIndex = 11
-_username.Parent = _profile
-
-task.spawn(function()
-    local ok, img = pcall(function()
-        return services.Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
-    end)
-    if ok then _avatar.Image = img end
-end)
+_tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+_tabLayout.Parent = _tabRow
 
 local _content = Instance.new("Frame")
-_content.Size = UDim2.new(1, -215, 1, -40)
-_content.Position = UDim2.new(0, 205, 0, 15)
+_content.Size = UDim2.new(1, -24, 1, -92)
+_content.Position = UDim2.new(0, 12, 0, 54)
 _content.BackgroundColor3 = themes["Dark"].Content
 _content.BorderSizePixel = 0
 _content.Parent = _main
 Instance.new("UICorner", _content).CornerRadius = UDim.new(0, 10)
 
 local _pageHolder = Instance.new("Frame")
-_pageHolder.Size = UDim2.new(1, -30, 1, -65)
-_pageHolder.Position = UDim2.new(0, 15, 0, 55)
+_pageHolder.Size = UDim2.new(1, -30, 1, -68)
+_pageHolder.Position = UDim2.new(0, 15, 0, 56)
 _pageHolder.BackgroundTransparency = 1
 _pageHolder.Parent = _content
+
+local _footerAvatar = Instance.new("ImageLabel")
+_footerAvatar.Size = UDim2.fromOffset(26, 26)
+_footerAvatar.Position = UDim2.new(0, 12, 1, -32)
+_footerAvatar.BackgroundTransparency = 1
+_footerAvatar.ZIndex = 5
+_footerAvatar.Parent = _main
+Instance.new("UICorner", _footerAvatar).CornerRadius = UDim.new(1, 0)
+
+local _footerName = Instance.new("TextLabel")
+_footerName.Size = UDim2.new(0, 220, 0, 26)
+_footerName.Position = UDim2.new(0, 44, 1, -32)
+_footerName.BackgroundTransparency = 1
+_footerName.Text = LocalPlayer.DisplayName
+_footerName.TextColor3 = themes["Dark"].Text
+_footerName.Font = Enum.Font.GothamBold
+_footerName.TextSize = 12
+_footerName.TextXAlignment = Enum.TextXAlignment.Left
+_footerName.TextYAlignment = Enum.TextYAlignment.Center
+_footerName.TextTruncate = Enum.TextTruncate.AtEnd
+_footerName.ZIndex = 5
+_footerName.Parent = _main
+
+task.spawn(function()
+    local ok, img = pcall(function()
+        return services.Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+    end)
+    if ok then _footerAvatar.Image = img end
+end)
+
+local _hint = Instance.new("TextLabel")
+_hint.Size = UDim2.new(0, 260, 0, 26)
+_hint.Position = UDim2.new(1, -12, 1, -32)
+_hint.AnchorPoint = Vector2.new(1, 0)
+_hint.BackgroundTransparency = 1
+_hint.Text = "RightShift to toggle"
+_hint.TextColor3 = Color3.fromRGB(130, 130, 140)
+_hint.TextSize = 11
+_hint.Font = Enum.Font.Gotham
+_hint.TextXAlignment = Enum.TextXAlignment.Right
+_hint.TextYAlignment = Enum.TextYAlignment.Center
+_hint.ZIndex = 5
+_hint.Parent = _main
 
 local function _makeToggle(parent, y, text, key, val, cb)
     state.Values[key] = val
@@ -2383,18 +2383,17 @@ local function _applyTheme(name)
     state.Current = name
     if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
     _main.BackgroundColor3 = t.Main
-    _sidebar.BackgroundColor3 = t.Sidebar
-    _sidebarFill.BackgroundColor3 = t.Sidebar
+    _topbar.BackgroundColor3 = t.Sidebar
+    _topbarFill.BackgroundColor3 = t.Sidebar
     _content.BackgroundColor3 = t.Content
-    _title.TextColor3 = t.Accent
-    _profile.BackgroundColor3 = t.AccentLight
-    _displayName.TextColor3 = t.Text
-    _username.TextColor3 = t.Text
-    _tabHolder.ScrollBarImageColor3 = t.Accent
+    _title.TextColor3 = t.Text
+    _footerName.TextColor3 = t.Text
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
         btn.BackgroundColor3 = selected and t.Accent or t.AccentLight
         btn.TextColor3 = selected and t.Main or t.Text
+        local icon = btn:FindFirstChildOfClass("ImageLabel")
+        if icon then icon.ImageColor3 = selected and t.Main or t.Text end
     end
     for _, page in pairs(state.Pages) do
         local panel = page:FindFirstChild("_panel")
@@ -2428,6 +2427,8 @@ local function _showPage(name)
             BackgroundColor3 = sel and themes[state.Current].Accent or themes[state.Current].AccentLight
         }):Play()
         btn.TextColor3 = sel and themes[state.Current].Main or themes[state.Current].Text
+        local icon = btn:FindFirstChildOfClass("ImageLabel")
+        if icon then icon.ImageColor3 = sel and themes[state.Current].Main or themes[state.Current].Text end
     end
 end
 
@@ -2441,18 +2442,55 @@ local _tabList = {
     "Theme", "Settings"
 }
 
+local _tabIcons = {
+    Combat = "rbxassetid://10734975692",
+    Atmosphere = "rbxassetid://10709805477",
+    Misc = "rbxassetid://10723424838",
+    Teleport = "rbxassetid://10723434236",
+    Avatar = "rbxassetid://10734920149",
+    ["Skin Changer"] = "rbxassetid://10734975486",
+    FPS = "rbxassetid://10723395708",
+    Theme = "rbxassetid://10734910430",
+    Settings = "rbxassetid://10734950309",
+}
+
+local _tabDescriptions = {
+    Combat = "Silent aim, camlock and hitbox",
+    Atmosphere = "Fog, contrast and server time",
+    Misc = "Speed, jump, spider and ESP",
+    Teleport = "Click teleport with a keybind",
+    Avatar = "Headless and Korblox leg",
+    ["Skin Changer"] = "Skins apply live to held weapons",
+    FPS = "FPS counter and unlock",
+    Theme = "Accent color for the interface",
+    Settings = "Menu keybind",
+}
+
 for _, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
     btn.Name = tabName .. "_btn"
-    btn.Size = UDim2.new(1, 0, 0, 42)
+    btn.Size = UDim2.new(0, 0, 0, 30)
+    btn.AutomaticSize = Enum.AutomaticSize.X
     btn.BackgroundColor3 = themes["Dark"].AccentLight
     btn.BorderSizePixel = 0
     btn.Text = tabName
     btn.TextColor3 = themes["Dark"].Text
     btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 13
-    btn.Parent = _tabHolder
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
+    btn.TextSize = 12
+    btn.Parent = _tabRow
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local _btnPad = Instance.new("UIPadding")
+    _btnPad.PaddingLeft = UDim.new(0, 28)
+    _btnPad.PaddingRight = UDim.new(0, 10)
+    _btnPad.Parent = btn
+    local _btnIcon = Instance.new("ImageLabel")
+    _btnIcon.BackgroundTransparency = 1
+    _btnIcon.Size = UDim2.fromOffset(16, 16)
+    _btnIcon.Position = UDim2.new(0, 9, 0.5, -8)
+    _btnIcon.Image = _tabIcons[tabName]
+    _btnIcon.ImageColor3 = themes["Dark"].Text
+    _btnIcon.ZIndex = 6
+    _btnIcon.Parent = btn
     state.Buttons[tabName] = btn
 
     local page = Instance.new("Frame")
@@ -2468,16 +2506,29 @@ for _, tabName in ipairs(_tabList) do
     pTitle.Size = UDim2.new(1, 0, 0, 38)
     pTitle.BackgroundTransparency = 1
     pTitle.Text = tabName
-    pTitle.TextColor3 = themes["Dark"].Accent
+    pTitle.TextColor3 = themes["Dark"].Text
     pTitle.Font = Enum.Font.GothamBold
-    pTitle.TextSize = 24
+    pTitle.TextSize = 20
     pTitle.TextXAlignment = Enum.TextXAlignment.Left
     pTitle.Parent = page
 
+    local pDesc = Instance.new("TextLabel")
+    pDesc.Name = "_pageDesc"
+    pDesc.Size = UDim2.new(1, 0, 0, 16)
+    pDesc.Position = UDim2.new(0, 0, 0, 34)
+    pDesc.BackgroundTransparency = 1
+    pDesc.Text = _tabDescriptions[tabName] or ""
+    pDesc.TextColor3 = Color3.fromRGB(140, 140, 150)
+    pDesc.Font = Enum.Font.Gotham
+    pDesc.TextSize = 12
+    pDesc.TextXAlignment = Enum.TextXAlignment.Left
+    pDesc.Parent = page
+    table.insert(state.Elements, { type = "text", label = pDesc })
+
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
-        panel.Size = UDim2.new(1, 0, 1, -48)
-        panel.Position = UDim2.new(0, 0, 0, 45)
+        panel.Size = UDim2.new(1, 0, 1, -66)
+        panel.Position = UDim2.new(0, 0, 0, 62)
         panel.BackgroundColor3 = themes["Dark"].Panel
         panel.BorderSizePixel = 0
         panel.ScrollBarThickness = 0
@@ -2790,8 +2841,14 @@ for _, tabName in ipairs(_tabList) do
             statusLbl.Size = UDim2.new(1, -20, 0, 30)
             statusLbl.Position = UDim2.new(0, 10, 0, yOff)
             statusLbl.BackgroundTransparency = 1
-            statusLbl.Text = skinLoaderLoaded and "✅ Skin loader loaded" or "⚠️ Skin loader failed"
-            statusLbl.TextColor3 = skinLoaderLoaded and Color3.fromRGB(80, 255, 180) or Color3.fromRGB(255, 200, 80)
+            if skinLoaderLoaded then
+                statusLbl.Text = "✅ Skin loader loaded"
+                statusLbl.TextColor3 = Color3.fromRGB(80, 255, 180)
+            else
+                statusLbl.Text = "⚠️ " .. tostring(_skinErr):sub(1, 150)
+                statusLbl.TextColor3 = Color3.fromRGB(255, 200, 80)
+            end
+            statusLbl.TextWrapped = true
             statusLbl.TextSize = 12
             statusLbl.Font = Enum.Font.Gotham
             statusLbl.TextXAlignment = Enum.TextXAlignment.Center
@@ -3099,18 +3156,6 @@ LocalPlayer.CharacterAdded:Connect(function(char)
     end
     _camDisable()
 end)
-
-local _hint = Instance.new("TextLabel")
-_hint.Size = UDim2.new(1, -231, 0, 14)
-_hint.Position = UDim2.new(0, 205, 1, -8)
-_hint.AnchorPoint = Vector2.new(0, 1)
-_hint.BackgroundTransparency = 1
-_hint.Text = "RightShift to toggle"
-_hint.TextColor3 = Color3.fromRGB(130, 130, 140)
-_hint.TextSize = 11
-_hint.Font = Enum.Font.Gotham
-_hint.TextXAlignment = Enum.TextXAlignment.Right
-_hint.Parent = _main
 
 _applyTheme("Dark")
 _showPage("Combat")
