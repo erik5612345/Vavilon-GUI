@@ -3470,9 +3470,39 @@ local function weldLooseCloneParts(st, root)
     end
 end
 
+local function flatKnifeMountRotation(source, defaultPart)
+    local ok, rot = pcall(function()
+        if not (source:IsA("BasePart") and defaultPart:IsA("BasePart")) then return nil end
+        local axes = { Vector3.new(1, 0, 0), Vector3.new(0, 1, 0), Vector3.new(0, 0, 1) }
+        local function rank(size)
+            local t = { { size.X, 1 }, { size.Y, 2 }, { size.Z, 3 } }
+            table.sort(t, function(a, b)
+                if a[1] ~= b[1] then return a[1] > b[1] end
+                return a[2] < b[2]
+            end)
+            return { t[1][2], t[2][2], t[3][2] }
+        end
+        local srcSize = assemblyAxisSizes(source) or source.Size
+        local defSize = assemblyAxisSizes(defaultPart) or defaultPart.Size
+        local sr, dr = rank(srcSize), rank(defSize)
+        local img = {}
+        img[sr[1]] = axes[dr[1]] * (sr[1] == dr[1] and 1 or -1)
+        img[sr[3]] = axes[dr[3]]
+        img[sr[2]] = axes[dr[2]]
+        local det = img[1]:Dot(img[2]:Cross(img[3]))
+        if det < 0 then
+            img[sr[2]] = -img[sr[2]]
+        end
+        return CFrame.fromMatrix(Vector3.new(), img[1], img[2], img[3])
+    end)
+    if ok and rot then return rot end
+    return CFrame.new()
+end
+
 local function applyFlatKnifeSkin(st, tool, source, skinName, skinNorm)
     local defaultPart = findDefaultPart(tool)
     if not defaultPart then return false end
+    local mount = flatKnifeMountRotation(source, defaultPart) * userKnifeOffset(skinNorm)
     local clone = source:Clone()
     clone.Name = skinNorm
     clone:SetAttribute("_skinclone", true)
@@ -3484,13 +3514,13 @@ local function applyFlatKnifeSkin(st, tool, source, skinName, skinNorm)
     clone.CanQuery = false
     clone.CanTouch = false
     clone.Massless = true
-    clone.CFrame = defaultPart.CFrame
+    clone.CFrame = defaultPart.CFrame * mount
     weldLooseCloneParts(st, clone)
     local weld = Instance.new("Weld")
     weld.Name = "_skinclone_RootWeld"
-    weld.Part0 = clone
-    weld.Part1 = defaultPart
-    weld.C0 = CFrame.new()
+    weld.Part0 = defaultPart
+    weld.Part1 = clone
+    weld.C0 = mount
     weld.C1 = CFrame.new()
     weld.Parent = clone
     table.insert(st.welds, weld)
