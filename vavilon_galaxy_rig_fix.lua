@@ -2121,10 +2121,7 @@ local SKIN_REFERENCE_CFRAMES = {}
 -- C0. Skin models in SkinModules/Knives are authored for this frame (blade
 -- along +Y = hand forward), so the clone must be anchored here.
 local GAME_HAND_JOINT_C0 = CFrame.new(-0.000366, -0.002258, -0.041735)
-    * CFrame.Angles(math.rad(-90), 0, 0)
--- The game welds a skin mesh to its Handle.R at (0, 0, -0.1) (Kingpin runtime).
-local DEFAULT_MESH_SIT = CFrame.new(0, 0, -0.1)
-
+    * CFrame.Angles(math.rad(-89.8392), 0, 0)
 local function ensureCloneAnimator(container)
     if not container then return nil end
     local existing = container:FindFirstChildWhichIsA("Animator", true)
@@ -2404,7 +2401,7 @@ local function findStorageAnim(skinName)
                 end
             end
             -- A "Knife" track animates the mesh rig, not the character humanoid.
-            return charId or equipId or fallback, meshId
+            return charId or equipId or fallback, meshId, charId ~= nil
         end
     end
     return nil, nil
@@ -2440,10 +2437,10 @@ local function findSkinAnim(skinName)
             end
         end
     end
-    if ksaId and ksaId ~= GENERIC_SKIN_ANIM then return ksaId end
-    local storageId = findStorageAnim(skinName)
-    if storageId then return storageId end
-    return ksaId
+    if ksaId and ksaId ~= GENERIC_SKIN_ANIM then return ksaId, false end
+    local storageId, _meshId, storageLoop = findStorageAnim(skinName)
+    if storageId then return storageId, storageLoop == true end
+    return ksaId, false
 end
 
 local function runGameSkinScript(st, skinName, parent)
@@ -2842,8 +2839,11 @@ local function playCloneMeshAnim(st, skinNorm)
         end
     end
     if not folder then return end
-    local MESH_ANIM_TOKENS = { "knife", "draw", "idle", "spin", "animation" }
-    local MESH_ANIM_SKIP = { "char", "gun", "rev", "rpg", "shotgun", "reload" }
+    local MESH_ANIM_TOKENS = { "knifeidle", "idle", "knifeloop", "loop", "knife", "animation" }
+    local MESH_ANIM_SKIP = {
+        "char", "gun", "rev", "rpg", "shotgun", "reload", "drum", "flame",
+        "equip", "load", "draw", "slash", "swing", "charge", "attack",
+    }
     local meshId, meshRank = nil, math.huge
     for _, d in ipairs(folder:GetDescendants()) do
         if d:IsA("Animation") and d.AnimationId ~= "" then
@@ -2902,8 +2902,8 @@ local function playSkinAnimAndSound(st, skinNorm, humanoid)
     pcall(playCloneMeshAnim, st, skinNorm)
     local data = KNIFE_ANIMS[skinNorm]
     if not data then
-        local animId = findSkinAnim(skinNorm)
-        if animId then data = { Anim = animId } end
+        local animId, loop = findSkinAnim(skinNorm)
+        if animId then data = { Anim = animId, Loop = loop == true } end
     end
     if not data or not humanoid then return end
     local animator = humanoid:FindFirstChildOfClass("Animator")
@@ -2925,7 +2925,7 @@ local function playSkinAnimAndSound(st, skinNorm, humanoid)
             return t
         end)
         if ok and track then
-            track.Looped = false
+            track.Looped = data.Loop == true
             track.Priority = Enum.AnimationPriority.Action
             track:Play(0.05, 1, 1)
             st.track = track
@@ -2946,132 +2946,143 @@ local function playSkinAnimAndSound(st, skinNorm, humanoid)
     end
 end
 
+local NATIVE_BLADE_SLOT = CFrame.new(0, 1.160194, -0.220013)
+    * CFrame.Angles(0, math.rad(180), 0)
+
 local function weldSkinToAnchor(st, clone, anchor, offset)
-    if clone:IsA("Model") or clone:IsA("Tool") then
-        local rootPart = nil
-        for _, d in ipairs(clone:GetDescendants()) do
-            if d:IsA("BasePart") and norm(d.Name) == "rootpart" then
-                rootPart = d
+    offset = offset or CFrame.new()
+    local parts = {}
+    if clone:IsA("BasePart") then
+        table.insert(parts, clone)
+    end
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("BasePart") then
+            table.insert(parts, d)
+        elseif d:IsA("BaseScript") then
+            d.Disabled = true
+        end
+    end
+    if #parts == 0 then return false end
+
+    local byName = {}
+    for _, p in ipairs(parts) do
+        local n = norm(p.Name)
+        byName[n] = byName[n] or p
+        p.CanCollide = false
+        p.CanQuery = false
+        p.CanTouch = false
+        p.Massless = true
+        p.Anchored = false
+    end
+
+    local function partVolume(p)
+        local s = p.Size
+        return s.X * s.Y * s.Z
+    end
+
+    local mount = byName["handle.r"]
+    if not mount then
+        for _, p in ipairs(parts) do
+            if norm(p.Name) == "rootpart" and p.Transparency < 1 then
+                mount = p
                 break
             end
         end
-        if not rootPart and clone:IsA("Model") then
-            rootPart = clone.PrimaryPart
-        end
-        rootPart = rootPart or clone:FindFirstChildWhichIsA("BasePart", true)
-        if rootPart then
-            local hasMotorRig = false
-            for _, d in ipairs(clone:GetDescendants()) do
-                if d:IsA("Motor6D") then
-                    hasMotorRig = true
-                    break
-                end
-            end
-            if clone:IsA("Model") then
-                pcall(function() clone.PrimaryPart = rootPart end)
-            end
-            for _, p in ipairs(clone:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    p.CanCollide = false
-                    p.CanQuery = false
-                    p.CanTouch = false
-                    p.Massless = true
-                    p.Anchored = false
-                elseif p:IsA("BaseScript") then
-                    p.Disabled = true
-                end
-            end
-            if hasMotorRig then
-                local cloneHandleR = nil
-                for _, d in ipairs(clone:GetDescendants()) do
-                    if d:IsA("BasePart") and norm(d.Name) == "handle.r" then
-                        cloneHandleR = d
-                        break
-                    end
-                end
-                if cloneHandleR then
-                    -- Models authored with their own Handle.R attach exactly like the
-                    -- game does: Handle.R onto the hand joint, internal joints untouched.
-                    local targetCF = anchor.CFrame * (offset or CFrame.new())
-                    local relPivot = cloneHandleR.CFrame:ToObjectSpace(clone:GetPivot())
-                    clone:PivotTo(targetCF * relPivot)
-                    cloneHandleR.Transparency = 1
-                    local weld = Instance.new("Weld")
-                    weld.Name = "_skinclone_RootWeld"
-                    weld.Part0 = anchor
-                    weld.Part1 = cloneHandleR
-                    weld.C0 = offset or CFrame.new()
-                    weld.C1 = CFrame.new()
-                    weld.Parent = cloneHandleR
-                    table.insert(st.welds, weld)
-                    clone.Parent = anchor.Parent or workspace
-                    table.insert(st.clones, clone)
-                    return true
-                end
-                -- Keep the internal Motor6D chain animated; align directly via rootPart without WorldPivot drift.
-                local targetRootCF = anchor.CFrame * (offset or CFrame.new())
-                if clone:IsA("Model") then
-                    local pivotOffset = rootPart.CFrame:ToObjectSpace(clone:GetPivot())
-                    clone:PivotTo(targetRootCF * pivotOffset)
-                else
-                    rootPart.CFrame = targetRootCF
-                end
-                local weld = Instance.new("Weld")
-                weld.Name = "_skinclone_RootWeld"
-                weld.Part0 = anchor
-                weld.Part1 = rootPart
-                weld.C0 = offset or CFrame.new()
-                weld.C1 = CFrame.new()
-                weld.Parent = rootPart
-                table.insert(st.welds, weld)
-                clone.Parent = anchor.Parent or workspace
-                table.insert(st.clones, clone)
-                return true
-            end
-            for _, p in ipairs(clone:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    local weld = Instance.new("Weld")
-                    weld.Part0 = anchor
-                    weld.Part1 = p
-                    weld.C0 = offset or CFrame.new()
-                    weld.C1 = p.CFrame:ToObjectSpace(rootPart.CFrame)
-                    weld.Parent = p
-                    table.insert(st.welds, weld)
-                end
-            end
-            clone.Parent = anchor
-            table.insert(st.clones, clone)
-            return true
-        end
-    elseif clone:IsA("BasePart") then
-        local function harden(p)
-            p.CanCollide = false
-            p.CanQuery = false
-            p.CanTouch = false
-            p.Massless = true
-            p.Anchored = false
-        end
-        harden(clone)
-        for _, d in ipairs(clone:GetDescendants()) do
-            if d:IsA("BasePart") then
-                harden(d)
-            elseif d:IsA("BaseScript") then
-                d.Disabled = true
-            end
-        end
-        local weld = Instance.new("Weld")
-        weld.Part0 = anchor
-        weld.Part1 = clone
-        weld.C0 = offset or CFrame.new()
-        weld.Parent = clone
-        clone.Parent = anchor
-        table.insert(st.welds, weld)
-        table.insert(st.clones, clone)
-        return true
     end
-    return false
-end
+    if not mount and clone:IsA("BasePart") then
+        mount = clone
+    end
+    if not mount and clone:IsA("Model") and clone.PrimaryPart and clone.PrimaryPart.Transparency < 1 then
+        mount = clone.PrimaryPart
+    end
+    if not mount then
+        local vol = nil
+        for _, p in ipairs(parts) do
+            if p.Transparency < 1 then
+                local v = partVolume(p)
+                if not vol or v > vol then
+                    vol = v
+                    mount = p
+                end
+            end
+        end
+    end
+    if not mount then mount = parts[1] end
 
+    local blade = nil
+    local bladeCands = {}
+    for _, p in ipairs(parts) do
+        if norm(p.Name) == "blade" then table.insert(bladeCands, p) end
+    end
+    for _, p in ipairs(bladeCands) do
+        if p.Transparency < 1 then blade = p break end
+    end
+    blade = blade or bladeCands[1]
+    if not blade and mount.Transparency < 1 then
+        blade = mount
+    end
+    if not blade then
+        local vol = nil
+        for _, p in ipairs(parts) do
+            if p.Transparency < 1 then
+                local v = partVolume(p)
+                if not vol or v > vol then
+                    vol = v
+                    blade = p
+                end
+            end
+        end
+    end
+    blade = blade or mount
+
+    local comp = {}
+    local function find(x)
+        while comp[x] ~= x do
+            comp[x] = comp[comp[x]]
+            x = comp[x]
+        end
+        return x
+    end
+    for _, p in ipairs(parts) do comp[p] = p end
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+            if d.Part0 and d.Part1 and comp[d.Part0] and comp[d.Part1] then
+                local ra, rb = find(d.Part0), find(d.Part1)
+                if ra ~= rb then comp[ra] = rb end
+            end
+        end
+    end
+    local mountRoot = find(mount)
+    local weldedComp = {}
+    for _, p in ipairs(parts) do
+        local r = find(p)
+        if r ~= mountRoot and not weldedComp[r] then
+            weldedComp[r] = true
+            local w = Instance.new("Weld")
+            w.Name = "_skinclone_Link"
+            w.Part0 = mount
+            w.Part1 = p
+            w.C0 = mount.CFrame:ToObjectSpace(p.CFrame)
+            w.C1 = CFrame.new()
+            w.Parent = p
+            table.insert(st.welds, w)
+        end
+    end
+
+    local bladeRelMount = mount.CFrame:ToObjectSpace(blade.CFrame)
+    local weld = Instance.new("Weld")
+    weld.Name = "_skinclone_RootWeld"
+    weld.Part0 = anchor
+    weld.Part1 = mount
+    weld.C0 = offset * NATIVE_BLADE_SLOT * bladeRelMount:Inverse()
+    weld.C1 = CFrame.new()
+    weld.Parent = mount
+    table.insert(st.welds, weld)
+
+    clone.Parent = anchor.Parent or workspace
+    table.insert(st.clones, clone)
+    return true
+end
 local function weldCloneToPart(st, clone, basePart)
     local function harden(p)
         p.CanCollide = false
@@ -3426,16 +3437,6 @@ local function applyKnifeSkin(tool, skinName)
     local skinNorm = norm(skinName)
     local skinData = knifeSkinData(skinName)
 
-    local sourceHandleR = nil
-    local sourceHasRig = false
-    for _, d in ipairs(source:GetDescendants()) do
-        if d:IsA("Motor6D") then
-            sourceHasRig = true
-        elseif d.Name == "Handle.R" and d:IsA("BasePart") then
-            sourceHandleR = d
-        end
-    end
-
     local st = { welds = {}, sounds = {}, clones = {}, scripts = {}, tracks = {}, hidden = {} }
     st.skinNorm = skinNorm
     st.skinName = skinName
@@ -3446,15 +3447,13 @@ local function applyKnifeSkin(tool, skinName)
     if not rightHand then
         rightHand = character:FindFirstChild("Right Arm")
     end
-    if rightHand and (useGameJoint or KNIFE_ANIMS[skinNorm] or sourceHandleR or sourceHasRig) then
+    if rightHand then
         local offset
         if not useGameJoint then
             local animOffset = KNIFE_OFFSETS[skinNorm]
             offset = animOffset and (animOffset * userKnifeOffset(skinNorm)) or userKnifeOffset(skinNorm)
-        elseif sourceHandleR or sourceHasRig then
-            offset = userKnifeOffset(skinNorm)
         else
-            offset = DEFAULT_MESH_SIT * userKnifeOffset(skinNorm)
+            offset = userKnifeOffset(skinNorm)
         end
         local anchor = Instance.new("Part")
         anchor.Name = "Handle.R"
