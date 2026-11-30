@@ -48,6 +48,7 @@ local state = {
     Connections = {},
     CurrentTab = nil,
     KillBtn = nil,
+    ESPPool = {},
 }
 
 local themes = {
@@ -130,6 +131,8 @@ local settings = {
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.7, Color = Color3.fromRGB(145, 100, 220), Enabled = false },
     Avatar = { Headless = false, Korblox = false },
+    AntiStomp = { Enabled = false },
+    Sky = { Preset = "Default", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
     FPS = { Unlock = false, Cap = 60, Show = true, Display = nil },
     MenuKey = "RightShift",
@@ -236,6 +239,51 @@ FLAT_KNIFE_MOUNT_ROTATIONS = {
     void = CFrame.new(-0.1538, 0.0427, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1), -- tip +1, long X
     wildwest = CFrame.new(-0.0624, 0, -0.0005, 0, 1, 0, 1, 0, 0, 0, 0, -1), -- tip +1, long Y
     wire = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0), -- tip +1, long Y
+    beary = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    bit = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    brainrot = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    butterfly = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    candy = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    candyskewer = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-axis
+    chainscythe = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0, -0, -0), -- tip +1, v3-axis
+    crystalkarambit = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    cupid = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    dog = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-axis
+    dualcryptos = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    emeraldbutterfly = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-axis
+    eternal = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    ether = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    frog = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-axis
+    galaxykarambit = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, v3-handle
+    gingerbread = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, v3-handle
+    halloween26 = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0, -0, -0), -- tip +1, v3-verts
+    heartbreak = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0, -0, -0), -- tip -1, v3-verts
+    hoodmas = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-handle
+    icesword = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    jade = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-axis
+    jellyfish = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    mon = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    moon = CFrame.new(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0.0198, 0.0721, -0), -- tip -1, v3-verts
+    pairedclaws = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0, -0, 0.54, -0), -- tip -1, v3-verts
+    paper = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0, -0, -0), -- tip +1, v3-axis
+    popsicle = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    popsicle2 = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    pumpkincat = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, v3-handle
+    rgbbutterfly = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-axis
+    runic = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-verts
+    sakura = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 1.1232, -0, -0), -- tip -1, v3-verts
+    solar = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0.009, -0), -- tip +1, v3-verts
+    soul = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-axis
+    stars = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    vampire = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0, -0, -0), -- tip -1, v3-verts
+    watermelon = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    whitetanto = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-axis
+    winterkarambit = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-verts
+    wither = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0.1136, -0.0537, -0), -- tip -1, v3-verts
+    world = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, -0, -0), -- tip -1, v3-verts
+    xmas = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    xmas24 = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, v3-handle
+    xmas25 = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, -0, -0), -- tip -1, v3-verts
 }
 
 local skinLoaderLoaded = false
@@ -1920,51 +1968,66 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     end
 end))
 
-local _topbar = Instance.new("Frame")
-_topbar.Size = UDim2.new(1, 0, 0, 46)
-_topbar.BackgroundColor3 = themes["Dark"].Sidebar
-_topbar.BorderSizePixel = 0
-_topbar.Parent = _main
-Instance.new("UICorner", _topbar).CornerRadius = UDim.new(0, 12)
-
-local _topbarFill = Instance.new("Frame")
-_topbarFill.Size = UDim2.new(1, 0, 0, 24)
-_topbarFill.Position = UDim2.new(0, 0, 1, -24)
-_topbarFill.BackgroundColor3 = themes["Dark"].Sidebar
-_topbarFill.BorderSizePixel = 0
-_topbarFill.Parent = _topbar
+local _sidebar = Instance.new("Frame")
+_sidebar.Name = "_sidebar"
+_sidebar.Size = UDim2.new(0, 205, 1, 0)
+_sidebar.BackgroundColor3 = themes["Dark"].Sidebar
+_sidebar.BorderSizePixel = 0
+_sidebar.Parent = _main
+Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 12)
 
 local _title = Instance.new("TextLabel")
-_title.Size = UDim2.new(0, 220, 1, 0)
-_title.Position = UDim2.new(0, 16, 0, 0)
+_title.Size = UDim2.new(1, -56, 0, 40)
+_title.Position = UDim2.new(0, 16, 0, 8)
 _title.BackgroundTransparency = 1
 _title.Text = "Vavilon"
 _title.TextColor3 = themes["Dark"].Text
 _title.TextXAlignment = Enum.TextXAlignment.Left
 _title.TextYAlignment = Enum.TextYAlignment.Center
 _title.Font = Enum.Font.GothamBold
-_title.TextSize = 18
+_title.TextSize = 20
 _title.ZIndex = 5
-_title.Parent = _topbar
+_title.Parent = _sidebar
+
+local _brandTag = Instance.new("TextLabel")
+_brandTag.Size = UDim2.new(0, 32, 0, 18)
+_brandTag.Position = UDim2.new(0, 16, 0, 44)
+_brandTag.BackgroundColor3 = themes["Dark"].Accent
+_brandTag.BorderSizePixel = 0
+_brandTag.Text = "v4"
+_brandTag.TextColor3 = themes["Dark"].Main
+_brandTag.Font = Enum.Font.GothamBold
+_brandTag.TextSize = 11
+_brandTag.ZIndex = 5
+_brandTag.Parent = _sidebar
+Instance.new("UICorner", _brandTag).CornerRadius = UDim.new(0, 6)
+
+local _sidebarLine = Instance.new("Frame")
+_sidebarLine.Size = UDim2.new(1, -24, 0, 1)
+_sidebarLine.Position = UDim2.new(0, 12, 0, 70)
+_sidebarLine.BackgroundColor3 = themes["Dark"].Outline
+_sidebarLine.BackgroundTransparency = 0.7
+_sidebarLine.BorderSizePixel = 0
+_sidebarLine.ZIndex = 5
+_sidebarLine.Parent = _sidebar
 
 local _tabRow = Instance.new("Frame")
-_tabRow.Size = UDim2.new(1, -250, 1, 0)
-_tabRow.Position = UDim2.new(0, 235, 0, 0)
+_tabRow.Size = UDim2.new(1, -16, 0, 386)
+_tabRow.Position = UDim2.new(0, 8, 0, 78)
 _tabRow.BackgroundTransparency = 1
 _tabRow.ZIndex = 5
-_tabRow.Parent = _topbar
+_tabRow.Parent = _sidebar
 
 local _tabLayout = Instance.new("UIListLayout")
-_tabLayout.Padding = UDim.new(0, 3)
-_tabLayout.FillDirection = Enum.FillDirection.Horizontal
-_tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-_tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+_tabLayout.Padding = UDim.new(0, 4)
+_tabLayout.FillDirection = Enum.FillDirection.Vertical
+_tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
 _tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
 _tabLayout.Parent = _tabRow
 
 local _content = Instance.new("Frame")
-_content.Size = UDim2.new(1, -24, 1, -92)
-_content.Position = UDim2.new(0, 12, 0, 54)
+_content.Size = UDim2.new(1, -229, 1, -60)
+_content.Position = UDim2.new(0, 217, 0, 12)
 _content.BackgroundColor3 = themes["Dark"].Content
 _content.BorderSizePixel = 0
 _content.Parent = _main
@@ -1978,15 +2041,15 @@ _pageHolder.Parent = _content
 
 local _footerAvatar = Instance.new("ImageLabel")
 _footerAvatar.Size = UDim2.fromOffset(26, 26)
-_footerAvatar.Position = UDim2.new(0, 12, 1, -32)
+_footerAvatar.Position = UDim2.new(0, 12, 1, -44)
 _footerAvatar.BackgroundTransparency = 1
 _footerAvatar.ZIndex = 5
 _footerAvatar.Parent = _main
 Instance.new("UICorner", _footerAvatar).CornerRadius = UDim.new(1, 0)
 
 local _footerName = Instance.new("TextLabel")
-_footerName.Size = UDim2.new(0, 220, 0, 26)
-_footerName.Position = UDim2.new(0, 44, 1, -32)
+_footerName.Size = UDim2.new(1, -70, 0, 26)
+_footerName.Position = UDim2.new(0, 46, 1, -44)
 _footerName.BackgroundTransparency = 1
 _footerName.Text = LocalPlayer.DisplayName
 _footerName.TextColor3 = themes["Dark"].Text
@@ -2535,8 +2598,8 @@ local function _replaceThemeColors(root, oldT, newT)
     apply(root)
 end
 
-local _applyTheme
-local _saveConfig, _loadConfig, _configFile
+local _applyTheme, _applySky, _customSky
+local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig
 
 local function _killAll()
     pcall(function()
@@ -2575,6 +2638,14 @@ local function _killAll()
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
+    for _, o in pairs(state.ESPPool) do
+        pcall(function()
+            if o.box then o.box:Destroy() end
+            if o.bill then o.bill:Destroy() end
+        end)
+    end
+    state.ESPPool = {}
+    if _customSky then pcall(function() _customSky:Destroy() end) end
     ScreenGui:Destroy()
 end
 
@@ -2736,6 +2807,53 @@ local function _buildPageContent(page, tabName)
             end)
             yOff = yOff + 50
 
+            _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 30
+            _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Custom" }, 1, function(i, v)
+                settings.Sky.Preset = v
+                _applySky(v, settings.Sky.Custom)
+                if _hint and _hint.Parent then
+                    _hint.Text = "Sky: " .. v
+                    task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+                end
+            end) yOff = yOff + 46
+
+            local _skyLbl = Instance.new("TextLabel")
+            _skyLbl.Size = UDim2.new(0.35, 0, 0, 30)
+            _skyLbl.Position = UDim2.new(0, 10, 0, yOff)
+            _skyLbl.BackgroundTransparency = 1
+            _skyLbl.Text = "Sky ID"
+            _skyLbl.TextColor3 = themes[state.Current].Text
+            _skyLbl.TextSize = 13
+            _skyLbl.Font = Enum.Font.GothamBold
+            _skyLbl.TextXAlignment = Enum.TextXAlignment.Left
+            _skyLbl.Parent = panel
+            table.insert(state.Elements, { type = "text", label = _skyLbl })
+
+            local _skyBox = Instance.new("TextBox")
+            _skyBox.Size = UDim2.new(0.45, 0, 0, 30)
+            _skyBox.Position = UDim2.new(0.5, 0, 0, yOff)
+            _skyBox.BackgroundColor3 = _inputColor()
+            _skyBox.BackgroundTransparency = 0.35
+            _skyBox.BorderSizePixel = 0
+            _skyBox.PlaceholderText = "asset id"
+            _skyBox.PlaceholderColor3 = themes[state.Current].Text
+            _skyBox.Text = settings.Sky.Custom or ""
+            _skyBox.TextColor3 = themes[state.Current].Text
+            _skyBox.Font = Enum.Font.Gotham
+            _skyBox.TextSize = 12
+            _skyBox.ClearTextOnFocus = false
+            _skyBox.TextXAlignment = Enum.TextXAlignment.Center
+            _skyBox.Parent = panel
+            Instance.new("UICorner", _skyBox).CornerRadius = UDim.new(0, 6)
+            table.insert(state.Elements, { type = "textbox", label = _skyLbl, box = _skyBox })
+            _skyBox.FocusLost:Connect(function(enterPressed)
+                if not enterPressed then return end
+                settings.Sky.Custom = _skyBox.Text
+                settings.Sky.Preset = "Custom"
+                _applySky("Custom", _skyBox.Text)
+            end)
+            yOff = yOff + 40
+
         elseif tabName == "Misc" then
             _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
                 settings.Speed.Enabled = v
@@ -2763,6 +2881,9 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "ESP Toggle", settings.ESP.Bind, function(v) settings.ESP.Bind = v end) yOff = yOff + 50
+            _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
+                settings.AntiStomp.Enabled = v
+            end) yOff = yOff + 38
 
         elseif tabName == "Teleport" then
             _makeToggle(panel, yOff, "Mouse Teleport", "tp_enabled", settings.Teleport.Enabled, function(v)
@@ -2782,7 +2903,7 @@ local function _buildPageContent(page, tabName)
                     if face then face.Transparency = v and 1 or 0 end
                 end
             end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Korblox (Left Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
 
         elseif tabName == "Skin Changer" then
             _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", true, function(v)
@@ -2992,18 +3113,53 @@ local function _buildPageContent(page, tabName)
             yOff = yOff + 330
 
         elseif tabName == "Configs" then
-            _makeButton(panel, yOff, "Save Config", function() _saveConfig() end) yOff = yOff + 46
-            _makeButton(panel, yOff, "Load Config", function() _loadConfig() end) yOff = yOff + 46
-            _makeButton(panel, yOff, "Reset Config", function()
-                pcall(function()
-                    if delfile and isfile and isfile(_configFile) then delfile(_configFile) end
-                end)
-                if _hint and _hint.Parent then
-                    _hint.Text = "Config reset"
-                    task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
-                end
+            _makeText(panel, yOff, "Config name (empty = default)", 24) yOff = yOff + 28
+            local _cfgBox = Instance.new("TextBox")
+            _cfgBox.Size = UDim2.new(1, -20, 0, 32)
+            _cfgBox.Position = UDim2.new(0, 10, 0, yOff)
+            _cfgBox.BackgroundColor3 = _inputColor()
+            _cfgBox.BackgroundTransparency = 0.35
+            _cfgBox.BorderSizePixel = 0
+            _cfgBox.PlaceholderText = "my config"
+            _cfgBox.PlaceholderColor3 = themes[state.Current].Text
+            _cfgBox.Text = ""
+            _cfgBox.TextColor3 = themes[state.Current].Text
+            _cfgBox.Font = Enum.Font.Gotham
+            _cfgBox.TextSize = 13
+            _cfgBox.ClearTextOnFocus = false
+            _cfgBox.TextXAlignment = Enum.TextXAlignment.Left
+            _cfgBox.Parent = panel
+            Instance.new("UICorner", _cfgBox).CornerRadius = UDim.new(0, 6)
+            local _cfgPad = Instance.new("UIPadding")
+            _cfgPad.PaddingLeft = UDim.new(0, 8)
+            _cfgPad.Parent = _cfgBox
+            table.insert(state.Elements, { type = "textbox", label = _cfgBox, box = _cfgBox })
+            yOff = yOff + 40
+
+            _makeButton(panel, yOff, "Save Config", function() _saveConfig(_cfgBox.Text) end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Delete Config", function()
+                _deleteConfig(_cfgBox.Text)
+                _showPage("Configs")
             end) yOff = yOff + 46
-            _makeText(panel, yOff, "Config auto-loads on startup. It saves your theme, keybinds, all settings and skins.", 40) yOff = yOff + 50
+
+            _makeText(panel, yOff, "Saved configs (click to load):", 22) yOff = yOff + 26
+            local saved = _listSavedConfigs()
+            if #saved == 0 then
+                _makeText(panel, yOff, "No saved configs yet.", 22) yOff = yOff + 26
+            else
+                for _, nm in ipairs(saved) do
+                    _makeButton(panel, yOff, nm, function() _loadConfig(nm) end)
+                    yOff = yOff + 38
+                end
+            end
+            yOff = yOff + 6
+
+            _makeButton(panel, yOff, "Reset Default Config", function()
+                _deleteConfig("")
+                _showPage("Configs")
+            end) yOff = yOff + 46
+            _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
 
@@ -3039,8 +3195,10 @@ _applyTheme = function(name)
     state.Current = name
     if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
     _main.BackgroundColor3 = t.Main
-    _topbar.BackgroundColor3 = t.Sidebar
-    _topbarFill.BackgroundColor3 = t.Sidebar
+    _sidebar.BackgroundColor3 = t.Sidebar
+    _sidebarLine.BackgroundColor3 = t.Outline
+    _brandTag.BackgroundColor3 = t.Accent
+    _brandTag.TextColor3 = t.Main
     _content.BackgroundColor3 = t.Content
     _title.TextColor3 = t.Text
     _footerName.TextColor3 = t.Text
@@ -3101,8 +3259,71 @@ end
 
 _configFile = "vavilon_config.json"
 
-_saveConfig = function()
+_applySky = function(name, customId)
     pcall(function()
+        if _customSky then _customSky:Destroy() _customSky = nil end
+        if name == "Default" or not name then return end
+        local sets = {
+            ["Setting Sun"] = { 626460377, 626460216, 626460513, 626473032, 626458639, 626460625 },
+            ["Fade Blue"] = { 153695414, 153695352, 153695452, 153695320, 153695383, 153695471 },
+            ["Classic Blue"] = { 92464172, 92464250, 92464217, 92464234, 92464189, 92464157 },
+        }
+        local ids
+        if name == "Custom" then
+            local num = tostring(customId or ""):match("%d+")
+            if not num or num == "" then return end
+            ids = { num, num, num, num, num, num }
+        else
+            ids = sets[name]
+            if not ids then return end
+        end
+        local sky = Instance.new("Sky")
+        local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
+        for i, f in ipairs(faces) do
+            sky[f] = "rbxassetid://" .. ids[i]
+        end
+        sky.Parent = services.Lighting
+        _customSky = sky
+    end)
+end
+
+_getConfigPath = function(name)
+    if name and name ~= "" then
+        local safe = name:lower():gsub("[^%w%-_]", "")
+        if safe ~= "" then return "vavilon_config_" .. safe .. ".json", safe end
+    end
+    return _configFile, nil
+end
+
+_listSavedConfigs = function()
+    local res = {}
+    if listfiles then
+        local lok, files = pcall(listfiles, "")
+        if lok and type(files) == "table" then
+            for _, f in ipairs(files) do
+                local nm = tostring(f):match("vavilon%_config%_([^/\\]+)%.json$")
+                if nm then table.insert(res, nm) end
+            end
+        end
+    end
+    table.sort(res)
+    return res
+end
+
+_deleteConfig = function(name)
+    local path, safe = _getConfigPath(name)
+    pcall(function()
+        if delfile and isfile and isfile(path) then delfile(path) end
+    end)
+    if _hint and _hint.Parent then
+        _hint.Text = "Deleted: " .. (safe or "default")
+        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    end
+end
+
+_saveConfig = function(name)
+    local _cfgPath = _getConfigPath(name)
+    local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
         local data = {
             Theme = state.Current,
@@ -3120,6 +3341,8 @@ _saveConfig = function()
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
             Teleport = { Enabled = settings.Teleport.Enabled, Bind = settings.Teleport.Bind },
+            AntiStomp = { Enabled = settings.AntiStomp.Enabled },
+            Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
@@ -3130,19 +3353,21 @@ _saveConfig = function()
             FPS = { Unlock = settings.FPS.Unlock, Cap = settings.FPS.Cap },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
-        if writefile then writefile(_configFile, services.HttpService:JSONEncode(data)) end
-        if _hint and _hint.Parent then
-            _hint.Text = "Config saved"
-            task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
-        end
+        if writefile then writefile(_cfgPath, services.HttpService:JSONEncode(data)) end
     end)
+    if _hint and _hint.Parent then
+        if _cfgOk then _hint.Text = "Saved: " .. (name and name ~= "" and name or "default")
+        else _hint.Text = "Save error: " .. tostring(_cfgErr) end
+        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    end
 end
 
-_loadConfig = function()
-    pcall(function()
+_loadConfig = function(name)
+    local _cfgPath = _getConfigPath(name)
+    local _cfgOk, _cfgErr = pcall(function()
         if not isfile or not readfile then return end
-        if not isfile(_configFile) then return end
-        local data = services.HttpService:JSONDecode(readfile(_configFile))
+        if not isfile(_cfgPath) then return end
+        local data = services.HttpService:JSONDecode(readfile(_cfgPath))
         if type(data) ~= "table" then return end
         local function col2(c, def)
             if type(c) ~= "table" then return def end
@@ -3193,6 +3418,14 @@ _loadConfig = function()
         if type(data.Teleport) == "table" then
             if data.Teleport.Enabled ~= nil then settings.Teleport.Enabled = data.Teleport.Enabled end
             if type(data.Teleport.Bind) == "string" then settings.Teleport.Bind = data.Teleport.Bind end
+        end
+        if type(data.AntiStomp) == "table" then
+            if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
+        end
+        if type(data.Sky) == "table" then
+            if type(data.Sky.Preset) == "string" then settings.Sky.Preset = data.Sky.Preset end
+            if type(data.Sky.Custom) == "string" then settings.Sky.Custom = data.Sky.Custom end
+            _applySky(settings.Sky.Preset, settings.Sky.Custom)
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
@@ -3256,6 +3489,11 @@ _loadConfig = function()
         if type(data.Theme) == "string" and themes[data.Theme] then _applyTheme(data.Theme) end
         if state.CurrentTab then _showPage(state.CurrentTab) end
     end)
+    if _hint and _hint.Parent then
+        if _cfgOk then _hint.Text = "Loaded: " .. (name and name ~= "" and name or "default")
+        else _hint.Text = "Load error: " .. tostring(_cfgErr) end
+        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    end
 end
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
@@ -3289,8 +3527,8 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
-    Atmosphere = "Fog, contrast and server time",
-    Misc = "Speed, jump, spider and ESP",
+    Atmosphere = "Fog, custom sky, contrast and time",
+    Misc = "Speed, jump, spider, ESP, anti stomp",
     Teleport = "Click teleport with a keybind",
     Avatar = "Headless and Korblox leg",
     ["Skin Changer"] = "Skins apply live to held weapons",
@@ -3303,8 +3541,7 @@ local _tabDescriptions = {
 for _, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
     btn.Name = tabName .. "_btn"
-    btn.Size = UDim2.new(0, 0, 0, 30)
-    btn.AutomaticSize = Enum.AutomaticSize.X
+    btn.Size = UDim2.new(1, 0, 0, 34)
     btn.BackgroundColor3 = themes["Dark"].AccentLight
     btn.BorderSizePixel = 0
     btn.Text = ""
@@ -3313,9 +3550,12 @@ for _, tabName in ipairs(_tabList) do
     btn.TextSize = 12
     btn.Parent = _tabRow
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local _btnPad = Instance.new("UIPadding")
+    _btnPad.PaddingLeft = UDim.new(0, 12)
+    _btnPad.Parent = btn
     local _btnLayout = Instance.new("UIListLayout")
     _btnLayout.FillDirection = Enum.FillDirection.Horizontal
-    _btnLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    _btnLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
     _btnLayout.VerticalAlignment = Enum.VerticalAlignment.Center
     _btnLayout.Padding = UDim.new(0, 6)
     _btnLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -3336,7 +3576,7 @@ for _, tabName in ipairs(_tabList) do
     _btnLbl.Text = tabName
     _btnLbl.TextColor3 = themes["Dark"].Text
     _btnLbl.Font = Enum.Font.GothamBold
-    _btnLbl.TextSize = 12
+    _btnLbl.TextSize = 13
     _btnLbl.ZIndex = 6
     _btnLbl.LayoutOrder = 2
     _btnLbl.Parent = btn
@@ -3393,6 +3633,18 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if settings.AntiStomp.Enabled then
+        local _asc = LocalPlayer.Character
+        local _ase = _asc and _asc:FindFirstChild("BodyEffects")
+        local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
+        if _ako and _ako.Value == true and (not state._lastAntiStomp or tick() - state._lastAntiStomp > 1) then
+            state._lastAntiStomp = tick()
+            pcall(function()
+                local MainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                if MainEvent then MainEvent:FireServer("GettingUp") end
+            end)
+        end
+    end
     if settings.Speed.Enabled and settings.Speed.Active then
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
@@ -3459,57 +3711,79 @@ end))
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
-        local lul = char:FindFirstChild("LeftUpperLeg")
-        local lll = char:FindFirstChild("LeftLowerLeg")
-        local lf = char:FindFirstChild("LeftFoot")
+        local rul = char:FindFirstChild("RightUpperLeg")
+        local rll = char:FindFirstChild("RightLowerLeg")
+        local rf = char:FindFirstChild("RightFoot")
         if settings.Avatar.Korblox then
-            if lul then lul.Transparency = 1 end
-            if lll then lll.Transparency = 1 end
-            if lf then lf.Transparency = 1 end
+            if rul then rul.Transparency = 1 end
+            if rll then rll.Transparency = 1 end
+            if rf then rf.Transparency = 1 end
         else
-            if lul then lul.Transparency = 0 end
-            if lll then lll.Transparency = 0 end
-            if lf then lf.Transparency = 0 end
+            if rul then rul.Transparency = 0 end
+            if rll then rll.Transparency = 0 end
+            if rf then rf.Transparency = 0 end
         end
     end
 end))
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
-    if settings.ESP.Enabled and settings.ESP.Active then
-        for _, v in pairs(services.Players:GetPlayers()) do
-            if v ~= LocalPlayer and v.Character then
+    local espOn = settings.ESP.Enabled and settings.ESP.Active
+    for _, v in pairs(services.Players:GetPlayers()) do
+        if v ~= LocalPlayer then
+            local o = state.ESPPool[v.UserId]
+            if espOn and v.Character then
                 local root = v.Character:FindFirstChild("HumanoidRootPart")
                 if root then
-                    if settings.ESP.Box then
-                        local box = Instance.new("BoxHandleAdornment")
-                        box.Size = Vector3.new(4, 6, 2)
-                        box.Color3 = settings.ESP.Color
-                        box.Transparency = 0.3
-                        box.AlwaysOnTop = true
-                        box.ZIndex = 0
-                        box.Parent = root
-                        services.Debris:AddItem(box, 0.1)
+                    if not o or o.root ~= root then
+                        if o then
+                            if o.box then o.box:Destroy() end
+                            if o.bill then o.bill:Destroy() end
+                        end
+                        o = { root = root }
+                        o.box = Instance.new("BoxHandleAdornment")
+                        o.box.Size = Vector3.new(4, 6, 2)
+                        o.box.Transparency = 0.3
+                        o.box.AlwaysOnTop = true
+                        o.box.ZIndex = 0
+                        o.box.Adornee = root
+                        o.box.Parent = root
+                        o.bill = Instance.new("BillboardGui")
+                        o.bill.Size = UDim2.new(0, 120, 0, 24)
+                        o.bill.Adornee = root
+                        o.bill.AlwaysOnTop = true
+                        o.bill.StudsOffset = Vector3.new(0, 3, 0)
+                        o.label = Instance.new("TextLabel")
+                        o.label.Size = UDim2.new(1, 0, 1, 0)
+                        o.label.Text = v.Name
+                        o.label.BackgroundTransparency = 1
+                        o.label.TextSize = 12
+                        o.label.Font = Enum.Font.Gotham
+                        o.label.Parent = o.bill
+                        o.bill.Enabled = false
+                        o.bill.Parent = root
+                        state.ESPPool[v.UserId] = o
                     end
-                    if settings.ESP.Name then
-                        local bill = Instance.new("BillboardGui")
-                        bill.Size = UDim2.new(0, 120, 0, 24)
-                        bill.Adornee = root
-                        bill.AlwaysOnTop = true
-                        bill.StudsOffset = Vector3.new(0, 3, 0)
-                        local label = Instance.new("TextLabel")
-                        label.Size = UDim2.new(1, 0, 1, 0)
-                        label.Text = v.Name
-                        label.TextColor3 = settings.ESP.Color
-                        label.BackgroundTransparency = 1
-                        label.TextSize = 12
-                        label.Font = Enum.Font.Gotham
-                        label.Parent = bill
-                        bill.Parent = root
-                        services.Debris:AddItem(bill, 0.1)
-                    end
+                    o.box.Visible = settings.ESP.Box
+                    o.box.Color3 = settings.ESP.Color
+                    o.bill.Enabled = settings.ESP.Name
+                    o.label.TextColor3 = settings.ESP.Color
                 end
+            elseif o then
+                if o.box and o.box.Parent then o.box.Visible = false end
+                if o.bill and o.bill.Parent then o.bill.Enabled = false end
             end
         end
+    end
+end))
+
+table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
+    local o = state.ESPPool[plr.UserId]
+    if o then
+        pcall(function()
+            if o.box then o.box:Destroy() end
+            if o.bill then o.bill:Destroy() end
+        end)
+        state.ESPPool[plr.UserId] = nil
     end
 end))
 
