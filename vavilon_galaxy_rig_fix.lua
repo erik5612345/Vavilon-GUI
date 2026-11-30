@@ -1119,60 +1119,79 @@ local _skinOk, _skinErr = pcall(function()
                 end
             end
             local SKIN_ANIM_EQUIP = {
-                aqua = "rbxassetid://120409512712051",
-                arcane = "rbxassetid://139028207371910",
-                balloon = "rbxassetid://124182131683316",
-                banhammer = "rbxassetid://101734082455033",
-                barbie = "rbxassetid://14774469598",
-                beary = "rbxassetid://120803452531045",
-                block = "rbxassetid://83891936203676",
-                blossom = "rbxassetid://124182131683316",
-                brainrot = "rbxassetid://129707517947267",
-                butterfly = "rbxassetid://116059594221183",
-                candy = "rbxassetid://14754900279",
-                crystalkarambit = "rbxassetid://15704885532",
-                cupid = "rbxassetid://16288600723",
-                cyankarambit = "rbxassetid://89271209718770",
-                devil = "rbxassetid://14217353603",
-                dog = "rbxassetid://100556998564849",
-                dragon = "rbxassetid://14217804400",
-                dualbayonets = "rbxassetid://16769747881",
-                dualcryptos = "rbxassetid://132868184282031",
-                emeraldbutterfly = "rbxassetid://14918231706",
-                etheral = "rbxassetid://15403988048",
-                flower = "rbxassetid://14217123873",
-                frog = "rbxassetid://14217315548",
-                galaxykarambit = "rbxassetid://15715272012",
-                grumpy = "rbxassetid://107525512952804",
-                halloween26 = "rbxassetid://80700389781565",
-                heartbreak = "rbxassetid://79834660360848",
-                icesword = "rbxassetid://15151055793",
-                jellyfish = "rbxassetid://91806134647495",
-                lovely = "rbxassetid://88357511114476",
-                military = "rbxassetid://17117296400",
-                nightmare = "rbxassetid://95569234021307",
-                penguin = "rbxassetid://18152340282",
-                petal = "rbxassetid://108789057440441",
-                popsicle = "rbxassetid://101863446850286",
-                portal = "rbxassetid://16058633881",
-                pumpkincat = "rbxassetid://72618941551182",
-                purplereddualrev = "rbxassetid://16769747881",
-                reporterhammer = "rbxassetid://101734082455033",
-                rosekarambit = "rbxassetid://133322604274534",
-                ruby = "rbxassetid://17363280469",
-                runic = "rbxassetid://86728147479847",
-                samurai = "rbxassetid://109805119286520",
-                skull = "rbxassetid://79609108940071",
-                soul = "rbxassetid://14918231706",
-                stars = "rbxassetid://14477490491",
-                steampunk = "rbxassetid://87959068092843",
-                sushi = "rbxassetid://14217315548",
-                undead = "rbxassetid://15171600346",
-                vip = "rbxassetid://136532305587329",
-                wildwest = "rbxassetid://16058148839",
-                world = "rbxassetid://138066022584623",
-                wraith = "rbxassetid://127687327772559",
-                xmas = "rbxassetid://15685400944",
+            balloon = "rbxassetid://124182131683316",
+            banhammer = "rbxassetid://101734082455033",
+            barbie = "rbxassetid://14774469598",
+            beary = "rbxassetid://113420665119959",
+            block = "rbxassetid://83891936203676",
+            blossom = "rbxassetid://124182131683316",
+            brainrot = "rbxassetid://99490339241556",
+            bubu = "rbxassetid://83790926034622",
+            butterfly = "rbxassetid://123655643312020",
+            candy = "rbxassetid://14754900279",
+            cartoon = "rbxassetid://14228857569",
+            cat = "rbxassetid://18770149140",
+            crystalkarambit = "rbxassetid://15704885532",
+            cupid = "rbxassetid://16288592646",
+            cyankarambit = "rbxassetid://89271209718770",
+            dragon = "rbxassetid://14217804400",
+            dualbayonets = "rbxassetid://16769747881",
+            dualcryptos = "rbxassetid://132868184282031",
+            emerald = "rbxassetid://78637958125532",
+            emeraldbutterfly = "rbxassetid://14918233734",
+            etheral = "rbxassetid://15403988048",
+            galaxykarambit = "rbxassetid://15715272012",
+            gpoii = "rbxassetid://129585735985577",
+            halloween26 = "rbxassetid://99764555779962",
+            icedout = "rbxassetid://18465353361",
+            icesword = "rbxassetid://15151055793",
+            jade = "rbxassetid://100861370551954",
+            jellyfish = "rbxassetid://112705089692569",
+            kawaii = "rbxassetid://134033751260618",
+            kingpin = "rbxassetid://71018644852803",
+            love = "rbxassetid://16281379714",
+            lovely = "rbxassetid://88357511114476",
+            metal = "rbxassetid://18465336853",
+            military = "rbxassetid://17117447141",
+            mochi = "rbxassetid://101065656790507",
+            moon = "rbxassetid://101025626362890",
+            music = "rbxassetid://96811171427126",
+            penguin = "rbxassetid://18152340282",
+            petal = "rbxassetid://108789057440441",
+            popsicle = "rbxassetid://101863446850286",
+            portal = "rbxassetid://16058633881",
+            pumpkincat = "rbxassetid://135534851501997",
+            purplereddualrev = "rbxassetid://16769747881",
+            reporterhammer = "rbxassetid://101734082455033",
+            reptile = "rbxassetid://18788955930",
+            rgbbubu = "rbxassetid://114901551128354",
+            ribbon = "rbxassetid://124102609796063",
+            rosekarambit = "rbxassetid://133322604274534",
+            ruby = "rbxassetid://17363280469",
+            runic = "rbxassetid://86728147479847",
+            sakura = "rbxassetid://116077835913890",
+            shark = "rbxassetid://121283743397220",
+            shortcake = "rbxassetid://105768023775917",
+            shrimp = "rbxassetid://132059469725225",
+            solar = "rbxassetid://117446264210938",
+            soul = "rbxassetid://14918233734",
+            soulii = "rbxassetid://127492294952252",
+            spiderlily = "rbxassetid://71018644852803",
+            spooky = "rbxassetid://15229606419",
+            stars = "rbxassetid://14477490491",
+            steampunk = "rbxassetid://87959068092843",
+            sushi = "rbxassetid://113664070470351",
+            undead = "rbxassetid://15171600346",
+            unicorn = "rbxassetid://18770826285",
+            watermelon = "rbxassetid://121283743397220",
+            wildwest = "rbxassetid://16058148839",
+            winterkarambit = "rbxassetid://122662874877696",
+            wire = "rbxassetid://97840089951430",
+            wither = "rbxassetid://109289105982608",
+            wraith = "rbxassetid://127687327772559",
+            xmas = "rbxassetid://15685400944",
+            xmas24 = "rbxassetid://75179196503233",
+            xmas25 = "rbxassetid://86045955210187",
             }
             local function playSkinEquip(pchar, pskin)
                 local Humanoid = pchar and pchar:FindFirstChild("Humanoid")
@@ -1829,6 +1848,49 @@ Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 12)
 local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
+local _resizeGripR = Instance.new("Frame")
+_resizeGripR.Size = UDim2.new(0, 8, 1, 0)
+_resizeGripR.Position = UDim2.new(1, -4, 0, 0)
+_resizeGripR.BackgroundTransparency = 1
+_resizeGripR.Active = true
+_resizeGripR.ZIndex = 30
+_resizeGripR.Parent = _main
+local _resizeGripB = Instance.new("Frame")
+_resizeGripB.Size = UDim2.new(1, 0, 0, 8)
+_resizeGripB.Position = UDim2.new(0, 0, 1, -4)
+_resizeGripB.BackgroundTransparency = 1
+_resizeGripB.Active = true
+_resizeGripB.ZIndex = 30
+_resizeGripB.Parent = _main
+local _resizing = false
+local _resizeStart = nil
+local _startScale = 1
+_resizeGripR.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        _resizing = true
+        _resizeStart = input.Position
+        _startScale = _uiScale.Scale
+    end
+end)
+_resizeGripB.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        _resizing = true
+        _resizeStart = input.Position
+        _startScale = _uiScale.Scale
+    end
+end)
+table.insert(state.Connections, services.UIS.InputChanged:Connect(function(input)
+    if _resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = (input.Position.X - _resizeStart.X) + (input.Position.Y - _resizeStart.Y)
+        _uiScale.Scale = math.clamp(_startScale + delta / 1400, 0.7, 2)
+        settings.UIScale = _uiScale.Scale
+    end
+end))
+table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        _resizing = false
+    end
+end))
 
 local _dragBar = Instance.new("Frame")
 _dragBar.Size = UDim2.new(1, 0, 0, 46)
@@ -2474,7 +2536,7 @@ local function _replaceThemeColors(root, oldT, newT)
 end
 
 local _applyTheme
-local _saveConfig, _loadConfig
+local _saveConfig, _loadConfig, _configFile
 
 local function _killAll()
     pcall(function()
@@ -2929,11 +2991,21 @@ local function _buildPageContent(page, tabName)
             end
             yOff = yOff + 330
 
-        elseif tabName == "Settings" then
-            _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
-            _makeSlider(panel, yOff, "UI Scale", "ui_scale", settings.UIScale, 0.7, 1.5, 0.05, function(v) settings.UIScale = v _uiScale.Scale = v end) yOff = yOff + 40
+        elseif tabName == "Configs" then
             _makeButton(panel, yOff, "Save Config", function() _saveConfig() end) yOff = yOff + 46
             _makeButton(panel, yOff, "Load Config", function() _loadConfig() end) yOff = yOff + 46
+            _makeButton(panel, yOff, "Reset Config", function()
+                pcall(function()
+                    if delfile and isfile and isfile(_configFile) then delfile(_configFile) end
+                end)
+                if _hint and _hint.Parent then
+                    _hint.Text = "Config reset"
+                    task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+                end
+            end) yOff = yOff + 46
+            _makeText(panel, yOff, "Config auto-loads on startup. It saves your theme, keybinds, all settings and skins.", 40) yOff = yOff + 50
+        elseif tabName == "Settings" then
+            _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
 
             local kill = Instance.new("TextButton")
             kill.Name = "_kill"
@@ -2976,6 +3048,8 @@ _applyTheme = function(name)
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
         btn.BackgroundColor3 = selected and t.Accent or t.AccentLight
         btn.TextColor3 = selected and t.Main or t.Text
+        local lbl = btn:FindFirstChild("_lbl")
+        if lbl then lbl.TextColor3 = selected and t.Main or t.Text end
         local icon = btn:FindFirstChildOfClass("ImageLabel")
         if icon then icon.ImageColor3 = selected and t.Main or t.Text end
     end
@@ -3025,9 +3099,9 @@ local function _showPage(name)
     end
 end
 
-local _configFile = "vavilon_config.json"
+_configFile = "vavilon_config.json"
 
-function _saveConfig()
+_saveConfig = function()
     pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
         local data = {
@@ -3064,7 +3138,7 @@ function _saveConfig()
     end)
 end
 
-function _loadConfig()
+_loadConfig = function()
     pcall(function()
         if not isfile or not readfile then return end
         if not isfile(_configFile) then return end
@@ -3079,7 +3153,7 @@ function _loadConfig()
             if _hint and _hint.Parent then _hint.Text = data.MenuKey .. " to toggle" end
         end
         if type(data.UIScale) == "number" then
-            settings.UIScale = math.clamp(data.UIScale, 0.7, 1.5)
+            settings.UIScale = math.clamp(data.UIScale, 0.7, 2)
             _uiScale.Scale = settings.UIScale
         end
         if type(data.Silent) == "table" then
@@ -3191,7 +3265,7 @@ end))
 local _tabList = {
     "Combat", "Atmosphere", "Misc", "Teleport",
     "Avatar", "Skin Changer", "FPS",
-    "Theme", "Settings"
+    "Theme", "Settings", "Configs"
 }
 
 local _tabIcons = {
@@ -3204,6 +3278,7 @@ local _tabIcons = {
     FPS = "rbxassetid://10723395708",
     Theme = "rbxassetid://10734910430",
     Settings = "rbxassetid://10734950309",
+    Configs = "rbxassetid://10734941499",
 }
 
 task.spawn(function()
@@ -3222,6 +3297,7 @@ local _tabDescriptions = {
     FPS = "FPS counter and unlock",
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
+    Configs = "Save and load your setup",
 }
 
 for _, tabName in ipairs(_tabList) do
@@ -3231,24 +3307,39 @@ for _, tabName in ipairs(_tabList) do
     btn.AutomaticSize = Enum.AutomaticSize.X
     btn.BackgroundColor3 = themes["Dark"].AccentLight
     btn.BorderSizePixel = 0
-    btn.Text = tabName
+    btn.Text = ""
     btn.TextColor3 = themes["Dark"].Text
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     btn.Parent = _tabRow
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    local _btnPad = Instance.new("UIPadding")
-    _btnPad.PaddingLeft = UDim.new(0, 28)
-    _btnPad.PaddingRight = UDim.new(0, 10)
-    _btnPad.Parent = btn
+    local _btnLayout = Instance.new("UIListLayout")
+    _btnLayout.FillDirection = Enum.FillDirection.Horizontal
+    _btnLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    _btnLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    _btnLayout.Padding = UDim.new(0, 6)
+    _btnLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    _btnLayout.Parent = btn
     local _btnIcon = Instance.new("ImageLabel")
     _btnIcon.BackgroundTransparency = 1
     _btnIcon.Size = UDim2.fromOffset(16, 16)
-    _btnIcon.Position = UDim2.new(0, 9, 0.5, -8)
     _btnIcon.Image = _tabIcons[tabName]
     _btnIcon.ImageColor3 = themes["Dark"].Text
     _btnIcon.ZIndex = 6
+    _btnIcon.LayoutOrder = 1
     _btnIcon.Parent = btn
+    local _btnLbl = Instance.new("TextLabel")
+    _btnLbl.Name = "_lbl"
+    _btnLbl.BackgroundTransparency = 1
+    _btnLbl.Size = UDim2.new(0, 0, 1, 0)
+    _btnLbl.AutomaticSize = Enum.AutomaticSize.X
+    _btnLbl.Text = tabName
+    _btnLbl.TextColor3 = themes["Dark"].Text
+    _btnLbl.Font = Enum.Font.GothamBold
+    _btnLbl.TextSize = 12
+    _btnLbl.ZIndex = 6
+    _btnLbl.LayoutOrder = 2
+    _btnLbl.Parent = btn
     state.Buttons[tabName] = btn
 
     local page = Instance.new("Frame")
