@@ -51,6 +51,7 @@ local state = {
     ESPPool = {},
     SkinLists = {},
     HitboxCache = setmetatable({}, { __mode = "k" }),
+    LastConfig = "",
 }
 
 local themes = {
@@ -2505,6 +2506,238 @@ local function _makeHexInput(parent, y, placeholder, defaultValue, cb)
     return row, box
 end
 
+local _colorWheelPopup = nil
+
+local function _makeColorPicker(parent, y, label, defaultColor, cb)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -20, 0, 34)
+    row.Position = UDim2.new(0, 10, 0, y)
+    row.BackgroundTransparency = 1
+    row.Parent = parent
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0.30, 0, 1, 0)
+    lbl.Text = label
+    lbl.TextColor3 = themes[state.Current].Text
+    lbl.TextSize = 13
+    lbl.Font = Enum.Font.GothamBold
+    lbl.BackgroundTransparency = 1
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+    table.insert(state.Elements, { type = "text", label = lbl })
+
+    local current = defaultColor or Color3.fromRGB(145, 100, 220)
+
+    local swatch = Instance.new("TextButton")
+    swatch.Size = UDim2.new(0.5, 0, 0, 30)
+    swatch.Position = UDim2.new(0.5, 0, 0.5, -15)
+    swatch.BackgroundColor3 = current
+    swatch.BorderSizePixel = 0
+    swatch.Text = ""
+    swatch.AutoButtonColor = false
+    swatch.Parent = row
+    Instance.new("UICorner", swatch).CornerRadius = UDim.new(0, 6)
+
+    swatch.MouseButton1Click:Connect(function()
+        _playClick()
+        if _colorWheelPopup then
+            _colorWheelPopup:Destroy()
+            _colorWheelPopup = nil
+            return
+        end
+
+        local h0, s0, v0 = swatch.BackgroundColor3:ToHSV()
+        local hue, sat, val = h0, s0, v0
+
+        local pop = Instance.new("Frame")
+        pop.Size = UDim2.new(0, 240, 0, 324)
+        pop.Position = UDim2.new(0.5, -120, 0.5, -162)
+        pop.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+        pop.BorderSizePixel = 0
+        pop.ZIndex = 50
+        pop.Parent = ScreenGui
+        Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 10)
+        local popStroke = Instance.new("UIStroke")
+        popStroke.Color = Color3.fromRGB(70, 70, 80)
+        popStroke.Thickness = 1
+        popStroke.Parent = pop
+        _colorWheelPopup = pop
+
+        local title = Instance.new("TextLabel")
+        title.Size = UDim2.new(1, -44, 0, 26)
+        title.Position = UDim2.new(0, 12, 0, 4)
+        title.BackgroundTransparency = 1
+        title.Text = label
+        title.TextColor3 = Color3.fromRGB(235, 235, 240)
+        title.TextSize = 13
+        title.Font = Enum.Font.GothamBold
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        title.ZIndex = 51
+        title.Parent = pop
+
+        local closeBtn = Instance.new("TextButton")
+        closeBtn.Size = UDim2.new(0, 24, 0, 24)
+        closeBtn.Position = UDim2.new(1, -30, 0, 5)
+        closeBtn.BackgroundTransparency = 1
+        closeBtn.Text = "X"
+        closeBtn.TextColor3 = Color3.fromRGB(235, 235, 240)
+        closeBtn.TextSize = 14
+        closeBtn.Font = Enum.Font.GothamBold
+        closeBtn.ZIndex = 51
+        closeBtn.Parent = pop
+        closeBtn.MouseButton1Click:Connect(function()
+            _playClick()
+            if _colorWheelPopup == pop then _colorWheelPopup = nil end
+            pop:Destroy()
+        end)
+
+        local wheel = Instance.new("Frame")
+        wheel.Size = UDim2.new(0, 200, 0, 200)
+        wheel.Position = UDim2.new(0.5, -100, 0, 38)
+        wheel.BackgroundTransparency = 1
+        wheel.ZIndex = 51
+        wheel.Parent = pop
+
+        local SEG = 72
+        for i = 1, SEG do
+            local h = (i - 1) / SEG
+            local spoke = Instance.new("Frame")
+            spoke.Size = UDim2.new(0, 9, 0, 100)
+            spoke.AnchorPoint = Vector2.new(0.5, 1)
+            spoke.Position = UDim2.new(0.5, 0, 0.5, 0)
+            spoke.Rotation = 360 * h
+            spoke.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+            spoke.BorderSizePixel = 0
+            spoke.ZIndex = 51
+            spoke.Parent = wheel
+            local grad = Instance.new("UIGradient")
+            grad.Rotation = 90
+            grad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHSV(h, 1, 1))
+            grad.Parent = spoke
+        end
+
+        local cursor = Instance.new("Frame")
+        cursor.Size = UDim2.new(0, 14, 0, 14)
+        cursor.AnchorPoint = Vector2.new(0.5, 0.5)
+        cursor.BackgroundColor3 = Color3.new(1, 1, 1)
+        cursor.BorderSizePixel = 0
+        cursor.ZIndex = 53
+        cursor.Parent = wheel
+        Instance.new("UICorner", cursor).CornerRadius = UDim.new(1, 0)
+        local cursorStroke = Instance.new("UIStroke")
+        cursorStroke.Color = Color3.new(0, 0, 0)
+        cursorStroke.Thickness = 2
+        cursorStroke.Parent = cursor
+
+        local hexLbl = Instance.new("TextLabel")
+        hexLbl.Size = UDim2.new(1, 0, 0, 22)
+        hexLbl.Position = UDim2.new(0, 0, 0, 296)
+        hexLbl.BackgroundTransparency = 1
+        hexLbl.Text = ""
+        hexLbl.TextColor3 = Color3.fromRGB(235, 235, 240)
+        hexLbl.TextSize = 13
+        hexLbl.Font = Enum.Font.Gotham
+        hexLbl.ZIndex = 51
+        hexLbl.Parent = pop
+
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.new(0, 200, 0, 16)
+        bar.Position = UDim2.new(0.5, -100, 0, 268)
+        bar.BorderSizePixel = 0
+        bar.ZIndex = 51
+        bar.Parent = pop
+        Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 8)
+        local barg = Instance.new("UIGradient")
+        barg.Parent = bar
+
+        local barDot = Instance.new("Frame")
+        barDot.Size = UDim2.new(0, 10, 0, 22)
+        barDot.AnchorPoint = Vector2.new(0.5, 0.5)
+        barDot.Position = UDim2.new(val, 0, 0.5, 0)
+        barDot.BackgroundColor3 = Color3.new(1, 1, 1)
+        barDot.BorderSizePixel = 0
+        barDot.ZIndex = 53
+        barDot.Parent = bar
+        Instance.new("UICorner", barDot).CornerRadius = UDim.new(1, 0)
+        local barDotStroke = Instance.new("UIStroke")
+        barDotStroke.Color = Color3.new(0, 0, 0)
+        barDotStroke.Thickness = 2
+        barDotStroke.Parent = barDot
+
+        local function refresh()
+            local col = Color3.fromHSV(hue, sat, val)
+            current = col
+            swatch.BackgroundColor3 = col
+            barg.Color = ColorSequence.new(Color3.new(0, 0, 0), Color3.fromHSV(hue, sat, 1))
+            hexLbl.Text = string.format("#%02X%02X%02X", math.round(col.R * 255), math.round(col.G * 255), math.round(col.B * 255))
+            if cb then pcall(cb, col) end
+        end
+
+        local function syncCursor()
+            local dist = sat * 100
+            local rad = math.rad(hue * 360)
+            cursor.Position = UDim2.new(0.5, math.sin(rad) * dist, 0.5, -math.cos(rad) * dist)
+            barDot.Position = UDim2.new(val, 0, 0.5, 0)
+        end
+
+        local function pickWheel(input)
+            if not pop.Parent then return end
+            local ap, as = wheel.AbsolutePosition, wheel.AbsoluteSize
+            local dx = input.Position.X - (ap.X + as.X / 2)
+            local dy = input.Position.Y - (ap.Y + as.Y / 2)
+            local half = math.max(as.X / 2, 1)
+            sat = math.clamp(math.sqrt(dx * dx + dy * dy) / half, 0, 1)
+            local ang = math.deg(math.atan2(dx, -dy))
+            if ang < 0 then ang = ang + 360 end
+            hue = (ang % 360) / 360
+            syncCursor()
+            refresh()
+        end
+
+        local function pickBar(input)
+            if not pop.Parent then return end
+            local ap, as = bar.AbsolutePosition, bar.AbsoluteSize
+            val = math.clamp((input.Position.X - ap.X) / math.max(as.X, 1), 0, 1)
+            syncCursor()
+            refresh()
+        end
+
+        local draggingWheel, draggingBar = false, false
+        wheel.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                draggingWheel = true
+                pickWheel(input)
+            end
+        end)
+        bar.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                draggingBar = true
+                pickBar(input)
+            end
+        end)
+        local moveConn = services.UIS.InputChanged:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                if draggingWheel then pickWheel(input) end
+                if draggingBar then pickBar(input) end
+            end
+        end)
+        local endConn = services.UIS.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                draggingWheel = false
+                draggingBar = false
+            end
+        end)
+        pop.Destroying:Connect(function()
+            pcall(function() moveConn:Disconnect() endConn:Disconnect() end)
+        end)
+
+        syncCursor()
+        refresh()
+    end)
+
+    return row, swatch
+end
+
 local function _makeButton(parent, y, text, cb)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, -20, 0, 34)
@@ -2630,6 +2863,7 @@ end
 local function _killAll()
     pcall(function()
         settings.Silent.Enabled = false
+        settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         settings.Speed.Enabled = false settings.Speed.Active = false
         settings.Jump.Enabled = false settings.Jump.Active = false
         settings.Spider.Enabled = false settings.Spider.Active = false
@@ -2763,9 +2997,9 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Head Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 46
-            _makeHexInput(panel, yOff, "Hitbox Color Hex", "#9164DC", function(color)
+            _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
-            end) yOff = yOff + 50
+            end) yOff = yOff + 44
 
         elseif tabName == "Atmosphere" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
@@ -2777,12 +3011,12 @@ local function _buildPageContent(page, tabName)
             end)
             yOff = yOff + 40
 
-            local _, hexBox = _makeHexInput(panel, yOff, "Fog Hex", "#C2C2C2", function(color, hexString)
+            local _, fogSw = _makeColorPicker(panel, yOff, "Fog Color", settings.Fog.Color, function(color)
                 settings.Fog.Color = color
                 services.Lighting.FogColor = color
                 if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = color end
             end)
-            yOff = yOff + 40
+            yOff = yOff + 44
 
             _makeSlider(panel, yOff, "Fog Intensity", "fog_intensity", settings.Fog.Intensity, 0, 2000, 1, function(v)
                 settings.Fog.Intensity = v
@@ -2817,7 +3051,7 @@ local function _buildPageContent(page, tabName)
                 services.Lighting.Ambient = Color3.fromRGB(70, 70, 70)
                 services.Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
                 services.Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
-                if hexBox then hexBox.Text = "#C2C2C2" end
+                if fogSw then fogSw.BackgroundColor3 = DAHOOD_DEFAULT_FOG.FogColor end
             end)
             yOff = yOff + 46
 
@@ -2852,7 +3086,7 @@ local function _buildPageContent(page, tabName)
             yOff = yOff + 50
 
             _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 30
-            _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Custom" }, 1, function(i, v)
+            _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, settings.Sky.Preset) or 1, function(i, v)
                 settings.Sky.Preset = v
                 _applySky(v, settings.Sky.Custom)
                 if _hint and _hint.Parent then
@@ -2927,9 +3161,9 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 46
-            _makeHexInput(panel, yOff, "ESP Color Hex", "#9164DC", function(color)
+            _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
                 settings.ESP.Color = color
-            end) yOff = yOff + 50
+            end) yOff = yOff + 44
 
             _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
@@ -3227,7 +3461,7 @@ local function _buildPageContent(page, tabName)
             _cfgBox.BorderSizePixel = 0
             _cfgBox.PlaceholderText = "my config"
             _cfgBox.PlaceholderColor3 = themes[state.Current].Text
-            _cfgBox.Text = ""
+            _cfgBox.Text = state.LastConfig or ""
             _cfgBox.TextColor3 = themes[state.Current].Text
             _cfgBox.Font = Enum.Font.Gotham
             _cfgBox.TextSize = 13
@@ -3241,20 +3475,26 @@ local function _buildPageContent(page, tabName)
             table.insert(state.Elements, { type = "textbox", label = _cfgBox, box = _cfgBox })
             yOff = yOff + 40
 
-            _makeButton(panel, yOff, "Save Config", function() _saveConfig(_cfgBox.Text) end) yOff = yOff + 40
-            _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Save Config", function()
+                _saveConfig(_cfgBox.Text)
+                state.LastConfig = _cfgBox.Text
+                _showPage("Configs")
+            end) yOff = yOff + 40
             _makeButton(panel, yOff, "Delete Config", function()
                 _deleteConfig(_cfgBox.Text)
                 _showPage("Configs")
             end) yOff = yOff + 46
 
-            _makeText(panel, yOff, "Saved configs (click to load):", 22) yOff = yOff + 26
+            _makeText(panel, yOff, "Saved configs (click to select):", 22) yOff = yOff + 26
             local saved = _listSavedConfigs()
             if #saved == 0 then
                 _makeText(panel, yOff, "No saved configs yet.", 22) yOff = yOff + 26
             else
                 for _, nm in ipairs(saved) do
-                    _makeButton(panel, yOff, nm, function() _loadConfig(nm) end)
+                    _makeButton(panel, yOff, nm, function()
+                        state.LastConfig = nm
+                        _loadConfig(nm)
+                    end)
                     yOff = yOff + 38
                 end
             end
@@ -3262,6 +3502,7 @@ local function _buildPageContent(page, tabName)
 
             _makeButton(panel, yOff, "Reset Default Config", function()
                 _deleteConfig("")
+                state.LastConfig = ""
                 _showPage("Configs")
             end) yOff = yOff + 46
             _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
@@ -3371,7 +3612,11 @@ _applySky = function(name, customId)
             ["Setting Sun"] = { 626460377, 626460216, 626460513, 626473032, 626458639, 626460625 },
             ["Fade Blue"] = { 153695414, 153695352, 153695452, 153695320, 153695383, 153695471 },
             ["Classic Blue"] = { 92464172, 92464250, 92464217, 92464234, 92464189, 92464157 },
+            ["Pink Dusk"] = { 144933338, 144931530, 144933262, 144933244, 144933299, 144931564 },
+            ["Galaxy"] = { 158838449, 158838449, 158838449, 158838449, 158838449, 158838449 },
+            ["Deep Space"] = { 16174672628, 16174672628, 16174672628, 16174672628, 16174672628, 16174672628 },
         }
+        local spaces = { ["Galaxy"] = true, ["Deep Space"] = true }
         local ids
         if name == "Custom" then
             local num = tostring(customId or ""):match("%d+")
@@ -3385,6 +3630,13 @@ _applySky = function(name, customId)
         local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
         for i, f in ipairs(faces) do
             sky[f] = "rbxassetid://" .. ids[i]
+        end
+        if spaces[name] then
+            sky.StarCount = 0
+            sky.SunAngularSize = 0
+            sky.MoonAngularSize = 0
+            sky.SunTextureId = ""
+            sky.MoonTextureId = ""
         end
         sky.Parent = services.Lighting
         _customSky = sky
