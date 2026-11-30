@@ -3477,16 +3477,16 @@ local function _buildPageContent(page, tabName)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 38
 
-        elseif tabName == "Targets" then
-            _makeText(panel, yOff, "Click a player to cycle: None / Friends / Priority", 24) yOff = yOff + 30
+        elseif tabName == "Whitelist" then
+            _makeText(panel, yOff, "Click a player to cycle: None / Whitelist / Priority", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
-                Friends = Color3.fromRGB(90, 220, 130),
+                Whitelist = Color3.fromRGB(90, 220, 130),
                 Priority = Color3.fromRGB(255, 200, 90),
             }
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
-                return cur == "whitelist" and "Friends" or cur == "priority" and "Priority" or "None"
+                return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or "None"
             end
             local tgtSearch = Instance.new("TextBox")
             tgtSearch.Size = UDim2.new(1, -20, 0, 30)
@@ -3599,7 +3599,7 @@ local function _buildPageContent(page, tabName)
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
             yOff = yOff + math.max(#services.Players:GetPlayers() * 38, 1) + 6
-            _makeText(panel, yOff, "Friends: bullets avoid them, silent aim / camlock / hitbox / ESP skip them. Priority: always targeted first when several players overlap.", 50) yOff = yOff + 60
+            _makeText(panel, yOff, "Whitelist: bullets avoid them, silent aim / camlock / hitbox / ESP skip them. Priority: always targeted first when several players overlap.", 50) yOff = yOff + 60
 
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
@@ -4429,7 +4429,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
 end))
 
 local _tabList = {
-    "Combat", "Atmosphere", "Misc", "Targets",
+    "Combat", "Atmosphere", "Misc", "Whitelist",
     "Avatar", "Skin Changer", "FPS",
     "Theme", "Settings", "Configs"
 }
@@ -4438,7 +4438,7 @@ local _tabIcons = {
     Combat = "rbxassetid://10734975692",
     Atmosphere = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
-    Targets = "rbxassetid://10734920149",
+    Whitelist = "rbxassetid://10734920149",
     Avatar = "rbxassetid://10734920149",
     ["Skin Changer"] = "rbxassetid://10734975486",
     FPS = "rbxassetid://10723395708",
@@ -4457,7 +4457,7 @@ local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
     Atmosphere = "Fog, custom sky, contrast and time",
     Misc = "Speed, jump, spider, ESP, anti stomp",
-    Targets = "Friends and priority players",
+    Whitelist = "Whitelist and priority players",
     Avatar = "Headless and Korblox leg",
     ["Skin Changer"] = "Skins apply live to held weapons",
     FPS = "FPS counter and unlock",
