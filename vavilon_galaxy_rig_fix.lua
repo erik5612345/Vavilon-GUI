@@ -117,18 +117,20 @@ ScreenGui.Name = "_ui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
 
-local settings = {
-    Silent = { Enabled = true, FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false },
+local function _defaultSettings()
+    return {
+    Silent = { Enabled = true, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
-        FOVRadius = 0, ClosestPointMode = "Default", ClosestPointScale = 0,
+        FOVRadius = 150, ShowCircle = false, ClosestPointMode = "Default", ClosestPointScale = 0,
         Smooth = 0, PullStrengthEnabled = false, PullStrengthBase = 0, PullStrengthMove = 0,
         PredictionEnabled = false, PredictionX = 0, PredictionY = 0, PredictionZ = 0,
         MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     Teleport = { Enabled = false, Bind = "T", Active = false },
+    Trigger = { Enabled = false, Mode = "Toggle", Active = false, Bind = "V", FOV = 60 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -142,7 +144,10 @@ local settings = {
     FPS = { Unlock = true, Cap = 1000, Show = true, Display = nil },
     MenuKey = "RightShift",
     UIScale = 1,
-}
+    }
+end
+
+local settings = _defaultSettings()
 
 shared.Saved = {
     ["GunModifiers"] = {
@@ -1733,6 +1738,13 @@ local function _camUpdate()
         _Camlock.Target = nil
         return
     end
+    if settings.Camlock.Mode == "Always" and not _Camlock.Active then
+        local autoTarget = _camGetBestTarget()
+        if autoTarget then
+            _Camlock.Target = autoTarget
+            _Camlock.Active = true
+        end
+    end
     if not _Camlock.Active then return end
     if not _Camlock.Target or not _Camlock.Target.Character then _Camlock.Active = false return end
     local Character = _Camlock.Target.Character
@@ -1806,13 +1818,18 @@ local function _getPart(char)
     return closest or char:FindFirstChild("Head")
 end
 
-local function _getTarget()
-    if not settings.Silent.Enabled then return nil end
+local function _silentOn()
+    if not settings.Silent.Enabled then return false end
+    if settings.Silent.Mode == "Always" then return true end
+    return settings.Silent.Active == true
+end
+
+local function _getTarget(fov)
     local mpos = Vector2.new(mouse.X, mouse.Y)
     local best = nil
-    local bestDist = settings.Silent.FOV
+    local bestDist = fov or settings.Silent.FOV
     local pBest = nil
-    local pBestDist = settings.Silent.FOV
+    local pBestDist = fov or settings.Silent.FOV
     for _, v in pairs(services.Players:GetPlayers()) do
         local tag = _tagOf(v)
         if tag ~= "whitelist" and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
@@ -1872,7 +1889,7 @@ if _ok then
             local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
             if tool and (tool.Name == "[Revolver]" or tool.Name == "Revolver") then return _old(origin, maxDist) end
         end
-        if settings.Silent.Enabled then
+        if _silentOn() then
             local target = _getTarget()
             if target then
                 local dir = (target.Position - origin).Unit
@@ -2281,6 +2298,116 @@ local function _makeToggle(parent, y, text, key, val, cb)
     end)
     thumb.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then toggle() end
+    end)
+    return row
+end
+
+local _modePopup = nil
+local _showPageFn = nil
+local function _closeModePopup()
+    if _modePopup then _modePopup:Destroy() _modePopup = nil end
+end
+
+local function _makeModeMenu(anchorBtn, current, onPick)
+    _closeModePopup()
+    local pop = Instance.new("Frame")
+    pop.Size = UDim2.new(0, 110, 0, 98)
+    pop.Position = UDim2.new(0, anchorBtn.AbsolutePosition.X - _main.AbsolutePosition.X + anchorBtn.AbsoluteSize.X - 110, 0, anchorBtn.AbsolutePosition.Y - _main.AbsolutePosition.Y + anchorBtn.AbsoluteSize.Y + 2)
+    pop.BackgroundColor3 = themes[state.Current].Panel
+    pop.BorderSizePixel = 0
+    pop.ZIndex = 60
+    pop.Parent = _main
+    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
+    _modePopup = pop
+    for i, m in ipairs({ "Always", "Toggle", "Hold" }) do
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1, -8, 0, 28)
+        b.Position = UDim2.new(0, 4, 0, 4 + (i - 1) * 30)
+        b.BackgroundColor3 = themes[state.Current].Panel
+        b.BackgroundTransparency = m == current and 0 or 0.4
+        b.Text = m
+        b.TextColor3 = m == current and themes[state.Current].Accent or themes[state.Current].Text
+        b.TextSize = 12
+        b.Font = Enum.Font.Gotham
+        b.ZIndex = 61
+        b.Parent = pop
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        b.MouseButton1Click:Connect(function()
+            _playClick()
+            onPick(m)
+            _closeModePopup()
+            task.defer(function()
+                if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end
+            end)
+        end)
+    end
+end
+
+local function _makeCheck(parent, y, text, key, val, mode, cb)
+    state.Values[key] = val
+    local row = Instance.new("TextButton")
+    row.Size = UDim2.new(1, -20, 0, 34)
+    row.Position = UDim2.new(0, 10, 0, y)
+    row.BackgroundTransparency = 1
+    row.Text = ""
+    row.Parent = parent
+
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(0, 18, 0, 18)
+    box.Position = UDim2.new(0, 2, 0.5, -9)
+    box.BackgroundColor3 = val and themes[state.Current].Accent or themes[state.Current].Panel
+    box.BackgroundTransparency = 0.2
+    box.BorderSizePixel = 0
+    box.ZIndex = 3
+    box.Parent = row
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
+    local boxStroke = Instance.new("UIStroke")
+    boxStroke.Color = themes[state.Current].Outline
+    boxStroke.Thickness = 1
+    boxStroke.Parent = box
+
+    local mark = Instance.new("TextLabel")
+    mark.Size = UDim2.new(1, 0, 1, 0)
+    mark.BackgroundTransparency = 1
+    mark.Text = val and "✓" or ""
+    mark.TextColor3 = Color3.fromRGB(18, 18, 22)
+    mark.TextSize = 13
+    mark.Font = Enum.Font.GothamBold
+    mark.ZIndex = 4
+    mark.Parent = box
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -30, 1, 0)
+    label.Position = UDim2.new(0, 26, 0, 0)
+    label.Text = text
+    label.TextColor3 = themes[state.Current].Text
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamBold
+    label.BackgroundTransparency = 1
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = row
+
+    local element = { type = "check", label = label, box = box, mark = mark, isOn = val, mode = mode, key = key }
+    table.insert(state.Elements, element)
+
+    local function sync()
+        box.BackgroundColor3 = element.isOn and themes[state.Current].Accent or themes[state.Current].Panel
+        mark.Text = element.isOn and "✓" or ""
+    end
+
+    row.MouseButton1Click:Connect(function()
+        _playClick()
+        element.isOn = not element.isOn
+        state.Values[key] = element.isOn
+        sync()
+        if cb then cb(element.isOn, nil) end
+    end)
+    row.MouseButton2Click:Connect(function()
+        _playClick()
+        _makeModeMenu(row, element.mode or "Always", function(m)
+            element.mode = m
+            if element.isOn and cb then cb(element.isOn, m) end
+        end)
     end)
     return row
 end
@@ -2897,6 +3024,9 @@ local function _updateUITheme()
         if e.type == "toggle" then
             e.label.TextColor3 = t.Text
             e.container.BackgroundColor3 = e.isOn and t.Accent or Color3.fromRGB(82, 82, 94)
+        elseif e.type == "check" then
+            e.label.TextColor3 = t.Text
+            e.box.BackgroundColor3 = e.isOn and t.Accent or t.Panel
         elseif e.type == "slider" then
             e.label.TextColor3 = t.Text
             e.valLabel.TextColor3 = t.Accent
@@ -2967,12 +3097,12 @@ local function _replaceThemeColors(root, oldT, newT)
     apply(root)
 end
 
-local _applyTheme, _applySky, _customSky, _fovCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
-local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig
+local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
+local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
 
 _updateFovCircle = function()
     pcall(function()
-        local visible = settings.Silent.Enabled and settings.Silent.ShowCircle
+        local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
         if visible then
             if not _fovCircle then
                 _fovCircle = Drawing.new("Circle")
@@ -2988,6 +3118,23 @@ _updateFovCircle = function()
             _fovCircle.Position = Vector2.new(m.X, m.Y)
         elseif _fovCircle then
             _fovCircle.Visible = false
+        end
+        local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
+        if camVisible then
+            if not _camCircle then
+                _camCircle = Drawing.new("Circle")
+                _camCircle.Thickness = 1.5
+                _camCircle.NumSides = 64
+                _camCircle.Filled = false
+                _camCircle.Transparency = 1
+            end
+            _camCircle.Visible = true
+            _camCircle.Radius = settings.Camlock.FOVRadius
+            _camCircle.Color = Color3.fromRGB(255, 170, 80)
+            local m2 = services.UIS:GetMouseLocation()
+            _camCircle.Position = Vector2.new(m2.X, m2.Y)
+        elseif _camCircle then
+            _camCircle.Visible = false
         end
     end)
 end
@@ -3009,6 +3156,8 @@ local function _killAll()
         if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
         settings.Silent.ShowCircle = false
         if _fovCircle then pcall(function() _fovCircle:Remove() end) _fovCircle = nil end
+        if _camCircle then pcall(function() _camCircle:Remove() end) _camCircle = nil end
+        pcall(function() if mouse1release then mouse1release() end end)
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
             if h then h.WalkSpeed = 16 h.JumpPower = 50 end
@@ -3111,8 +3260,31 @@ local function _buildPageContent(page, tabName)
         local yOff = 0
 
         if tabName == "Combat" then
+            _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
+            _makeCheck(panel, yOff, "Trigger Bot", "trigger_enabled", settings.Trigger.Enabled, settings.Trigger.Mode, function(v, m)
+                settings.Trigger.Enabled = v
+                if m then
+                    settings.Trigger.Mode = m
+                end
+                if not v or (m and m ~= "Always") then settings.Trigger.Active = false end
+            end) yOff = yOff + 38
+            if settings.Trigger.Mode ~= "Always" then
+                _makeKeybind(panel, yOff, "Trigger Keybind", settings.Trigger.Bind, function(v) settings.Trigger.Bind = v end) yOff = yOff + 40
+            end
+            _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.Trigger.FOV, 5, 500, 1, function(v) settings.Trigger.FOV = v end) yOff = yOff + 42
+
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, function(v) settings.Silent.Enabled = v end) yOff = yOff + 38
+            _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
+                settings.Silent.Enabled = v
+                if m then
+                    settings.Silent.Mode = m
+                    settings.Silent.Active = false
+                end
+                if _updateFovCircle then _updateFovCircle() end
+            end) yOff = yOff + 38
+            if settings.Silent.Mode ~= "Always" then
+                _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 40
+            end
             _makeToggle(panel, yOff, "Exclude Revolver", "silent_exclude", settings.Silent.Exclude, function(v) settings.Silent.Exclude = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 40
@@ -3125,13 +3297,22 @@ local function _buildPageContent(page, tabName)
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
 
             _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Camlock Enabled", "cam_enabled", settings.Camlock.Enabled, function(v)
+            _makeCheck(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, settings.Camlock.Mode, function(v, m)
                 settings.Camlock.Enabled = v
-                if not v then _camDisable() end
+                if m then
+                    settings.Camlock.Mode = m
+                end
+                if not v or (m and m == "Always") then _camDisable() end
             end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Toggle Key", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 40
+            if settings.Camlock.Mode ~= "Always" then
+                _makeKeybind(panel, yOff, "Camlock Keybind", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 40
+            end
             _makeDropdown(panel, yOff, "Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(i, v) settings.Camlock.HitPart = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "FOV Radius", "cam_fov", settings.Camlock.FOVRadius, 0, 1000, 1, function(v) settings.Camlock.FOVRadius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Camlock FOV Radius", "cam_fov", settings.Camlock.FOVRadius, 0, 1000, 1, function(v) settings.Camlock.FOVRadius = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Show FOV Circle", "cam_showcircle", settings.Camlock.ShowCircle, function(v)
+                settings.Camlock.ShowCircle = v
+                if _updateFovCircle then _updateFovCircle() end
+            end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance, 0, 100000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Smoothness", "cam_smooth", settings.Camlock.Smooth, 0, 1, 0.001, function(v) settings.Camlock.Smooth = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 38
@@ -3721,9 +3902,7 @@ local function _buildPageContent(page, tabName)
             yOff = yOff + 6
 
             _makeButton(panel, yOff, "Reset Default Config", function()
-                _deleteConfig("")
-                state.LastConfig = ""
-                _showPage("Configs")
+                _resetToDefaults()
             end) yOff = yOff + 46
             _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
@@ -3793,6 +3972,7 @@ _applyTheme = function(name)
 end
 
 local function _showPage(name)
+    _closeModePopup()
     for n, page in pairs(state.Pages) do
         if n ~= name then page.Visible = false page.Position = UDim2.new(0, 0, 0, 0) end
     end
@@ -3980,7 +4160,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -3992,6 +4172,7 @@ _saveConfig = function(name)
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
             Teleport = { Enabled = settings.Teleport.Enabled, Bind = settings.Teleport.Bind },
+            Trigger = { Enabled = settings.Trigger.Enabled, Mode = settings.Trigger.Mode, Bind = settings.Trigger.Bind, FOV = settings.Trigger.FOV },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
@@ -4042,6 +4223,8 @@ _loadConfig = function(name)
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
+            if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
+            if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
@@ -4071,6 +4254,12 @@ _loadConfig = function(name)
         if type(data.Teleport) == "table" then
             if data.Teleport.Enabled ~= nil then settings.Teleport.Enabled = data.Teleport.Enabled end
             if type(data.Teleport.Bind) == "string" then settings.Teleport.Bind = data.Teleport.Bind end
+        end
+        if type(data.Trigger) == "table" then
+            if data.Trigger.Enabled ~= nil then settings.Trigger.Enabled = data.Trigger.Enabled end
+            if type(data.Trigger.Mode) == "string" then settings.Trigger.Mode = data.Trigger.Mode end
+            if type(data.Trigger.Bind) == "string" then settings.Trigger.Bind = data.Trigger.Bind end
+            if type(data.Trigger.FOV) == "number" then settings.Trigger.FOV = data.Trigger.FOV end
         end
         if type(data.AntiStomp) == "table" then
             if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
@@ -4149,6 +4338,43 @@ _loadConfig = function(name)
     end
 end
 
+_resetToDefaults = function()
+    local d = _defaultSettings()
+    for k, v in pairs(d) do
+        if type(v) == "table" then
+            if type(settings[k]) ~= "table" then settings[k] = {} end
+            for k2, v2 in pairs(v) do settings[k][k2] = v2 end
+        else
+            settings[k] = v
+        end
+    end
+    for k in pairs(settings) do
+        if d[k] == nil then settings[k] = nil end
+    end
+    state.PlayerTags = {}
+    state.LastConfig = ""
+    _deleteConfig("")
+    local lighting = services.Lighting
+    lighting.FogColor = DAHOOD_DEFAULT_FOG.FogColor
+    lighting.FogStart = DAHOOD_DEFAULT_FOG.FogStart
+    lighting.FogEnd = DAHOOD_DEFAULT_FOG.FogEnd
+    lighting.Brightness = 2
+    lighting.Ambient = Color3.fromRGB(70, 70, 70)
+    lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+    lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
+    _applyContrast(0)
+    _applySky(settings.Sky.Preset, settings.Sky.Custom)
+    pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
+    _applyTheme("Dark")
+    pcall(function() if setfpscap then setfpscap(settings.FPS.Cap) end end)
+    if _updateFovCircle then _updateFovCircle() end
+    if state.CurrentTab then _showPage(state.CurrentTab) end
+    if _hint and _hint.Parent then
+        _hint.Text = "Settings reset to defaults"
+        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    end
+end
+
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     if _Camlock.Target == plr then _camDisable() end
 end))
@@ -4192,6 +4418,8 @@ local _tabDescriptions = {
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
 }
+
+_showPageFn = _showPage
 
 for _, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
@@ -4505,7 +4733,37 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     end
 end))
 
+local _triggerNext, _trigState = 0, 0
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+    local want = settings.Trigger.Enabled and (settings.Trigger.Mode == "Always" or settings.Trigger.Active)
+    if not want then
+        if _trigState == 1 then
+            _trigState = 0
+            pcall(function() if mouse1release then mouse1release() end end)
+        end
+        return
+    end
+    local target = _getTarget(settings.Trigger.FOV)
+    if target and _trigState == 0 and os.clock() >= _triggerNext then
+        _trigState = 1
+        _triggerNext = os.clock() + 0.12
+        local pressed = false
+        pcall(function()
+            if mouse1press then mouse1press() pressed = true end
+        end)
+        if not pressed then
+            local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            if tool then pcall(function() tool:Activate() end) end
+            _trigState = 0
+        end
+    elseif _trigState == 1 then
+        _trigState = 0
+        pcall(function() if mouse1release then mouse1release() end end)
+    end
+end))
+
 table.insert(state.Connections, mouse.Button1Down:Connect(function()
+    if _trigState == 1 then return end
     if settings.Teleport.Enabled and settings.Teleport.Active and LocalPlayer.Character then
         local pos = mouse.Hit.Position
         local hrp = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -4531,14 +4789,26 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             end
         end
         if key == settings.Teleport.Bind and settings.Teleport.Enabled then settings.Teleport.Active = not settings.Teleport.Active end
-        if key == settings.Camlock.ToggleKey then
-            settings.Camlock.Enabled = true
-            if _Camlock.Active then _camDisable() else _camEnable() end
-            if _hint and _hint.Parent then
-                _hint.Text = "Camlock: " .. (_Camlock.Active and "ON" or "OFF")
-                task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+        if key == settings.Trigger.Bind and settings.Trigger.Enabled and settings.Trigger.Mode == "Toggle" then settings.Trigger.Active = not settings.Trigger.Active end
+        if key == settings.Trigger.Bind and settings.Trigger.Enabled and settings.Trigger.Mode == "Hold" then settings.Trigger.Active = true end
+        if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
+            if settings.Camlock.Mode == "Hold" then
+                _camEnable()
+            else
+                if _Camlock.Active then _camDisable() else _camEnable() end
             end
         end
+    end
+end))
+
+table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+    if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
+        if input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
+            _camDisable()
+        end
+    end
+    if settings.Trigger.Enabled and settings.Trigger.Mode == "Hold" and input.KeyCode == _camGetKeyCode(settings.Trigger.Bind) then
+        settings.Trigger.Active = false
     end
 end))
 
