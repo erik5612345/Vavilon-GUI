@@ -623,6 +623,84 @@ pcall(function()
                 until not v199
                 return v200
             end
+-- Per-skin mount frames for flat (non-special) knife skins, derived
+-- from the actual SkinModules mesh geometry: blade long axis -> Default
+-- tip direction (+X), blade wide axis -> up, assembly bbox center
+-- aligned with the Default knife center. Skins missing here (private
+-- meshes) fall back to the bbox heuristic below.
+local FLAT_KNIFE_MOUNT_ROTATIONS = {
+    arcane = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    banana = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.4247, 0, 0), -- tip +1, long Y
+    banhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    batsharp = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    blackmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    bluemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    boxcutter = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    boy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0096, 0), -- tip +1, long Y
+    brownmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    buster = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    cartoon = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0551, 0, 0), -- tip -1, long Y
+    cat = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
+    cyankarambit = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    default = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    dragon = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0192, 0.0037), -- tip +1, long Y
+    dualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
+    duck = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    emerald = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    ["emerald-bayonet"] = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4596, -0.0317, 0.0013), -- tip +1, long Y
+    etheral = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5006, -0.0136, 0.0063), -- tip +1, long X
+    galactic = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    ["galactic-red"] = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    girl = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.1504, -0.1377, 0), -- tip +1, long Y
+    golden = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    gothic = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    gpoii = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.0758, 0, 0), -- tip +1, long Y
+    greenmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    grumpy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0154, 0.0023, -0.0061), -- tip +1, long Y
+    halloween23 = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.1677, 0.2552, 0), -- tip -1, long Y
+    icedout = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    katar = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    kitchen = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
+    kunai = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
+    love = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.5152, 0.0005, -0.017), -- tip +1, long Y
+    metal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.2769, 0.0005, -0.0001), -- tip -1, long Y
+    military = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    music = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    mystical = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    nightmare = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    orangemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    penguinicecream = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
+    pink = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    pinkmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    portal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0.1817, 0.0425, -0.0052), -- tip -1, long Y
+    purplemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    rankedbayonet = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4595, -0.0317, 0.0013), -- tip +1, long Y
+    raygun = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4638, 0, 0), -- tip +1, long X
+    redmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    redtiger = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    reporterhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    reptile = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    rgbdualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
+    rgbkarambit = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0.0115, 0, 0), -- tip +1, long Z
+    rosekarambit = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.5066, 0.1647, 0), -- tip -1, long Y
+    scissor = CFrame.new(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0), -- tip -1, long X
+    screwdriver = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    shader = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0038, 0.0011, 0), -- tip +1, long X
+    shadow = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    shark = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.1571, 0, 0.0549), -- tip +1, long Y
+    shortcake = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    shrimp = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0862, 0, 0), -- tip -1, long Y
+    soulii = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    spatula = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    spooky = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0152, 0.0127, -0.0001), -- tip +1, long Y
+    sushi = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    undead = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    vip = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.2063, 0, 0), -- tip +1, long Y
+    void = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1538, 0.0427, 0), -- tip +1, long X
+    wildwest = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0624, 0, -0.0005), -- tip +1, long Y
+    wire = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+}
+
             local cFrame = CFrame.new(-0.00207519531, 0.0318723917, 0.0401077271, 0, 0, -1, 0, 1, 0, 1, 0, 0)
             t13.value11 = { ["[Silencer]:Electric"] = cFrame, ["[Glock]:Electric"] = cFrame }
             function t13.value12(p19, p20, p21)
@@ -1020,6 +1098,11 @@ pcall(function()
                 end
                 if v316 then
                     local v339 = t13.value12(p36, p37, v314)
+                    if v312 and v339 == CFrame.new() then
+                        local k = p37:lower():gsub(" ", "")
+                        local v339m = FLAT_KNIFE_MOUNT_ROTATIONS[k] or FLAT_KNIFE_MOUNT_ROTATIONS[v316.Name:lower():gsub(" ", "")]
+                        if v339m then v339 = v339m end
+                    end
                     local v340 = t13.value13(Default, v316, v339)
                     t13.value2[p36].HiddenParts = v51(p36, Default, v340)
                     table.insert(t13.value2[p36].ClonedChildren, v340)
@@ -1237,7 +1320,7 @@ local weaponConfigs = {
     ['[Drum-Shotgun]'] = { name = "Drum-Shotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
     ['[Deagle]'] = { name = "Deagle", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
     ['[Flintlock]'] = { name = "Flintlock", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Knife]'] = { name = "Knife", skins = { "Default", "Golden", "Golden Age Tanto", "GPO-Knife", "GPO-Knife Prestige", "Heaven", "Love Kukri", "Purple Dagger", "Blue Dagger", "Green Dagger", "Red Dagger", "Portal", "Emerald Butterfly", "Boy", "Girl", "Dragon", "Void", "Wild West", "Iced Out", "Reptile", "Emerald", "Ribbon" } },
+    ['[Knife]'] = { name = "Knife", skins = { "Default", "Golden", "Golden Age Tanto", "GPO-Knife", "GPO-Knife Prestige", "Heaven", "Love Kukri", "Purple Dagger", "Blue Dagger", "Green Dagger", "Red Dagger", "Aqua", "Arcane", "Balloon", "Ban Hammer", "Banana", "Bat Sharp", "Beary", "Bit", "Black Marker", "Block", "Blossom", "Blue Marker", "Boxcutter", "Boy", "Brainrot", "Broken Sword", "Brown Marker", "Bubu", "Buster", "Butterfly", "Candy", "Candy Skewer", "Cartoon", "Cat", "Chain Scythe", "Crystal Karambit", "Cupid", "CyanKarambit", "Dog", "Dragon", "Dual Bayonets", "DualCryptos", "Duck", "Emerald", "Emerald Butterfly", "Emerald-Bayonet", "ETERNAL", "Ether", "Etheral", "Frog", "Galactic", "Galactic-Red", "Galaxy Karambit", "GingerBread", "Girl", "Gothic", "GPOII", "Green Marker", "Grumpy", "Halloween 26", "Halloween23", "Heartbreak", "Hoodmas", "Ice Sword", "Iced Out", "Jade", "Jellyfish", "Katar", "Kawaii", "Kingpin", "Kitchen", "Kunai", "Love", "Lovely", "Metal", "Military", "Mochi", "Mon", "Moon", "Music", "Mystical", "Nightmare", "Orange Marker", "Paired Claws", "Paper", "Penguin Ice Cream", "Petal", "Pink", "Pink Marker", "Popsicle", "Popsicle2", "Portal", "PumpkinCat", "Purple Marker", "Ranked Bayonet", "Raygun", "Red Marker", "Red Tiger", "Reporter Hammer", "Reptile", "RGB Bubu", "RGB Butterfly", "RGB Dual Bayonets", "RGB Karambit", "Ribbon", "RoseKarambit", "Ruby Fan", "Runic", "Sakura", "Samurai", "Scissor", "Screw Driver", "Shader", "Shadow", "Shark", "Short Cake", "Shrimp", "Skull", "Solar", "Soul", "SoulII", "Spatula", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Sushi", "Undead", "Unicorn", "Vampire", "VIP", "Void", "Watermelon", "White Tanto", "Wild West", "WinterKarambit", "Wire", "Wither", "World", "Wraith", "XMAS", "XMAS24", "Xmas25" } },
 }
 
 local _camAllHitPartOptions = {
