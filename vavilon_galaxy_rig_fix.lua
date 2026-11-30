@@ -49,6 +49,8 @@ local state = {
     CurrentTab = nil,
     KillBtn = nil,
     ESPPool = {},
+    SkinLists = {},
+    HitboxCache = setmetatable({}, { __mode = "k" }),
 }
 
 local themes = {
@@ -647,7 +649,10 @@ local _skinOk, _skinErr = pcall(function()
                 if value6 then
                     t13.value9 = t13.value6:Clone()
                     local t15, v168 = _xpcall(require, v16, t13.value9)
-                    if t15 then t13.value7 = v168 end
+                    if t15 then
+                        t13.value7 = v168
+                        shared.VavilonSkinModule = v168
+                    end
                 end
                 return t13.value7
             end
@@ -2694,6 +2699,7 @@ local function _killAll()
         end)
     end
     state.ESPPool = {}
+    state.HitboxCache = setmetatable({}, { __mode = "k" })
     if _customSky then pcall(function() _customSky:Destroy() end) end
     ScreenGui:Destroy()
 end
@@ -2757,6 +2763,9 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Head Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 46
+            _makeHexInput(panel, yOff, "Hitbox Color Hex", "#9164DC", function(color)
+                settings.Hitbox.Color = color
+            end) yOff = yOff + 50
 
         elseif tabName == "Atmosphere" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
@@ -2918,6 +2927,9 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 46
+            _makeHexInput(panel, yOff, "ESP Color Hex", "#9164DC", function(color)
+                settings.ESP.Color = color
+            end) yOff = yOff + 50
 
             _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
@@ -2962,14 +2974,7 @@ local function _buildPageContent(page, tabName)
                 "[DrumGun]", "[AUG]", "[Rifle]",
             }
 
-            local moduleSkins = {}
-            pcall(function()
-                local mod = services.ReplicatedStorage:FindFirstChild("SkinModules")
-                if mod then
-                    local ok, tbl = pcall(require, mod)
-                    if ok and type(tbl) == "table" then moduleSkins = tbl end
-                end
-            end)
+            local moduleSkins = (type(shared.VavilonSkinModule) == "table" and shared.VavilonSkinModule) or {}
 
             local liveSkins = {}
             pcall(function()
@@ -2991,6 +2996,8 @@ local function _buildPageContent(page, tabName)
             end)
 
             local function _getWeaponSkins(weaponKey, fallback)
+                local cached = state.SkinLists[weaponKey]
+                if cached then return cached end
                 local merged, seen = {}, {}
                 local function add(n)
                     if type(n) == "string" and n ~= "" then
@@ -3015,6 +3022,7 @@ local function _buildPageContent(page, tabName)
                 end
                 for _, n in ipairs(fallback) do add(n) end
                 for _, n in ipairs(liveSkins) do add(n) end
+                state.SkinLists[weaponKey] = merged
                 return merged
             end
 
@@ -3066,36 +3074,37 @@ local function _buildPageContent(page, tabName)
                     scroll.Parent = row
                     Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 6)
 
-                    local optionButtons = {}
-                    for i, opt in ipairs(skinsList) do
-                        local optBtn = Instance.new("TextButton")
-                        optBtn.Size = UDim2.new(1, 0, 0, 26)
-                        optBtn.Position = UDim2.new(0, 0, 0, (i - 1) * 28)
-                        optBtn.BackgroundColor3 = themes[state.Current].Panel
-                        optBtn.BackgroundTransparency = 0.2
-                        optBtn.Text = "  " .. opt
-                        optBtn.TextColor3 = themes[state.Current].Text
-                        optBtn.TextSize = 12
-                        optBtn.Font = Enum.Font.Gotham
-                        optBtn.TextXAlignment = Enum.TextXAlignment.Left
-                        optBtn.ZIndex = 11
-                        optBtn.Parent = scroll
-                        Instance.new("UICorner", optBtn).CornerRadius = UDim.new(0, 4)
-                        table.insert(optionButtons, optBtn)
-                        optBtn.MouseButton1Click:Connect(function()
-                            _playClick()
-                            mainBtn.Text = opt
-                            scroll.Visible = false
-                            shared.Saved.GunModifiers.SkinChanger.Skins[weaponKey] = opt
-                        end)
-                    end
-
-                    table.insert(state.Elements, {
-                        type = "dropdown", label = lbl, main = mainBtn, scroll = scroll, items = optionButtons
-                    })
+                    local element = { type = "dropdown", label = lbl, main = mainBtn, scroll = scroll, items = nil }
+                    table.insert(state.Elements, element)
 
                     mainBtn.MouseButton1Click:Connect(function()
                         _playClick()
+                        if not element.items then
+                            local optionButtons = {}
+                            for i, opt in ipairs(skinsList) do
+                                local optBtn = Instance.new("TextButton")
+                                optBtn.Size = UDim2.new(1, 0, 0, 26)
+                                optBtn.Position = UDim2.new(0, 0, 0, (i - 1) * 28)
+                                optBtn.BackgroundColor3 = themes[state.Current].Panel
+                                optBtn.BackgroundTransparency = 0.2
+                                optBtn.Text = "  " .. opt
+                                optBtn.TextColor3 = themes[state.Current].Text
+                                optBtn.TextSize = 12
+                                optBtn.Font = Enum.Font.Gotham
+                                optBtn.TextXAlignment = Enum.TextXAlignment.Left
+                                optBtn.ZIndex = 11
+                                optBtn.Parent = scroll
+                                Instance.new("UICorner", optBtn).CornerRadius = UDim.new(0, 4)
+                                table.insert(optionButtons, optBtn)
+                                optBtn.MouseButton1Click:Connect(function()
+                                    _playClick()
+                                    mainBtn.Text = opt
+                                    scroll.Visible = false
+                                    shared.Saved.GunModifiers.SkinChanger.Skins[weaponKey] = opt
+                                end)
+                            end
+                            element.items = optionButtons
+                        end
                         scroll.Visible = not scroll.Visible
                         for _, other in pairs(state.SkinDropdowns) do
                             if other ~= scroll then other.Visible = false end
@@ -3793,15 +3802,35 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
 end))
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
-    if settings.Hitbox.Enabled then
-        for _, v in pairs(services.Players:GetPlayers()) do
-            if v ~= LocalPlayer and v.Character then
-                local root = v.Character:FindFirstChild("HumanoidRootPart")
-                if root then
-                    root.Size = Vector3.new(settings.Hitbox.HeadSize, settings.Hitbox.HeadSize, settings.Hitbox.HeadSize)
-                    root.Transparency = settings.Hitbox.Transparency
-                    root.BrickColor = BrickColor.new(settings.Hitbox.Color)
-                    root.Material = "Neon"
+    for _, v in pairs(services.Players:GetPlayers()) do
+        if v ~= LocalPlayer and v.Character then
+            local root = v.Character:FindFirstChild("HumanoidRootPart")
+            if root then
+                local c = state.HitboxCache[root]
+                if settings.Hitbox.Enabled then
+                    if not c then
+                        c = { size = nil, trans = nil, color = nil }
+                        state.HitboxCache[root] = c
+                    end
+                    if c.size ~= settings.Hitbox.HeadSize then
+                        c.size = settings.Hitbox.HeadSize
+                        root.Size = Vector3.new(settings.Hitbox.HeadSize, settings.Hitbox.HeadSize, settings.Hitbox.HeadSize)
+                        root.CanCollide = false
+                    end
+                    if c.trans ~= settings.Hitbox.Transparency then
+                        c.trans = settings.Hitbox.Transparency
+                        root.Transparency = settings.Hitbox.Transparency
+                    end
+                    if c.color ~= settings.Hitbox.Color then
+                        c.color = settings.Hitbox.Color
+                        root.Color = settings.Hitbox.Color
+                        root.Material = Enum.Material.Neon
+                    end
+                elseif c then
+                    state.HitboxCache[root] = nil
+                    root.Size = Vector3.new(2, 2, 1)
+                    root.Transparency = 1
+                    root.Material = Enum.Material.Plastic
                     root.CanCollide = false
                 end
             end
