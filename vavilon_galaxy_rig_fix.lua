@@ -2445,7 +2445,7 @@ local function _makeText(parent, y, text, height)
     lbl.TextSize = 13
     lbl.Font = Enum.Font.Gotham
     lbl.TextWrapped = true
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextXAlignment = Enum.TextXAlignment.Center
     lbl.Parent = parent
     table.insert(state.Elements, { type = "text", label = lbl })
     return lbl
@@ -2690,6 +2690,7 @@ local function _killAll()
         pcall(function()
             if o.box then o.box:Destroy() end
             if o.bill then o.bill:Destroy() end
+            if o.hl then o.hl:Destroy() end
         end)
     end
     state.ESPPool = {}
@@ -2889,6 +2890,7 @@ local function _buildPageContent(page, tabName)
             yOff = yOff + 40
 
         elseif tabName == "Misc" then
+            _makeText(panel, yOff, "━━━ Movement ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
                 settings.Speed.Enabled = v
                 if not v then settings.Speed.Active = false
@@ -2907,14 +2909,17 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "Jump Keybind", settings.Jump.Bind, function(v) settings.Jump.Bind = v end) yOff = yOff + 40
             _makeToggle(panel, yOff, "Spider Jump", "spider_enabled", settings.Spider.Enabled, function(v) settings.Spider.Enabled = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Spider Power", "spider_power", settings.Spider.Value, 30, 150, 1, function(v) settings.Spider.Value = v end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 40
+            _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 46
+
+            _makeText(panel, yOff, "━━━ ESP ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "ESP", "esp_enabled", settings.ESP.Enabled, function(v)
                 settings.ESP.Enabled = v
                 if not v then settings.ESP.Active = false settings.ESP.Box = false settings.ESP.Name = false else settings.ESP.Active = true end
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "ESP Toggle", settings.ESP.Bind, function(v) settings.ESP.Bind = v end) yOff = yOff + 50
+            _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 46
+
+            _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 38
@@ -3822,29 +3827,38 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     end
 end))
 
+local function hum_health(plr)
+    local c = plr.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if h then return " " .. tostring(math.round(h.Health)) .. "hp" end
+    return ""
+end
+
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     local espOn = settings.ESP.Enabled and settings.ESP.Active
+    local espBox = espOn and settings.ESP.Box
+    local espName = espOn and settings.ESP.Name
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer then
             local o = state.ESPPool[v.UserId]
             if espOn and v.Character then
                 local root = v.Character:FindFirstChild("HumanoidRootPart")
                 if root then
-                    if not o or o.root ~= root then
+                    if not o or o.root ~= root or o.hl.Parent ~= v.Character then
                         if o then
                             if o.box then o.box:Destroy() end
                             if o.bill then o.bill:Destroy() end
+                            if o.hl then o.hl:Destroy() end
                         end
-                        o = { root = root }
-                        o.box = Instance.new("BoxHandleAdornment")
-                        o.box.Size = Vector3.new(4, 6, 2)
-                        o.box.Transparency = 0.3
-                        o.box.AlwaysOnTop = true
-                        o.box.ZIndex = 0
-                        o.box.Adornee = root
-                        o.box.Parent = root
+                        o = { root = root, lastText = nil, lastColor = nil, nextDist = 0 }
+                        o.hl = Instance.new("Highlight")
+                        o.hl.FillTransparency = 0.75
+                        o.hl.OutlineTransparency = 0
+                        o.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                        o.hl.Enabled = false
+                        o.hl.Parent = v.Character
                         o.bill = Instance.new("BillboardGui")
-                        o.bill.Size = UDim2.new(0, 120, 0, 24)
+                        o.bill.Size = UDim2.new(0, 200, 0, 24)
                         o.bill.Adornee = root
                         o.bill.AlwaysOnTop = true
                         o.bill.StudsOffset = Vector3.new(0, 3, 0)
@@ -3859,14 +3873,35 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                         o.bill.Parent = root
                         state.ESPPool[v.UserId] = o
                     end
-                    o.box.Visible = settings.ESP.Box
-                    o.box.Color3 = settings.ESP.Color
-                    o.bill.Enabled = settings.ESP.Name
-                    o.label.TextColor3 = settings.ESP.Color
+                    if o.lastColor ~= settings.ESP.Color then
+                        o.lastColor = settings.ESP.Color
+                        o.hl.FillColor = settings.ESP.Color
+                        o.hl.OutlineColor = settings.ESP.Color
+                        o.label.TextColor3 = settings.ESP.Color
+                    end
+                    if o.hl.Enabled ~= espBox then o.hl.Enabled = espBox end
+                    if o.bill.Enabled ~= espName then o.bill.Enabled = espName end
+                    if espName then
+                        local now = os.clock()
+                        if now >= o.nextDist then
+                            o.nextDist = now + 0.2
+                            local hp = hum_health(v)
+                            local dist = ""
+                            local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                            if myRoot then
+                                dist = " [" .. tostring(math.floor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "m]"
+                            end
+                            local txt = v.Name .. hp .. dist
+                            if o.lastText ~= txt then
+                                o.lastText = txt
+                                o.label.Text = txt
+                            end
+                        end
+                    end
                 end
             elseif o then
-                if o.box and o.box.Parent then o.box.Visible = false end
-                if o.bill and o.bill.Parent then o.bill.Enabled = false end
+                if o.hl and o.hl.Enabled then o.hl.Enabled = false end
+                if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
             end
         end
     end
@@ -3878,6 +3913,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
         pcall(function()
             if o.box then o.box:Destroy() end
             if o.bill then o.bill:Destroy() end
+            if o.hl then o.hl:Destroy() end
         end)
         state.ESPPool[plr.UserId] = nil
     end
