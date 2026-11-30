@@ -3470,7 +3470,96 @@ local function weldLooseCloneParts(st, root)
     end
 end
 
-local function flatKnifeMountRotation(source, defaultPart)
+-- Per-skin mount frames for flat (non-special) knife skins, derived
+-- from the actual SkinModules mesh geometry: blade long axis -> Default
+-- tip direction (+X), blade wide axis -> up, assembly bbox center
+-- aligned with the Default knife center. Skins missing here (private
+-- meshes) fall back to the bbox heuristic below.
+-- Per-skin mount frames for flat (non-special) knife skins, derived
+-- from the actual SkinModules mesh geometry: blade long axis -> Default
+-- tip direction (+X), blade wide axis -> up, assembly bbox center
+-- aligned with the Default knife center. Skins missing here (private
+-- meshes) fall back to the bbox heuristic below.
+local FLAT_KNIFE_MOUNT_ROTATIONS = {
+    arcane = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    banana = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.4247, 0, 0), -- tip +1, long Y
+    banhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    batsharp = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    blackmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    bluemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    boxcutter = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    boy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0096, 0), -- tip +1, long Y
+    brownmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    buster = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    cartoon = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0551, 0, 0), -- tip -1, long Y
+    cat = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
+    cyankarambit = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    default = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    dragon = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0.0192, 0.0037), -- tip +1, long Y
+    dualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
+    duck = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    emerald = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    ["emerald-bayonet"] = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4596, -0.0317, 0.0013), -- tip +1, long Y
+    etheral = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5006, -0.0136, 0.0063), -- tip +1, long X
+    galactic = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    ["galactic-red"] = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    girl = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.1504, -0.1377, 0), -- tip +1, long Y
+    golden = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    gothic = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    gpoii = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.0758, 0, 0), -- tip +1, long Y
+    greenmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    grumpy = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0154, 0.0023, -0.0061), -- tip +1, long Y
+    halloween23 = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.1677, 0.2552, 0), -- tip -1, long Y
+    icedout = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    katar = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    kitchen = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, long Z
+    kunai = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
+    love = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.5152, 0.0005, -0.017), -- tip +1, long Y
+    metal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.2769, 0.0005, -0.0001), -- tip -1, long Y
+    military = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    music = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    mystical = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    nightmare = CFrame.new(0, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, 0), -- tip -1, long Z
+    orangemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    penguinicecream = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, long Y
+    pink = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    pinkmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    portal = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0.1817, 0.0425, -0.0052), -- tip -1, long Y
+    purplemarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    rankedbayonet = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0.4595, -0.0317, 0.0013), -- tip +1, long Y
+    raygun = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4638, 0, 0), -- tip +1, long X
+    redmarker = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    redtiger = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    reporterhammer = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, long Y
+    reptile = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    rgbdualbayonets = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.6143, 0, 0), -- tip +1, long Y
+    rgbkarambit = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0.0115, 0, 0), -- tip +1, long Z
+    rosekarambit = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.5066, 0.1647, 0), -- tip -1, long Y
+    scissor = CFrame.new(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0), -- tip -1, long X
+    screwdriver = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    shader = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0038, 0.0011, 0), -- tip +1, long X
+    shadow = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    shark = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.1571, 0, 0.0549), -- tip +1, long Y
+    shortcake = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    shrimp = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0.0862, 0, 0), -- tip -1, long Y
+    soulii = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    spatula = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+    spooky = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0152, 0.0127, -0.0001), -- tip +1, long Y
+    sushi = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, long Y
+    undead = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, long X
+    vip = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0.2063, 0, 0), -- tip +1, long Y
+    void = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1538, 0.0427, 0), -- tip +1, long X
+    wildwest = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0.0624, 0, -0.0005), -- tip +1, long Y
+    wire = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, long Y
+}
+
+local function flatKnifeMountRotation(source, defaultPart, skinNorm)
+    local entry = skinNorm and FLAT_KNIFE_MOUNT_ROTATIONS[skinNorm] or nil
+    if not entry then
+        local srcNorm = norm(source.Name)
+        entry = srcNorm and FLAT_KNIFE_MOUNT_ROTATIONS[srcNorm] or nil
+    end
+    if entry then return entry end
     local ok, rot = pcall(function()
         if not (source:IsA("BasePart") and defaultPart:IsA("BasePart")) then return nil end
         local axes = { Vector3.new(1, 0, 0), Vector3.new(0, 1, 0), Vector3.new(0, 0, 1) }
@@ -3502,7 +3591,7 @@ end
 local function applyFlatKnifeSkin(st, tool, source, skinName, skinNorm)
     local defaultPart = findDefaultPart(tool)
     if not defaultPart then return false end
-    local mount = flatKnifeMountRotation(source, defaultPart) * userKnifeOffset(skinNorm)
+    local mount = flatKnifeMountRotation(source, defaultPart, skinNorm) * userKnifeOffset(skinNorm)
     local clone = source:Clone()
     clone.Name = skinNorm
     clone:SetAttribute("_skinclone", true)
