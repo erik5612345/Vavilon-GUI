@@ -129,7 +129,6 @@ local function _defaultSettings()
         MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
-    Teleport = { Enabled = false, Bind = "T", Active = false },
     Trigger = { Enabled = false, Mode = "Toggle", Active = false, Bind = "V", FOV = 60 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
@@ -3151,7 +3150,16 @@ local function _killAll()
         settings.Spider.Enabled = false settings.Spider.Active = false
         settings.Hitbox.Enabled = false
         settings.ESP.Enabled = false settings.ESP.Active = false
-        settings.Teleport.Enabled = false settings.Teleport.Active = false
+        settings.Avatar.Headless = false
+        settings.Avatar.Korblox = false
+        if LocalPlayer.Character then
+            pcall(function()
+                local head = LocalPlayer.Character:FindFirstChild("Head")
+                local face = LocalPlayer.Character:FindFirstChild("Face")
+                if head then head.Transparency = 0 end
+                if face then face.Transparency = 0 end
+            end)
+        end
         _camDisable()
         if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
         settings.Silent.ShowCircle = false
@@ -3469,82 +3477,128 @@ local function _buildPageContent(page, tabName)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 38
 
-        elseif tabName == "Teleport" then
-            _makeToggle(panel, yOff, "Mouse Teleport", "tp_enabled", settings.Teleport.Enabled, function(v)
-                settings.Teleport.Enabled = v
-                if not v then settings.Teleport.Active = false end
-            end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Teleport Keybind", settings.Teleport.Bind, function(v) settings.Teleport.Bind = v end) yOff = yOff + 44
-            _makeText(panel, yOff, "Click anywhere to teleport to that position (when enabled).", 50) yOff = yOff + 60
-
-        elseif tabName == "Targets" then
+        elseif tabName == "Whitelist" then
             _makeText(panel, yOff, "Click a player to cycle: None / Whitelist / Priority", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
                 Priority = Color3.fromRGB(255, 200, 90),
             }
-            local list = {}
-            for _, v in ipairs(services.Players:GetPlayers()) do
-                if v ~= LocalPlayer then table.insert(list, v) end
-            end
-            table.sort(list, function(a, b) return a.Name:lower() < b.Name:lower() end)
-            if #list == 0 then
-                _makeText(panel, yOff, "No other players in the server.", 22) yOff = yOff + 28
-            end
-            for _, v in ipairs(list) do
+            local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
-                local tagName = cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or "None"
-                local row = Instance.new("TextButton")
-                row.Size = UDim2.new(1, -20, 0, 32)
-                row.Position = UDim2.new(0, 10, 0, yOff)
-                row.BackgroundColor3 = _inputColor()
-                row.BackgroundTransparency = 0.4
-                row.Text = ""
-                row.AutoButtonColor = true
-                row.ZIndex = 5
-                row.Parent = panel
-                Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-                local nm = Instance.new("TextLabel")
-                nm.Size = UDim2.new(0.6, 0, 1, 0)
-                nm.BackgroundTransparency = 1
-                nm.Text = "  " .. v.Name
-                nm.TextColor3 = themes[state.Current].Text
-                nm.TextSize = 13
-                nm.Font = Enum.Font.GothamBold
-                nm.TextXAlignment = Enum.TextXAlignment.Left
-                nm.ZIndex = 6
-                nm.Parent = row
-                local st = Instance.new("TextLabel")
-                st.Size = UDim2.new(0.4, -8, 1, 0)
-                st.Position = UDim2.new(0.6, 0, 0, 0)
-                st.BackgroundTransparency = 1
-                st.Text = tagName
-                st.TextColor3 = tagColors[tagName]
-                st.TextSize = 12
-                st.Font = Enum.Font.Gotham
-                st.TextXAlignment = Enum.TextXAlignment.Right
-                st.ZIndex = 6
-                st.Parent = row
-                table.insert(state.Elements, { type = "button", btn = row })
-                row.MouseEnter:Connect(function() _playHover() end)
-                row.MouseButton1Click:Connect(function()
-                    _playClick()
-                    local c2 = state.PlayerTags[v.UserId]
-                    if not c2 then
-                        state.PlayerTags[v.UserId] = "whitelist"
-                    elseif c2 == "whitelist" then
-                        state.PlayerTags[v.UserId] = "priority"
-                    else
-                        state.PlayerTags[v.UserId] = nil
-                    end
-                    local now = state.PlayerTags[v.UserId]
-                    st.Text = now == "whitelist" and "Whitelist" or now == "priority" and "Priority" or "None"
-                    st.TextColor3 = tagColors[st.Text]
-                end)
-                yOff = yOff + 38
+                return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or "None"
             end
-            yOff = yOff + 6
+            local tgtSearch = Instance.new("TextBox")
+            tgtSearch.Size = UDim2.new(1, -20, 0, 30)
+            tgtSearch.Position = UDim2.new(0, 10, 0, yOff)
+            tgtSearch.BackgroundColor3 = _inputColor()
+            tgtSearch.BackgroundTransparency = 0.4
+            tgtSearch.PlaceholderText = "Search players..."
+            tgtSearch.PlaceholderColor3 = themes[state.Current].Text
+            tgtSearch.Text = ""
+            tgtSearch.TextColor3 = themes[state.Current].Text
+            tgtSearch.TextSize = 13
+            tgtSearch.Font = Enum.Font.Gotham
+            tgtSearch.TextXAlignment = Enum.TextXAlignment.Left
+            tgtSearch.ClearTextOnFocus = false
+            tgtSearch.ZIndex = 5
+            tgtSearch.Parent = panel
+            Instance.new("UICorner", tgtSearch).CornerRadius = UDim.new(0, 6)
+            table.insert(state.Elements, { type = "button", btn = tgtSearch })
+            yOff = yOff + 38
+            local tgtHolder = Instance.new("Frame")
+            tgtHolder.Size = UDim2.new(1, 0, 0, math.max(#services.Players:GetPlayers() * 38, 1))
+            tgtHolder.Position = UDim2.new(0, 0, 0, yOff)
+            tgtHolder.BackgroundTransparency = 1
+            tgtHolder.Parent = panel
+            local function tgtRebuild()
+                for _, ch in ipairs(tgtHolder:GetChildren()) do ch:Destroy() end
+                local filter = string.lower(tgtSearch.Text)
+                local list = {}
+                for _, v in ipairs(services.Players:GetPlayers()) do
+                    if v ~= LocalPlayer and (filter == "" or string.find(string.lower(v.Name), filter, 1, true) or string.find(string.lower(v.DisplayName), filter, 1, true)) then
+                        table.insert(list, v)
+                    end
+                end
+                table.sort(list, function(a, b) return a.Name:lower() < b.Name:lower() end)
+                local ry = 0
+                if #list == 0 then
+                    local empty = Instance.new("TextLabel")
+                    empty.Size = UDim2.new(1, -20, 0, 22)
+                    empty.Position = UDim2.new(0, 10, 0, ry)
+                    empty.BackgroundTransparency = 1
+                    empty.Text = filter ~= "" and "No players match the search." or "No other players in the server."
+                    empty.TextColor3 = themes[state.Current].Text
+                    empty.TextSize = 12
+                    empty.Font = Enum.Font.Gotham
+                    empty.ZIndex = 5
+                    empty.Parent = tgtHolder
+                    ry = ry + 28
+                end
+                for _, v in ipairs(list) do
+                    local tagName = tgtTagName(v)
+                    local row = Instance.new("TextButton")
+                    row.Size = UDim2.new(1, -20, 0, 32)
+                    row.Position = UDim2.new(0, 10, 0, ry)
+                    row.BackgroundColor3 = _inputColor()
+                    row.BackgroundTransparency = 0.4
+                    row.Text = ""
+                    row.AutoButtonColor = true
+                    row.ZIndex = 5
+                    row.Parent = tgtHolder
+                    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+                    local av = Instance.new("ImageLabel")
+                    av.Size = UDim2.new(0, 26, 0, 26)
+                    av.Position = UDim2.new(0, 3, 0.5, -13)
+                    av.BackgroundTransparency = 1
+                    av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(v.UserId) .. "&w=48&h=48"
+                    av.ZIndex = 6
+                    av.Parent = row
+                    local nm = Instance.new("TextLabel")
+                    nm.Size = UDim2.new(0.6, -36, 1, 0)
+                    nm.Position = UDim2.new(0, 32, 0, 0)
+                    nm.BackgroundTransparency = 1
+                    nm.Text = v.Name
+                    nm.TextColor3 = themes[state.Current].Text
+                    nm.TextSize = 13
+                    nm.Font = Enum.Font.GothamBold
+                    nm.TextXAlignment = Enum.TextXAlignment.Left
+                    nm.TextTruncate = Enum.TextTruncate.AtEnd
+                    nm.ZIndex = 6
+                    nm.Parent = row
+                    local st = Instance.new("TextLabel")
+                    st.Size = UDim2.new(0.4, -8, 1, 0)
+                    st.Position = UDim2.new(0.6, 0, 0, 0)
+                    st.BackgroundTransparency = 1
+                    st.Text = tagName
+                    st.TextColor3 = tagColors[tagName]
+                    st.TextSize = 12
+                    st.Font = Enum.Font.Gotham
+                    st.TextXAlignment = Enum.TextXAlignment.Right
+                    st.ZIndex = 6
+                    st.Parent = row
+                    table.insert(state.Elements, { type = "button", btn = row })
+                    row.MouseEnter:Connect(function() _playHover() end)
+                    row.MouseButton1Click:Connect(function()
+                        _playClick()
+                        local c2 = state.PlayerTags[v.UserId]
+                        if not c2 then
+                            state.PlayerTags[v.UserId] = "whitelist"
+                        elseif c2 == "whitelist" then
+                            state.PlayerTags[v.UserId] = "priority"
+                        else
+                            state.PlayerTags[v.UserId] = nil
+                        end
+                        local now = tgtTagName(v)
+                        st.Text = now
+                        st.TextColor3 = tagColors[now]
+                    end)
+                    ry = ry + 38
+                end
+            end
+            tgtRebuild()
+            tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
+            yOff = yOff + math.max(#services.Players:GetPlayers() * 38, 1) + 6
             _makeText(panel, yOff, "Whitelist: bullets avoid them, silent aim / camlock / hitbox / ESP skip them. Priority: always targeted first when several players overlap.", 50) yOff = yOff + 60
 
         elseif tabName == "Avatar" then
@@ -4171,7 +4225,6 @@ _saveConfig = function(name)
                 PredictionZ = settings.Camlock.PredictionZ, MaxDistance = settings.Camlock.MaxDistance,
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
-            Teleport = { Enabled = settings.Teleport.Enabled, Bind = settings.Teleport.Bind },
             Trigger = { Enabled = settings.Trigger.Enabled, Mode = settings.Trigger.Mode, Bind = settings.Trigger.Bind, FOV = settings.Trigger.FOV },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
@@ -4250,10 +4303,6 @@ _loadConfig = function(name)
             if type(c.Conditions) == "table" then
                 for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
             end
-        end
-        if type(data.Teleport) == "table" then
-            if data.Teleport.Enabled ~= nil then settings.Teleport.Enabled = data.Teleport.Enabled end
-            if type(data.Teleport.Bind) == "string" then settings.Teleport.Bind = data.Teleport.Bind end
         end
         if type(data.Trigger) == "table" then
             if data.Trigger.Enabled ~= nil then settings.Trigger.Enabled = data.Trigger.Enabled end
@@ -4380,7 +4429,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
 end))
 
 local _tabList = {
-    "Combat", "Atmosphere", "Misc", "Teleport", "Targets",
+    "Combat", "Atmosphere", "Misc", "Whitelist",
     "Avatar", "Skin Changer", "FPS",
     "Theme", "Settings", "Configs"
 }
@@ -4389,8 +4438,7 @@ local _tabIcons = {
     Combat = "rbxassetid://10734975692",
     Atmosphere = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
-    Teleport = "rbxassetid://10723434236",
-    Targets = "rbxassetid://10734920149",
+    Whitelist = "rbxassetid://10734920149",
     Avatar = "rbxassetid://10734920149",
     ["Skin Changer"] = "rbxassetid://10734975486",
     FPS = "rbxassetid://10723395708",
@@ -4409,8 +4457,7 @@ local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
     Atmosphere = "Fog, custom sky, contrast and time",
     Misc = "Speed, jump, spider, ESP, anti stomp",
-    Teleport = "Click teleport with a keybind",
-    Targets = "Whitelist and priority players",
+    Whitelist = "Whitelist and priority players",
     Avatar = "Headless and Korblox leg",
     ["Skin Changer"] = "Skins apply live to held weapons",
     FPS = "FPS counter and unlock",
@@ -4625,16 +4672,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                 local kc = state.KorbloxCache[p]
                 if settings.Avatar.Korblox then
                     if not kc then
-                        kc = { mat = p.Material, col = p.Color }
+                        kc = { mat = p.Material, col = p.Color, tr = p.Transparency }
                         state.KorbloxCache[p] = kc
                     end
-                    p.Transparency = 0
-                    p.Color = Color3.fromRGB(220, 228, 255)
-                    p.Material = Enum.Material.ForceField
+                    p.Transparency = 1
                 elseif kc then
                     p.Material = kc.mat
                     p.Color = kc.col
-                    p.Transparency = 0
+                    p.Transparency = kc.tr or 0
                 end
             end
         end
@@ -4733,41 +4778,16 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     end
 end))
 
-local _triggerNext, _trigState = 0, 0
+local _triggerNext = 0
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     local want = settings.Trigger.Enabled and (settings.Trigger.Mode == "Always" or settings.Trigger.Active)
-    if not want then
-        if _trigState == 1 then
-            _trigState = 0
-            pcall(function() if mouse1release then mouse1release() end end)
-        end
-        return
-    end
+    if not want then return end
+    if _main.Visible then return end
     local target = _getTarget(settings.Trigger.FOV)
-    if target and _trigState == 0 and os.clock() >= _triggerNext then
-        _trigState = 1
+    if target and os.clock() >= _triggerNext then
         _triggerNext = os.clock() + 0.12
-        local pressed = false
-        pcall(function()
-            if mouse1press then mouse1press() pressed = true end
-        end)
-        if not pressed then
-            local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-            if tool then pcall(function() tool:Activate() end) end
-            _trigState = 0
-        end
-    elseif _trigState == 1 then
-        _trigState = 0
-        pcall(function() if mouse1release then mouse1release() end end)
-    end
-end))
-
-table.insert(state.Connections, mouse.Button1Down:Connect(function()
-    if _trigState == 1 then return end
-    if settings.Teleport.Enabled and settings.Teleport.Active and LocalPlayer.Character then
-        local pos = mouse.Hit.Position
-        local hrp = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if hrp then hrp.CFrame = CFrame.new(pos) end
+        local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end) end
     end
 end))
 
@@ -4788,7 +4808,6 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 if not settings.ESP.Active then settings.ESP.Box = false settings.ESP.Name = false end
             end
         end
-        if key == settings.Teleport.Bind and settings.Teleport.Enabled then settings.Teleport.Active = not settings.Teleport.Active end
         if key == settings.Trigger.Bind and settings.Trigger.Enabled and settings.Trigger.Mode == "Toggle" then settings.Trigger.Active = not settings.Trigger.Active end
         if key == settings.Trigger.Bind and settings.Trigger.Enabled and settings.Trigger.Mode == "Hold" then settings.Trigger.Active = true end
         if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
@@ -4813,8 +4832,17 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
 end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
-    task.wait(0.5)
-    settings.Avatar.Headless = false
+    task.spawn(function()
+        for _ = 1, 10 do
+            task.wait(0.3)
+            pcall(function()
+                local head = char:FindFirstChild("Head")
+                local face = char:FindFirstChild("Face")
+                if head then head.Transparency = settings.Avatar.Headless and 1 or 0 end
+                if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
+            end)
+        end
+    end)
     if settings.Avatar.NoAccessories then
         pcall(function()
             for _, acc in ipairs(char:GetChildren()) do
