@@ -1564,18 +1564,22 @@ local function _camGetHitPosition(Target)
     if not Target or not Target.Character then return nil end
     local Character = Target.Character
     local NearestPart = _camGetClosestPartToMouse(Character)
-    if not NearestPart then return nil end
     local HitPosition
     if settings.Camlock.HitPart == "Closest Point" then
+        if not NearestPart then NearestPart = Character:FindFirstChild("HumanoidRootPart") end
+        if not NearestPart then return nil end
         if settings.Camlock.ClosestPointMode == "Default" then
             HitPosition = _camGetClosestPointOnPart(NearestPart, settings.Camlock.ClosestPointScale)
         else
             HitPosition = _camGetClosestPointOnPartBasic(NearestPart)
         end
     elseif settings.Camlock.HitPart == "Closest Part" then
+        if not NearestPart then NearestPart = Character:FindFirstChild("HumanoidRootPart") end
+        if not NearestPart then return nil end
         HitPosition = NearestPart.Position
     else
         local part = Character:FindFirstChild(settings.Camlock.HitPart)
+        if not part then part = Character:FindFirstChild("HumanoidRootPart") end
         HitPosition = part and part.Position
     end
     if not HitPosition then return nil end
@@ -1598,7 +1602,7 @@ local function _camGetBestTarget()
             local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
             if HumanoidRootPart then
                 local Position, OnScreen = camera:WorldToViewportPoint(HumanoidRootPart.Position)
-                if OnScreen then
+                do
                     local skip = false
                     if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then skip = true end
                     if not skip and settings.Camlock.Conditions.Visible then
@@ -1613,7 +1617,13 @@ local function _camGetBestTarget()
                         if myRoot and (myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
                     end
                     if not skip then
-                        local Magnitude = (Vector2.new(Position.X, Position.Y) - MousePosition).Magnitude
+                        local Magnitude
+                        if OnScreen then
+                            Magnitude = (Vector2.new(Position.X, Position.Y) - MousePosition).Magnitude
+                        else
+                            local behindRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                            Magnitude = behindRoot and (behindRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
+                        end
                         if Magnitude < Distance then Closest = plr Distance = Magnitude end
                     end
                 end
@@ -1980,17 +1990,16 @@ _title.ZIndex = 5
 _title.Parent = _sidebar
 
 local _brandTag = Instance.new("TextLabel")
-_brandTag.Size = UDim2.new(0, 32, 0, 18)
-_brandTag.Position = UDim2.new(0, 16, 0, 44)
-_brandTag.BackgroundColor3 = themes["Dark"].Accent
-_brandTag.BorderSizePixel = 0
-_brandTag.Text = "v4"
-_brandTag.TextColor3 = themes["Dark"].Main
-_brandTag.Font = Enum.Font.GothamBold
+_brandTag.Size = UDim2.new(1, -24, 0, 14)
+_brandTag.Position = UDim2.new(0, 16, 0, 46)
+_brandTag.BackgroundTransparency = 1
+_brandTag.Text = "MadeByVibeRonix"
+_brandTag.TextColor3 = themes["Dark"].Text
+_brandTag.Font = Enum.Font.Gotham
 _brandTag.TextSize = 11
+_brandTag.TextXAlignment = Enum.TextXAlignment.Left
 _brandTag.ZIndex = 5
 _brandTag.Parent = _sidebar
-Instance.new("UICorner", _brandTag).CornerRadius = UDim.new(0, 6)
 
 local _sidebarLine = Instance.new("Frame")
 _sidebarLine.Size = UDim2.new(1, -24, 0, 1)
@@ -2739,7 +2748,9 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Prediction Value", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v)
                 settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
-            end) yOff = yOff + 46
+            end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Wall Check", "cam_wall", settings.Camlock.Conditions.Visible, function(v) settings.Camlock.Conditions.Visible = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 46
 
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end) yOff = yOff + 38
@@ -2955,12 +2966,34 @@ local function _buildPageContent(page, tabName)
                 end
             end)
 
+            local liveSkins = {}
+            pcall(function()
+                local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
+                if sm then
+                    local meshes = sm:FindFirstChild("Meshes")
+                    if meshes then
+                        for _, f in ipairs(meshes:GetChildren()) do
+                            if f.Name ~= "Testing" and f.Name ~= "Crate Skins" then table.insert(liveSkins, f.Name) end
+                        end
+                    end
+                    local knives = sm:FindFirstChild("Knives")
+                    if knives then
+                        for _, f in ipairs(knives:GetChildren()) do
+                            table.insert(liveSkins, f.Name)
+                        end
+                    end
+                end
+            end)
+
             local function _getWeaponSkins(weaponKey, fallback)
                 local merged, seen = {}, {}
                 local function add(n)
-                    if type(n) == "string" and n ~= "" and not seen[n] then
-                        seen[n] = true
-                        table.insert(merged, n)
+                    if type(n) == "string" and n ~= "" then
+                        local k = n:lower():gsub(" ", ""):gsub("_", "")
+                        if not seen[k] then
+                            seen[k] = true
+                            table.insert(merged, n)
+                        end
                     end
                 end
                 local entry = moduleSkins[weaponKey]
@@ -2976,6 +3009,7 @@ local function _buildPageContent(page, tabName)
                     for _, n in ipairs(names) do add(n) end
                 end
                 for _, n in ipairs(fallback) do add(n) end
+                for _, n in ipairs(liveSkins) do add(n) end
                 return merged
             end
 
@@ -3254,8 +3288,7 @@ _applyTheme = function(name)
     _main.BackgroundColor3 = t.Main
     _sidebar.BackgroundColor3 = t.Sidebar
     _sidebarLine.BackgroundColor3 = t.Outline
-    _brandTag.BackgroundColor3 = t.Accent
-    _brandTag.TextColor3 = t.Main
+    _brandTag.TextColor3 = t.Text
     _content.BackgroundColor3 = t.Content
     _title.TextColor3 = t.Text
     _footerName.TextColor3 = t.Text
