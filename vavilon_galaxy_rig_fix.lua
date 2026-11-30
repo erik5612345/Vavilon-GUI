@@ -48,6 +48,7 @@ local state = {
     Connections = {},
     CurrentTab = nil,
     KillBtn = nil,
+    ESPPool = {},
 }
 
 local themes = {
@@ -236,6 +237,51 @@ FLAT_KNIFE_MOUNT_ROTATIONS = {
     void = CFrame.new(-0.1538, 0.0427, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1), -- tip +1, long X
     wildwest = CFrame.new(-0.0624, 0, -0.0005, 0, 1, 0, 1, 0, 0, 0, 0, -1), -- tip +1, long Y
     wire = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0), -- tip +1, long Y
+    beary = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    bit = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    brainrot = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    butterfly = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    candy = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    candyskewer = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-axis
+    chainscythe = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, -0, -0, -0), -- tip +1, v3-axis
+    crystalkarambit = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    cupid = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    dog = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-axis
+    dualcryptos = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    emeraldbutterfly = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-axis
+    eternal = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    ether = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    frog = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-axis
+    galaxykarambit = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, v3-handle
+    gingerbread = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, v3-handle
+    halloween26 = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0, -0, -0), -- tip +1, v3-verts
+    heartbreak = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0, -0, -0), -- tip -1, v3-verts
+    hoodmas = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-handle
+    icesword = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    jade = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-axis
+    jellyfish = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    mon = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    moon = CFrame.new(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0.0198, 0.0721, -0), -- tip -1, v3-verts
+    pairedclaws = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0, -0, 0.54, -0), -- tip -1, v3-verts
+    paper = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -0, -0, -0), -- tip +1, v3-axis
+    popsicle = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    popsicle2 = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-axis
+    pumpkincat = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0), -- tip -1, v3-handle
+    rgbbutterfly = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-axis
+    runic = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-verts
+    sakura = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 1.1232, -0, -0), -- tip -1, v3-verts
+    solar = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0.009, -0), -- tip +1, v3-verts
+    soul = CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0), -- tip +1, v3-axis
+    stars = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-handle
+    vampire = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, -0, -0, -0), -- tip -1, v3-verts
+    watermelon = CFrame.new(0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    whitetanto = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0), -- tip +1, v3-axis
+    winterkarambit = CFrame.new(0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, -1, -0, -0, -0), -- tip +1, v3-verts
+    wither = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0.1136, -0.0537, -0), -- tip -1, v3-verts
+    world = CFrame.new(0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 1, 0, -0, -0), -- tip -1, v3-verts
+    xmas = CFrame.new(0, 0, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, 0), -- tip +1, v3-handle
+    xmas24 = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0), -- tip -1, v3-handle
+    xmas25 = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0, 0, -0, -0), -- tip -1, v3-verts
 }
 
 local skinLoaderLoaded = false
@@ -2536,7 +2582,7 @@ local function _replaceThemeColors(root, oldT, newT)
 end
 
 local _applyTheme
-local _saveConfig, _loadConfig, _configFile
+local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig
 
 local function _killAll()
     pcall(function()
@@ -2575,6 +2621,13 @@ local function _killAll()
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
+    for _, o in pairs(state.ESPPool) do
+        pcall(function()
+            if o.box then o.box:Destroy() end
+            if o.bill then o.bill:Destroy() end
+        end)
+    end
+    state.ESPPool = {}
     ScreenGui:Destroy()
 end
 
@@ -2992,18 +3045,53 @@ local function _buildPageContent(page, tabName)
             yOff = yOff + 330
 
         elseif tabName == "Configs" then
-            _makeButton(panel, yOff, "Save Config", function() _saveConfig() end) yOff = yOff + 46
-            _makeButton(panel, yOff, "Load Config", function() _loadConfig() end) yOff = yOff + 46
-            _makeButton(panel, yOff, "Reset Config", function()
-                pcall(function()
-                    if delfile and isfile and isfile(_configFile) then delfile(_configFile) end
-                end)
-                if _hint and _hint.Parent then
-                    _hint.Text = "Config reset"
-                    task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
-                end
+            _makeText(panel, yOff, "Config name (empty = default)", 24) yOff = yOff + 28
+            local _cfgBox = Instance.new("TextBox")
+            _cfgBox.Size = UDim2.new(1, -20, 0, 32)
+            _cfgBox.Position = UDim2.new(0, 10, 0, yOff)
+            _cfgBox.BackgroundColor3 = _inputColor()
+            _cfgBox.BackgroundTransparency = 0.35
+            _cfgBox.BorderSizePixel = 0
+            _cfgBox.PlaceholderText = "my config"
+            _cfgBox.PlaceholderColor3 = themes[state.Current].Text
+            _cfgBox.Text = ""
+            _cfgBox.TextColor3 = themes[state.Current].Text
+            _cfgBox.Font = Enum.Font.Gotham
+            _cfgBox.TextSize = 13
+            _cfgBox.ClearTextOnFocus = false
+            _cfgBox.TextXAlignment = Enum.TextXAlignment.Left
+            _cfgBox.Parent = panel
+            Instance.new("UICorner", _cfgBox).CornerRadius = UDim.new(0, 6)
+            local _cfgPad = Instance.new("UIPadding")
+            _cfgPad.PaddingLeft = UDim.new(0, 8)
+            _cfgPad.Parent = _cfgBox
+            table.insert(state.Elements, { type = "textbox", label = _cfgBox, box = _cfgBox })
+            yOff = yOff + 40
+
+            _makeButton(panel, yOff, "Save Config", function() _saveConfig(_cfgBox.Text) end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Delete Config", function()
+                _deleteConfig(_cfgBox.Text)
+                _showPage("Configs")
             end) yOff = yOff + 46
-            _makeText(panel, yOff, "Config auto-loads on startup. It saves your theme, keybinds, all settings and skins.", 40) yOff = yOff + 50
+
+            _makeText(panel, yOff, "Saved configs (click to load):", 22) yOff = yOff + 26
+            local saved = _listSavedConfigs()
+            if #saved == 0 then
+                _makeText(panel, yOff, "No saved configs yet.", 22) yOff = yOff + 26
+            else
+                for _, nm in ipairs(saved) do
+                    _makeButton(panel, yOff, nm, function() _loadConfig(nm) end)
+                    yOff = yOff + 38
+                end
+            end
+            yOff = yOff + 6
+
+            _makeButton(panel, yOff, "Reset Default Config", function()
+                _deleteConfig("")
+                _showPage("Configs")
+            end) yOff = yOff + 46
+            _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
 
@@ -3101,8 +3189,43 @@ end
 
 _configFile = "vavilon_config.json"
 
-_saveConfig = function()
+_getConfigPath = function(name)
+    if name and name ~= "" then
+        local safe = name:lower():gsub("[^%w%-_]", "")
+        if safe ~= "" then return "vavilon_config_" .. safe .. ".json", safe end
+    end
+    return _configFile, nil
+end
+
+_listSavedConfigs = function()
+    local res = {}
+    if listfiles then
+        local lok, files = pcall(listfiles, "")
+        if lok and type(files) == "table" then
+            for _, f in ipairs(files) do
+                local nm = tostring(f):match("vavilon%_config%_([^/\\]+)%.json$")
+                if nm then table.insert(res, nm) end
+            end
+        end
+    end
+    table.sort(res)
+    return res
+end
+
+_deleteConfig = function(name)
+    local path, safe = _getConfigPath(name)
     pcall(function()
+        if delfile and isfile and isfile(path) then delfile(path) end
+    end)
+    if _hint and _hint.Parent then
+        _hint.Text = "Deleted: " .. (safe or "default")
+        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    end
+end
+
+_saveConfig = function(name)
+    local _cfgPath = _getConfigPath(name)
+    local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
         local data = {
             Theme = state.Current,
@@ -3130,19 +3253,21 @@ _saveConfig = function()
             FPS = { Unlock = settings.FPS.Unlock, Cap = settings.FPS.Cap },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
-        if writefile then writefile(_configFile, services.HttpService:JSONEncode(data)) end
-        if _hint and _hint.Parent then
-            _hint.Text = "Config saved"
-            task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
-        end
+        if writefile then writefile(_cfgPath, services.HttpService:JSONEncode(data)) end
     end)
+    if _hint and _hint.Parent then
+        if _cfgOk then _hint.Text = "Saved: " .. (name and name ~= "" and name or "default")
+        else _hint.Text = "Save error: " .. tostring(_cfgErr) end
+        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    end
 end
 
-_loadConfig = function()
-    pcall(function()
+_loadConfig = function(name)
+    local _cfgPath = _getConfigPath(name)
+    local _cfgOk, _cfgErr = pcall(function()
         if not isfile or not readfile then return end
-        if not isfile(_configFile) then return end
-        local data = services.HttpService:JSONDecode(readfile(_configFile))
+        if not isfile(_cfgPath) then return end
+        local data = services.HttpService:JSONDecode(readfile(_cfgPath))
         if type(data) ~= "table" then return end
         local function col2(c, def)
             if type(c) ~= "table" then return def end
@@ -3256,6 +3381,11 @@ _loadConfig = function()
         if type(data.Theme) == "string" and themes[data.Theme] then _applyTheme(data.Theme) end
         if state.CurrentTab then _showPage(state.CurrentTab) end
     end)
+    if _hint and _hint.Parent then
+        if _cfgOk then _hint.Text = "Loaded: " .. (name and name ~= "" and name or "default")
+        else _hint.Text = "Load error: " .. tostring(_cfgErr) end
+        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    end
 end
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
@@ -3475,41 +3605,63 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
 end))
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
-    if settings.ESP.Enabled and settings.ESP.Active then
-        for _, v in pairs(services.Players:GetPlayers()) do
-            if v ~= LocalPlayer and v.Character then
+    local espOn = settings.ESP.Enabled and settings.ESP.Active
+    for _, v in pairs(services.Players:GetPlayers()) do
+        if v ~= LocalPlayer then
+            local o = state.ESPPool[v.UserId]
+            if espOn and v.Character then
                 local root = v.Character:FindFirstChild("HumanoidRootPart")
                 if root then
-                    if settings.ESP.Box then
-                        local box = Instance.new("BoxHandleAdornment")
-                        box.Size = Vector3.new(4, 6, 2)
-                        box.Color3 = settings.ESP.Color
-                        box.Transparency = 0.3
-                        box.AlwaysOnTop = true
-                        box.ZIndex = 0
-                        box.Parent = root
-                        services.Debris:AddItem(box, 0.1)
+                    if not o or o.root ~= root then
+                        if o then
+                            if o.box then o.box:Destroy() end
+                            if o.bill then o.bill:Destroy() end
+                        end
+                        o = { root = root }
+                        o.box = Instance.new("BoxHandleAdornment")
+                        o.box.Size = Vector3.new(4, 6, 2)
+                        o.box.Transparency = 0.3
+                        o.box.AlwaysOnTop = true
+                        o.box.ZIndex = 0
+                        o.box.Adornee = root
+                        o.box.Parent = root
+                        o.bill = Instance.new("BillboardGui")
+                        o.bill.Size = UDim2.new(0, 120, 0, 24)
+                        o.bill.Adornee = root
+                        o.bill.AlwaysOnTop = true
+                        o.bill.StudsOffset = Vector3.new(0, 3, 0)
+                        o.label = Instance.new("TextLabel")
+                        o.label.Size = UDim2.new(1, 0, 1, 0)
+                        o.label.Text = v.Name
+                        o.label.BackgroundTransparency = 1
+                        o.label.TextSize = 12
+                        o.label.Font = Enum.Font.Gotham
+                        o.label.Parent = o.bill
+                        o.bill.Enabled = false
+                        o.bill.Parent = root
+                        state.ESPPool[v.UserId] = o
                     end
-                    if settings.ESP.Name then
-                        local bill = Instance.new("BillboardGui")
-                        bill.Size = UDim2.new(0, 120, 0, 24)
-                        bill.Adornee = root
-                        bill.AlwaysOnTop = true
-                        bill.StudsOffset = Vector3.new(0, 3, 0)
-                        local label = Instance.new("TextLabel")
-                        label.Size = UDim2.new(1, 0, 1, 0)
-                        label.Text = v.Name
-                        label.TextColor3 = settings.ESP.Color
-                        label.BackgroundTransparency = 1
-                        label.TextSize = 12
-                        label.Font = Enum.Font.Gotham
-                        label.Parent = bill
-                        bill.Parent = root
-                        services.Debris:AddItem(bill, 0.1)
-                    end
+                    o.box.Visible = settings.ESP.Box
+                    o.box.Color3 = settings.ESP.Color
+                    o.bill.Enabled = settings.ESP.Name
+                    o.label.TextColor3 = settings.ESP.Color
                 end
+            elseif o then
+                if o.box and o.box.Parent then o.box.Visible = false end
+                if o.bill and o.bill.Parent then o.bill.Enabled = false end
             end
         end
+    end
+end))
+
+table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
+    local o = state.ESPPool[plr.UserId]
+    if o then
+        pcall(function()
+            if o.box then o.box:Destroy() end
+            if o.bill then o.bill:Destroy() end
+        end)
+        state.ESPPool[plr.UserId] = nil
     end
 end))
 
