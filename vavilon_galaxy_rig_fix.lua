@@ -114,7 +114,7 @@ ScreenGui.Parent = services.CoreGui
 
 local settings = {
     Time = { Override = false, Target = services.Lighting.ClockTime },
-    Silent = { Enabled = true, FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head" },
+    Silent = { Enabled = true, FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1438,24 +1438,24 @@ else
 end
 
 local weaponConfigs = {
-    ['[Double-Barrel SG]'] = { name = "Double-Barrel SG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow" } },
-    ['[Revolver]'] = { name = "Revolver", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow" } },
-    ['[TacticalShotgun]'] = { name = "TacticalShotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Shotgun]'] = { name = "Shotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[SilencerAR]'] = { name = "SilencerAR", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Silencer]'] = { name = "Silencer", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Glock]'] = { name = "Glock", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[AR]'] = { name = "AR", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[AK47]'] = { name = "AK47", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[SMG]'] = { name = "SMG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[P90]'] = { name = "P90", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[LMG]'] = { name = "LMG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[DrumGun]'] = { name = "DrumGun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[AUG]'] = { name = "AUG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Rifle]'] = { name = "Rifle", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Drum-Shotgun]'] = { name = "Drum-Shotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Deagle]'] = { name = "Deagle", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Flintlock]'] = { name = "Flintlock", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
+    ['[Double-Barrel SG]'] = { name = "Double-Barrel SG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Revolver]'] = { name = "Revolver", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[TacticalShotgun]'] = { name = "TacticalShotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Shotgun]'] = { name = "Shotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[SilencerAR]'] = { name = "SilencerAR", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Silencer]'] = { name = "Silencer", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Glock]'] = { name = "Glock", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[AR]'] = { name = "AR", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[AK47]'] = { name = "AK47", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[SMG]'] = { name = "SMG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[P90]'] = { name = "P90", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[LMG]'] = { name = "LMG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[DrumGun]'] = { name = "DrumGun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[AUG]'] = { name = "AUG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Rifle]'] = { name = "Rifle", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Drum-Shotgun]'] = { name = "Drum-Shotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Deagle]'] = { name = "Deagle", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
+    ['[Flintlock]'] = { name = "Flintlock", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow", "67", "Aqua", "Arcade", "Arcane", "Balloon", "Barbie", "Beary", "BIT8", "Blaze", "Block", "Blossom", "Brainrot", "Bubu", "Butterfly", "Candy", "CandyCane", "Cartoon", "Cat", "Cupid", "CyanPack", "Dog", "Dragon", "Duck", "Emerald", "ESKETIT", "ETERNAL", "Etheral", "Galactic", "Gift", "Gingerbread", "Gold", "gothic", "GPO", "GPOII", "Grumpy", "Halloween", "Halloween 26", "Heartbreak", "Heaven", "HERO", "Hoodmas", "Ice", "IcedOut", "Jellyfish", "Kawaii", "Kingpin", "Kitty", "Love", "Lovely", "Mc", "Metal", "Military", "Music", "Mystical", "Nightmare", "Ninja", "Numbers", "Paper", "Penguin", "Petal", "Popular", "Portal", "PumpkinCat", "PurpleRedDualRev", "Raygun", "RedSkull", "Reptile", "Ribbon", "Ruby", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Short Cake", "Shrimp", "Skull", "Soul", "SoulII", "Spectre", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Summer", "Sushi", "Tact", "Toy", "Undead", "Unicorn", "VIP", "Void", "Water", "WildWest", "Wire", "World", "Wraith", "Wrapped", "XMAS", "XMAS24", "Xmas25", "Zombie2026" } },
     ['[Knife]'] = { name = "Knife", skins = { "Default", "Golden", "Golden Age Tanto", "GPO-Knife", "GPO-Knife Prestige", "Heaven", "Love Kukri", "Purple Dagger", "Blue Dagger", "Green Dagger", "Red Dagger", "Aqua", "Arcane", "Balloon", "Ban Hammer", "Banana", "Bat Sharp", "Beary", "Bit", "Black Marker", "Block", "Blossom", "Blue Marker", "Boxcutter", "Boy", "Brainrot", "Broken Sword", "Brown Marker", "Bubu", "Buster", "Butterfly", "Candy", "Candy Skewer", "Cartoon", "Cat", "Chain Scythe", "Crystal Karambit", "Cupid", "CyanKarambit", "Dog", "Dragon", "Dual Bayonets", "DualCryptos", "Duck", "Emerald", "Emerald Butterfly", "Emerald-Bayonet", "ETERNAL", "Ether", "Etheral", "Frog", "Galactic", "Galactic-Red", "Galaxy Karambit", "GingerBread", "Girl", "Gothic", "GPOII", "Green Marker", "Grumpy", "Halloween 26", "Halloween23", "Heartbreak", "Hoodmas", "Ice Sword", "Iced Out", "Jade", "Jellyfish", "Katar", "Kawaii", "Kingpin", "Kitchen", "Kunai", "Love", "Lovely", "Metal", "Military", "Mochi", "Mon", "Moon", "Music", "Mystical", "Nightmare", "Orange Marker", "Paired Claws", "Paper", "Penguin Ice Cream", "Petal", "Pink", "Pink Marker", "Popsicle", "Popsicle2", "Portal", "PumpkinCat", "Purple Marker", "Ranked Bayonet", "Raygun", "Red Marker", "Red Tiger", "Reporter Hammer", "Reptile", "RGB Bubu", "RGB Butterfly", "RGB Dual Bayonets", "RGB Karambit", "Ribbon", "RoseKarambit", "Ruby Fan", "Runic", "Sakura", "Samurai", "Scissor", "Screw Driver", "Shader", "Shadow", "Shark", "Short Cake", "Shrimp", "Skull", "Solar", "Soul", "SoulII", "Spatula", "SpiderLily", "Spooky", "Stars", "SteamPunk", "Sushi", "Undead", "Unicorn", "Vampire", "VIP", "Void", "Watermelon", "White Tanto", "Wild West", "WinterKarambit", "Wire", "Wither", "World", "Wraith", "XMAS", "XMAS24", "Xmas25" } },
 }
 
@@ -1651,16 +1651,6 @@ local function _camUpdate()
         _Camlock.Active = false
         _Camlock.Target = nil
         return
-    end
-    if settings.Camlock.AutoToggle then
-        if not _camIsHoldingGun() then _Camlock.Active = false _Camlock.Target = nil return end
-        if not _Camlock.Active or not _Camlock.Target or not _Camlock.Target.Character then
-            local target = _camGetBestTarget()
-            if target then _Camlock.Target = target _Camlock.Active = true else _Camlock.Active = false _Camlock.Target = nil end
-            return
-        end
-    else
-        if not _Camlock.Active then return end
     end
     if not _Camlock.Active then return end
     if not _Camlock.Target or not _Camlock.Target.Character then _Camlock.Active = false return end
@@ -2598,8 +2588,30 @@ local function _replaceThemeColors(root, oldT, newT)
     apply(root)
 end
 
-local _applyTheme, _applySky, _customSky
+local _applyTheme, _applySky, _customSky, _fovCircle, _updateFovCircle
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig
+
+_updateFovCircle = function()
+    pcall(function()
+        local visible = settings.Silent.Enabled and settings.Silent.ShowCircle
+        if visible then
+            if not _fovCircle then
+                _fovCircle = Drawing.new("Circle")
+                _fovCircle.Thickness = 1.5
+                _fovCircle.NumSides = 64
+                _fovCircle.Filled = false
+                _fovCircle.Transparency = 1
+            end
+            _fovCircle.Visible = true
+            _fovCircle.Radius = settings.Silent.FOV
+            _fovCircle.Color = settings.ESP.Color
+            local m = services.UIS:GetMouseLocation()
+            _fovCircle.Position = Vector2.new(m.X, m.Y)
+        elseif _fovCircle then
+            _fovCircle.Visible = false
+        end
+    end)
+end
 
 local function _killAll()
     pcall(function()
@@ -2611,6 +2623,9 @@ local function _killAll()
         settings.ESP.Enabled = false settings.ESP.Active = false
         settings.Teleport.Enabled = false settings.Teleport.Active = false
         _camDisable()
+        if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
+        settings.Silent.ShowCircle = false
+        if _fovCircle then pcall(function() _fovCircle:Remove() end) _fovCircle = nil end
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
             if h then h.WalkSpeed = 16 h.JumpPower = 50 end
@@ -2634,6 +2649,30 @@ local function _killAll()
             shared.Saved.GunModifiers.SkinChanger.Enabled = false
         end
         if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
+        for _, pl in ipairs(services.Players:GetPlayers()) do
+            if pl.Character then
+                local root = pl.Character:FindFirstChild("HumanoidRootPart")
+                if root then
+                    root.Size = Vector3.new(2, 2, 1)
+                    root.Transparency = 1
+                    root.Material = Enum.Material.Plastic
+                    root.CanCollide = false
+                end
+            end
+        end
+        if LocalPlayer.Character then
+            local char = LocalPlayer.Character
+            local head = char:FindFirstChild("Head")
+            local face = char:FindFirstChild("Face")
+            if head then head.Transparency = 0 end
+            if face then face.Transparency = 0 end
+            for _, pn in ipairs({ "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" }) do
+                local part = char:FindFirstChild(pn)
+                if part then part.Transparency = 0 end
+            end
+        end
+        if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
+        if _clickSound then pcall(function() _clickSound:Destroy() end) end
     end)
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
@@ -2680,6 +2719,10 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 40
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
+                settings.Silent.ShowCircle = v
+                if _updateFovCircle then _updateFovCircle() end
+            end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
 
@@ -2688,35 +2731,15 @@ local function _buildPageContent(page, tabName)
                 settings.Camlock.Enabled = v
                 if not v then _camDisable() end
             end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Toggle (Gun)", "cam_auto", settings.Camlock.AutoToggle, function(v)
-                settings.Camlock.AutoToggle = v
-                _camDisable()
-            end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "Toggle Key", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 40
-            _makeDropdown(panel, yOff, "Mode", { "Toggle", "Hold" }, settings.Camlock.Mode == "Hold" and 2 or 1, function(i, v)
-                settings.Camlock.Mode = v
-                _camDisable()
-            end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(i, v) settings.Camlock.HitPart = v end) yOff = yOff + 40
-            _makeDropdown(panel, yOff, "Closest Point Mode", { "Default", "Basic" }, settings.Camlock.ClosestPointMode == "Basic" and 2 or 1, function(i, v) settings.Camlock.ClosestPointMode = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Closest Point Scale", "cam_closest_scale", settings.Camlock.ClosestPointScale, 0, 1, 0.001, function(v) settings.Camlock.ClosestPointScale = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "FOV Radius", "cam_fov", settings.Camlock.FOVRadius, 0, 1000, 1, function(v) settings.Camlock.FOVRadius = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance, 0, 100000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 38
-            _makeDropdown(panel, yOff, "Easing Style", { "Linear", "Quad", "Sine", "Back", "Elastic", "Bounce" }, table.find({ "Linear", "Quad", "Sine", "Back", "Elastic", "Bounce" }, settings.Camlock.EasingStyle) or 2, function(i, v) settings.Camlock.EasingStyle = v end) yOff = yOff + 40
-            _makeDropdown(panel, yOff, "Easing Direction", { "In", "Out", "InOut" }, table.find({ "In", "Out", "InOut" }, settings.Camlock.EasingDirection) or 2, function(i, v) settings.Camlock.EasingDirection = v end) yOff = yOff + 40
             _makeSlider(panel, yOff, "Smoothness", "cam_smooth", settings.Camlock.Smooth, 0, 1, 0.001, function(v) settings.Camlock.Smooth = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Pull Strength", "cam_pull_enabled", settings.Camlock.PullStrengthEnabled, function(v) settings.Camlock.PullStrengthEnabled = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Pull Base Value", "cam_pull_base", settings.Camlock.PullStrengthBase, 0.001, 0.2, 0.001, function(v) settings.Camlock.PullStrengthBase = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Pull Move Value", "cam_pull_move", settings.Camlock.PullStrengthMove, 0.001, 0.2, 0.001, function(v) settings.Camlock.PullStrengthMove = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Prediction X", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v) settings.Camlock.PredictionX = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Prediction Y", "cam_pred_y", settings.Camlock.PredictionY, 0.001, 0.1, 0.001, function(v) settings.Camlock.PredictionY = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Prediction Z", "cam_pred_z", settings.Camlock.PredictionZ, 0.001, 0.1, 0.001, function(v) settings.Camlock.PredictionZ = v end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Force Field Check", "cam_cond_ff", settings.Camlock.Conditions.ForceField, function(v) settings.Camlock.Conditions.ForceField = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Visible Check", "cam_cond_vis", settings.Camlock.Conditions.Visible, function(v) settings.Camlock.Conditions.Visible = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Carried Check", "cam_cond_car", settings.Camlock.Conditions.Carried, function(v) settings.Camlock.Conditions.Carried = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Knocked Check", "cam_cond_kno", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Self Knocked Check", "cam_cond_self", settings.Camlock.Conditions.SelfKnocked, function(v) settings.Camlock.Conditions.SelfKnocked = v end) yOff = yOff + 46
+            _makeSlider(panel, yOff, "Prediction Value", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v)
+                settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
+            end) yOff = yOff + 46
 
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end) yOff = yOff + 38
@@ -3169,7 +3192,7 @@ local function _buildPageContent(page, tabName)
             kill.Position = UDim2.new(0.2, 0, 0, yOff)
             kill.BackgroundColor3 = themes["Dark"].Accent
             kill.BackgroundTransparency = 0.15
-            kill.Text = "CLOSE UI"
+            kill.Text = "Eject"
             kill.TextColor3 = Color3.fromRGB(18, 18, 22)
             kill.Font = Enum.Font.GothamBold
             kill.TextSize = 18
@@ -3329,7 +3352,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -3389,6 +3412,7 @@ _loadConfig = function(name)
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
+            if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
@@ -3632,16 +3656,21 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     end
 end))
 
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+    _updateFovCircle()
+end))
+
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if settings.AntiStomp.Enabled then
         local _asc = LocalPlayer.Character
         local _ase = _asc and _asc:FindFirstChild("BodyEffects")
         local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
-        if _ako and _ako.Value == true and (not state._lastAntiStomp or tick() - state._lastAntiStomp > 1) then
-            state._lastAntiStomp = tick()
+        local _ahum = _asc and _asc:FindFirstChildOfClass("Humanoid")
+        if _ako and _ako.Value == true and _ahum and _ahum.Health > 0 then
             pcall(function()
-                local MainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                if MainEvent then MainEvent:FireServer("GettingUp") end
+                for _, v in ipairs(_asc:GetDescendants()) do
+                    if v:IsA("BasePart") then v:Destroy() end
+                end
             end)
         end
     end
@@ -3813,22 +3842,13 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             end
         end
         if key == settings.Teleport.Bind and settings.Teleport.Enabled then settings.Teleport.Active = not settings.Teleport.Active end
-        if settings.Camlock.Enabled and not settings.Camlock.AutoToggle then
-            if input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
-                if settings.Camlock.Mode == "Toggle" then
-                    if _Camlock.Active then _camDisable() else _camEnable() end
-                elseif settings.Camlock.Mode == "Hold" then
-                    _camEnable()
-                end
+        if key == settings.Camlock.ToggleKey then
+            settings.Camlock.Enabled = true
+            if _Camlock.Active then _camDisable() else _camEnable() end
+            if _hint and _hint.Parent then
+                _hint.Text = "Camlock: " .. (_Camlock.Active and "ON" or "OFF")
+                task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
             end
-        end
-    end
-end))
-
-table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
-    if settings.Camlock.Enabled and not settings.Camlock.AutoToggle then
-        if input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) and settings.Camlock.Mode == "Hold" then
-            _camDisable()
         end
     end
 end))
