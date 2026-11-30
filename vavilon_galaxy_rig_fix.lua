@@ -2385,23 +2385,29 @@ local function findStorageAnim(skinName)
     local n = norm(skinName)
     for _, c in ipairs(storage:GetChildren()) do
         if c:IsA("Folder") and norm(c.Name) == n then
-            local charId, equipId, meshId, fallback = nil, nil, nil, nil
+            local charId, holdId, equipId, attackId, meshId, fallback
             for _, d in ipairs(c:GetDescendants()) do
                 if d:IsA("Animation") then
                     local dn = norm(d.Name)
                     if dn:find("char", 1, true) then
                         charId = charId or d.AnimationId
-                    elseif dn:find("equip", 1, true) or dn:find("pull", 1, true) then
+                    elseif dn:find("equip", 1, true) or dn:find("pull", 1, true)
+                        or dn:find("load", 1, true) or dn:find("draw", 1, true) then
                         equipId = equipId or d.AnimationId
+                    elseif dn:find("slash", 1, true) or dn:find("swing", 1, true)
+                        or dn:find("charge", 1, true) or dn:find("attack", 1, true) then
+                        attackId = attackId or d.AnimationId
                     elseif isMeshAnimName(dn) then
                         meshId = meshId or d.AnimationId
+                        holdId = holdId or d.AnimationId
+                    elseif dn:find("idle", 1, true) or dn:find("loop", 1, true) or dn:find("hold", 1, true) then
+                        holdId = holdId or d.AnimationId
                     elseif not fallback then
                         fallback = d.AnimationId
                     end
                 end
             end
-            -- A "Knife" track animates the mesh rig, not the character humanoid.
-            return charId or equipId or fallback, meshId, charId ~= nil
+            return charId or holdId or equipId or attackId or fallback, meshId, charId ~= nil or holdId ~= nil
         end
     end
     return nil, nil
@@ -2949,7 +2955,7 @@ end
 local NATIVE_BLADE_SLOT = CFrame.new(0, 1.160194, -0.220013)
     * CFrame.Angles(0, math.rad(180), 0)
 
-local function weldSkinToAnchor(st, clone, anchor, offset)
+local function weldSkinToAnchor(st, clone, anchor, offset, useNativeSlot)
     offset = offset or CFrame.new()
     local parts = {}
     if clone:IsA("BasePart") then
@@ -3069,12 +3075,18 @@ local function weldSkinToAnchor(st, clone, anchor, offset)
         end
     end
 
-    local bladeRelMount = mount.CFrame:ToObjectSpace(blade.CFrame)
+    local align
+    if useNativeSlot == false then
+        local primary = (clone:IsA("Model") and clone.PrimaryPart) or parts[1] or mount
+        align = mount.CFrame:ToObjectSpace(primary.CFrame):Inverse()
+    else
+        align = NATIVE_BLADE_SLOT * bladeRelMount:Inverse()
+    end
     local weld = Instance.new("Weld")
     weld.Name = "_skinclone_RootWeld"
     weld.Part0 = anchor
     weld.Part1 = mount
-    weld.C0 = offset * NATIVE_BLADE_SLOT * bladeRelMount:Inverse()
+    weld.C0 = offset * align
     weld.C1 = CFrame.new()
     weld.Parent = mount
     table.insert(st.welds, weld)
@@ -3405,6 +3417,173 @@ local function resolveSmartKnifeTarget(tool, source, defaultPart, skinData, fine
     return defaultPart.CFrame * rel * fine * userOff
 end
 
+local SPECIAL_KNIFE_SKINS = {
+    goldenagetanto = true, ["gpo-knife"] = true, ["gpo-knifeprestige"] = true,
+    heaven = true, lovekukri = true, purpledagger = true, bluedagger = true,
+    greendagger = true, reddagger = true,
+}
+
+local function weldLooseCloneParts(st, root)
+    local parts = {}
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("BasePart") then
+            table.insert(parts, d)
+        end
+    end
+    if #parts == 0 then return end
+    local comp = { [root] = root }
+    local function find(x)
+        while comp[x] ~= x do
+            comp[x] = comp[comp[x]]
+            x = comp[x]
+        end
+        return x
+    end
+    for _, p in ipairs(parts) do comp[p] = p end
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+            if d.Part0 and d.Part1 and comp[d.Part0] and comp[d.Part1] then
+                local ra, rb = find(d.Part0), find(d.Part1)
+                if ra ~= rb then comp[ra] = rb end
+            end
+        end
+    end
+    local rootKey = find(root)
+    for _, p in ipairs(parts) do
+        p.CanCollide = false
+        p.CanQuery = false
+        p.CanTouch = false
+        p.Massless = true
+        p.Anchored = false
+        local r = find(p)
+        if r ~= rootKey then
+            comp[r] = rootKey
+            local w = Instance.new("Weld")
+            w.Name = "_skinclone_Link"
+            w.Part0 = root
+            w.Part1 = p
+            w.C0 = root.CFrame:ToObjectSpace(p.CFrame)
+            w.C1 = CFrame.new()
+            w.Parent = p
+            table.insert(st.welds, w)
+        end
+    end
+end
+
+local function applyFlatKnifeSkin(st, tool, source, skinName, skinNorm)
+    local defaultPart = findDefaultPart(tool)
+    if not defaultPart then return false end
+    local clone = source:Clone()
+    clone.Name = skinNorm
+    clone:SetAttribute("_skinclone", true)
+    for _, s in ipairs(clone:GetDescendants()) do
+        if s:IsA("BaseScript") then s.Disabled = true end
+    end
+    clone.Anchored = false
+    clone.CanCollide = false
+    clone.CanQuery = false
+    clone.CanTouch = false
+    clone.Massless = true
+    clone.CFrame = defaultPart.CFrame
+    weldLooseCloneParts(st, clone)
+    local weld = Instance.new("Weld")
+    weld.Name = "_skinclone_RootWeld"
+    weld.Part0 = clone
+    weld.Part1 = defaultPart
+    weld.C0 = CFrame.new()
+    weld.C1 = CFrame.new()
+    weld.Parent = clone
+    table.insert(st.welds, weld)
+    clone.Parent = defaultPart
+    table.insert(st.clones, clone)
+    st.flat = true
+    st.hidden = hideToolParts(tool, clone)
+    setStatus("KNIFE: " .. skinName .. " applied")
+    applyStorageExtras(st, skinName, clone, tool.Name)
+    st.lastEquipCueAt = os.clock()
+    return true
+end
+
+local function applyHandAuthoredKnifeSkin(st, tool, rightHand, source, skinName, skinNorm, humanoid)
+    local default = tool:FindFirstChild("Default")
+    if not (default and default:IsA("BasePart")) then return false end
+    local offset = (KNIFE_OFFSETS[skinNorm] or CFrame.new()) * userKnifeOffset(skinNorm)
+    local anchor = Instance.new("Part")
+    anchor.Name = "Handle.R"
+    anchor.Transparency = 1
+    anchor.CanCollide = false
+    anchor.CanQuery = false
+    anchor.CanTouch = false
+    anchor.Anchored = false
+    anchor.Massless = true
+    anchor.Size = Vector3.new(0.001, 0.001, 0.001)
+    anchor.Parent = default
+
+    local motor = Instance.new("Motor6D")
+    motor.Name = "Handle.R"
+    motor.Part0 = rightHand
+    motor.Part1 = anchor
+    motor.C0 = CFrame.new()
+    motor.C1 = CFrame.new()
+    motor.Parent = anchor
+
+    local clone = source:Clone()
+    clone.Name = skinNorm
+    clone:SetAttribute("_skinclone", true)
+    for _, s in ipairs(clone:GetDescendants()) do
+        if s:IsA("BaseScript") then s.Disabled = true end
+    end
+
+    local parts = {}
+    if clone:IsA("BasePart") then table.insert(parts, clone) end
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("BasePart") then table.insert(parts, d) end
+    end
+    local primary = nil
+    if clone:IsA("Model") and clone.PrimaryPart then primary = clone.PrimaryPart end
+    if not primary then primary = parts[1] end
+    if not primary then
+        anchor:Destroy()
+        return false
+    end
+    for _, p in ipairs(parts) do
+        p.CanCollide = false
+        p.CanQuery = false
+        p.CanTouch = false
+        p.Massless = true
+        p.Anchored = false
+    end
+    if clone:IsA("BasePart") then
+        local weld = Instance.new("Weld")
+        weld.Name = "_skinclone_RootWeld"
+        weld.Part0 = anchor
+        weld.Part1 = clone
+        weld.C0 = offset
+        weld.C1 = CFrame.new()
+        weld.Parent = clone
+        table.insert(st.welds, weld)
+    else
+        for _, p in ipairs(parts) do
+            local weld = Instance.new("Weld")
+            weld.Name = "_skinclone_PartWeld"
+            weld.Part0 = anchor
+            weld.Part1 = p
+            weld.C0 = offset
+            weld.C1 = p.CFrame:ToObjectSpace(primary.CFrame)
+            weld.Parent = p
+            table.insert(st.welds, weld)
+        end
+    end
+    clone.Parent = default
+    table.insert(st.clones, clone)
+    st.hidden = hideToolParts(tool, clone)
+    setStatus("KNIFE: " .. skinName .. " applied (animated)")
+    applyStorageExtras(st, skinName, clone, tool.Name)
+    playSkinAnimAndSound(st, skinNorm, humanoid)
+    st.lastEquipCueAt = os.clock()
+    return true
+end
+
 local function applyKnifeSkin(tool, skinName)
     local character = tool.Parent
     if not character then return end
@@ -3448,6 +3627,16 @@ local function applyKnifeSkin(tool, skinName)
         rightHand = character:FindFirstChild("Right Arm")
     end
     if rightHand then
+        if useGameJoint and SPECIAL_KNIFE_SKINS[skinNorm] then
+            if applyHandAuthoredKnifeSkin(st, tool, rightHand, source, skinName, skinNorm, humanoid) then
+                return
+            end
+        end
+        if useGameJoint and source:IsA("MeshPart") and not SPECIAL_KNIFE_SKINS[skinNorm] then
+            if applyFlatKnifeSkin(st, tool, source, skinName, skinNorm) then
+                return
+            end
+        end
         local offset
         if not useGameJoint then
             local animOffset = KNIFE_OFFSETS[skinNorm]
@@ -3511,7 +3700,7 @@ local function applyKnifeSkin(tool, skinName)
         for _, s in ipairs(clone:GetDescendants()) do
             if s:IsA("BaseScript") then s.Disabled = true end
         end
-        local okAnim = weldSkinToAnchor(st, clone, anchor, offset)
+        local okAnim = weldSkinToAnchor(st, clone, anchor, offset, useGameJoint)
         if okAnim then
             st.hidden = hideToolParts(tool, clone)
             setStatus("KNIFE: " .. skinName .. " applied (animated)")
@@ -3521,9 +3710,7 @@ local function applyKnifeSkin(tool, skinName)
         end
         applyStorageExtras(st, skinName, clone, tool.Name)
         st.gameSkinScriptStarted = runGameSkinScript(st, skinName, tool)
-        if not st.gameSkinScriptStarted then
-            playSkinAnimAndSound(st, skinNorm, humanoid)
-        end
+        playSkinAnimAndSound(st, skinNorm, humanoid)
         st.lastEquipCueAt = os.clock()
         return
     end
@@ -3630,9 +3817,7 @@ local function applyKnifeSkin(tool, skinName)
         setStatus("KNIFE: " .. skinName .. " applied")
         applyStorageExtras(st, skinName, clone, tool.Name)
         st.gameSkinScriptStarted = runGameSkinScript(st, skinName, tool)
-        if not st.gameSkinScriptStarted then
-            playSkinAnimAndSound(st, skinNorm, humanoid)
-        end
+        playSkinAnimAndSound(st, skinNorm, humanoid)
         st.lastEquipCueAt = os.clock()
     else
         clone:Destroy()
@@ -4021,7 +4206,7 @@ local function applyToolSkins(tool, reason)
         table.insert(toolConnections[tool], tool.Activated:Connect(function()
             local skinSel = SkinState.Selection["[" .. tool.Name .. "]"]
             local st = toolState[tool] or { sounds = {} }
-            if st.gameSkinScriptStarted then return end
+            if st.gameSkinScriptStarted or st.flat then return end
             pcall(playSkinScriptSfx, st, st.skinNorm or skinSel, "attack")
         end))
     end
@@ -4030,7 +4215,8 @@ local function applyToolSkins(tool, reason)
         local st = toolState[tool]
         -- Reapplying or rescanning the same skin must not replay equip cues.
         -- Only a real Equipped event may play them, with a short duplicate-event guard.
-        if reason == "equipped" and st and st.skinNorm and SkinState.PlayAnims and not st.gameSkinScriptStarted then
+        if reason == "equipped" and st and st.skinNorm and SkinState.PlayAnims
+            and not st.gameSkinScriptStarted and not st.flat then
             local character = tool.Parent
             local humanoid = character and character:FindFirstChildOfClass("Humanoid")
             local now = os.clock()
