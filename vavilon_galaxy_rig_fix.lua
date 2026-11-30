@@ -45,6 +45,8 @@ local state = {
     Buttons = {},
     ThemeButtons = {},
     SkinDropdowns = {},
+    Connections = {},
+    CurrentTab = nil,
     KillBtn = nil,
 }
 
@@ -130,6 +132,8 @@ local settings = {
     Avatar = { Headless = false, Korblox = false },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
     FPS = { Unlock = false, Cap = 60, Show = true, Display = nil },
+    MenuKey = "RightShift",
+    UIScale = 1,
 }
 
 shared.Saved = {
@@ -1114,6 +1118,81 @@ local _skinOk, _skinErr = pcall(function()
                     t13.value2[p36].ShootSound.SoundId = v405
                 end
             end
+            local SKIN_ANIM_EQUIP = {
+                aqua = "rbxassetid://120409512712051",
+                arcane = "rbxassetid://139028207371910",
+                balloon = "rbxassetid://124182131683316",
+                banhammer = "rbxassetid://101734082455033",
+                barbie = "rbxassetid://14774469598",
+                beary = "rbxassetid://120803452531045",
+                block = "rbxassetid://83891936203676",
+                blossom = "rbxassetid://124182131683316",
+                brainrot = "rbxassetid://129707517947267",
+                butterfly = "rbxassetid://116059594221183",
+                candy = "rbxassetid://14754900279",
+                crystalkarambit = "rbxassetid://15704885532",
+                cupid = "rbxassetid://16288600723",
+                cyankarambit = "rbxassetid://89271209718770",
+                devil = "rbxassetid://14217353603",
+                dog = "rbxassetid://100556998564849",
+                dragon = "rbxassetid://14217804400",
+                dualbayonets = "rbxassetid://16769747881",
+                dualcryptos = "rbxassetid://132868184282031",
+                emeraldbutterfly = "rbxassetid://14918231706",
+                etheral = "rbxassetid://15403988048",
+                flower = "rbxassetid://14217123873",
+                frog = "rbxassetid://14217315548",
+                galaxykarambit = "rbxassetid://15715272012",
+                grumpy = "rbxassetid://107525512952804",
+                halloween26 = "rbxassetid://80700389781565",
+                heartbreak = "rbxassetid://79834660360848",
+                icesword = "rbxassetid://15151055793",
+                jellyfish = "rbxassetid://91806134647495",
+                lovely = "rbxassetid://88357511114476",
+                military = "rbxassetid://17117296400",
+                nightmare = "rbxassetid://95569234021307",
+                penguin = "rbxassetid://18152340282",
+                petal = "rbxassetid://108789057440441",
+                popsicle = "rbxassetid://101863446850286",
+                portal = "rbxassetid://16058633881",
+                pumpkincat = "rbxassetid://72618941551182",
+                purplereddualrev = "rbxassetid://16769747881",
+                reporterhammer = "rbxassetid://101734082455033",
+                rosekarambit = "rbxassetid://133322604274534",
+                ruby = "rbxassetid://17363280469",
+                runic = "rbxassetid://86728147479847",
+                samurai = "rbxassetid://109805119286520",
+                skull = "rbxassetid://79609108940071",
+                soul = "rbxassetid://14918231706",
+                stars = "rbxassetid://14477490491",
+                steampunk = "rbxassetid://87959068092843",
+                sushi = "rbxassetid://14217315548",
+                undead = "rbxassetid://15171600346",
+                vip = "rbxassetid://136532305587329",
+                wildwest = "rbxassetid://16058148839",
+                world = "rbxassetid://138066022584623",
+                wraith = "rbxassetid://127687327772559",
+                xmas = "rbxassetid://15685400944",
+            }
+            local function playSkinEquip(pchar, pskin)
+                local Humanoid = pchar and pchar:FindFirstChild("Humanoid")
+                if not Humanoid then return end
+                local Animator = Humanoid:FindFirstChildOfClass("Animator")
+                if not Animator then return end
+                local id = SKIN_ANIM_EQUIP[pskin:lower():gsub(" ", "")]
+                if not id then return end
+                local Animation = Instance.new("Animation")
+                Animation.AnimationId = id
+                local track = Animator:LoadAnimation(Animation)
+                track.Priority = Enum.AnimationPriority.Action
+                track.Looped = false
+                track:Play()
+                Animation:Destroy()
+                track.Ended:Once(function()
+                    if track then track:Destroy() end
+                end)
+            end
+
             local function v53(p38)
                 local v408 = t13.value1()
                 if not v408.Enabled then return nil end
@@ -1169,10 +1248,11 @@ local _skinOk, _skinErr = pcall(function()
                         if not t13.value2[p39] then return end
                         if p39.Parent ~= LocalPlayer.Character then return end
                         t13.value17(p39, v413)
+                        playSkinEquip(LocalPlayer.Character, v413)
                     end)
                     if not t13.value2[p39].Connections then t13.value2[p39].Connections = {} end
                     table.insert(t13.value2[p39].Connections, connection)
-                    if p39.Parent == LocalPlayer.Character then t13.value17(p39, v413) end
+                    if p39.Parent == LocalPlayer.Character then t13.value17(p39, v413) playSkinEquip(LocalPlayer.Character, v413) end
                 end
             end
             function t13.value18p(p39)
@@ -1268,6 +1348,19 @@ local _skinOk, _skinErr = pcall(function()
                     end
                 end                if str ~= t13.value20 then t13.value19() end
             end)
+            shared.VavilonSkinReset = function()
+                local _nextR = next
+                local t2, v2 = _nextR(t13.value2)
+                while t2 do
+                    _pcall(t13.value16, t2)
+                    t2, v2 = _nextR(t13.value2, t2)
+                end
+                local t3, v3 = _nextR(t13.value3)
+                while t3 do
+                    _pcall(v46, t3, false)
+                    t3, v3 = _nextR(t13.value3, t3)
+                end
+            end
         end)()
     end
 end)
@@ -1733,6 +1826,9 @@ _main.BackgroundColor3 = themes["Dark"].Main
 _main.BorderSizePixel = 0
 _main.Parent = ScreenGui
 Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 12)
+local _uiScale = Instance.new("UIScale")
+_uiScale.Scale = settings.UIScale
+_uiScale.Parent = _main
 
 local _dragBar = Instance.new("Frame")
 _dragBar.Size = UDim2.new(1, 0, 0, 46)
@@ -1741,7 +1837,7 @@ _dragBar.ZIndex = 100
 _dragBar.Parent = _main
 
 local _dragging, _dragStart, _startPos, _dragConn
-_dragBar.InputBegan:Connect(function(input)
+table.insert(state.Connections, _dragBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _dragging = true
         _dragStart = input.Position
@@ -1754,13 +1850,13 @@ _dragBar.InputBegan:Connect(function(input)
             _main.Position = UDim2.new(_startPos.X.Scale, _startPos.X.Offset + delta.X, _startPos.Y.Scale, _startPos.Y.Offset + delta.Y)
         end)
     end
-end)
-services.UIS.InputEnded:Connect(function(input)
+end))
+table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _dragging = false
         if _dragConn then _dragConn:Disconnect() _dragConn = nil end
     end
-end)
+end))
 
 local _topbar = Instance.new("Frame")
 _topbar.Size = UDim2.new(1, 0, 0, 46)
@@ -2377,155 +2473,50 @@ local function _replaceThemeColors(root, oldT, newT)
     apply(root)
 end
 
-local function _applyTheme(name)
-    local t = themes[name]
-    if not t then return end
-    local oldT = themes[state.Current]
-    state.Current = name
-    if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
-    _main.BackgroundColor3 = t.Main
-    _topbar.BackgroundColor3 = t.Sidebar
-    _topbarFill.BackgroundColor3 = t.Sidebar
-    _content.BackgroundColor3 = t.Content
-    _title.TextColor3 = t.Text
-    _footerName.TextColor3 = t.Text
-    for tabName, btn in pairs(state.Buttons) do
-        local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and t.Accent or t.AccentLight
-        btn.TextColor3 = selected and t.Main or t.Text
-        local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = selected and t.Main or t.Text end
-    end
-    for _, page in pairs(state.Pages) do
-        local panel = page:FindFirstChild("_panel")
-        if panel then
-            panel.BackgroundColor3 = t.Panel
-            if panel:IsA("ScrollingFrame") then panel.ScrollBarImageColor3 = t.Accent end
+local _applyTheme
+local _saveConfig, _loadConfig
+
+local function _killAll()
+    pcall(function()
+        settings.Silent.Enabled = false
+        settings.Speed.Enabled = false settings.Speed.Active = false
+        settings.Jump.Enabled = false settings.Jump.Active = false
+        settings.Spider.Enabled = false settings.Spider.Active = false
+        settings.Hitbox.Enabled = false
+        settings.ESP.Enabled = false settings.ESP.Active = false
+        settings.Teleport.Enabled = false settings.Teleport.Active = false
+        _camDisable()
+        if LocalPlayer.Character then
+            local h = LocalPlayer.Character:FindFirstChild("Humanoid")
+            if h then h.WalkSpeed = 16 h.JumpPower = 50 end
         end
-        local title = page:FindFirstChild("_pageTitle")
-        if title then title.TextColor3 = t.Accent end
+        services.Lighting:SetAttribute("DayTimeValue", nil)
+        services.Lighting.FogColor = DAHOOD_DEFAULT_FOG.FogColor
+        services.Lighting.FogStart = DAHOOD_DEFAULT_FOG.FogStart
+        services.Lighting.FogEnd = DAHOOD_DEFAULT_FOG.FogEnd
+        local atm = services.Lighting:FindFirstChildOfClass("Atmosphere")
+        if atm then
+            atm.Color = DAHOOD_DEFAULT_FOG.Atmosphere.Color
+            atm.Density = DAHOOD_DEFAULT_FOG.Atmosphere.Density
+            atm.Offset = DAHOOD_DEFAULT_FOG.Atmosphere.Offset
+            atm.Glare = DAHOOD_DEFAULT_FOG.Atmosphere.Glare
+            atm.Haze = DAHOOD_DEFAULT_FOG.Atmosphere.Haze
+            atm.Decay = DAHOOD_DEFAULT_FOG.Atmosphere.Decay
+        end
+        services.Lighting.Brightness = 2
+        pcall(function() if setfpscap then setfpscap(60) end end)
+        if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
+            shared.Saved.GunModifiers.SkinChanger.Enabled = false
+        end
+        if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
+    end)
+    for _, c in ipairs(state.Connections) do
+        pcall(function() if c.Connected then c:Disconnect() end end)
     end
-    for tn, btn in pairs(state.ThemeButtons) do
-        local stroke = btn:FindFirstChild("_selected")
-        if stroke then stroke.Enabled = (tn == state.Current) end
-    end
-    _updateUITheme()
+    ScreenGui:Destroy()
 end
 
-local function _showPage(name)
-    for n, page in pairs(state.Pages) do
-        if n ~= name then page.Visible = false page.Position = UDim2.new(0, 0, 0, 0) end
-    end
-    local newPage = state.Pages[name]
-    if newPage then
-        newPage.Position = UDim2.new(0, 8, 0, 0)
-        newPage.Visible = true
-        services.TweenService:Create(newPage, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
-    end
-    for n, btn in pairs(state.Buttons) do
-        local sel = (n == name)
-        services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and themes[state.Current].Accent or themes[state.Current].AccentLight
-        }):Play()
-        btn.TextColor3 = sel and themes[state.Current].Main or themes[state.Current].Text
-        local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = sel and themes[state.Current].Main or themes[state.Current].Text end
-    end
-end
-
-services.Players.PlayerRemoving:Connect(function(plr)
-    if _Camlock.Target == plr then _camDisable() end
-end)
-
-local _tabList = {
-    "Combat", "Atmosphere", "Misc", "Teleport",
-    "Avatar", "Skin Changer", "FPS",
-    "Theme", "Settings"
-}
-
-local _tabIcons = {
-    Combat = "rbxassetid://10734975692",
-    Atmosphere = "rbxassetid://10709805477",
-    Misc = "rbxassetid://10723424838",
-    Teleport = "rbxassetid://10723434236",
-    Avatar = "rbxassetid://10734920149",
-    ["Skin Changer"] = "rbxassetid://10734975486",
-    FPS = "rbxassetid://10723395708",
-    Theme = "rbxassetid://10734910430",
-    Settings = "rbxassetid://10734950309",
-}
-
-local _tabDescriptions = {
-    Combat = "Silent aim, camlock and hitbox",
-    Atmosphere = "Fog, contrast and server time",
-    Misc = "Speed, jump, spider and ESP",
-    Teleport = "Click teleport with a keybind",
-    Avatar = "Headless and Korblox leg",
-    ["Skin Changer"] = "Skins apply live to held weapons",
-    FPS = "FPS counter and unlock",
-    Theme = "Accent color for the interface",
-    Settings = "Menu keybind",
-}
-
-for _, tabName in ipairs(_tabList) do
-    local btn = Instance.new("TextButton")
-    btn.Name = tabName .. "_btn"
-    btn.Size = UDim2.new(0, 0, 0, 30)
-    btn.AutomaticSize = Enum.AutomaticSize.X
-    btn.BackgroundColor3 = themes["Dark"].AccentLight
-    btn.BorderSizePixel = 0
-    btn.Text = tabName
-    btn.TextColor3 = themes["Dark"].Text
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 12
-    btn.Parent = _tabRow
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    local _btnPad = Instance.new("UIPadding")
-    _btnPad.PaddingLeft = UDim.new(0, 28)
-    _btnPad.PaddingRight = UDim.new(0, 10)
-    _btnPad.Parent = btn
-    local _btnIcon = Instance.new("ImageLabel")
-    _btnIcon.BackgroundTransparency = 1
-    _btnIcon.Size = UDim2.fromOffset(16, 16)
-    _btnIcon.Position = UDim2.new(0, 9, 0.5, -8)
-    _btnIcon.Image = _tabIcons[tabName]
-    _btnIcon.ImageColor3 = themes["Dark"].Text
-    _btnIcon.ZIndex = 6
-    _btnIcon.Parent = btn
-    state.Buttons[tabName] = btn
-
-    local page = Instance.new("Frame")
-    page.Name = tabName .. "_page"
-    page.Size = UDim2.fromScale(1, 1)
-    page.BackgroundTransparency = 1
-    page.Visible = false
-    page.Parent = _pageHolder
-    state.Pages[tabName] = page
-
-    local pTitle = Instance.new("TextLabel")
-    pTitle.Name = "_pageTitle"
-    pTitle.Size = UDim2.new(1, 0, 0, 38)
-    pTitle.BackgroundTransparency = 1
-    pTitle.Text = tabName
-    pTitle.TextColor3 = themes["Dark"].Text
-    pTitle.Font = Enum.Font.GothamBold
-    pTitle.TextSize = 20
-    pTitle.TextXAlignment = Enum.TextXAlignment.Left
-    pTitle.Parent = page
-
-    local pDesc = Instance.new("TextLabel")
-    pDesc.Name = "_pageDesc"
-    pDesc.Size = UDim2.new(1, 0, 0, 16)
-    pDesc.Position = UDim2.new(0, 0, 0, 34)
-    pDesc.BackgroundTransparency = 1
-    pDesc.Text = _tabDescriptions[tabName] or ""
-    pDesc.TextColor3 = Color3.fromRGB(140, 140, 150)
-    pDesc.Font = Enum.Font.Gotham
-    pDesc.TextSize = 12
-    pDesc.TextXAlignment = Enum.TextXAlignment.Left
-    pDesc.Parent = page
-    table.insert(state.Elements, { type = "text", label = pDesc })
-
+local function _buildPageContent(page, tabName)
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
         panel.Size = UDim2.new(1, 0, 1, -66)
@@ -2939,7 +2930,10 @@ for _, tabName in ipairs(_tabList) do
             yOff = yOff + 330
 
         elseif tabName == "Settings" then
-            _makeKeybind(panel, yOff, "Menu Toggle", "RightShift", function(v) end) yOff = yOff + 54
+            _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
+            _makeSlider(panel, yOff, "UI Scale", "ui_scale", settings.UIScale, 0.7, 1.5, 0.05, function(v) settings.UIScale = v _uiScale.Scale = v end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Save Config", function() _saveConfig() end) yOff = yOff + 46
+            _makeButton(panel, yOff, "Load Config", function() _loadConfig() end) yOff = yOff + 46
 
             local kill = Instance.new("TextButton")
             kill.Name = "_kill"
@@ -2957,19 +2951,346 @@ for _, tabName in ipairs(_tabList) do
 
             kill.MouseButton1Click:Connect(function()
                 _playClick()
-                ScreenGui:Destroy()
+                _killAll()
             end)
             yOff = yOff + 70
         end
 
         panel.CanvasSize = UDim2.new(0, 0, 0, yOff + 20)
+    return panel
+end
+
+_applyTheme = function(name)
+    local t = themes[name]
+    if not t then return end
+    local oldT = themes[state.Current]
+    state.Current = name
+    if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
+    _main.BackgroundColor3 = t.Main
+    _topbar.BackgroundColor3 = t.Sidebar
+    _topbarFill.BackgroundColor3 = t.Sidebar
+    _content.BackgroundColor3 = t.Content
+    _title.TextColor3 = t.Text
+    _footerName.TextColor3 = t.Text
+    for tabName, btn in pairs(state.Buttons) do
+        local selected = state.Pages[tabName] and state.Pages[tabName].Visible
+        btn.BackgroundColor3 = selected and t.Accent or t.AccentLight
+        btn.TextColor3 = selected and t.Main or t.Text
+        local icon = btn:FindFirstChildOfClass("ImageLabel")
+        if icon then icon.ImageColor3 = selected and t.Main or t.Text end
+    end
+    for _, page in pairs(state.Pages) do
+        local panel = page:FindFirstChild("_panel")
+        if panel then
+            panel.BackgroundColor3 = t.Panel
+            if panel:IsA("ScrollingFrame") then panel.ScrollBarImageColor3 = t.Accent end
+        end
+        local title = page:FindFirstChild("_pageTitle")
+        if title then title.TextColor3 = t.Accent end
+    end
+    for tn, btn in pairs(state.ThemeButtons) do
+        local stroke = btn:FindFirstChild("_selected")
+        if stroke then stroke.Enabled = (tn == state.Current) end
+    end
+    _updateUITheme()
+end
+
+local function _showPage(name)
+    for n, page in pairs(state.Pages) do
+        if n ~= name then page.Visible = false page.Position = UDim2.new(0, 0, 0, 0) end
+    end
+    state.CurrentTab = name
+    local newPage = state.Pages[name]
+    if newPage then
+        local oldPanel = newPage:FindFirstChild("_panel")
+        if oldPanel then oldPanel:Destroy() end
+        for i2 = #state.Elements, 1, -1 do
+            local e2 = state.Elements[i2]
+            local lbl2 = e2 and e2.label
+            if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
+        end
+        _buildPageContent(newPage, name)
+        newPage.Position = UDim2.new(0, 8, 0, 0)
+        newPage.Visible = true
+        services.TweenService:Create(newPage, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
+    end
+    for n, btn in pairs(state.Buttons) do
+        local sel = (n == name)
+        services.TweenService:Create(btn, TweenInfo.new(0.2), {
+            BackgroundColor3 = sel and themes[state.Current].Accent or themes[state.Current].AccentLight
+        }):Play()
+        btn.TextColor3 = sel and themes[state.Current].Main or themes[state.Current].Text
+        local icon = btn:FindFirstChildOfClass("ImageLabel")
+        if icon then icon.ImageColor3 = sel and themes[state.Current].Main or themes[state.Current].Text end
+    end
+end
+
+local _configFile = "vavilon_config.json"
+
+function _saveConfig()
+    pcall(function()
+        local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
+        local data = {
+            Theme = state.Current,
+            MenuKey = settings.MenuKey,
+            UIScale = settings.UIScale,
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart },
+            Camlock = {
+                Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
+                HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
+                FOVRadius = settings.Camlock.FOVRadius, ClosestPointMode = settings.Camlock.ClosestPointMode, ClosestPointScale = settings.Camlock.ClosestPointScale,
+                Smooth = settings.Camlock.Smooth, PullStrengthEnabled = settings.Camlock.PullStrengthEnabled,
+                PullStrengthBase = settings.Camlock.PullStrengthBase, PullStrengthMove = settings.Camlock.PullStrengthMove,
+                PredictionEnabled = settings.Camlock.PredictionEnabled, PredictionX = settings.Camlock.PredictionX, PredictionY = settings.Camlock.PredictionY,
+                PredictionZ = settings.Camlock.PredictionZ, MaxDistance = settings.Camlock.MaxDistance,
+                Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
+            },
+            Teleport = { Enabled = settings.Teleport.Enabled, Bind = settings.Teleport.Bind },
+            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Color = col(settings.ESP.Color) },
+            Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
+            Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
+            Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
+            Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
+            Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
+            Time = { Override = settings.Time.Override, Target = settings.Time.Target },
+            FPS = { Unlock = settings.FPS.Unlock, Cap = settings.FPS.Cap },
+            Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
+        }
+        if writefile then writefile(_configFile, services.HttpService:JSONEncode(data)) end
+        if _hint and _hint.Parent then
+            _hint.Text = "Config saved"
+            task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+        end
+    end)
+end
+
+function _loadConfig()
+    pcall(function()
+        if not isfile or not readfile then return end
+        if not isfile(_configFile) then return end
+        local data = services.HttpService:JSONDecode(readfile(_configFile))
+        if type(data) ~= "table" then return end
+        local function col2(c, def)
+            if type(c) ~= "table" then return def end
+            return Color3.fromRGB(c.R or 0, c.G or 0, c.B or 0)
+        end
+        if type(data.MenuKey) == "string" then
+            settings.MenuKey = data.MenuKey
+            if _hint and _hint.Parent then _hint.Text = data.MenuKey .. " to toggle" end
+        end
+        if type(data.UIScale) == "number" then
+            settings.UIScale = math.clamp(data.UIScale, 0.7, 1.5)
+            _uiScale.Scale = settings.UIScale
+        end
+        if type(data.Silent) == "table" then
+            if data.Silent.Enabled ~= nil then settings.Silent.Enabled = data.Silent.Enabled end
+            if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
+            if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
+            if data.Silent.Exclude ~= nil then settings.Silent.Exclude = data.Silent.Exclude end
+            if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
+            if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
+            if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
+        end
+        if type(data.Camlock) == "table" then
+            local c = data.Camlock
+            if c.Enabled ~= nil then settings.Camlock.Enabled = c.Enabled end
+            if type(c.ToggleKey) == "string" then settings.Camlock.ToggleKey = c.ToggleKey end
+            if type(c.Mode) == "string" then settings.Camlock.Mode = c.Mode end
+            if c.AutoToggle ~= nil then settings.Camlock.AutoToggle = c.AutoToggle end
+            if type(c.HitPart) == "string" then settings.Camlock.HitPart = c.HitPart end
+            if type(c.EasingStyle) == "string" then settings.Camlock.EasingStyle = c.EasingStyle end
+            if type(c.EasingDirection) == "string" then settings.Camlock.EasingDirection = c.EasingDirection end
+            if type(c.FOVRadius) == "number" then settings.Camlock.FOVRadius = c.FOVRadius end
+            if type(c.ClosestPointMode) == "string" then settings.Camlock.ClosestPointMode = c.ClosestPointMode end
+            if type(c.ClosestPointScale) == "number" then settings.Camlock.ClosestPointScale = c.ClosestPointScale end
+            if type(c.Smooth) == "number" then settings.Camlock.Smooth = c.Smooth end
+            if c.PullStrengthEnabled ~= nil then settings.Camlock.PullStrengthEnabled = c.PullStrengthEnabled end
+            if type(c.PullStrengthBase) == "number" then settings.Camlock.PullStrengthBase = c.PullStrengthBase end
+            if type(c.PullStrengthMove) == "number" then settings.Camlock.PullStrengthMove = c.PullStrengthMove end
+            if c.PredictionEnabled ~= nil then settings.Camlock.PredictionEnabled = c.PredictionEnabled end
+            if type(c.PredictionX) == "number" then settings.Camlock.PredictionX = c.PredictionX end
+            if type(c.PredictionY) == "number" then settings.Camlock.PredictionY = c.PredictionY end
+            if type(c.PredictionZ) == "number" then settings.Camlock.PredictionZ = c.PredictionZ end
+            if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance end
+            if type(c.Conditions) == "table" then
+                for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
+            end
+        end
+        if type(data.Teleport) == "table" then
+            if data.Teleport.Enabled ~= nil then settings.Teleport.Enabled = data.Teleport.Enabled end
+            if type(data.Teleport.Bind) == "string" then settings.Teleport.Bind = data.Teleport.Bind end
+        end
+        if type(data.ESP) == "table" then
+            if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
+            if type(data.ESP.Bind) == "string" then settings.ESP.Bind = data.ESP.Bind end
+            if data.ESP.Box ~= nil then settings.ESP.Box = data.ESP.Box end
+            if data.ESP.Name ~= nil then settings.ESP.Name = data.ESP.Name end
+            settings.ESP.Color = col2(data.ESP.Color, settings.ESP.Color)
+        end
+        if type(data.Speed) == "table" then
+            if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled end
+            if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
+            if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
+        end
+        if type(data.Jump) == "table" then
+            if data.Jump.Enabled ~= nil then settings.Jump.Enabled = data.Jump.Enabled end
+            if type(data.Jump.Value) == "number" then settings.Jump.Value = data.Jump.Value end
+            if type(data.Jump.Bind) == "string" then settings.Jump.Bind = data.Jump.Bind end
+        end
+        if type(data.Spider) == "table" then
+            if data.Spider.Enabled ~= nil then settings.Spider.Enabled = data.Spider.Enabled end
+            if type(data.Spider.Value) == "number" then settings.Spider.Value = data.Spider.Value end
+            if type(data.Spider.Bind) == "string" then settings.Spider.Bind = data.Spider.Bind end
+        end
+        if type(data.Hitbox) == "table" then
+            if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
+            if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
+            if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
+            settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
+        end
+        if type(data.Fog) == "table" then
+            settings.Fog.Color = col2(data.Fog.Color, settings.Fog.Color)
+            if type(data.Fog.Intensity) == "number" then settings.Fog.Intensity = data.Fog.Intensity end
+            if type(data.Fog.Contrast) == "number" then settings.Fog.Contrast = data.Fog.Contrast end
+            services.Lighting.FogColor = settings.Fog.Color
+            services.Lighting.FogEnd = settings.Fog.Intensity
+            services.Lighting.FogStart = math.round(settings.Fog.Intensity * 0.1)
+            if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = settings.Fog.Color end
+            _applyContrast(settings.Fog.Contrast)
+        end
+        if type(data.Time) == "table" then
+            if type(data.Time.Target) == "number" then settings.Time.Target = data.Time.Target end
+            if data.Time.Override ~= nil then
+                settings.Time.Override = data.Time.Override
+                if data.Time.Override then
+                    services.Lighting:SetAttribute("DayTimeValue", settings.Time.Target)
+                else
+                    services.Lighting:SetAttribute("DayTimeValue", nil)
+                end
+            end
+        end
+        if type(data.FPS) == "table" then
+            if data.FPS.Unlock ~= nil then settings.FPS.Unlock = data.FPS.Unlock end
+            if type(data.FPS.Cap) == "number" then settings.FPS.Cap = data.FPS.Cap end
+            pcall(function() if setfpscap then setfpscap(settings.FPS.Unlock and settings.FPS.Cap or 60) end end)
+        end
+        if type(data.Skins) == "table" and shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
+            for k, v in pairs(data.Skins) do
+                if type(v) == "string" then shared.Saved.GunModifiers.SkinChanger.Skins[k] = v end
+            end
+        end
+        if type(data.Theme) == "string" and themes[data.Theme] then _applyTheme(data.Theme) end
+        if state.CurrentTab then _showPage(state.CurrentTab) end
+    end)
+end
+
+table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
+    if _Camlock.Target == plr then _camDisable() end
+end))
+
+local _tabList = {
+    "Combat", "Atmosphere", "Misc", "Teleport",
+    "Avatar", "Skin Changer", "FPS",
+    "Theme", "Settings"
+}
+
+local _tabIcons = {
+    Combat = "rbxassetid://10734975692",
+    Atmosphere = "rbxassetid://10709805477",
+    Misc = "rbxassetid://10723424838",
+    Teleport = "rbxassetid://10723434236",
+    Avatar = "rbxassetid://10734920149",
+    ["Skin Changer"] = "rbxassetid://10734975486",
+    FPS = "rbxassetid://10723395708",
+    Theme = "rbxassetid://10734910430",
+    Settings = "rbxassetid://10734950309",
+}
+
+task.spawn(function()
+    local _preloadIcons = {}
+    for _, v in pairs(_tabIcons) do table.insert(_preloadIcons, v) end
+    pcall(function() services.ContentProvider:PreloadAsync(_preloadIcons) end)
+end)
+
+local _tabDescriptions = {
+    Combat = "Silent aim, camlock and hitbox",
+    Atmosphere = "Fog, contrast and server time",
+    Misc = "Speed, jump, spider and ESP",
+    Teleport = "Click teleport with a keybind",
+    Avatar = "Headless and Korblox leg",
+    ["Skin Changer"] = "Skins apply live to held weapons",
+    FPS = "FPS counter and unlock",
+    Theme = "Accent color for the interface",
+    Settings = "Menu keybind",
+}
+
+for _, tabName in ipairs(_tabList) do
+    local btn = Instance.new("TextButton")
+    btn.Name = tabName .. "_btn"
+    btn.Size = UDim2.new(0, 0, 0, 30)
+    btn.AutomaticSize = Enum.AutomaticSize.X
+    btn.BackgroundColor3 = themes["Dark"].AccentLight
+    btn.BorderSizePixel = 0
+    btn.Text = tabName
+    btn.TextColor3 = themes["Dark"].Text
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    btn.Parent = _tabRow
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local _btnPad = Instance.new("UIPadding")
+    _btnPad.PaddingLeft = UDim.new(0, 28)
+    _btnPad.PaddingRight = UDim.new(0, 10)
+    _btnPad.Parent = btn
+    local _btnIcon = Instance.new("ImageLabel")
+    _btnIcon.BackgroundTransparency = 1
+    _btnIcon.Size = UDim2.fromOffset(16, 16)
+    _btnIcon.Position = UDim2.new(0, 9, 0.5, -8)
+    _btnIcon.Image = _tabIcons[tabName]
+    _btnIcon.ImageColor3 = themes["Dark"].Text
+    _btnIcon.ZIndex = 6
+    _btnIcon.Parent = btn
+    state.Buttons[tabName] = btn
+
+    local page = Instance.new("Frame")
+    page.Name = tabName .. "_page"
+    page.Size = UDim2.fromScale(1, 1)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    page.Parent = _pageHolder
+    state.Pages[tabName] = page
+
+    local pTitle = Instance.new("TextLabel")
+    pTitle.Name = "_pageTitle"
+    pTitle.Size = UDim2.new(1, 0, 0, 38)
+    pTitle.BackgroundTransparency = 1
+    pTitle.Text = tabName
+    pTitle.TextColor3 = themes["Dark"].Text
+    pTitle.Font = Enum.Font.GothamBold
+    pTitle.TextSize = 20
+    pTitle.TextXAlignment = Enum.TextXAlignment.Left
+    pTitle.Parent = page
+
+    local pDesc = Instance.new("TextLabel")
+    pDesc.Name = "_pageDesc"
+    pDesc.Size = UDim2.new(1, 0, 0, 16)
+    pDesc.Position = UDim2.new(0, 0, 0, 34)
+    pDesc.BackgroundTransparency = 1
+    pDesc.Text = _tabDescriptions[tabName] or ""
+    pDesc.TextColor3 = Color3.fromRGB(140, 140, 150)
+    pDesc.Font = Enum.Font.Gotham
+    pDesc.TextSize = 12
+    pDesc.TextXAlignment = Enum.TextXAlignment.Left
+    pDesc.Parent = page
+    table.insert(state.Elements, { type = "text", label = pDesc })
+
+        local panel = _buildPageContent(page, tabName)
 
     btn.MouseEnter:Connect(function() _playHover() end)
     btn.MouseButton1Click:Connect(function() _playClick() _showPage(tabName) end)
 end
 
 local _fpsFrames, _fpsTime = 0, 0
-services.RunService.RenderStepped:Connect(function(dt)
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function(dt)
     if not settings.FPS.Show or not settings.FPS.Display or not settings.FPS.Display.Parent then return end
     _fpsFrames = _fpsFrames + 1
     _fpsTime = _fpsTime + dt
@@ -2978,9 +3299,9 @@ services.RunService.RenderStepped:Connect(function(dt)
         _fpsFrames = 0
         _fpsTime = 0
     end
-end)
+end))
 
-services.RunService.Heartbeat:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if settings.Speed.Enabled and settings.Speed.Active then
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
@@ -3025,9 +3346,9 @@ services.RunService.Heartbeat:Connect(function()
             end
         end
     end
-end)
+end))
 
-services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if settings.Hitbox.Enabled then
         for _, v in pairs(services.Players:GetPlayers()) do
             if v ~= LocalPlayer and v.Character then
@@ -3042,9 +3363,9 @@ services.RunService.RenderStepped:Connect(function()
             end
         end
     end
-end)
+end))
 
-services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
         local lul = char:FindFirstChild("LeftUpperLeg")
@@ -3060,9 +3381,9 @@ services.RunService.RenderStepped:Connect(function()
             if lf then lf.Transparency = 0 end
         end
     end
-end)
+end))
 
-services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if settings.ESP.Enabled and settings.ESP.Active then
         for _, v in pairs(services.Players:GetPlayers()) do
             if v ~= LocalPlayer and v.Character then
@@ -3099,21 +3420,21 @@ services.RunService.RenderStepped:Connect(function()
             end
         end
     end
-end)
+end))
 
-mouse.Button1Down:Connect(function()
+table.insert(state.Connections, mouse.Button1Down:Connect(function()
     if settings.Teleport.Enabled and settings.Teleport.Active and LocalPlayer.Character then
         local pos = mouse.Hit.Position
         local hrp = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
         if hrp then hrp.CFrame = CFrame.new(pos) end
     end
-end)
+end))
 
-services.UIS.InputBegan:Connect(function(input, gpe)
+table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
         local key = input.KeyCode.Name
-        if key == "RightShift" then
+        if key == settings.MenuKey then
             _main.Visible = not _main.Visible
             return
         end
@@ -3137,17 +3458,17 @@ services.UIS.InputBegan:Connect(function(input, gpe)
             end
         end
     end
-end)
+end))
 
-services.UIS.InputEnded:Connect(function(input)
+table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     if settings.Camlock.Enabled and not settings.Camlock.AutoToggle then
         if input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) and settings.Camlock.Mode == "Hold" then
             _camDisable()
         end
     end
-end)
+end))
 
-LocalPlayer.CharacterAdded:Connect(function(char)
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
     task.wait(0.5)
     if settings.Avatar.Headless then
         local head = char:FindFirstChild("Head")
@@ -3156,10 +3477,11 @@ LocalPlayer.CharacterAdded:Connect(function(char)
         if face then face.Transparency = 1 end
     end
     _camDisable()
-end)
+end))
 
 _applyTheme("Dark")
 _showPage("Combat")
+task.spawn(function() pcall(_loadConfig) end)
 end, function(e)
 	local cg = game:GetService("CoreGui")
 	local g = Instance.new("ScreenGui")
