@@ -3486,7 +3486,7 @@ local function flatKnifeMountRotation(source, defaultPart)
         local defSize = assemblyAxisSizes(defaultPart) or defaultPart.Size
         local sr, dr = rank(srcSize), rank(defSize)
         local img = {}
-        img[sr[1]] = axes[dr[1]] * (sr[1] == dr[1] and 1 or -1)
+        img[sr[1]] = axes[dr[1]]
         img[sr[3]] = axes[dr[3]]
         img[sr[2]] = axes[dr[2]]
         local det = img[1]:Dot(img[2]:Cross(img[3]))
