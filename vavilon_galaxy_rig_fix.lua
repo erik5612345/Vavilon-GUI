@@ -3425,10 +3425,21 @@ local function _killAll()
             if pl.Character then
                 local root = pl.Character:FindFirstChild("HumanoidRootPart")
                 if root then
-                    root.Size = Vector3.new(2, 2, 1)
+                    local c = state.HitboxCache[root]
+                    root.Size = (c and c.ors) or Vector3.new(2, 2, 1)
                     root.Transparency = 1
                     root.Material = Enum.Material.Plastic
                     root.CanCollide = false
+                    root.CanQuery = true
+                    local head = pl.Character:FindFirstChild("Head")
+                    if head then
+                        head.Size = (c and c.ohs) or Vector3.new(2, 1, 1)
+                        head.CanCollide = false
+                        head.Transparency = (c and c.oht) or 0
+                        head.CanQuery = true
+                        local fc = head:FindFirstChild("Face")
+                        if fc then fc.Transparency = (c and c.ofc) or 0 end
+                    end
                 end
             end
         end
@@ -4966,40 +4977,57 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                 local c = state.HitboxCache[root]
                 if settings.Hitbox.Enabled then
                     if not c then
-                        c = { size = nil, trans = nil, color = nil }
+                        c = { size = nil, hsize = nil, trans = nil, color = nil, ors = nil, ohs = nil, oht = nil, ofc = nil }
                         state.HitboxCache[root] = c
                     end
-                    if c.size ~= settings.Hitbox.HeadSize then
-                        c.size = settings.Hitbox.HeadSize
-                        root.Size = Vector3.new(settings.Hitbox.HeadSize, settings.Hitbox.HeadSize, settings.Hitbox.HeadSize)
+                    local big = settings.Hitbox.HeadSize
+                    if c.ors == nil then c.ors = root.Size end
+                    if head and c.ohs == nil then
+                        c.ohs = head.Size
+                        c.oht = head.Transparency
+                        local fc = head:FindFirstChild("Face")
+                        if fc then c.ofc = fc.Transparency end
+                    end
+                    if c.size ~= big or root.Size.X ~= big then
+                        c.size = big
+                        root.Size = Vector3.new(big, big, big)
                         root.CanCollide = false
-                        if head then
-                            head.Size = Vector3.new(settings.Hitbox.HeadSize, settings.Hitbox.HeadSize, settings.Hitbox.HeadSize)
+                    end
+                    if head then
+                        local bigHead = big + 4
+                        if c.hsize ~= bigHead or head.Size.X ~= bigHead then
+                            c.hsize = bigHead
+                            head.Size = Vector3.new(bigHead, bigHead, bigHead)
                             head.CanCollide = false
                         end
+                        if head.Transparency ~= 1 then head.Transparency = 1 end
+                        if not head.CanQuery then head.CanQuery = true end
+                        local fc = head:FindFirstChild("Face")
+                        if fc and fc.Transparency ~= 1 then fc.Transparency = 1 end
                     end
-                    if c.trans ~= settings.Hitbox.Transparency then
+                    if c.trans ~= settings.Hitbox.Transparency or root.Transparency ~= settings.Hitbox.Transparency then
                         c.trans = settings.Hitbox.Transparency
                         root.Transparency = settings.Hitbox.Transparency
-                        if head then head.Transparency = 1 end
                     end
-                    if c.color ~= settings.Hitbox.Color then
+                    if c.color ~= settings.Hitbox.Color or root.Color ~= settings.Hitbox.Color then
                         c.color = settings.Hitbox.Color
                         root.Color = settings.Hitbox.Color
                         root.Material = Enum.Material.Neon
                     end
-                    root.CanQuery = false
+                    if not root.CanQuery then root.CanQuery = true end
                 elseif c then
                     state.HitboxCache[root] = nil
-                    root.Size = Vector3.new(2, 2, 1)
+                    root.Size = c.ors or Vector3.new(2, 2, 1)
                     root.Transparency = 1
                     root.Material = Enum.Material.Plastic
                     root.CanCollide = false
                     root.CanQuery = true
                     if head then
-                        head.Size = Vector3.new(2, 1, 1)
+                        head.Size = c.ohs or Vector3.new(2, 1, 1)
                         head.CanCollide = false
-                        if not settings.Avatar.Headless then head.Transparency = 0 end
+                        if not settings.Avatar.Headless then head.Transparency = c.oht or 0 end
+                        local fc = head:FindFirstChild("Face")
+                        if fc then fc.Transparency = c.ofc or 0 end
                     end
                 end
             end
