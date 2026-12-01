@@ -2646,24 +2646,17 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
     mark.Visible = val
     mark.ZIndex = 4
     mark.Parent = box
-    local markA = Instance.new("Frame")
-    markA.Size = UDim2.new(0, 2, 0, 5)
-    markA.Position = UDim2.new(0.5, -3, 0.5, 1)
-    markA.AnchorPoint = Vector2.new(0.5, 0.5)
-    markA.Rotation = 45
-    markA.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-    markA.BorderSizePixel = 0
-    markA.ZIndex = 4
-    markA.Parent = mark
-    local markB = Instance.new("Frame")
-    markB.Size = UDim2.new(0, 2, 0, 10)
-    markB.Position = UDim2.new(0.5, 1, 0.5, -1)
-    markB.AnchorPoint = Vector2.new(0.5, 0.5)
-    markB.Rotation = -45
-    markB.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-    markB.BorderSizePixel = 0
-    markB.ZIndex = 4
-    markB.Parent = mark
+    local markLbl = Instance.new("TextLabel")
+    markLbl.Size = UDim2.new(1, 0, 1, 0)
+    markLbl.BackgroundTransparency = 1
+    markLbl.Text = "✓"
+    markLbl.TextColor3 = Color3.fromRGB(15, 15, 18)
+    markLbl.TextSize = 18
+    markLbl.Font = Enum.Font.SourceSansBold
+    markLbl.TextXAlignment = Enum.TextXAlignment.Center
+    markLbl.TextYAlignment = Enum.TextYAlignment.Center
+    markLbl.ZIndex = 4
+    markLbl.Parent = mark
 
     local label = Instance.new("TextLabel")
     label.Size = UDim2.new(1, -30, 1, 0)
@@ -2698,7 +2691,7 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
         _playClick()
         _makeModeMenu(row, element.mode or "Always", function(m)
             element.mode = m
-            if element.isOn and cb then cb(element.isOn, m) end
+            if cb then cb(element.isOn, m) end
         end)
     end)
     return row
@@ -2941,6 +2934,8 @@ local function _makeDropdown(parent, y, text, items, def, cb)
     return row
 end
 
+local _keybindCapture = false
+
 local function _makeKeybind(parent, y, text, def, cb)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -20, 0, 34)
@@ -2973,19 +2968,28 @@ local function _makeKeybind(parent, y, text, def, cb)
     table.insert(state.Elements, { type = "keybind", label = label, btn = btn })
 
     local binding = false
+    local function _stopBinding()
+        binding = false
+        _keybindCapture = false
+        btn.BackgroundColor3 = _inputColor()
+        btn.BackgroundTransparency = 0.4
+    end
     btn.MouseButton1Click:Connect(function()
         binding = true
+        _keybindCapture = true
         btn.BackgroundColor3 = themes[state.Current].Accent
         btn.BackgroundTransparency = 0.2
         btn.Text = "..."
     end)
     services.UIS.InputBegan:Connect(function(input, gpe)
-        if gpe then return end
-        if binding and input.UserInputType == Enum.UserInputType.Keyboard then
+        if not binding then return end
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        if input.KeyCode == Enum.KeyCode.Escape then
+            _stopBinding()
+            btn.Text = def
+        elseif not gpe then
             btn.Text = input.KeyCode.Name
-            btn.BackgroundColor3 = _inputColor()
-            btn.BackgroundTransparency = 0.4
-            binding = false
+            _stopBinding()
             if cb then cb(input.KeyCode.Name) end
         end
     end)
@@ -3621,7 +3625,16 @@ local function _buildPageContent(page, tabName)
 
         if tabName == "Combat" then
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, function(v) settings.Silent.Enabled = v if _updateFovCircle then _updateFovCircle() end end, true, { "Always", "Toggle", "Hold" }, settings.Silent.Mode, function(m) settings.Silent.Mode = m settings.Silent.Active = false if _updateFovCircle then _updateFovCircle() end end) yOff = yOff + 38
+            _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
+                if m then
+                    settings.Silent.Mode = m
+                    settings.Silent.Active = false
+                    if _updateFovCircle then _updateFovCircle() end
+                else
+                    settings.Silent.Enabled = v
+                    if _updateFovCircle then _updateFovCircle() end
+                end
+            end, true) yOff = yOff + 38
             if settings.Silent.Enabled then
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 40
@@ -3661,7 +3674,15 @@ local function _buildPageContent(page, tabName)
             yOff = 0
 
             _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, function(v) settings.Camlock.Enabled = v if not v then _camDisable() end end, true, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(m) settings.Camlock.Mode = m if m == "Always" then _camDisable() end end) yOff = yOff + 38
+            _makeCheck(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, settings.Camlock.Mode, function(v, m)
+                if m then
+                    settings.Camlock.Mode = m
+                    if m == "Always" then _camDisable() end
+                else
+                    settings.Camlock.Enabled = v
+                    if not v then _camDisable() end
+                end
+            end, true) yOff = yOff + 38
             if settings.Camlock.Enabled then
             if settings.Camlock.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Camlock Keybind", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 40
@@ -4264,6 +4285,31 @@ local function _buildPageContent(page, tabName)
                 end
             end
 
+            _makeText(panel, yOff, "━━━ Picture ID ━━━", 24) yOff = yOff + 30
+            local _bgIdBox = Instance.new("TextBox")
+            _bgIdBox.Size = UDim2.new(1, -20, 0, 30)
+            _bgIdBox.Position = UDim2.new(0, 10, 0, yOff)
+            _bgIdBox.BackgroundColor3 = _inputColor()
+            _bgIdBox.BackgroundTransparency = 0.35
+            _bgIdBox.BorderSizePixel = 0
+            _bgIdBox.PlaceholderText = "asset id"
+            _bgIdBox.PlaceholderColor3 = themes[state.Current].Text
+            _bgIdBox.Text = ""
+            _bgIdBox.TextColor3 = themes[state.Current].Text
+            _bgIdBox.Font = Enum.Font.Gotham
+            _bgIdBox.TextSize = 12
+            _bgIdBox.ClearTextOnFocus = false
+            _bgIdBox.TextXAlignment = Enum.TextXAlignment.Center
+            _bgIdBox.Parent = panel
+            Instance.new("UICorner", _bgIdBox).CornerRadius = UDim.new(0, 6)
+            yOff = yOff + 38
+            _makeButton(panel, yOff, "Apply Picture ID", function()
+                settings.Background.Preset = "Custom"
+                settings.Background.Custom = _bgIdBox.Text
+                _applyBackground("Custom", _bgIdBox.Text)
+            end)
+            yOff = yOff + 38
+
         elseif tabName == "Configs" then
             _makeText(panel, yOff, "Config name (empty = default)", 24) yOff = yOff + 28
             local _cfgBox = Instance.new("TextBox")
@@ -4465,21 +4511,22 @@ _applySky = function(name, customId)
             end
             return
         end
-        if not _skyStash then
-            _skyStash = {}
-            for _, atm in ipairs(services.Lighting:GetChildren()) do
-                if atm:IsA("Atmosphere") then
-                    atm.Parent = nil
-                    table.insert(_skyStash, atm)
-                end
+        if not _skyStash then _skyStash = {} end
+        for _, ch in ipairs(services.Lighting:GetChildren()) do
+            if (ch:IsA("Atmosphere") or ch:IsA("Sky")) and not table.find(_skyStash, ch) then
+                ch.Parent = nil
+                table.insert(_skyStash, ch)
             end
         end
+        pcall(function()
+            if type(setfflag) == "function" then setfflag("FFlagDebugSkyGray", "False") end
+        end)
         local sets = {
             ["Setting Sun"] = { 626460377, 626460216, 626460513, 626473032, 626458639, 626460625 },
             ["Fade Blue"] = { 153695414, 153695352, 153695452, 153695320, 153695383, 153695471 },
             ["Classic Blue"] = { 92464172, 92464250, 92464217, 92464234, 92464189, 92464157 },
             ["Pink Dusk"] = { 144933338, 144931530, 144933262, 144933244, 144933299, 144931564 },
-            ["Galaxy"] = { 158838449, 158838449, 158838449, 158838449, 158838449, 158838449 },
+            ["Galaxy"] = { 149397692, 149397686, 149397697, 149397684, 149397688, 149397702 },
             ["Deep Space"] = { 16174672628, 16174672628, 16174672628, 16174672628, 16174672628, 16174672628 },
         }
         local spaces = { ["Galaxy"] = true, ["Deep Space"] = true }
@@ -4493,6 +4540,7 @@ _applySky = function(name, customId)
             if not ids then return end
         end
         local sky = Instance.new("Sky")
+        sky.Name = "VavilonSky"
         local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
         for i, f in ipairs(faces) do
             sky[f] = "rbxassetid://" .. ids[i]
@@ -4510,7 +4558,7 @@ _applySky = function(name, customId)
 end
 
 table.insert(state.Connections, services.Lighting.ChildAdded:Connect(function(ch)
-    if _customSky and ch:IsA("Atmosphere") then
+    if _customSky and ch ~= _customSky and (ch:IsA("Atmosphere") or ch:IsA("Sky")) then
         task.defer(function()
             if _customSky and ch.Parent == services.Lighting then
                 ch.Parent = nil
@@ -4532,8 +4580,19 @@ _applyBackground = function(name, customPath)
         _content.BackgroundTransparency = 0
         if not name or name == "None" then return end
         if name == "Custom" then
-            if not (getcustomasset and customPath and customPath ~= "") then return end
-            local ok, content = pcall(getcustomasset, customPath)
+            local txt = tostring(customPath or "")
+            local num = txt:match("rbxassetid://(%d+)") or txt:match("^%s*(%d+)%s*$")
+            if num then
+                _bgImage.Image = "rbxassetid://" .. num
+                _bgImage.Visible = true
+                _sidebar.BackgroundTransparency = 0.35
+                _content.BackgroundTransparency = 0.35
+                return
+            end
+            local ok, content = false, nil
+            if getcustomasset and customPath and customPath ~= "" then
+                ok, content = pcall(getcustomasset, customPath)
+            end
             if ok and type(content) == "string" and content ~= "" then
                 _bgImage.Image = content
                 _bgImage.Visible = true
@@ -5348,6 +5407,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
 end))
 table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
+    if _keybindCapture then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
         local key = input.KeyCode.Name
         if key == settings.MenuKey then
