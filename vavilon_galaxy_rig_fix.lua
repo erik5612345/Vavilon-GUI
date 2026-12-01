@@ -1864,6 +1864,7 @@ local function _getTarget(fov)
                                 local params = RaycastParams.new()
                                 params.FilterType = Enum.RaycastFilterType.Exclude
                                 params.FilterDescendantsInstances = { LocalPlayer.Character, v.Character }
+                                params.RespectCanCollide = true
                                 good = workspace:Raycast(origin, part.Position - origin, params) == nil
                             end
                             if good then
@@ -1901,7 +1902,9 @@ local function _silentTrackReset(root)
     _trackRoot = root
     _trackPos = root.Position
     _trackTime = os.clock()
-    _trackVel = Vector3.new()
+    _trackVel = root.Velocity
+    if _trackVel.Magnitude > 150 then _trackVel = _trackVel.Unit * 150 end
+    if _trackVel.X ~= _trackVel.X then _trackVel = Vector3.new() end
 end
 local function _silentTrack()
     local root = _trackRoot
@@ -1915,14 +1918,6 @@ local function _silentTrack()
         _trackPos = root.Position
         _trackTime = now
     end
-end
-
-local function _silentBlocked(aimPos, targetChar)
-    local origin = camera.CFrame.Position
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { LocalPlayer.Character, targetChar }
-    return workspace:Raycast(origin, aimPos - origin, params) ~= nil
 end
 
 local _gh, _old
@@ -1951,7 +1946,6 @@ if _ok then
                     local vel = _trackVel * Vector3.new(1, 0.1, 1)
                     aimPos = aimPos + vel * pred
                 end
-                if _silentBlocked(aimPos, tchar) then return nil end
                 local off = aimPos - origin
                 local mag = off.Magnitude
                 if mag < 1 or mag ~= mag then return nil end
