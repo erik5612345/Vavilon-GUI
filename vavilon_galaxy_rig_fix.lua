@@ -2496,7 +2496,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh)
     local thumb = Instance.new("Frame")
     thumb.Size = UDim2.new(0, 18, 0, 18)
     thumb.Position = val and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
-    thumb.BackgroundColor3 = Color3.fromRGB(235, 235, 240)
+    thumb.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
     thumb.BorderSizePixel = 0
     thumb.Parent = container
     Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
@@ -2540,10 +2540,11 @@ local function _closeModePopup()
     if _modePopup then _modePopup:Destroy() _modePopup = nil end
 end
 
-local function _makeModeMenu(anchorBtn, current, onPick)
+local function _makeModeMenu(anchorBtn, current, onPick, options)
     _closeModePopup()
+    local opts = options or { "Always", "Toggle", "Hold" }
     local pop = Instance.new("Frame")
-    pop.Size = UDim2.new(0, 110, 0, 98)
+    pop.Size = UDim2.new(0, 110, 0, 8 + #opts * 30)
     pop.Position = UDim2.new(0, anchorBtn.AbsolutePosition.X - _main.AbsolutePosition.X + anchorBtn.AbsoluteSize.X - 110, 0, anchorBtn.AbsolutePosition.Y - _main.AbsolutePosition.Y + anchorBtn.AbsoluteSize.Y + 2)
     pop.BackgroundColor3 = themes[state.Current].Panel
     pop.BorderSizePixel = 0
@@ -2551,7 +2552,7 @@ local function _makeModeMenu(anchorBtn, current, onPick)
     pop.Parent = _main
     Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
     _modePopup = pop
-    for i, m in ipairs({ "Always", "Toggle", "Hold" }) do
+    for i, m in ipairs(opts) do
         local b = Instance.new("TextButton")
         b.Size = UDim2.new(1, -8, 0, 28)
         b.Position = UDim2.new(0, 4, 0, 4 + (i - 1) * 30)
@@ -3528,7 +3529,6 @@ local function _buildPageContent(page, tabName)
         panel.BorderSizePixel = 0
         panel.ScrollBarThickness = 3
         panel.ScrollBarImageColor3 = themes["Dark"].Accent
-        panel.AutomaticCanvasSize = Enum.AutomaticSize.Y
         panel.CanvasSize = UDim2.new(0, 0, 0, 0)
         panel.ScrollingDirection = Enum.ScrollingDirection.Y
         panel.Parent = page
@@ -3544,7 +3544,6 @@ local function _buildPageContent(page, tabName)
             panelR.BorderSizePixel = 0
             panelR.ScrollBarThickness = 3
             panelR.ScrollBarImageColor3 = themes["Dark"].Accent
-            panelR.AutomaticCanvasSize = Enum.AutomaticSize.Y
             panelR.CanvasSize = UDim2.new(0, 0, 0, 0)
             panelR.ScrollingDirection = Enum.ScrollingDirection.Y
             panelR.Parent = page
@@ -3564,6 +3563,8 @@ local function _buildPageContent(page, tabName)
         padding.PaddingRight = UDim.new(0, 5)
         padding.Parent = panel
 
+        local leftPanel = panel
+        local leftYOff = 0
         local yOff = 0
 
         if tabName == "Combat" then
@@ -3609,6 +3610,7 @@ local function _buildPageContent(page, tabName)
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
             end
 
+            leftYOff = yOff
             panel = panelR
             yOff = 0
 
@@ -3709,6 +3711,7 @@ local function _buildPageContent(page, tabName)
             end)
             yOff = yOff + 46
 
+            leftYOff = yOff
             panel = panelR
             yOff = 0
 
@@ -3800,6 +3803,7 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 44
             end
 
+            leftYOff = yOff
             panel = panelR
             yOff = 0
 
@@ -3810,8 +3814,8 @@ local function _buildPageContent(page, tabName)
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Reset After Save", "misc_savereset", settings.Misc.SaveReset, function(v) settings.Misc.SaveReset = v end) yOff = yOff + 42
-            _makeText(panel, yOff, "Auto Reset After Save resets your character right after the server save passes.", 40) yOff = yOff + 46
+            _makeToggle(panel, yOff, "Auto Reset", "misc_savereset", settings.Misc.SaveReset, function(v) settings.Misc.SaveReset = v end) yOff = yOff + 42
+            _makeText(panel, yOff, "Auto Reset resets your character as soon as the invincibility after the server save ends.", 40) yOff = yOff + 46
 
         elseif tabName == "Whitelist" then
             _makeText(panel, yOff, "Click a player to cycle: None / Whitelist / Priority", 24) yOff = yOff + 30
@@ -3917,17 +3921,15 @@ local function _buildPageContent(page, tabName)
                     row.MouseEnter:Connect(function() _playHover() end)
                     row.MouseButton1Click:Connect(function()
                         _playClick()
-                        local c2 = state.PlayerTags[v.UserId]
-                        if not c2 then
-                            state.PlayerTags[v.UserId] = "whitelist"
-                        elseif c2 == "whitelist" then
-                            state.PlayerTags[v.UserId] = "priority"
-                        else
-                            state.PlayerTags[v.UserId] = nil
-                        end
-                        local now = tgtTagName(v)
-                        st.Text = now
-                        st.TextColor3 = tagColors[now]
+                        _makeModeMenu(row, tgtTagName(v), function(m)
+                            if m == "Whitelist" then
+                                state.PlayerTags[v.UserId] = "whitelist"
+                            elseif m == "Priority" then
+                                state.PlayerTags[v.UserId] = "priority"
+                            else
+                                state.PlayerTags[v.UserId] = nil
+                            end
+                        end, { "Priority", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
@@ -4314,6 +4316,10 @@ local function _buildPageContent(page, tabName)
         end
 
         panel.CanvasSize = UDim2.new(0, 0, 0, yOff + 20)
+        if twoCol and panelR then
+            leftPanel.CanvasSize = UDim2.new(0, 0, 0, leftYOff + 20)
+            return leftPanel
+        end
     return panel
 end
 
@@ -5076,38 +5082,37 @@ table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
     end
 end))
 
-local _saveResetBusy = false
-local function _onMaybeSaveMsg(msg)
-    if not settings.Misc.SaveReset or _saveResetBusy then return end
-    local s = string.lower(tostring(msg))
-    if s:find("saving", 1, true) or s:find("server save", 1, true) or s:find("server has saved", 1, true)
-        or s:find("autosave", 1, true) or s:find("auto save", 1, true) or s:find("autsaving", 1, true) then
-        _saveResetBusy = true
-        task.delay(5, function()
-            _saveResetBusy = false
-            if not settings.Misc.SaveReset then return end
+local _arSpawnCycle = false
+local _arPending = false
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
+    _arSpawnCycle = true
+    _arPending = false
+    task.delay(10, function()
+        if LocalPlayer.Character == char then _arSpawnCycle = false end
+    end)
+end))
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if not settings.Misc.SaveReset then
+            _arPending = false
+        else
             local char = LocalPlayer.Character
-            local h = char and char:FindFirstChildOfClass("Humanoid")
-            if h and h.Health > 0 then h.Health = 0 end
-        end)
-    end
-end
-local function _hookChat(pl)
-    table.insert(state.Connections, pl.Chatted:Connect(_onMaybeSaveMsg))
-end
-table.insert(state.Connections, services.Players.PlayerAdded:Connect(_hookChat))
-for _, pl in ipairs(services.Players:GetPlayers()) do
-    if pl ~= LocalPlayer then _hookChat(pl) end
-end
-pcall(function()
-    local tcs = game:FindFirstChildOfClass("TextChatService")
-    if tcs and tcs.MessageReceived then
-        tcs.MessageReceived:Connect(function(m)
-            pcall(function() _onMaybeSaveMsg(m.Text) end)
-        end)
+            if char then
+                local ff = char:FindFirstChildOfClass("ForceField")
+                if _arSpawnCycle then
+                    if not ff then _arSpawnCycle = false end
+                elseif ff then
+                    _arPending = true
+                elseif _arPending then
+                    _arPending = false
+                    local h = char:FindFirstChildOfClass("Humanoid")
+                    if h and h.Health > 0 then h.Health = 0 end
+                end
+            end
+        end
     end
 end)
-
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
