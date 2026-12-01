@@ -340,7 +340,9 @@ local function _avoidWhitelist(origin, direction, maxDist)
 end
 
 local skinLoaderLoaded = false
-local _skinOk, _skinErr = pcall(function()
+local _skinOk, _skinErr = false, "loading..."
+task.delay(3, function()
+local _ok1, _err1 = pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
         function LPH_JIT_MAX(...) return ... end
@@ -1487,6 +1489,9 @@ local _skinOk, _skinErr = pcall(function()
         end)()
     end
 end)
+_skinOk = _ok1
+if not _ok1 then _skinErr = _err1 end
+end)
 if _skinOk then
     skinLoaderLoaded = true
 else
@@ -1994,8 +1999,8 @@ end
 
 local _spreadLib, _originalRoll
 pcall(function()
-    local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GunHandler")
-    _spreadLib = require(gunHandlerScript:WaitForChild("Spread"))
+    local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
+    _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
 end)
 
 if _spreadLib and type(_spreadLib.roll) == "function" then
