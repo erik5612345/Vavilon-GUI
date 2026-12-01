@@ -4910,6 +4910,20 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
 end))
 
 local _protectNextShoot = 0
+local function _protectFindGuns()
+    local guns = {}
+    local function scan(container)
+        if not container then return end
+        for _, t in ipairs(container:GetChildren()) do
+            if t:IsA("Tool") and (t:FindFirstChild("Ammo") or t:FindFirstChild("Magazine")) then
+                table.insert(guns, t)
+            end
+        end
+    end
+    scan(LocalPlayer.Character)
+    scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
+    return guns
+end
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -4948,10 +4962,19 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
         if not alive or os.clock() > _protectUntil then
             _protectTarget = nil
         elseif settings.Protect.Shoot and os.clock() >= _protectNextShoot and not _main.Visible then
-            local tool = char:FindFirstChildOfClass("Tool")
-            if tool then
+            local guns = _protectFindGuns()
+            if #guns > 0 then
                 _protectNextShoot = os.clock() + math.max(settings.Fire.Delay, 0.15)
-                pcall(function() tool:Activate() end)
+                _protectUntil = math.max(_protectUntil, os.clock() + 2)
+                local hum2 = char:FindFirstChildOfClass("Humanoid")
+                task.spawn(function()
+                    for i = 1, math.min(#guns, 2) do
+                        local g = guns[i]
+                        pcall(function() if hum2 then hum2:EquipTool(g) end end)
+                        task.wait(0.03)
+                        pcall(function() g:Activate() end)
+                    end
+                end)
             end
         end
     end
