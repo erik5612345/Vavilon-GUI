@@ -130,7 +130,7 @@ local function _defaultSettings()
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     Fire = { Enabled = false, Delay = 0.15 },
-    Protect = { Enabled = false, Distance = 150, Camlock = true, Shoot = true },
+    TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -138,8 +138,8 @@ local function _defaultSettings()
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
-    Sticky = { Enabled = false, FOV = 80, Smooth = 0.4 },
-    Misc = { InfJump = false, SaveReset = false },
+    Sticky = { Enabled = false },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, AntiAFK = false },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -1687,7 +1687,7 @@ local function _camGetHitPosition(Target)
         HitPosition = part and part.Position
     end
     if not HitPosition then return nil end
-    if settings.Camlock.PredictionEnabled then
+    if settings.Camlock.PredictionEnabled and not (settings.Sticky and settings.Sticky.Enabled) then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
         if RootPart then
             HitPosition = HitPosition + RootPart.Velocity * Vector3.new(settings.Camlock.PredictionX, settings.Camlock.PredictionY, settings.Camlock.PredictionZ)
@@ -1804,24 +1804,6 @@ local function _camUpdate()
             end
         end
     end
-    if settings.Sticky and settings.Sticky.Enabled and settings.Sticky.FOV > 0 then
-        local tRoot = Character:FindFirstChild("HumanoidRootPart")
-        if tRoot then
-            local pos, on = camera:WorldToViewportPoint(tRoot.Position)
-            local drop = not on
-            if not drop then
-                local gi = game:GetService("GuiService"):GetGuiInset()
-                local m = services.UIS:GetMouseLocation()
-                local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
-                drop = d > settings.Sticky.FOV * 1.6
-            end
-            if drop then
-                _Camlock.Active = false
-                _Camlock.Target = nil
-                return
-            end
-        end
-    end
     if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then return end
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
@@ -1840,7 +1822,7 @@ local function _camUpdate()
         end
     end
     if settings.Sticky and settings.Sticky.Enabled then
-        Smoothing = settings.Sticky.Smooth
+        Smoothing = 1
     end
     local EasedSmoothing = services.TweenService:GetValue(Smoothing, Enum.EasingStyle[settings.Camlock.EasingStyle], Enum.EasingDirection[settings.Camlock.EasingDirection])
     camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, HitPosition), EasedSmoothing)
@@ -1999,7 +1981,7 @@ local function _silentTrackReset(root)
     _trackPos = root.Position
     _trackTime = os.clock()
     _trackVel = root.Velocity
-    if _trackVel.Magnitude > 150 then _trackVel = _trackVel.Unit * 150 end
+    if _trackVel.Magnitude > 300 then _trackVel = _trackVel.Unit * 300 end
     if _trackVel.X ~= _trackVel.X then _trackVel = Vector3.new() end
 end
 local function _silentTrack()
@@ -2009,7 +1991,7 @@ local function _silentTrack()
     local dt = now - _trackTime
     if dt >= 0.05 then
         local mv = (root.Position - _trackPos) / dt
-        if mv.Magnitude > 150 then mv = mv.Unit * 150 end
+        if mv.Magnitude > 300 then mv = mv.Unit * 300 end
         _trackVel = _trackVel + (mv - _trackVel) * math.clamp(dt * 8, 0.2, 1)
         _trackPos = root.Position
         _trackTime = now
@@ -2028,7 +2010,7 @@ local function _silentAimPos()
         local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
         if not troot then troot = target end
         if troot ~= _trackRoot then _silentTrackReset(troot) end
-        local vel = _trackVel * Vector3.new(1, 0.1, 1)
+        local vel = _trackVel
         if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
         pos = target.Position + vel * _silentPrediction()
     end)
@@ -2536,12 +2518,19 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh)
 end
 
 local _modePopup = nil
+local _modePopupAnchor = nil
 local function _closeModePopup()
     if _modePopup then _modePopup:Destroy() _modePopup = nil end
+    _modePopupAnchor = nil
 end
 
 local function _makeModeMenu(anchorBtn, current, onPick, options)
+    if _modePopup and _modePopupAnchor == anchorBtn then
+        _closeModePopup()
+        return
+    end
     _closeModePopup()
+    _modePopupAnchor = anchorBtn
     local opts = options or { "Always", "Toggle", "Hold" }
     local pop = Instance.new("Frame")
     pop.Size = UDim2.new(0, 110, 0, 8 + #opts * 30)
@@ -2576,6 +2565,44 @@ local function _makeModeMenu(anchorBtn, current, onPick, options)
     end
 end
 
+local _spectate = { player = nil, conn = nil, apply = nil }
+
+local function _spectateStop()
+    if _spectate.conn then pcall(function() _spectate.conn:Disconnect() end) _spectate.conn = nil end
+    _spectate.player = nil
+    _spectate.apply = nil
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = hum end
+end
+
+local function _spectateStart(plr)
+    _spectateStop()
+    if not plr or plr == LocalPlayer then return end
+    _spectate.player = plr
+    local function apply()
+        if _spectate.player ~= plr then return end
+        local c = plr.Character
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if h and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = h end
+    end
+    _spectate.apply = apply
+    apply()
+    _spectate.conn = plr.CharacterAdded:Connect(function()
+        task.delay(0.4, apply)
+    end)
+end
+
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
+    task.delay(0.5, function()
+        if _spectate.player and _spectate.apply then _spectate.apply() end
+    end)
+end))
+
+table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
+    if _spectate.player == plr then _spectateStop() end
+end))
+
 local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
     state.Values[key] = val
     local row = Instance.new("TextButton")
@@ -2599,15 +2626,30 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
     boxStroke.Thickness = 1
     boxStroke.Parent = box
 
-    local mark = Instance.new("TextLabel")
+    local mark = Instance.new("Frame")
     mark.Size = UDim2.new(1, 0, 1, 0)
     mark.BackgroundTransparency = 1
-    mark.Text = val and "✓" or ""
-    mark.TextColor3 = Color3.fromRGB(18, 18, 22)
-    mark.TextSize = 13
-    mark.Font = Enum.Font.GothamBold
+    mark.Visible = val
     mark.ZIndex = 4
     mark.Parent = box
+    local markA = Instance.new("Frame")
+    markA.Size = UDim2.new(0, 2, 0, 5)
+    markA.Position = UDim2.new(0.5, -3, 0.5, 1)
+    markA.AnchorPoint = Vector2.new(0.5, 0.5)
+    markA.Rotation = 45
+    markA.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+    markA.BorderSizePixel = 0
+    markA.ZIndex = 4
+    markA.Parent = mark
+    local markB = Instance.new("Frame")
+    markB.Size = UDim2.new(0, 2, 0, 10)
+    markB.Position = UDim2.new(0.5, 1, 0.5, -1)
+    markB.AnchorPoint = Vector2.new(0.5, 0.5)
+    markB.Rotation = -45
+    markB.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+    markB.BorderSizePixel = 0
+    markB.ZIndex = 4
+    markB.Parent = mark
 
     local label = Instance.new("TextLabel")
     label.Size = UDim2.new(1, -30, 1, 0)
@@ -2625,7 +2667,7 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
 
     local function sync()
         box.BackgroundColor3 = element.isOn and themes[state.Current].Accent or themes[state.Current].Panel
-        mark.Text = element.isOn and "✓" or ""
+        mark.Visible = element.isOn
     end
 
     row.MouseButton1Click:Connect(function()
@@ -3364,7 +3406,6 @@ end
 
 local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
-local _protectTarget, _protectHealth, _protectNext, _protectUntil = nil, nil, 0, 0
 
 _updateFovCircle = function()
     pcall(function()
@@ -3420,8 +3461,6 @@ local function _killAll()
         settings.Hitbox.Enabled = false
         settings.ESP.Enabled = false settings.ESP.Active = false
         settings.Fire.Enabled = false
-        settings.Protect.Enabled = false
-        _protectTarget = nil
         settings.Avatar.Headless = false
         settings.Avatar.Korblox = false
         if LocalPlayer.Character then
@@ -3568,21 +3607,6 @@ local function _buildPageContent(page, tabName)
         local yOff = 0
 
         if tabName == "Combat" then
-            _makeText(panel, yOff, "━━━ Auto Fire ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Auto Fire (hold LMB)", "autofire_enabled", settings.Fire.Enabled, function(v) settings.Fire.Enabled = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Shot Delay", "autofire_delay", settings.Fire.Delay, 0.05, 2, 0.05, function(v) settings.Fire.Delay = v end) yOff = yOff + 42
-
-            _makeText(panel, yOff, "━━━ Auto Protect ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Auto Protect", "protect_enabled", settings.Protect.Enabled, function(v)
-                settings.Protect.Enabled = v
-                if not v then _protectTarget = nil end
-            end, true) yOff = yOff + 38
-            if settings.Protect.Enabled then
-            _makeSlider(panel, yOff, "Protect Distance", "protect_dist", settings.Protect.Distance, 10, 500, 1, function(v) settings.Protect.Distance = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Camlock Attacker", "protect_cam", settings.Protect.Camlock, function(v) settings.Protect.Camlock = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Shoot Attacker", "protect_shoot", settings.Protect.Shoot, function(v) settings.Protect.Shoot = v end) yOff = yOff + 42
-            end
-
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 30
             _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
                 settings.Silent.Enabled = v
@@ -3608,6 +3632,16 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
+            end
+            _makeText(panel, yOff, "━━━ Auto Fire ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Auto Fire (hold LMB)", "autofire_enabled", settings.Fire.Enabled, function(v) settings.Fire.Enabled = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Shot Delay", "autofire_delay", settings.Fire.Delay, 0.05, 2, 0.05, function(v) settings.Fire.Delay = v end) yOff = yOff + 42
+
+            _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, function(v) settings.TriggerBot.Enabled = v end, true) yOff = yOff + 38
+            if settings.TriggerBot.Enabled then
+            _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.TriggerBot.FOV, 10, 500, 1, function(v) settings.TriggerBot.FOV = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Trigger Delay", "trigger_delay", settings.TriggerBot.Delay, 0.05, 1, 0.05, function(v) settings.TriggerBot.Delay = v end) yOff = yOff + 42
             end
 
             leftYOff = yOff
@@ -3640,11 +3674,7 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Wall Check", "cam_wall", settings.Camlock.Conditions.Visible, function(v) settings.Camlock.Conditions.Visible = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
-            if settings.Sticky.Enabled then
-                _makeSlider(panel, yOff, "Sticky FOV", "sticky_fov", settings.Sticky.FOV, 10, 300, 1, function(v) settings.Sticky.FOV = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Sticky Smoothness", "sticky_smooth", settings.Sticky.Smooth, 0.01, 1, 0.01, function(v) settings.Sticky.Smooth = v end) yOff = yOff + 46
-            end
+            _makeToggle(panel, yOff, "Sticky Aim (weld, no prediction)", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
             end
 
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
@@ -3817,8 +3847,15 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Auto Reset", "misc_savereset", settings.Misc.SaveReset, function(v) settings.Misc.SaveReset = v end) yOff = yOff + 42
             _makeText(panel, yOff, "Auto Reset resets your character as soon as the invincibility after the server save ends.", 40) yOff = yOff + 46
 
+            _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 38
+            _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 38
+            _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Anti AFK", "misc_antiafk", settings.Misc.AntiAFK, function(v) settings.Misc.AntiAFK = v end) yOff = yOff + 42
+
         elseif tabName == "Whitelist" then
-            _makeText(panel, yOff, "Click a player to cycle: None / Whitelist / Priority", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "Click a player: Spectate / Priority / Whitelist / None (click again to close)", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
@@ -3921,15 +3958,21 @@ local function _buildPageContent(page, tabName)
                     row.MouseEnter:Connect(function() _playHover() end)
                     row.MouseButton1Click:Connect(function()
                         _playClick()
-                        _makeModeMenu(row, tgtTagName(v), function(m)
-                            if m == "Whitelist" then
+                        _makeModeMenu(row, _spectate.player == v and "Spectate" or tgtTagName(v), function(m)
+                            if m == "Spectate" then
+                                if _spectate.player == v then
+                                    _spectateStop()
+                                else
+                                    _spectateStart(v)
+                                end
+                            elseif m == "Whitelist" then
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
-                        end, { "Priority", "None", "Whitelist" })
+                        end, { "Spectate", "Priority", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
@@ -3937,7 +3980,7 @@ local function _buildPageContent(page, tabName)
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
             yOff = yOff + math.max(#services.Players:GetPlayers() * 50, 1) + 6
-            _makeText(panel, yOff, "Whitelist: bullets avoid them, silent aim / camlock / hitbox / ESP skip them. Priority: always targeted first when several players overlap.", 50) yOff = yOff + 60
+            _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
 
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
@@ -4374,6 +4417,8 @@ local function _showPage(name)
     if newPage then
         local oldPanel = newPage:FindFirstChild("_panel")
         if oldPanel then oldPanel:Destroy() end
+        local oldPanelR = newPage:FindFirstChild("_panelR")
+        if oldPanelR then oldPanelR:Destroy() end
         for i2 = #state.Elements, 1, -1 do
             local e2 = state.Elements[i2]
             local lbl2 = e2 and e2.label
@@ -4572,11 +4617,11 @@ _saveConfig = function(name)
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
             Fire = { Enabled = settings.Fire.Enabled, Delay = settings.Fire.Delay },
-            Protect = { Enabled = settings.Protect.Enabled, Distance = settings.Protect.Distance, Camlock = settings.Protect.Camlock, Shoot = settings.Protect.Shoot },
+            TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
-            Sticky = { Enabled = settings.Sticky.Enabled, FOV = settings.Sticky.FOV, Smooth = settings.Sticky.Smooth },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset },
+            Sticky = { Enabled = settings.Sticky.Enabled },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, AntiAFK = settings.Misc.AntiAFK },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             TargetTags = targetTags,
@@ -4659,12 +4704,6 @@ _loadConfig = function(name)
             if data.Fire.Enabled ~= nil then settings.Fire.Enabled = data.Fire.Enabled end
             if type(data.Fire.Delay) == "number" then settings.Fire.Delay = math.clamp(data.Fire.Delay, 0.05, 2) end
         end
-        if type(data.Protect) == "table" then
-            if data.Protect.Enabled ~= nil then settings.Protect.Enabled = data.Protect.Enabled end
-            if type(data.Protect.Distance) == "number" then settings.Protect.Distance = data.Protect.Distance end
-            if data.Protect.Camlock ~= nil then settings.Protect.Camlock = data.Protect.Camlock end
-            if data.Protect.Shoot ~= nil then settings.Protect.Shoot = data.Protect.Shoot end
-        end
         if type(data.Avatar) == "table" then
             if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
             if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox end
@@ -4732,12 +4771,20 @@ _loadConfig = function(name)
         end
         if type(data.Sticky) == "table" then
             if data.Sticky.Enabled ~= nil then settings.Sticky.Enabled = data.Sticky.Enabled end
-            if type(data.Sticky.FOV) == "number" then settings.Sticky.FOV = data.Sticky.FOV end
-            if type(data.Sticky.Smooth) == "number" then settings.Sticky.Smooth = data.Sticky.Smooth end
         end
         if type(data.Misc) == "table" then
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
             if data.Misc.SaveReset ~= nil then settings.Misc.SaveReset = data.Misc.SaveReset end
+            if data.Misc.ClickTP ~= nil then settings.Misc.ClickTP = data.Misc.ClickTP end
+            if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
+            if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
+            if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
+            if data.Misc.AntiAFK ~= nil then settings.Misc.AntiAFK = data.Misc.AntiAFK end
+        end
+        if type(data.TriggerBot) == "table" then
+            if data.TriggerBot.Enabled ~= nil then settings.TriggerBot.Enabled = data.TriggerBot.Enabled end
+            if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
+            if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
         end
         if type(data.Fog) == "table" then
             settings.Fog.Color = col2(data.Fog.Color, settings.Fog.Color)
@@ -4789,7 +4836,6 @@ _resetToDefaults = function()
     lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
     lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
     _applyContrast(0)
-    _protectTarget = nil
     if LocalPlayer.Character then
         pcall(function()
             local head = LocalPlayer.Character:FindFirstChild("Head")
@@ -5072,9 +5118,11 @@ table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
     _infJumpLast = _t0
     local char = LocalPlayer.Character
     local h = char and char:FindFirstChildOfClass("Humanoid")
-    if h and h.Health > 0 then
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if h and hrp and h.Health > 0 then
         local st = h:GetState()
         if st ~= Enum.HumanoidStateType.Climbing and st ~= Enum.HumanoidStateType.Seated and st ~= Enum.HumanoidStateType.Dead then
+            hrp.Velocity = Vector3.new(hrp.Velocity.X, math.max(h.JumpPower, 50), hrp.Velocity.Z)
             task.defer(function()
                 pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end)
             end)
@@ -5245,77 +5293,57 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     end
 end))
 
-local _protectNextShoot = 0
-local function _protectFindGuns()
-    local guns = {}
-    local function scan(container)
-        if not container then return end
-        for _, t in ipairs(container:GetChildren()) do
-            if t:IsA("Tool") and (t:FindFirstChild("Ammo") or t:FindFirstChild("Magazine")) then
-                table.insert(guns, t)
-            end
-        end
-    end
-    scan(LocalPlayer.Character)
-    scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
-    return guns
-end
+local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+    if not settings.TriggerBot.Enabled or _main.Visible then return end
+    if os.clock() < _triggerNext then return end
     local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not (settings.Protect.Enabled and hum and char) then _protectHealth = nil return end
-    local mrp = char:FindFirstChild("HumanoidRootPart")
-    if not mrp then return end
-    if _protectHealth and hum.Health < _protectHealth - 0.01 and os.clock() >= _protectNext then
-        local attacker, best = nil, settings.Protect.Distance
-        for _, v in ipairs(services.Players:GetPlayers()) do
-            if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
-                local vr = v.Character:FindFirstChild("HumanoidRootPart")
-                if vr and v.Character:FindFirstChildOfClass("Tool") then
-                    local d = (vr.Position - mrp.Position).Magnitude
-                    if d < best then
-                        best = d
-                        attacker = v
-                    end
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then return end
+    local tpart = mouse.Target
+    local tmodel = tpart and tpart:FindFirstAncestorOfClass("Model")
+    local tplr = tmodel and services.Players:GetPlayerFromCharacter(tmodel)
+    if tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" then
+        local hum = tmodel:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 and tpart then
+            local pos, on = camera:WorldToScreenPoint(tpart.Position)
+            if on then
+                local gi = game:GetService("GuiService"):GetGuiInset()
+                local m = services.UIS:GetMouseLocation()
+                local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
+                if d <= settings.TriggerBot.FOV then
+                    _triggerNext = os.clock() + math.max(settings.TriggerBot.Delay, 0.05)
+                    pcall(function() tool:Activate() end)
                 end
-            end
-        end
-        if attacker then
-            _protectNext = os.clock() + 3
-            _protectTarget = attacker
-            _protectUntil = os.clock() + 12
-            state.PlayerTags[attacker.UserId] = "priority"
-            if settings.Protect.Camlock and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
-                _Camlock.Active = true
-                _Camlock.Target = attacker
-            end
-        end
-    end
-    _protectHealth = hum.Health
-    if _protectTarget then
-        local tchar = _protectTarget.Character
-        local alive = _protectTarget.Parent and tchar and tchar:FindFirstChild("Humanoid") and tchar.Humanoid.Health > 0
-        if not alive or os.clock() > _protectUntil then
-            _protectTarget = nil
-        elseif settings.Protect.Shoot and os.clock() >= _protectNextShoot and not _main.Visible then
-            local guns = _protectFindGuns()
-            if #guns > 0 then
-                _protectNextShoot = os.clock() + math.max(settings.Fire.Delay, 0.15)
-                _protectUntil = math.max(_protectUntil, os.clock() + 2)
-                local hum2 = char:FindFirstChildOfClass("Humanoid")
-                task.spawn(function()
-                    for i = 1, math.min(#guns, 2) do
-                        local g = guns[i]
-                        pcall(function() if hum2 then hum2:EquipTool(g) end end)
-                        task.wait(0.03)
-                        pcall(function() g:Activate() end)
-                    end
-                end)
             end
         end
     end
 end))
-
+table.insert(state.Connections, services.RunService.Stepped:Connect(function()
+    local char = LocalPlayer.Character
+    if not char then return end
+    if settings.Misc.NoClip and settings.Misc.NoClipActive then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        _noClipOn = true
+    elseif _noClipOn then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
+        end
+        _noClipOn = false
+    end
+end))
+table.insert(state.Connections, LocalPlayer.Idled:Connect(function()
+    if not settings.Misc.AntiAFK then return end
+    pcall(function()
+        local vu = game:GetService("VirtualUser")
+        vu:CaptureController()
+        vu:SetButton2Down(Vector2.new(), workspace.CurrentCamera.CFrame)
+        task.wait(1)
+        vu:SetButton2Up(Vector2.new(), workspace.CurrentCamera.CFrame)
+    end)
+end))
 table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
@@ -5327,6 +5355,16 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         if key == settings.Speed.Bind and settings.Speed.Enabled then settings.Speed.Active = not settings.Speed.Active end
         if key == settings.Jump.Bind and settings.Jump.Enabled then settings.Jump.Active = not settings.Jump.Active end
         if key == settings.Spider.Bind and settings.Spider.Enabled then settings.Spider.Active = not settings.Spider.Active end
+        if key == settings.Misc.ClickTPBind and settings.Misc.ClickTP then
+            local c = LocalPlayer.Character
+            local hrp = c and c:FindFirstChild("HumanoidRootPart")
+            if hrp and mouse.Target and mouse.Hit then
+                pcall(function() hrp.CFrame = CFrame.new(mouse.Hit.Position + Vector3.new(0, 3, 0)) end)
+            end
+        end
+        if key == settings.Misc.NoClipBind and settings.Misc.NoClip then
+            settings.Misc.NoClipActive = not settings.Misc.NoClipActive
+        end
         if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
                 settings.ESP.Active = not settings.ESP.Active
