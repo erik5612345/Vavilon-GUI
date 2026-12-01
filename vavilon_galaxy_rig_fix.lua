@@ -119,7 +119,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = true, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = true, Prediction = 0.13, AutoPrediction = true },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.13, AutoPrediction = true },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -129,8 +129,8 @@ local function _defaultSettings()
         MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
-    Fire = { Enabled = false, Delay = 0.15 },
-    TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25 },
+    TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
+    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 105 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -139,7 +139,7 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, AntiAFK = false },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -2447,8 +2447,9 @@ _hint.ZIndex = 5
 _hint.Parent = _main
 
 local _showPageFn = nil
+local _makeModeMenu = nil
 
-local function _makeToggle(parent, y, text, key, val, cb, refresh)
+local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, onMode)
     state.Values[key] = val
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -20, 0, 34)
@@ -2514,6 +2515,19 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh)
     thumb.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then toggle() end
     end)
+    if modes then
+        element.mode = mode
+        row.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                _playClick()
+                _makeModeMenu(row, element.mode or mode, function(m)
+                    element.mode = m
+                    if onMode then onMode(m) end
+                    task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+                end, modes)
+            end
+        end)
+    end
     return row
 end
 
@@ -2524,7 +2538,7 @@ local function _closeModePopup()
     _modePopupAnchor = nil
 end
 
-local function _makeModeMenu(anchorBtn, current, onPick, options)
+_makeModeMenu = function(anchorBtn, current, onPick, options)
     if _modePopup and _modePopupAnchor == anchorBtn then
         _closeModePopup()
         return
@@ -3460,7 +3474,6 @@ local function _killAll()
         settings.Spider.Enabled = false settings.Spider.Active = false
         settings.Hitbox.Enabled = false
         settings.ESP.Enabled = false settings.ESP.Active = false
-        settings.Fire.Enabled = false
         settings.Avatar.Headless = false
         settings.Avatar.Korblox = false
         if LocalPlayer.Character then
@@ -3608,14 +3621,7 @@ local function _buildPageContent(page, tabName)
 
         if tabName == "Combat" then
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 30
-            _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
-                settings.Silent.Enabled = v
-                if m then
-                    settings.Silent.Mode = m
-                    settings.Silent.Active = false
-                end
-                if _updateFovCircle then _updateFovCircle() end
-            end, true) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, function(v) settings.Silent.Enabled = v if _updateFovCircle then _updateFovCircle() end end, true, { "Always", "Toggle", "Hold" }, settings.Silent.Mode, function(m) settings.Silent.Mode = m settings.Silent.Active = false if _updateFovCircle then _updateFovCircle() end end) yOff = yOff + 38
             if settings.Silent.Enabled then
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 40
@@ -3633,15 +3639,21 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
             end
-            _makeText(panel, yOff, "━━━ Auto Fire ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Auto Fire (hold LMB)", "autofire_enabled", settings.Fire.Enabled, function(v) settings.Fire.Enabled = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Shot Delay", "autofire_delay", settings.Fire.Delay, 0.05, 2, 0.05, function(v) settings.Fire.Delay = v end) yOff = yOff + 42
-
             _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, function(v) settings.TriggerBot.Enabled = v end, true) yOff = yOff + 38
             if settings.TriggerBot.Enabled then
+            _makeKeybind(panel, yOff, "Trigger Keybind", settings.TriggerBot.Bind, function(v) settings.TriggerBot.Bind = v end) yOff = yOff + 40
             _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.TriggerBot.FOV, 10, 500, 1, function(v) settings.TriggerBot.FOV = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Trigger Delay", "trigger_delay", settings.TriggerBot.Delay, 0.05, 1, 0.05, function(v) settings.TriggerBot.Delay = v end) yOff = yOff + 42
+            end
+
+            _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Strafe (orbit target)", "strafe_enabled", settings.Strafe.Enabled, function(v) settings.Strafe.Enabled = v end, true) yOff = yOff + 38
+            if settings.Strafe.Enabled then
+            _makeKeybind(panel, yOff, "Strafe Keybind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Strafe Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 300, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
             end
 
             leftYOff = yOff
@@ -3649,13 +3661,7 @@ local function _buildPageContent(page, tabName)
             yOff = 0
 
             _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 30
-            _makeCheck(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, settings.Camlock.Mode, function(v, m)
-                settings.Camlock.Enabled = v
-                if m then
-                    settings.Camlock.Mode = m
-                end
-                if not v or (m and m == "Always") then _camDisable() end
-            end, true) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, function(v) settings.Camlock.Enabled = v if not v then _camDisable() end end, true, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(m) settings.Camlock.Mode = m if m == "Always" then _camDisable() end end) yOff = yOff + 38
             if settings.Camlock.Enabled then
             if settings.Camlock.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Camlock Keybind", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 40
@@ -3674,7 +3680,7 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Wall Check", "cam_wall", settings.Camlock.Conditions.Visible, function(v) settings.Camlock.Conditions.Visible = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Sticky Aim (weld, no prediction)", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
             end
 
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
@@ -3852,7 +3858,6 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 40
             _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Anti AFK", "misc_antiafk", settings.Misc.AntiAFK, function(v) settings.Misc.AntiAFK = v end) yOff = yOff + 42
 
         elseif tabName == "Whitelist" then
             _makeText(panel, yOff, "Click a player: Spectate / Priority / Whitelist / None (click again to close)", 24) yOff = yOff + 30
@@ -4416,9 +4421,11 @@ local function _showPage(name)
     local newPage = state.Pages[name]
     if newPage then
         local oldPanel = newPage:FindFirstChild("_panel")
+        local savedScroll = oldPanel and oldPanel.CanvasPosition or Vector2.new()
+        local savedScrollR = Vector2.new()
         if oldPanel then oldPanel:Destroy() end
         local oldPanelR = newPage:FindFirstChild("_panelR")
-        if oldPanelR then oldPanelR:Destroy() end
+        if oldPanelR then savedScrollR = oldPanelR.CanvasPosition oldPanelR:Destroy() end
         for i2 = #state.Elements, 1, -1 do
             local e2 = state.Elements[i2]
             local lbl2 = e2 and e2.label
@@ -4426,11 +4433,8 @@ local function _showPage(name)
         end
         local builtPanel = _buildPageContent(newPage, name)
         local rightPanel = newPage:FindFirstChild("_panelR")
-        for _, col in ipairs(rightPanel and { builtPanel, rightPanel } or { builtPanel }) do
-            if col then
-                col.CanvasPosition = Vector2.new(0, 0)
-            end
-        end
+        if builtPanel then builtPanel.CanvasPosition = savedScroll end
+        if rightPanel then rightPanel.CanvasPosition = savedScrollR end
         newPage.Position = UDim2.new(0, 8, 0, 0)
         newPage.Visible = true
         services.TweenService:Create(newPage, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
@@ -4616,12 +4620,12 @@ _saveConfig = function(name)
                 PredictionZ = settings.Camlock.PredictionZ, MaxDistance = settings.Camlock.MaxDistance,
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
-            Fire = { Enabled = settings.Fire.Enabled, Delay = settings.Fire.Delay },
-            TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay },
+            TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
+            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, AntiAFK = settings.Misc.AntiAFK },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             TargetTags = targetTags,
@@ -4662,7 +4666,6 @@ _loadConfig = function(name)
             _uiScale.Scale = settings.UIScale
         end
         if type(data.Silent) == "table" then
-            if data.Silent.Enabled ~= nil then settings.Silent.Enabled = data.Silent.Enabled end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Exclude ~= nil then settings.Silent.Exclude = data.Silent.Exclude end
@@ -4677,7 +4680,6 @@ _loadConfig = function(name)
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
-            if c.Enabled ~= nil then settings.Camlock.Enabled = c.Enabled end
             if type(c.ToggleKey) == "string" then settings.Camlock.ToggleKey = c.ToggleKey end
             if type(c.Mode) == "string" then settings.Camlock.Mode = c.Mode end
             if c.AutoToggle ~= nil then settings.Camlock.AutoToggle = c.AutoToggle end
@@ -4699,10 +4701,6 @@ _loadConfig = function(name)
             if type(c.Conditions) == "table" then
                 for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
             end
-        end
-        if type(data.Fire) == "table" then
-            if data.Fire.Enabled ~= nil then settings.Fire.Enabled = data.Fire.Enabled end
-            if type(data.Fire.Delay) == "number" then settings.Fire.Delay = math.clamp(data.Fire.Delay, 0.05, 2) end
         end
         if type(data.Avatar) == "table" then
             if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
@@ -4770,7 +4768,6 @@ _loadConfig = function(name)
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
         end
         if type(data.Sticky) == "table" then
-            if data.Sticky.Enabled ~= nil then settings.Sticky.Enabled = data.Sticky.Enabled end
         end
         if type(data.Misc) == "table" then
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
@@ -4779,12 +4776,17 @@ _loadConfig = function(name)
             if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
-            if data.Misc.AntiAFK ~= nil then settings.Misc.AntiAFK = data.Misc.AntiAFK end
         end
         if type(data.TriggerBot) == "table" then
-            if data.TriggerBot.Enabled ~= nil then settings.TriggerBot.Enabled = data.TriggerBot.Enabled end
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
+            if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
+        end
+        if type(data.Strafe) == "table" then
+            if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
+            if type(data.Strafe.Radius) == "number" then settings.Strafe.Radius = data.Strafe.Radius end
+            if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
+            if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
         end
         if type(data.Fog) == "table" then
             settings.Fog.Color = col2(data.Fog.Color, settings.Fog.Color)
@@ -5276,23 +5278,6 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     end
 end))
 
-local _fireHeld, _fireNext = false, 0
-table.insert(state.Connections, mouse.Button1Down:Connect(function()
-    _fireHeld = true
-end))
-table.insert(state.Connections, mouse.Button1Up:Connect(function()
-    _fireHeld = false
-end))
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
-    if not settings.Fire.Enabled or not _fireHeld or _main.Visible then return end
-    if os.clock() < _fireNext then return end
-    local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-    if tool then
-        _fireNext = os.clock() + settings.Fire.Delay
-        pcall(function() tool:Activate() end)
-    end
-end))
-
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if not settings.TriggerBot.Enabled or _main.Visible then return end
@@ -5334,15 +5319,32 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
         _noClipOn = false
     end
 end))
-table.insert(state.Connections, LocalPlayer.Idled:Connect(function()
-    if not settings.Misc.AntiAFK then return end
-    pcall(function()
-        local vu = game:GetService("VirtualUser")
-        vu:CaptureController()
-        vu:SetButton2Down(Vector2.new(), workspace.CurrentCamera.CFrame)
-        task.wait(1)
-        vu:SetButton2Up(Vector2.new(), workspace.CurrentCamera.CFrame)
-    end)
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not settings.Strafe.Enabled then return end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local target = nil
+    if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
+        target = _Camlock.Target
+    else
+        local best = math.huge
+        for _, v in ipairs(services.Players:GetPlayers()) do
+            if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
+                local r = v.Character:FindFirstChild("HumanoidRootPart")
+                if r then
+                    local d = (r.Position - hrp.Position).Magnitude
+                    if d < best then best = d target = v end
+                end
+            end
+        end
+    end
+    if not target or not target.Character then return end
+    local tRoot = target.Character:FindFirstChild("HumanoidRootPart")
+    if not tRoot then return end
+    local angle = tick() * settings.Strafe.Speed
+    local pos = tRoot.Position + Vector3.new(math.cos(angle) * settings.Strafe.Radius, settings.Strafe.Height, math.sin(angle) * settings.Strafe.Radius)
+    hrp.CFrame = CFrame.new(pos, tRoot.Position)
 end))
 table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
@@ -5364,6 +5366,14 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         end
         if key == settings.Misc.NoClipBind and settings.Misc.NoClip then
             settings.Misc.NoClipActive = not settings.Misc.NoClipActive
+        end
+        if key == settings.TriggerBot.Bind then
+            settings.TriggerBot.Enabled = not settings.TriggerBot.Enabled
+            task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+        end
+        if key == settings.Strafe.Bind then
+            settings.Strafe.Enabled = not settings.Strafe.Enabled
+            task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
         end
         if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
