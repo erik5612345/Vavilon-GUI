@@ -1804,6 +1804,24 @@ local function _camUpdate()
             end
         end
     end
+    if settings.Sticky and settings.Sticky.Enabled and settings.Sticky.FOV > 0 then
+        local tRoot = Character:FindFirstChild("HumanoidRootPart")
+        if tRoot then
+            local pos, on = camera:WorldToViewportPoint(tRoot.Position)
+            local drop = not on
+            if not drop then
+                local gi = game:GetService("GuiService"):GetGuiInset()
+                local m = services.UIS:GetMouseLocation()
+                local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
+                drop = d > settings.Sticky.FOV * 1.6
+            end
+            if drop then
+                _Camlock.Active = false
+                _Camlock.Target = nil
+                return
+            end
+        end
+    end
     if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then return end
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
@@ -1820,6 +1838,9 @@ local function _camUpdate()
                 Smoothing = settings.Camlock.PullStrengthBase
             end
         end
+    end
+    if settings.Sticky and settings.Sticky.Enabled then
+        Smoothing = settings.Sticky.Smooth
     end
     local EasedSmoothing = services.TweenService:GetValue(Smoothing, Enum.EasingStyle[settings.Camlock.EasingStyle], Enum.EasingDirection[settings.Camlock.EasingDirection])
     camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, HitPosition), EasedSmoothing)
@@ -2915,6 +2936,29 @@ local function _makeKeybind(parent, y, text, def, cb)
 end
 
 local function _makeText(parent, y, text, height)
+    if text:find("━━━", 1, true) == 1 then
+        local clean = text:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local hdr = Instance.new("TextLabel")
+        hdr.Size = UDim2.new(1, -20, 0, 20)
+        hdr.Position = UDim2.new(0, 10, 0, y)
+        hdr.BackgroundTransparency = 1
+        hdr.Text = clean
+        hdr.TextColor3 = themes[state.Current].Text
+        hdr.TextSize = 14
+        hdr.Font = Enum.Font.GothamBold
+        hdr.TextXAlignment = Enum.TextXAlignment.Left
+        hdr.Parent = parent
+        table.insert(state.Elements, { type = "text", label = hdr })
+        local line = Instance.new("Frame")
+        line.Size = UDim2.new(1, -20, 0, 1)
+        line.Position = UDim2.new(0, 10, 0, y + 24)
+        line.BackgroundColor3 = themes[state.Current].Outline
+        line.BackgroundTransparency = 0.45
+        line.BorderSizePixel = 0
+        line.Parent = parent
+        table.insert(state.Elements, { type = "line", label = line })
+        return hdr
+    end
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(1, -20, 0, height or 30)
     lbl.Position = UDim2.new(0, 10, 0, y)
@@ -3266,6 +3310,8 @@ local function _updateUITheme()
             e.btn.TextColor3 = t.Text
         elseif e.type == "text" then
             e.label.TextColor3 = t.Text
+        elseif e.type == "line" then
+            e.label.BackgroundColor3 = t.Outline
         elseif e.type == "stroke" then
         elseif e.type == "textbox" then
             e.label.TextColor3 = t.Text
@@ -3480,19 +3526,43 @@ local function _killAll()
 end
 
 local function _buildPageContent(page, tabName)
+        local twoCol = (tabName == "Combat" or tabName == "Misc" or tabName == "Atmosphere")
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
-        panel.Size = UDim2.new(1, 0, 1, -66)
+        panel.Size = twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66)
         panel.Position = UDim2.new(0, 0, 0, 62)
         panel.BackgroundColor3 = themes["Dark"].Panel
         panel.BorderSizePixel = 0
-        panel.ScrollBarThickness = 0
+        panel.ScrollBarThickness = 3
         panel.ScrollBarImageColor3 = themes["Dark"].Accent
         panel.AutomaticCanvasSize = Enum.AutomaticSize.Y
         panel.CanvasSize = UDim2.new(0, 0, 0, 0)
         panel.ScrollingDirection = Enum.ScrollingDirection.Y
         panel.Parent = page
         Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
+
+        local panelR = nil
+        if twoCol then
+            panelR = Instance.new("ScrollingFrame")
+            panelR.Name = "_panelR"
+            panelR.Size = UDim2.new(0.5, -8, 1, -66)
+            panelR.Position = UDim2.new(0.5, 8, 0, 62)
+            panelR.BackgroundColor3 = themes["Dark"].Panel
+            panelR.BorderSizePixel = 0
+            panelR.ScrollBarThickness = 3
+            panelR.ScrollBarImageColor3 = themes["Dark"].Accent
+            panelR.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            panelR.CanvasSize = UDim2.new(0, 0, 0, 0)
+            panelR.ScrollingDirection = Enum.ScrollingDirection.Y
+            panelR.Parent = page
+            Instance.new("UICorner", panelR).CornerRadius = UDim.new(0, 12)
+            local paddingR = Instance.new("UIPadding")
+            paddingR.PaddingTop = UDim.new(0, 10)
+            paddingR.PaddingBottom = UDim.new(0, 10)
+            paddingR.PaddingLeft = UDim.new(0, 5)
+            paddingR.PaddingRight = UDim.new(0, 5)
+            paddingR.Parent = panelR
+        end
 
         local padding = Instance.new("UIPadding")
         padding.PaddingTop = UDim.new(0, 10)
@@ -3546,12 +3616,8 @@ local function _buildPageContent(page, tabName)
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
             end
 
-            _makeText(panel, yOff, "━━━ Sticky Aim ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
-            if settings.Sticky.Enabled then
-                _makeSlider(panel, yOff, "Sticky FOV", "sticky_fov", settings.Sticky.FOV, 10, 300, 1, function(v) settings.Sticky.FOV = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Sticky Smoothness", "sticky_smooth", settings.Sticky.Smooth, 0.01, 1, 0.01, function(v) settings.Sticky.Smooth = v end) yOff = yOff + 42
-            end
+            panel = panelR
+            yOff = 0
 
             _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 30
             _makeCheck(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, settings.Camlock.Mode, function(v, m)
@@ -3578,7 +3644,12 @@ local function _buildPageContent(page, tabName)
                 settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Wall Check", "cam_wall", settings.Camlock.Conditions.Visible, function(v) settings.Camlock.Conditions.Visible = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 46
+            _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
+            if settings.Sticky.Enabled then
+                _makeSlider(panel, yOff, "Sticky FOV", "sticky_fov", settings.Sticky.FOV, 10, 300, 1, function(v) settings.Sticky.FOV = v end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Sticky Smoothness", "sticky_smooth", settings.Sticky.Smooth, 0.01, 1, 0.01, function(v) settings.Sticky.Smooth = v end) yOff = yOff + 46
+            end
             end
 
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
@@ -3644,6 +3715,9 @@ local function _buildPageContent(page, tabName)
                 if fogSw then fogSw.BackgroundColor3 = DAHOOD_DEFAULT_FOG.FogColor end
             end)
             yOff = yOff + 46
+
+            panel = panelR
+            yOff = 0
 
             _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 30
             _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, settings.Sky.Preset) or 1, function(i, v)
@@ -3732,6 +3806,9 @@ local function _buildPageContent(page, tabName)
                 settings.ESP.Color = color
             end) yOff = yOff + 44
             end
+
+            panel = panelR
+            yOff = 0
 
             _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
@@ -4270,6 +4347,7 @@ _applyTheme = function(name)
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
         btn.BackgroundColor3 = selected and (t.Select or t.Accent) or t.AccentLight
+        btn.BackgroundTransparency = selected and 0 or 1
         btn.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
@@ -4277,10 +4355,12 @@ _applyTheme = function(name)
         if icon then icon.ImageColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
     end
     for _, page in pairs(state.Pages) do
-        local panel = page:FindFirstChild("_panel")
-        if panel then
-            panel.BackgroundColor3 = t.Panel
-            if panel:IsA("ScrollingFrame") then panel.ScrollBarImageColor3 = t.Accent end
+        for _, pname in ipairs({ "_panel", "_panelR" }) do
+            local panel = page:FindFirstChild(pname)
+            if panel then
+                panel.BackgroundColor3 = t.Panel
+                if panel:IsA("ScrollingFrame") then panel.ScrollBarImageColor3 = t.Accent end
+            end
         end
         local title = page:FindFirstChild("_pageTitle")
         if title then title.TextColor3 = t.Accent end
@@ -4308,18 +4388,22 @@ local function _showPage(name)
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
         local builtPanel = _buildPageContent(newPage, name)
-        if builtPanel then
-            local sDelay = 0
-            for _, ch in ipairs(builtPanel:GetChildren()) do
-                if ch:IsA("GuiObject") then
-                    local targetPos = ch.Position
-                    ch.Position = targetPos + UDim2.new(0, 0, 0, 12)
-                    task.delay(sDelay, function()
-                        if ch.Parent then
-                            services.TweenService:Create(ch, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPos }):Play()
-                        end
-                    end)
-                    sDelay = sDelay + 0.012
+        local rightPanel = newPage:FindFirstChild("_panelR")
+        for _, col in ipairs(rightPanel and { builtPanel, rightPanel } or { builtPanel }) do
+            if col then
+                col.CanvasPosition = Vector2.new(0, 0)
+                local sDelay = 0
+                for _, ch in ipairs(col:GetChildren()) do
+                    if ch:IsA("GuiObject") then
+                        local targetPos = ch.Position
+                        ch.Position = targetPos + UDim2.new(0, 0, 0, 12)
+                        task.delay(sDelay, function()
+                            if ch.Parent then
+                                services.TweenService:Create(ch, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPos }):Play()
+                            end
+                        end)
+                        sDelay = sDelay + 0.012
+                    end
                 end
             end
         end
@@ -4330,7 +4414,8 @@ local function _showPage(name)
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and (themes[state.Current].Select or themes[state.Current].Accent) or themes[state.Current].AccentLight
+            BackgroundColor3 = sel and (themes[state.Current].Select or themes[state.Current].Accent) or themes[state.Current].AccentLight,
+            BackgroundTransparency = sel and 0 or 1
         }):Play()
         btn.TextColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
         local icon = btn:FindFirstChildOfClass("ImageLabel")
@@ -4801,7 +4886,8 @@ for _, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
     btn.Name = tabName .. "_btn"
     btn.Size = UDim2.new(1, 0, 0, 34)
-    btn.BackgroundColor3 = themes["Dark"].AccentLight
+    btn.BackgroundColor3 = themes["Dark"].Select or themes["Dark"].Accent
+    btn.BackgroundTransparency = 1
     btn.BorderSizePixel = 0
     btn.Text = ""
     btn.TextColor3 = themes["Dark"].Text
@@ -5032,28 +5118,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                 end
             end
         end
-    end
-end))
-
-local _stickyTarget = nil
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function(dt)
-    if not settings.Sticky or not settings.Sticky.Enabled or _Camlock.Active then _stickyTarget = nil return end
-    local t = _stickyTarget
-    local valid = t and t.Parent and t.Parent:FindFirstChild("Humanoid") and t.Parent.Humanoid.Health > 0
-    if valid then
-        local pos, on = camera:WorldToScreenPoint(t.Position)
-        local m = services.UIS:GetMouseLocation()
-        local gi = game:GetService("GuiService"):GetGuiInset()
-        local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
-        if (not on) or d > settings.Sticky.FOV * 1.6 then valid = false end
-    end
-    if not valid then
-        t = _getTarget(settings.Sticky.FOV)
-        _stickyTarget = t
-    end
-    if t then
-        local alpha = 1 - math.clamp(1 - settings.Sticky.Smooth, 0.01, 0.99) ^ (dt * 60)
-        camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, t.Position), alpha)
     end
 end))
 
