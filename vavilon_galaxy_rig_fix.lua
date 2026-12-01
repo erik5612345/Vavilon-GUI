@@ -4755,6 +4755,18 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         local _ahum = _asc and _asc:FindFirstChildOfClass("Humanoid")
         if _ako and _ako.Value == true and _ahum and _ahum.Health > 0 then
             pcall(function()
+                for _, n in ipairs({ "GRABBING_CONSTRAINT", "Grabbing Constraint", "GrabConstraint", "GrabPart" }) do
+                    local g = _asc:FindFirstChild(n)
+                    if g then g:Destroy() end
+                end
+                local hrp = _asc:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    for _, c in ipairs(hrp:GetChildren()) do
+                        if c:IsA("Constraint") or c:IsA("Weld") or c:IsA("WeldConstraint") or c:IsA("RopeConstraint") then c:Destroy() end
+                    end
+                end
+            end)
+            pcall(function()
                 for _, v in ipairs(_asc:GetDescendants()) do
                     if v:IsA("BasePart") then v:Destroy() end
                 end
