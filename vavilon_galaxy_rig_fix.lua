@@ -1694,16 +1694,20 @@ local function _camGetHitPosition(Target)
     return HitPosition
 end
 
-local function _camGetBestTarget()
+local function _camGetBestTarget(excludePlayer, aliveOnly)
     local Closest = nil
     local Distance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local pClosest = nil
     local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = services.UIS:GetMouseLocation()
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
+        if plr ~= LocalPlayer and plr ~= excludePlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
             local Character = plr.Character
             local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
+            if HumanoidRootPart and aliveOnly then
+                local hum = Character:FindFirstChildOfClass("Humanoid")
+                if not hum or hum.Health <= 0 or _camIsKnocked(Character) then HumanoidRootPart = nil end
+            end
             if HumanoidRootPart then
                 local Position, OnScreen = camera:WorldToViewportPoint(HumanoidRootPart.Position)
                 do
@@ -1782,6 +1786,22 @@ local function _camUpdate()
     if not _Camlock.Target or not _Camlock.Target.Character then _Camlock.Active = false return end
     local Character = _Camlock.Target.Character
     if not Character:FindFirstChild("HumanoidRootPart") then _Camlock.Active = false return end
+    do
+        local tHum = Character:FindFirstChildOfClass("Humanoid")
+        local tDead = (not tHum) or tHum.Health <= 0
+        local tKnocked = _camIsKnocked(Character)
+        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) then
+            local nextTarget = _camGetBestTarget(_Camlock.Target, true)
+            if nextTarget and nextTarget.Character and nextTarget.Character:FindFirstChild("HumanoidRootPart") then
+                _Camlock.Target = nextTarget
+                Character = nextTarget.Character
+            else
+                _Camlock.Active = false
+                _Camlock.Target = nil
+                return
+            end
+        end
+    end
     if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then return end
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
@@ -1866,7 +1886,7 @@ local function _getTarget(fov)
     for _, v in pairs(services.Players:GetPlayers()) do
         local tag = _tagOf(v)
         if tag ~= "whitelist" and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
-            if not _checkKnock(v.Character) then
+            if not settings.Silent.Knock or not _checkKnock(v.Character) then
                 local part
                 if settings.Silent.AimPart == "Closest Part" then
                     part = _getPart(v.Character)
@@ -1958,16 +1978,13 @@ local function _silentTrack()
 end
 
 local _aimCache, _aimCacheTime = nil, 0
-local _aimCacheTgt = nil
 local function _silentAimPos()
     local now = os.clock()
     if _aimCache and now - _aimCacheTime < 0.05 then return _aimCache end
     local pos = nil
-    _aimCacheTgt = nil
     pcall(function()
         local target = _getTarget()
         if not target then return end
-        _aimCacheTgt = target
         local tchar = target.Parent
         local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
         if not troot then troot = target end
@@ -3274,7 +3291,6 @@ local function _replaceThemeColors(root, oldT, newT)
 end
 
 local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
-local _silentStatus = nil
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
 local _protectTarget, _protectHealth, _protectNext, _protectUntil = nil, nil, 0, 0
 
@@ -3315,22 +3331,6 @@ _updateFovCircle = function()
             _camCircle.Position = Vector2.new(m2.X - gi2.X, m2.Y - gi2.Y)
         elseif _camCircle then
             _camCircle.Visible = false
-        end
-        if _silentStatus and _silentStatus.Parent then
-            local sname = nil
-            if _silentOn() then
-                pcall(function()
-                    _silentAimPos()
-                    if _aimCacheTgt and _aimCacheTgt.Parent then sname = _aimCacheTgt.Parent.Name end
-                end)
-            end
-            if sname then
-                _silentStatus.Text = "Locked: " .. sname
-                _silentStatus.TextColor3 = Color3.fromRGB(80, 255, 180)
-            else
-                _silentStatus.Text = "No target in FOV"
-                _silentStatus.TextColor3 = Color3.fromRGB(170, 170, 170)
-            end
         end
     end)
 end
@@ -3501,17 +3501,6 @@ local function _buildPageContent(page, tabName)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 38
-            local sStat = Instance.new("TextLabel")
-            sStat.Size = UDim2.new(1, -20, 0, 22)
-            sStat.Position = UDim2.new(0, 10, 0, yOff)
-            sStat.BackgroundTransparency = 1
-            sStat.Text = "No target in FOV"
-            sStat.TextColor3 = Color3.fromRGB(170, 170, 170)
-            sStat.TextSize = 12
-            sStat.Font = Enum.Font.GothamBold
-            sStat.Parent = panel
-            _silentStatus = sStat
-            yOff = yOff + 26
             _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
