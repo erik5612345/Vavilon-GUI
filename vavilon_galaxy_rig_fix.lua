@@ -1938,8 +1938,9 @@ if _ok then
             if tool and (tool.Name == "[Revolver]" or tool.Name == "Revolver") then return _old(origin, maxDist) end
         end
         if _silentOn() then
-            local target = _getTarget()
-            if target then
+            local okAim, sdir, sdist = pcall(function()
+                local target = _getTarget()
+                if not target then return nil end
                 local tchar = target.Parent
                 local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
                 if not troot then troot = target end
@@ -1950,15 +1951,15 @@ if _ok then
                     local vel = _trackVel * Vector3.new(1, 0.1, 1)
                     aimPos = aimPos + vel * pred
                 end
-                if _silentBlocked(aimPos, tchar) then
-                    local fdir, fdist = _old(origin, maxDist)
-                    fdir = _avoidWhitelist(origin, fdir, fdist)
-                    return fdir, fdist
-                end
-                local dir = (aimPos - origin).Unit
-                dir = _avoidWhitelist(origin, dir, maxDist or 200)
-                return dir, math.min((aimPos - origin).Magnitude, maxDist or 200)
-            end
+                if _silentBlocked(aimPos, tchar) then return nil end
+                local off = aimPos - origin
+                local mag = off.Magnitude
+                if mag < 1 or mag ~= mag then return nil end
+                local dir = off.Unit
+                if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
+                return _avoidWhitelist(origin, dir, maxDist or 200), math.min(mag, maxDist or 200)
+            end)
+            if okAim and sdir and sdist and sdir.X == sdir.X and sdist == sdist then return sdir, sdist end
         end
         local fdir, fdist = _old(origin, maxDist)
         fdir = _avoidWhitelist(origin, fdir, fdist)
