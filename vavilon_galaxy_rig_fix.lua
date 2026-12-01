@@ -1863,7 +1863,11 @@ local function _getTarget(fov)
                                 local origin = camera.CFrame.Position
                                 local params = RaycastParams.new()
                                 params.FilterType = Enum.RaycastFilterType.Exclude
-                                params.FilterDescendantsInstances = { LocalPlayer.Character, v.Character }
+                                local ignore = { LocalPlayer.Character }
+                                for _, pl in ipairs(services.Players:GetPlayers()) do
+                                    if pl.Character then table.insert(ignore, pl.Character) end
+                                end
+                                params.FilterDescendantsInstances = ignore
                                 params.RespectCanCollide = true
                                 good = workspace:Raycast(origin, part.Position - origin, params) == nil
                             end
@@ -1920,6 +1924,28 @@ local function _silentTrack()
     end
 end
 
+local _aimCache, _aimCacheTime = nil, 0
+local function _silentAimPos()
+    local now = os.clock()
+    if _aimCache and now - _aimCacheTime < 0.05 then return _aimCache end
+    local pos = nil
+    pcall(function()
+        local target = _getTarget()
+        if not target then return end
+        local tchar = target.Parent
+        local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
+        if not troot then troot = target end
+        if troot ~= _trackRoot then _silentTrackReset(troot) end
+        local vel = _trackVel * Vector3.new(1, 0.1, 1)
+        if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+        pos = target.Position + vel * _silentPrediction()
+    end)
+    if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil end
+    _aimCache = pos
+    _aimCacheTime = now
+    return pos
+end
+
 local _gh, _old
 local _ok, _res = pcall(function()
     return require(services.ReplicatedStorage.Modules.GunHandler)
@@ -1934,18 +1960,8 @@ if _ok then
         end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
-                local target = _getTarget()
-                if not target then return nil end
-                local tchar = target.Parent
-                local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
-                if not troot then troot = target end
-                if troot ~= _trackRoot then _silentTrackReset(troot) end
-                local aimPos = target.Position
-                local pred = _silentPrediction()
-                if pred > 0 then
-                    local vel = _trackVel * Vector3.new(1, 0.1, 1)
-                    aimPos = aimPos + vel * pred
-                end
+                local aimPos = _silentAimPos()
+                if not aimPos then return nil end
                 local off = aimPos - origin
                 local mag = off.Magnitude
                 if mag < 1 or mag ~= mag then return nil end
@@ -1959,6 +1975,21 @@ if _ok then
         fdir = _avoidWhitelist(origin, fdir, fdist)
         return fdir, fdist
     end
+end
+
+local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
+if _mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function" then
+    local _unpack = unpack or table.unpack
+    local _namecall
+    _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        local args = { ... }
+        if self == _mainEvent and getnamecallmethod() == "FireServer"
+            and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
+            local npos = _silentAimPos()
+            if npos then args[2] = npos end
+        end
+        return _namecall(self, _unpack(args))
+    end))
 end
 
 local _spreadLib, _originalRoll
