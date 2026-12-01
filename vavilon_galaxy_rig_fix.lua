@@ -1882,20 +1882,25 @@ local _pingTable = {
     { 105, 110, 0.138 }, { 90, 105, 0.136 }, { 80, 90, 0.134 }, { 70, 80, 0.131 },
     { 60, 70, 0.1229 }, { 50, 60, 0.1225 }, { 0, 50, 0.1256 },
 }
-local function _silentPrediction()
-    if settings.Silent.AutoPrediction then
-        local ok, ping = pcall(function()
-            return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
-        end)
-        if ok and type(ping) == "number" then
-            for _, e in ipairs(_pingTable) do
-                if ping >= e[1] and ping < e[2] then return e[3] end
-            end
-            return 0.1256
-        end
-        return settings.Silent.Prediction
+local function _silentPrediction(target, origin)
+    if not settings.Silent.AutoPrediction then return settings.Silent.Prediction end
+    local ok, ping = pcall(function()
+        return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+    end)
+    if not ok or type(ping) ~= "number" then return settings.Silent.Prediction end
+    local base = 0.1256
+    for _, e in ipairs(_pingTable) do
+        if ping >= e[1] and ping < e[2] then base = e[3] break end
     end
-    return settings.Silent.Prediction
+    if not target then return base end
+    local speed = target.Velocity.Magnitude
+    if speed < 1 then return base * 0.35 end
+    local scale = math.clamp(0.7 + speed / 32, 0.7, 1.45)
+    if origin then
+        local dist = (target.Position - origin).Magnitude
+        scale = scale + math.clamp(dist / 400, 0, 1) * 0.15
+    end
+    return base * scale
 end
 
 local _gh, _old
@@ -1914,7 +1919,7 @@ if _ok then
             local target = _getTarget()
             if target then
                 local aimPos = target.Position
-                local pred = _silentPrediction()
+                local pred = _silentPrediction(target, origin)
                 if pred > 0 then
                     aimPos = aimPos + target.Velocity * pred
                 end
@@ -3381,7 +3386,7 @@ local function _buildPageContent(page, tabName)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Auto Prediction (adaptive)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
