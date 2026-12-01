@@ -1694,16 +1694,20 @@ local function _camGetHitPosition(Target)
     return HitPosition
 end
 
-local function _camGetBestTarget()
+local function _camGetBestTarget(excludePlayer, aliveOnly)
     local Closest = nil
     local Distance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local pClosest = nil
     local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = services.UIS:GetMouseLocation()
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
+        if plr ~= LocalPlayer and plr ~= excludePlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
             local Character = plr.Character
             local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
+            if HumanoidRootPart and aliveOnly then
+                local hum = Character:FindFirstChildOfClass("Humanoid")
+                if not hum or hum.Health <= 0 or _camIsKnocked(Character) then HumanoidRootPart = nil end
+            end
             if HumanoidRootPart then
                 local Position, OnScreen = camera:WorldToViewportPoint(HumanoidRootPart.Position)
                 do
@@ -1782,6 +1786,22 @@ local function _camUpdate()
     if not _Camlock.Target or not _Camlock.Target.Character then _Camlock.Active = false return end
     local Character = _Camlock.Target.Character
     if not Character:FindFirstChild("HumanoidRootPart") then _Camlock.Active = false return end
+    do
+        local tHum = Character:FindFirstChildOfClass("Humanoid")
+        local tDead = (not tHum) or tHum.Health <= 0
+        local tKnocked = _camIsKnocked(Character)
+        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) then
+            local nextTarget = _camGetBestTarget(_Camlock.Target, true)
+            if nextTarget and nextTarget.Character and nextTarget.Character:FindFirstChild("HumanoidRootPart") then
+                _Camlock.Target = nextTarget
+                Character = nextTarget.Character
+            else
+                _Camlock.Active = false
+                _Camlock.Target = nil
+                return
+            end
+        end
+    end
     if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then return end
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
