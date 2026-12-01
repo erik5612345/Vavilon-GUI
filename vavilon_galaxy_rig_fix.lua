@@ -1471,7 +1471,7 @@ local _ok1, _err1 = pcall(function()
                         local v459
                         v458, v459 = _next(Skins, v458)
                         if not v458 then break end
-                        str ..= v458 .. tostring(v459)
+                        str = str .. v458 .. tostring(v459)
                     end
                 end                if str ~= t13.value20 then t13.value19() end
             end)
