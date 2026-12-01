@@ -1497,6 +1497,34 @@ if _skinOk then
 else
     warn("[Vavilon] SkinChanger init failed:", _skinErr)
 end
+task.delay(6, function()
+    pcall(function()
+        local CP = game:GetService("ContentProvider")
+        local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
+        if not sm then return end
+        local assets = {}
+        local function collect(container)
+            if not container then return end
+            for _, c in ipairs(container:GetChildren()) do
+                if c:IsA("MeshPart") then
+                    table.insert(assets, c)
+                elseif c:IsA("Folder") or c:IsA("Model") then
+                    for _, d in ipairs(c:GetDescendants()) do
+                        if d:IsA("MeshPart") or d:IsA("Sound") or d:IsA("Animation") then table.insert(assets, d) end
+                    end
+                end
+            end
+        end
+        collect(sm:FindFirstChild("Meshes"))
+        collect(sm:FindFirstChild("Knives"))
+        for i = 1, #assets, 8 do
+            local chunk = {}
+            for j = i, math.min(i + 7, #assets) do table.insert(chunk, assets[j]) end
+            CP:PreloadAsync(chunk)
+            task.wait(0.1)
+        end
+    end)
+end)
 task.spawn(function()
     pcall(function()
         local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
