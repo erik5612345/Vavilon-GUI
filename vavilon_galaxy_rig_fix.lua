@@ -1860,9 +1860,11 @@ local function _getTarget(fov)
                         if dist < lim then
                             local good = true
                             if settings.Silent.Wall then
-                                local ray = Ray.new(camera.CFrame.Position, (part.Position - camera.CFrame.Position).Unit * 500)
-                                local hit = workspace:FindPartOnRayWithIgnoreList(ray, {LocalPlayer.Character, camera})
-                                good = hit ~= nil and hit:IsDescendantOf(v.Character)
+                                local origin = camera.CFrame.Position
+                                local params = RaycastParams.new()
+                                params.FilterType = Enum.RaycastFilterType.Exclude
+                                params.FilterDescendantsInstances = { LocalPlayer.Character, v.Character }
+                                good = workspace:Raycast(origin, part.Position - origin, params) == nil
                             end
                             if good then
                                 if useP then pBestDist = dist pBest = part else bestDist = dist best = part end
@@ -1899,7 +1901,7 @@ local function _silentTrackReset(root)
     _trackRoot = root
     _trackPos = root.Position
     _trackTime = os.clock()
-    _trackVel = root.Velocity
+    _trackVel = Vector3.new()
 end
 local function _silentTrack()
     local root = _trackRoot
@@ -1909,10 +1911,18 @@ local function _silentTrack()
     if dt >= 0.05 then
         local mv = (root.Position - _trackPos) / dt
         if mv.Magnitude > 150 then mv = mv.Unit * 150 end
-        _trackVel = _trackVel + (mv - _trackVel) * math.clamp(dt * 6, 0.15, 1)
+        _trackVel = _trackVel + (mv - _trackVel) * math.clamp(dt * 8, 0.2, 1)
         _trackPos = root.Position
         _trackTime = now
     end
+end
+
+local function _silentBlocked(aimPos, targetChar)
+    local origin = camera.CFrame.Position
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LocalPlayer.Character, targetChar }
+    return workspace:Raycast(origin, aimPos - origin, params) ~= nil
 end
 
 local _gh, _old
@@ -1939,6 +1949,11 @@ if _ok then
                 if pred > 0 then
                     local vel = _trackVel * Vector3.new(1, 0.1, 1)
                     aimPos = aimPos + vel * pred
+                end
+                if _silentBlocked(aimPos, tchar) then
+                    local fdir, fdist = _old(origin, maxDist)
+                    fdir = _avoidWhitelist(origin, fdir, fdist)
+                    return fdir, fdist
                 end
                 local dir = (aimPos - origin).Unit
                 dir = _avoidWhitelist(origin, dir, maxDist or 200)
