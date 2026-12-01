@@ -340,7 +340,9 @@ local function _avoidWhitelist(origin, direction, maxDist)
 end
 
 local skinLoaderLoaded = false
-local _skinOk, _skinErr = pcall(function()
+local _skinOk, _skinErr = false, "loading..."
+task.delay(3, function()
+local _ok1, _err1 = pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
         function LPH_JIT_MAX(...) return ... end
@@ -1487,11 +1489,42 @@ local _skinOk, _skinErr = pcall(function()
         end)()
     end
 end)
+_skinOk = _ok1
+if not _ok1 then _skinErr = _err1 end
+end)
 if _skinOk then
     skinLoaderLoaded = true
 else
     warn("[Vavilon] SkinChanger init failed:", _skinErr)
 end
+task.delay(6, function()
+    pcall(function()
+        local CP = game:GetService("ContentProvider")
+        local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
+        if not sm then return end
+        local assets = {}
+        local function collect(container)
+            if not container then return end
+            for _, c in ipairs(container:GetChildren()) do
+                if c:IsA("MeshPart") then
+                    table.insert(assets, c)
+                elseif c:IsA("Folder") or c:IsA("Model") then
+                    for _, d in ipairs(c:GetDescendants()) do
+                        if d:IsA("MeshPart") or d:IsA("Sound") or d:IsA("Animation") then table.insert(assets, d) end
+                    end
+                end
+            end
+        end
+        collect(sm:FindFirstChild("Meshes"))
+        collect(sm:FindFirstChild("Knives"))
+        for i = 1, #assets, 8 do
+            local chunk = {}
+            for j = i, math.min(i + 7, #assets) do table.insert(chunk, assets[j]) end
+            CP:PreloadAsync(chunk)
+            task.wait(0.1)
+        end
+    end)
+end)
 task.spawn(function()
     pcall(function()
         local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
@@ -1994,8 +2027,8 @@ end
 
 local _spreadLib, _originalRoll
 pcall(function()
-    local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules"):WaitForChild("GunHandler")
-    _spreadLib = require(gunHandlerScript:WaitForChild("Spread"))
+    local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
+    _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
 end)
 
 if _spreadLib and type(_spreadLib.roll) == "function" then
