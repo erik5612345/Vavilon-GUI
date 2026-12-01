@@ -1978,13 +1978,16 @@ local function _silentTrack()
 end
 
 local _aimCache, _aimCacheTime = nil, 0
+local _aimCacheTgt = nil
 local function _silentAimPos()
     local now = os.clock()
     if _aimCache and now - _aimCacheTime < 0.05 then return _aimCache end
     local pos = nil
+    _aimCacheTgt = nil
     pcall(function()
         local target = _getTarget()
         if not target then return end
+        _aimCacheTgt = target
         local tchar = target.Parent
         local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
         if not troot then troot = target end
@@ -2044,6 +2047,26 @@ task.spawn(function()
             if npos then args[2] = npos end
         end
         return _namecall(self, _unpack(args))
+    end))
+end)
+
+task.spawn(function()
+    if not (type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
+    local _mouse = mouse
+    local _oldIndex
+    _oldIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
+        if t == _mouse and (k == "Hit" or k == "Target") and _silentOn() then
+            local okH, pos, part = pcall(function()
+                local p = _silentAimPos()
+                if not p then return nil end
+                return p, _aimCacheTgt
+            end)
+            if okH and pos then
+                if k == "Hit" then return CFrame.new(pos) end
+                if part then return part end
+            end
+        end
+        return _oldIndex(t, k)
     end))
 end)
 
