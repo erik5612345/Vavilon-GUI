@@ -139,11 +139,11 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false, FOV = 80, Smooth = 0.4 },
-    Misc = { AntiAFK = false, InfJump = false, Rejoin = false },
+    Misc = { InfJump = false, SaveReset = false },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
-    FPS = { Unlock = true, Cap = 1000, Show = true, Display = nil },
+    FPS = { Unlock = true, Cap = 1000 },
     MenuKey = "RightShift",
     UIScale = 1,
     }
@@ -3477,15 +3477,8 @@ local function _killAll()
                     root.Material = Enum.Material.Plastic
                     root.CanCollide = false
                     root.CanQuery = true
-                    local head = pl.Character:FindFirstChild("Head")
-                    if head then
-                        head.Size = (c and c.ohs) or Vector3.new(2, 1, 1)
-                        head.CanCollide = false
-                        head.Transparency = (c and c.oht) or 0
-                        head.CanQuery = true
-                        local fc = head:FindFirstChild("Face")
-                        if fc then fc.Transparency = (c and c.ofc) or 0 end
-                    end
+                    local ol = root:FindFirstChild("_vavilonOutline")
+                    if ol then ol:Destroy() end
                 end
             end
         end
@@ -3526,7 +3519,7 @@ local function _killAll()
 end
 
 local function _buildPageContent(page, tabName)
-        local twoCol = (tabName == "Combat" or tabName == "Misc" or tabName == "Atmosphere")
+        local twoCol = (tabName == "Combat" or tabName == "Misc" or tabName == "SkyBox")
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
         panel.Size = twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66)
@@ -3655,14 +3648,14 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 38
             if settings.Hitbox.Enabled then
-            _makeSlider(panel, yOff, "Head Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 46
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
             end
 
-        elseif tabName == "Atmosphere" then
+        elseif tabName == "SkyBox" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
             _makeDropdown(panel, yOff, "Fog Color", { "Pink", "Purple", "Yellow", "Green", "Blue", "Orange" }, 1, function(i, n)
                 local map = { Pink = Color3.fromRGB(255, 200, 220), Purple = Color3.fromRGB(200, 180, 240), Yellow = Color3.fromRGB(255, 240, 180), Green = Color3.fromRGB(180, 240, 200), Blue = Color3.fromRGB(180, 220, 255), Orange = Color3.fromRGB(255, 210, 180) }
@@ -3816,10 +3809,9 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Anti AFK", "misc_antiafk", settings.Misc.AntiAFK, function(v) settings.Misc.AntiAFK = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Rejoin", "misc_rejoin", settings.Misc.Rejoin, function(v) settings.Misc.Rejoin = v end) yOff = yOff + 42
-            _makeText(panel, yOff, "Auto Rejoin rejoins the server automatically after a kick.", 30) yOff = yOff + 36
+            _makeToggle(panel, yOff, "Auto Reset After Save", "misc_savereset", settings.Misc.SaveReset, function(v) settings.Misc.SaveReset = v end) yOff = yOff + 42
+            _makeText(panel, yOff, "Auto Reset After Save resets your character right after the server save passes.", 40) yOff = yOff + 46
 
         elseif tabName == "Whitelist" then
             _makeText(panel, yOff, "Click a player to cycle: None / Whitelist / Priority", 24) yOff = yOff + 30
@@ -3851,7 +3843,7 @@ local function _buildPageContent(page, tabName)
             table.insert(state.Elements, { type = "button", btn = tgtSearch })
             yOff = yOff + 38
             local tgtHolder = Instance.new("Frame")
-            tgtHolder.Size = UDim2.new(1, 0, 0, math.max(#services.Players:GetPlayers() * 38, 1))
+            tgtHolder.Size = UDim2.new(1, 0, 0, math.max(#services.Players:GetPlayers() * 50, 1))
             tgtHolder.Position = UDim2.new(0, 0, 0, yOff)
             tgtHolder.BackgroundTransparency = 1
             tgtHolder.Parent = panel
@@ -3882,7 +3874,7 @@ local function _buildPageContent(page, tabName)
                 for _, v in ipairs(list) do
                     local tagName = tgtTagName(v)
                     local row = Instance.new("TextButton")
-                    row.Size = UDim2.new(1, -20, 0, 32)
+                    row.Size = UDim2.new(1, -20, 0, 44)
                     row.Position = UDim2.new(0, 10, 0, ry)
                     row.BackgroundColor3 = _inputColor()
                     row.BackgroundTransparency = 0.4
@@ -3892,15 +3884,15 @@ local function _buildPageContent(page, tabName)
                     row.Parent = tgtHolder
                     Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
                     local av = Instance.new("ImageLabel")
-                    av.Size = UDim2.new(0, 26, 0, 26)
-                    av.Position = UDim2.new(0, 3, 0.5, -13)
+                    av.Size = UDim2.new(0, 38, 0, 38)
+                    av.Position = UDim2.new(0, 3, 0.5, -19)
                     av.BackgroundTransparency = 1
-                    av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(v.UserId) .. "&w=48&h=48"
+                    av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(v.UserId) .. "&w=150&h=150"
                     av.ZIndex = 6
                     av.Parent = row
                     local nm = Instance.new("TextLabel")
                     nm.Size = UDim2.new(0.6, -36, 1, 0)
-                    nm.Position = UDim2.new(0, 32, 0, 0)
+                    nm.Position = UDim2.new(0, 46, 0, 0)
                     nm.BackgroundTransparency = 1
                     nm.Text = v.Name
                     nm.TextColor3 = themes[state.Current].Text
@@ -3937,12 +3929,12 @@ local function _buildPageContent(page, tabName)
                         st.Text = now
                         st.TextColor3 = tagColors[now]
                     end)
-                    ry = ry + 38
+                    ry = ry + 50
                 end
             end
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
-            yOff = yOff + math.max(#services.Players:GetPlayers() * 38, 1) + 6
+            yOff = yOff + math.max(#services.Players:GetPlayers() * 50, 1) + 6
             _makeText(panel, yOff, "Whitelist: bullets avoid them, silent aim / camlock / hitbox / ESP skip them. Priority: always targeted first when several players overlap.", 50) yOff = yOff + 60
 
         elseif tabName == "Avatar" then
@@ -4147,33 +4139,6 @@ local function _buildPageContent(page, tabName)
             table.insert(state.Elements, { type = "text", label = statusLbl })
             yOff = yOff + 40
 
-        elseif tabName == "FPS" then
-            local fpsDisplay = Instance.new("TextLabel")
-            fpsDisplay.Size = UDim2.new(1, 0, 0, 50)
-            fpsDisplay.Position = UDim2.new(0, 0, 0, yOff)
-            fpsDisplay.BackgroundTransparency = 1
-            fpsDisplay.Text = "FPS: 60"
-            fpsDisplay.TextColor3 = themes["Dark"].Accent
-            fpsDisplay.TextSize = 36
-            fpsDisplay.Font = Enum.Font.GothamBold
-            fpsDisplay.Parent = panel
-            settings.FPS.Display = fpsDisplay
-            table.insert(state.Elements, { type = "text", label = fpsDisplay })
-            yOff = yOff + 55
-
-            _makeToggle(panel, yOff, "Show FPS", "fps_show", settings.FPS.Show, function(v)
-                settings.FPS.Show = v
-                if fpsDisplay then fpsDisplay.Visible = v end
-            end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Unlock FPS", "fps_unlock", settings.FPS.Unlock, function(v)
-                settings.FPS.Unlock = v
-                pcall(function() if setfpscap then setfpscap(v and settings.FPS.Cap or 60) end end)
-            end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "FPS Cap", "fps_cap", settings.FPS.Cap, 1, 1000, 1, function(v)
-                settings.FPS.Cap = v
-                if settings.FPS.Unlock then pcall(function() if setfpscap then setfpscap(v) end end) end
-            end) yOff = yOff + 50
-
         elseif tabName == "Theme" then
             local title = Instance.new("TextLabel")
             title.Size = UDim2.new(1, 0, 0, 35)
@@ -4306,6 +4271,27 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
 
+            _makeButton(panel, yOff, "Rejoin Server", function()
+                pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
+            end) yOff = yOff + 40
+            _makeButton(panel, yOff, "Server Hop", function()
+                task.spawn(function()
+                    pcall(function()
+                        local res = game:HttpGet("https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100")
+                        local data = services.HttpService:JSONDecode(res)
+                        local ids = {}
+                        for _, s in ipairs(data.data or {}) do
+                            if s.id and s.id ~= game.JobId and (s.maxPlayers == nil or s.playing == nil or s.playing < s.maxPlayers) then
+                                table.insert(ids, s.id)
+                            end
+                        end
+                        if #ids > 0 then
+                            game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, ids[math.random(1, #ids)], LocalPlayer)
+                        end
+                    end)
+                end)
+            end) yOff = yOff + 46
+
             local kill = Instance.new("TextButton")
             kill.Name = "_kill"
             kill.Size = UDim2.new(0.6, 0, 0, 48)
@@ -4392,19 +4378,6 @@ local function _showPage(name)
         for _, col in ipairs(rightPanel and { builtPanel, rightPanel } or { builtPanel }) do
             if col then
                 col.CanvasPosition = Vector2.new(0, 0)
-                local sDelay = 0
-                for _, ch in ipairs(col:GetChildren()) do
-                    if ch:IsA("GuiObject") then
-                        local targetPos = ch.Position
-                        ch.Position = targetPos + UDim2.new(0, 0, 0, 12)
-                        task.delay(sDelay, function()
-                            if ch.Parent then
-                                services.TweenService:Create(ch, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPos }):Play()
-                            end
-                        end)
-                        sDelay = sDelay + 0.012
-                    end
-                end
             end
         end
         newPage.Position = UDim2.new(0, 8, 0, 0)
@@ -4597,7 +4570,7 @@ _saveConfig = function(name)
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled, FOV = settings.Sticky.FOV, Smooth = settings.Sticky.Smooth },
-            Misc = { AntiAFK = settings.Misc.AntiAFK, InfJump = settings.Misc.InfJump, Rejoin = settings.Misc.Rejoin },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             TargetTags = targetTags,
@@ -4607,7 +4580,6 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
-            FPS = { Unlock = settings.FPS.Unlock, Cap = settings.FPS.Cap },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
         if writefile then writefile(_cfgPath, services.HttpService:JSONEncode(data)) end
@@ -4758,9 +4730,8 @@ _loadConfig = function(name)
             if type(data.Sticky.Smooth) == "number" then settings.Sticky.Smooth = data.Sticky.Smooth end
         end
         if type(data.Misc) == "table" then
-            if data.Misc.AntiAFK ~= nil then settings.Misc.AntiAFK = data.Misc.AntiAFK end
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
-            if data.Misc.Rejoin ~= nil then settings.Misc.Rejoin = data.Misc.Rejoin end
+            if data.Misc.SaveReset ~= nil then settings.Misc.SaveReset = data.Misc.SaveReset end
         end
         if type(data.Fog) == "table" then
             settings.Fog.Color = col2(data.Fog.Color, settings.Fog.Color)
@@ -4771,11 +4742,6 @@ _loadConfig = function(name)
             services.Lighting.FogStart = 0
             if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = settings.Fog.Color end
             _applyContrast(settings.Fog.Contrast)
-        end
-        if type(data.FPS) == "table" then
-            if data.FPS.Unlock ~= nil then settings.FPS.Unlock = data.FPS.Unlock end
-            if type(data.FPS.Cap) == "number" then settings.FPS.Cap = data.FPS.Cap end
-            pcall(function() if setfpscap then setfpscap(settings.FPS.Unlock and settings.FPS.Cap or 60) end end)
         end
         if type(data.Skins) == "table" and shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
             for k, v in pairs(data.Skins) do
@@ -4843,19 +4809,18 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
 end))
 
 local _tabList = {
-    "Combat", "Atmosphere", "Misc", "Whitelist",
-    "Avatar", "Skin Changer", "FPS",
+    "Combat", "SkyBox", "Misc", "Whitelist",
+    "Avatar", "Skin Changer",
     "Theme", "Settings", "Configs"
 }
 
 local _tabIcons = {
     Combat = "rbxassetid://10734975692",
-    Atmosphere = "rbxassetid://10709805477",
+    SkyBox = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
     Whitelist = "rbxassetid://10734920149",
     Avatar = "rbxassetid://10734920149",
     ["Skin Changer"] = "rbxassetid://10734975486",
-    FPS = "rbxassetid://10723395708",
     Theme = "rbxassetid://10734910430",
     Settings = "rbxassetid://10734950309",
     Configs = "rbxassetid://10734941499",
@@ -4869,12 +4834,11 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
-    Atmosphere = "Fog, custom sky, contrast and time",
+    SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
     Whitelist = "Whitelist and priority players",
     Avatar = "Headless and Korblox leg",
     ["Skin Changer"] = "Skins apply live to held weapons",
-    FPS = "FPS counter and unlock",
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
@@ -4965,18 +4929,6 @@ for _, tabName in ipairs(_tabList) do
     btn.MouseButton1Click:Connect(function() _playClick() _showPage(tabName) end)
 end
 
-local _fpsFrames, _fpsTime = 0, 0
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function(dt)
-    if not settings.FPS.Show or not settings.FPS.Display or not settings.FPS.Display.Parent then return end
-    _fpsFrames = _fpsFrames + 1
-    _fpsTime = _fpsTime + dt
-    if _fpsTime >= 0.5 then
-        settings.FPS.Display.Text = "FPS: " .. tostring(math.round(_fpsFrames / _fpsTime))
-        _fpsFrames = 0
-        _fpsTime = 0
-    end
-end))
-
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if settings.Silent.Enabled then _silentTrack() end
     _updateFovCircle()
@@ -5058,49 +5010,39 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
             local root = v.Character:FindFirstChild("HumanoidRootPart")
-            local head = v.Character:FindFirstChild("Head")
             if root then
                 local c = state.HitboxCache[root]
                 if settings.Hitbox.Enabled then
-                    if not c then
-                        c = { size = nil, hsize = nil, trans = nil, color = nil, ors = nil, ohs = nil, oht = nil, ofc = nil }
-                        state.HitboxCache[root] = c
-                    end
-                    local big = settings.Hitbox.HeadSize
-                    if c.ors == nil then c.ors = root.Size end
-                    if head and c.ohs == nil then
-                        c.ohs = head.Size
-                        c.oht = head.Transparency
-                        local fc = head:FindFirstChild("Face")
-                        if fc then c.ofc = fc.Transparency end
-                    end
-                    if c.size ~= big or root.Size.X ~= big then
-                        c.size = big
-                        root.Size = Vector3.new(big, big, big)
-                        root.CanCollide = false
-                    end
-                    if head then
-                        local bigHead = big + 4
-                        if c.hsize ~= bigHead or head.Size.X ~= bigHead then
-                            c.hsize = bigHead
-                            head.Size = Vector3.new(bigHead, bigHead, bigHead)
-                            head.CanCollide = false
+                    local hum = v.Character:FindFirstChildOfClass("Humanoid")
+                    if hum and hum.Health > 0 then
+                        if not c then
+                            c = { ors = nil, color = nil }
+                            state.HitboxCache[root] = c
                         end
-                        if head.Transparency ~= 1 then head.Transparency = 1 end
-                        if not head.CanQuery then head.CanQuery = true end
-                        local fc = head:FindFirstChild("Face")
-                        if fc and fc.Transparency ~= 1 then fc.Transparency = 1 end
+                        if c.ors == nil then c.ors = root.Size end
+                        local big = settings.Hitbox.HeadSize
+                        if root.Size.X ~= big then
+                            root.Size = Vector3.new(big, big, big)
+                        end
+                        root.CanCollide = false
+                        if not root.CanQuery then root.CanQuery = true end
+                        if root.Transparency ~= settings.Hitbox.Transparency then
+                            root.Transparency = settings.Hitbox.Transparency
+                        end
+                        if c.color ~= settings.Hitbox.Color or root.Color ~= settings.Hitbox.Color then
+                            c.color = settings.Hitbox.Color
+                            root.Color = settings.Hitbox.Color
+                            root.Material = Enum.Material.Neon
+                        end
+                        if not root:FindFirstChild("_vavilonOutline") then
+                            local outline = Instance.new("SelectionBox")
+                            outline.Name = "_vavilonOutline"
+                            outline.Adornee = root
+                            outline.LineThickness = 0.05
+                            outline.Color3 = Color3.fromRGB(0, 0, 0)
+                            outline.Parent = root
+                        end
                     end
-                    if c.trans ~= settings.Hitbox.Transparency or root.Transparency ~= settings.Hitbox.Transparency then
-                        c.trans = settings.Hitbox.Transparency
-                        root.Transparency = settings.Hitbox.Transparency
-                    end
-                    if c.color ~= settings.Hitbox.Color or root.Color ~= settings.Hitbox.Color then
-                        c.color = settings.Hitbox.Color
-                        root.Color = settings.Hitbox.Color
-                        root.Material = Enum.Material.Neon
-                    end
-                    if not root.CanQuery then root.CanQuery = true end
                 elseif c then
                     state.HitboxCache[root] = nil
                     root.Size = c.ors or Vector3.new(2, 2, 1)
@@ -5108,51 +5050,62 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                     root.Material = Enum.Material.Plastic
                     root.CanCollide = false
                     root.CanQuery = true
-                    if head then
-                        head.Size = c.ohs or Vector3.new(2, 1, 1)
-                        head.CanCollide = false
-                        if not settings.Avatar.Headless then head.Transparency = c.oht or 0 end
-                        local fc = head:FindFirstChild("Face")
-                        if fc then fc.Transparency = c.ofc or 0 end
-                    end
+                    local ol = root:FindFirstChild("_vavilonOutline")
+                    if ol then ol:Destroy() end
                 end
             end
         end
     end
 end))
 
-table.insert(state.Connections, services.Players.LocalPlayer.Idled:Connect(function()
-    if settings.Misc.AntiAFK then
-        pcall(function()
-            local vu = game:GetService("VirtualUser")
-            vu:CaptureController()
-            vu:ClickButton2(Vector2.new())
+local _infJumpLast = 0
+table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
+    if not settings.Misc.InfJump then return end
+    local _t0 = os.clock()
+    if _t0 - _infJumpLast < 0.12 then return end
+    _infJumpLast = _t0
+    local char = LocalPlayer.Character
+    local h = char and char:FindFirstChildOfClass("Humanoid")
+    if h and h.Health > 0 then
+        local st = h:GetState()
+        if st ~= Enum.HumanoidStateType.Climbing and st ~= Enum.HumanoidStateType.Seated and st ~= Enum.HumanoidStateType.Dead then
+            task.defer(function()
+                pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end)
+            end)
+        end
+    end
+end))
+
+local _saveResetBusy = false
+local function _onMaybeSaveMsg(msg)
+    if not settings.Misc.SaveReset or _saveResetBusy then return end
+    local s = string.lower(tostring(msg))
+    if s:find("saving", 1, true) or s:find("server save", 1, true) or s:find("server has saved", 1, true)
+        or s:find("autosave", 1, true) or s:find("auto save", 1, true) or s:find("autsaving", 1, true) then
+        _saveResetBusy = true
+        task.delay(5, function()
+            _saveResetBusy = false
+            if not settings.Misc.SaveReset then return end
+            local char = LocalPlayer.Character
+            local h = char and char:FindFirstChildOfClass("Humanoid")
+            if h and h.Health > 0 then h.Health = 0 end
         end)
     end
-end))
-
-table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
-    if settings.Misc.InfJump and LocalPlayer.Character then
-        local h = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if h then pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end) end
+end
+local function _hookChat(pl)
+    table.insert(state.Connections, pl.Chatted:Connect(_onMaybeSaveMsg))
+end
+table.insert(state.Connections, services.Players.PlayerAdded:Connect(_hookChat))
+for _, pl in ipairs(services.Players:GetPlayers()) do
+    if pl ~= LocalPlayer then _hookChat(pl) end
+end
+pcall(function()
+    local tcs = game:FindFirstChildOfClass("TextChatService")
+    if tcs and tcs.MessageReceived then
+        tcs.MessageReceived:Connect(function(m)
+            pcall(function() _onMaybeSaveMsg(m.Text) end)
+        end)
     end
-end))
-
-task.spawn(function()
-    if not (type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
-    local _rejoinOld
-    _rejoinOld = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if settings.Misc.Rejoin and self == LocalPlayer and getnamecallmethod() == "Kick" then
-            pcall(function()
-                if queue_on_teleport then
-                    queue_on_teleport('loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/vavilon_galaxy_rig_fix.lua"))()')
-                end
-                game:GetService("TeleportService"):Teleport(game.PlaceId)
-            end)
-            return nil
-        end
-        return _rejoinOld(self, ...)
-    end))
 end)
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
