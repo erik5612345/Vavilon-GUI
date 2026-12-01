@@ -1863,7 +1863,12 @@ local function _getTarget(fov)
                                 local origin = camera.CFrame.Position
                                 local params = RaycastParams.new()
                                 params.FilterType = Enum.RaycastFilterType.Exclude
-                                params.FilterDescendantsInstances = { LocalPlayer.Character, v.Character }
+                                local ignore = { LocalPlayer.Character }
+                                for _, pl in ipairs(services.Players:GetPlayers()) do
+                                    if pl.Character then table.insert(ignore, pl.Character) end
+                                end
+                                params.FilterDescendantsInstances = ignore
+                                params.RespectCanCollide = true
                                 good = workspace:Raycast(origin, part.Position - origin, params) == nil
                             end
                             if good then
@@ -1901,7 +1906,9 @@ local function _silentTrackReset(root)
     _trackRoot = root
     _trackPos = root.Position
     _trackTime = os.clock()
-    _trackVel = Vector3.new()
+    _trackVel = root.Velocity
+    if _trackVel.Magnitude > 150 then _trackVel = _trackVel.Unit * 150 end
+    if _trackVel.X ~= _trackVel.X then _trackVel = Vector3.new() end
 end
 local function _silentTrack()
     local root = _trackRoot
@@ -1917,12 +1924,26 @@ local function _silentTrack()
     end
 end
 
-local function _silentBlocked(aimPos, targetChar)
-    local origin = camera.CFrame.Position
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { LocalPlayer.Character, targetChar }
-    return workspace:Raycast(origin, aimPos - origin, params) ~= nil
+local _aimCache, _aimCacheTime = nil, 0
+local function _silentAimPos()
+    local now = os.clock()
+    if _aimCache and now - _aimCacheTime < 0.05 then return _aimCache end
+    local pos = nil
+    pcall(function()
+        local target = _getTarget()
+        if not target then return end
+        local tchar = target.Parent
+        local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
+        if not troot then troot = target end
+        if troot ~= _trackRoot then _silentTrackReset(troot) end
+        local vel = _trackVel * Vector3.new(1, 0.1, 1)
+        if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+        pos = target.Position + vel * _silentPrediction()
+    end)
+    if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil end
+    _aimCache = pos
+    _aimCacheTime = now
+    return pos
 end
 
 local _gh, _old
@@ -1938,32 +1959,37 @@ if _ok then
             if tool and (tool.Name == "[Revolver]" or tool.Name == "Revolver") then return _old(origin, maxDist) end
         end
         if _silentOn() then
-            local target = _getTarget()
-            if target then
-                local tchar = target.Parent
-                local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
-                if not troot then troot = target end
-                if troot ~= _trackRoot then _silentTrackReset(troot) end
-                local aimPos = target.Position
-                local pred = _silentPrediction()
-                if pred > 0 then
-                    local vel = _trackVel * Vector3.new(1, 0.1, 1)
-                    aimPos = aimPos + vel * pred
-                end
-                if _silentBlocked(aimPos, tchar) then
-                    local fdir, fdist = _old(origin, maxDist)
-                    fdir = _avoidWhitelist(origin, fdir, fdist)
-                    return fdir, fdist
-                end
-                local dir = (aimPos - origin).Unit
-                dir = _avoidWhitelist(origin, dir, maxDist or 200)
-                return dir, math.min((aimPos - origin).Magnitude, maxDist or 200)
-            end
+            local okAim, sdir, sdist = pcall(function()
+                local aimPos = _silentAimPos()
+                if not aimPos then return nil end
+                local off = aimPos - origin
+                local mag = off.Magnitude
+                if mag < 1 or mag ~= mag then return nil end
+                local dir = off.Unit
+                if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
+                return _avoidWhitelist(origin, dir, maxDist or 200), math.min(mag, maxDist or 200)
+            end)
+            if okAim and sdir and sdist and sdir.X == sdir.X and sdist == sdist then return sdir, sdist end
         end
         local fdir, fdist = _old(origin, maxDist)
         fdir = _avoidWhitelist(origin, fdir, fdist)
         return fdir, fdist
     end
+end
+
+local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
+if _mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function" then
+    local _unpack = unpack or table.unpack
+    local _namecall
+    _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        local args = { ... }
+        if self == _mainEvent and getnamecallmethod() == "FireServer"
+            and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
+            local npos = _silentAimPos()
+            if npos then args[2] = npos end
+        end
+        return _namecall(self, _unpack(args))
+    end))
 end
 
 local _spreadLib, _originalRoll
