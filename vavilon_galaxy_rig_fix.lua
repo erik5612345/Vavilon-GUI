@@ -1894,27 +1894,6 @@ local function _silentPrediction()
     return 0.1256
 end
 
-local _trackRoot, _trackPos, _trackTime, _trackVel = nil, nil, 0, Vector3.new()
-local function _silentTrackReset(root)
-    _trackRoot = root
-    _trackPos = root.Position
-    _trackTime = os.clock()
-    _trackVel = root.Velocity
-end
-local function _silentTrack()
-    local root = _trackRoot
-    if not root or not root.Parent then _trackRoot = nil return end
-    local now = os.clock()
-    local dt = now - _trackTime
-    if dt >= 0.05 then
-        local mv = (root.Position - _trackPos) / dt
-        if mv.Magnitude > 150 then mv = mv.Unit * 150 end
-        _trackVel = _trackVel + (mv - _trackVel) * math.clamp(dt * 6, 0.15, 1)
-        _trackPos = root.Position
-        _trackTime = now
-    end
-end
-
 local _gh, _old
 local _ok, _res = pcall(function()
     return require(services.ReplicatedStorage.Modules.GunHandler)
@@ -1930,14 +1909,10 @@ if _ok then
         if _silentOn() then
             local target = _getTarget()
             if target then
-                local tchar = target.Parent
-                local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
-                if not troot then troot = target end
-                if troot ~= _trackRoot then _silentTrackReset(troot) end
                 local aimPos = target.Position
                 local pred = _silentPrediction()
                 if pred > 0 then
-                    local vel = _trackVel * Vector3.new(1, 0.1, 1)
+                    local vel = target.Velocity * Vector3.new(1, 0.1, 1)
                     aimPos = aimPos + vel * pred
                 end
                 local dir = (aimPos - origin).Unit
@@ -4702,7 +4677,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
 end))
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
-    if settings.Silent.Enabled then _silentTrack() end
     _updateFovCircle()
 end))
 
@@ -4936,20 +4910,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
 end))
 
 local _protectNextShoot = 0
-local function _protectFindGuns()
-    local guns = {}
-    local function scan(container)
-        if not container then return end
-        for _, t in ipairs(container:GetChildren()) do
-            if t:IsA("Tool") and (t:FindFirstChild("Ammo") or t:FindFirstChild("Magazine")) then
-                table.insert(guns, t)
-            end
-        end
-    end
-    scan(LocalPlayer.Character)
-    scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
-    return guns
-end
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -4988,19 +4948,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
         if not alive or os.clock() > _protectUntil then
             _protectTarget = nil
         elseif settings.Protect.Shoot and os.clock() >= _protectNextShoot and not _main.Visible then
-            local guns = _protectFindGuns()
-            if #guns > 0 then
+            local tool = char:FindFirstChildOfClass("Tool")
+            if tool then
                 _protectNextShoot = os.clock() + math.max(settings.Fire.Delay, 0.15)
-                _protectUntil = math.max(_protectUntil, os.clock() + 2)
-                local hum2 = char:FindFirstChildOfClass("Humanoid")
-                task.spawn(function()
-                    for i = 1, math.min(#guns, 2) do
-                        local g = guns[i]
-                        pcall(function() if hum2 then hum2:EquipTool(g) end end)
-                        task.wait(0.03)
-                        pcall(function() g:Activate() end)
-                    end
-                end)
+                pcall(function() tool:Activate() end)
             end
         end
     end
