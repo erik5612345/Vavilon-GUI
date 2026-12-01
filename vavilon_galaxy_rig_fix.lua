@@ -2010,8 +2010,10 @@ if _ok then
     end
 end
 
-local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
-if _mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function" then
+task.spawn(function()
+    local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
+        or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
+    if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
     local _unpack = unpack or table.unpack
     local _namecall
     _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
@@ -2023,7 +2025,7 @@ if _mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "f
         end
         return _namecall(self, _unpack(args))
     end))
-end
+end)
 
 local _spreadLib, _originalRoll
 pcall(function()
