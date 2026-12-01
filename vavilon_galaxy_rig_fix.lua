@@ -1877,8 +1877,51 @@ local function _silentOn()
     return settings.Silent.Active == true
 end
 
+local function _aimPartOf(char)
+    if settings.Silent.AimPart == "Closest Part" then
+        return _getPart(char)
+    elseif settings.Silent.AimPart == "Body" then
+        return char:FindFirstChild("HumanoidRootPart")
+    elseif settings.Silent.AimPart == "Left Leg" then
+        return char:FindFirstChild("LeftUpperLeg") or char:FindFirstChild("LeftLeg")
+    elseif settings.Silent.AimPart == "Right Leg" then
+        return char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("RightLeg")
+    elseif settings.Silent.AimPart == "Left Arm" then
+        return char:FindFirstChild("LeftUpperArm") or char:FindFirstChild("LeftArm")
+    elseif settings.Silent.AimPart == "Right Arm" then
+        return char:FindFirstChild("RightUpperArm") or char:FindFirstChild("RightArm")
+    end
+    return char:FindFirstChild("Head")
+end
+
+local function _silentWallClear(part)
+    local origin = camera.CFrame.Position
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local ignore = { LocalPlayer.Character }
+    for _, pl in ipairs(services.Players:GetPlayers()) do
+        if pl.Character then table.insert(ignore, pl.Character) end
+    end
+    params.FilterDescendantsInstances = ignore
+    params.RespectCanCollide = true
+    return workspace:Raycast(origin, part.Position - origin, params) == nil
+end
+
 local function _getTarget(fov)
     local mpos = Vector2.new(mouse.X, mouse.Y)
+    do
+        if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
+            local cchar = _Camlock.Target.Character
+            local chum = cchar:FindFirstChildOfClass("Humanoid")
+            if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
+                and (not settings.Silent.Knock or not _checkKnock(cchar)) then
+                local cpart = _aimPartOf(cchar)
+                if cpart and (not settings.Silent.Wall or _silentWallClear(cpart)) then
+                    return cpart
+                end
+            end
+        end
+    end
     local best = nil
     local bestDist = fov or settings.Silent.FOV
     local pBest = nil
@@ -1887,22 +1930,7 @@ local function _getTarget(fov)
         local tag = _tagOf(v)
         if tag ~= "whitelist" and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
             if not settings.Silent.Knock or not _checkKnock(v.Character) then
-                local part
-                if settings.Silent.AimPart == "Closest Part" then
-                    part = _getPart(v.Character)
-                elseif settings.Silent.AimPart == "Body" then
-                    part = v.Character:FindFirstChild("HumanoidRootPart")
-                elseif settings.Silent.AimPart == "Left Leg" then
-                    part = v.Character:FindFirstChild("LeftUpperLeg") or v.Character:FindFirstChild("LeftLeg")
-                elseif settings.Silent.AimPart == "Right Leg" then
-                    part = v.Character:FindFirstChild("RightUpperLeg") or v.Character:FindFirstChild("RightLeg")
-                elseif settings.Silent.AimPart == "Left Arm" then
-                    part = v.Character:FindFirstChild("LeftUpperArm") or v.Character:FindFirstChild("LeftArm")
-                elseif settings.Silent.AimPart == "Right Arm" then
-                    part = v.Character:FindFirstChild("RightUpperArm") or v.Character:FindFirstChild("RightArm")
-                else
-                    part = v.Character:FindFirstChild("Head")
-                end
+                local part = _aimPartOf(v.Character)
                 if part then
                     local pos, on = camera:WorldToScreenPoint(part.Position)
                     if on then
@@ -1911,19 +1939,7 @@ local function _getTarget(fov)
                         local useP = (tag == "priority")
                         local lim = useP and pBestDist or bestDist
                         if dist < lim then
-                            local good = true
-                            if settings.Silent.Wall then
-                                local origin = camera.CFrame.Position
-                                local params = RaycastParams.new()
-                                params.FilterType = Enum.RaycastFilterType.Exclude
-                                local ignore = { LocalPlayer.Character }
-                                for _, pl in ipairs(services.Players:GetPlayers()) do
-                                    if pl.Character then table.insert(ignore, pl.Character) end
-                                end
-                                params.FilterDescendantsInstances = ignore
-                                params.RespectCanCollide = true
-                                good = workspace:Raycast(origin, part.Position - origin, params) == nil
-                            end
+                            local good = not settings.Silent.Wall or _silentWallClear(part)
                             if good then
                                 if useP then pBestDist = dist pBest = part else bestDist = dist best = part end
                             end
