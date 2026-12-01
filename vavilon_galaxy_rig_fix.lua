@@ -138,6 +138,8 @@ local function _defaultSettings()
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
+    Sticky = { Enabled = false, FOV = 80, Smooth = 0.4 },
+    Misc = { AntiAFK = false, InfJump = false, Rejoin = false },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -2441,7 +2443,9 @@ _hint.TextYAlignment = Enum.TextYAlignment.Center
 _hint.ZIndex = 5
 _hint.Parent = _main
 
-local function _makeToggle(parent, y, text, key, val, cb)
+local _showPageFn = nil
+
+local function _makeToggle(parent, y, text, key, val, cb, refresh)
     state.Values[key] = val
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -20, 0, 34)
@@ -2463,7 +2467,7 @@ local function _makeToggle(parent, y, text, key, val, cb)
     container.Size = UDim2.new(0, 44, 0, 24)
     container.Position = UDim2.new(1, -52, 0.5, -12)
     container.BackgroundColor3 = val and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94)
-    container.BackgroundTransparency = val and 0.3 or 0.4
+    container.BackgroundTransparency = val and 0 or 0.35
     container.BorderSizePixel = 0
     container.Parent = row
     Instance.new("UICorner", container).CornerRadius = UDim.new(1, 0)
@@ -2471,7 +2475,7 @@ local function _makeToggle(parent, y, text, key, val, cb)
     local thumb = Instance.new("Frame")
     thumb.Size = UDim2.new(0, 18, 0, 18)
     thumb.Position = val and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
-    thumb.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+    thumb.BackgroundColor3 = Color3.fromRGB(235, 235, 240)
     thumb.BorderSizePixel = 0
     thumb.Parent = container
     Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
@@ -2482,7 +2486,7 @@ local function _makeToggle(parent, y, text, key, val, cb)
     local function anim(t)
         services.TweenService:Create(container, TweenInfo.new(0.2), {
             BackgroundColor3 = t and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94),
-            BackgroundTransparency = t and 0.3 or 0.4
+            BackgroundTransparency = t and 0 or 0.35
         }):Play()
         services.TweenService:Create(thumb, TweenInfo.new(0.2), {
             Position = t and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
@@ -2496,6 +2500,9 @@ local function _makeToggle(parent, y, text, key, val, cb)
         _playClick()
         anim(val)
         if cb then cb(val) end
+        if refresh and _showPageFn and state.CurrentTab then
+            task.defer(function() _showPageFn(state.CurrentTab) end)
+        end
     end
 
     container.InputBegan:Connect(function(input)
@@ -2508,7 +2515,6 @@ local function _makeToggle(parent, y, text, key, val, cb)
 end
 
 local _modePopup = nil
-local _showPageFn = nil
 local function _closeModePopup()
     if _modePopup then _modePopup:Destroy() _modePopup = nil end
 end
@@ -2548,7 +2554,7 @@ local function _makeModeMenu(anchorBtn, current, onPick)
     end
 end
 
-local function _makeCheck(parent, y, text, key, val, mode, cb)
+local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
     state.Values[key] = val
     local row = Instance.new("TextButton")
     row.Size = UDim2.new(1, -20, 0, 34)
@@ -2606,6 +2612,9 @@ local function _makeCheck(parent, y, text, key, val, mode, cb)
         state.Values[key] = element.isOn
         sync()
         if cb then cb(element.isOn, nil) end
+        if refresh and _showPageFn and state.CurrentTab then
+            task.defer(function() _showPageFn(state.CurrentTab) end)
+        end
     end)
     row.MouseButton2Click:Connect(function()
         _playClick()
@@ -3492,10 +3501,12 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Auto Protect", "protect_enabled", settings.Protect.Enabled, function(v)
                 settings.Protect.Enabled = v
                 if not v then _protectTarget = nil end
-            end) yOff = yOff + 38
+            end, true) yOff = yOff + 38
+            if settings.Protect.Enabled then
             _makeSlider(panel, yOff, "Protect Distance", "protect_dist", settings.Protect.Distance, 10, 500, 1, function(v) settings.Protect.Distance = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Camlock Attacker", "protect_cam", settings.Protect.Camlock, function(v) settings.Protect.Camlock = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Shoot Attacker", "protect_shoot", settings.Protect.Shoot, function(v) settings.Protect.Shoot = v end) yOff = yOff + 42
+            end
 
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 30
             _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
@@ -3505,7 +3516,8 @@ local function _buildPageContent(page, tabName)
                     settings.Silent.Active = false
                 end
                 if _updateFovCircle then _updateFovCircle() end
-            end) yOff = yOff + 38
+            end, true) yOff = yOff + 38
+            if settings.Silent.Enabled then
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 40
             end
@@ -3521,6 +3533,14 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
+            end
+
+            _makeText(panel, yOff, "━━━ Sticky Aim ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
+            if settings.Sticky.Enabled then
+                _makeSlider(panel, yOff, "Sticky FOV", "sticky_fov", settings.Sticky.FOV, 10, 300, 1, function(v) settings.Sticky.FOV = v end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Sticky Smoothness", "sticky_smooth", settings.Sticky.Smooth, 0.01, 1, 0.01, function(v) settings.Sticky.Smooth = v end) yOff = yOff + 42
+            end
 
             _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 30
             _makeCheck(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, settings.Camlock.Mode, function(v, m)
@@ -3529,7 +3549,8 @@ local function _buildPageContent(page, tabName)
                     settings.Camlock.Mode = m
                 end
                 if not v or (m and m == "Always") then _camDisable() end
-            end) yOff = yOff + 38
+            end, true) yOff = yOff + 38
+            if settings.Camlock.Enabled then
             if settings.Camlock.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Camlock Keybind", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 40
             end
@@ -3547,14 +3568,17 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Wall Check", "cam_wall", settings.Camlock.Conditions.Visible, function(v) settings.Camlock.Conditions.Visible = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 46
+            end
 
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 38
+            if settings.Hitbox.Enabled then
             _makeSlider(panel, yOff, "Head Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 46
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
+            end
 
         elseif tabName == "Atmosphere" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
@@ -3664,36 +3688,50 @@ local function _buildPageContent(page, tabName)
                 if not v then settings.Speed.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.WalkSpeed = 16 end end
                 end
-            end) yOff = yOff + 38
+            end, true) yOff = yOff + 38
+            if settings.Speed.Enabled then
             _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 40
+            end
             _makeToggle(panel, yOff, "Jump Boost", "jump_enabled", settings.Jump.Enabled, function(v)
                 settings.Jump.Enabled = v
                 if not v then settings.Jump.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.JumpPower = 50 end end
                 end
-            end) yOff = yOff + 38
+            end, true) yOff = yOff + 38
+            if settings.Jump.Enabled then
             _makeSlider(panel, yOff, "Jump Value", "jump_value", settings.Jump.Value, 30, 500, 1, function(v) settings.Jump.Value = v end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "Jump Keybind", settings.Jump.Bind, function(v) settings.Jump.Bind = v end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Spider Jump", "spider_enabled", settings.Spider.Enabled, function(v) settings.Spider.Enabled = v end) yOff = yOff + 38
+            end
+            _makeToggle(panel, yOff, "Spider Jump", "spider_enabled", settings.Spider.Enabled, function(v) settings.Spider.Enabled = v end, true) yOff = yOff + 38
+            if settings.Spider.Enabled then
             _makeSlider(panel, yOff, "Spider Power", "spider_power", settings.Spider.Value, 30, 150, 1, function(v) settings.Spider.Value = v end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 46
+            end
 
             _makeText(panel, yOff, "━━━ ESP ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "ESP", "esp_enabled", settings.ESP.Enabled, function(v)
                 settings.ESP.Enabled = v
                 if not v then settings.ESP.Active = false settings.ESP.Box = false settings.ESP.Name = false else settings.ESP.Active = true end
-            end) yOff = yOff + 38
+            end, true) yOff = yOff + 38
+            if settings.ESP.Enabled then
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 46
             _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
                 settings.ESP.Color = color
             end) yOff = yOff + 44
+            end
 
             _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 38
+
+            _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Anti AFK", "misc_antiafk", settings.Misc.AntiAFK, function(v) settings.Misc.AntiAFK = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Auto Rejoin", "misc_rejoin", settings.Misc.Rejoin, function(v) settings.Misc.Rejoin = v end) yOff = yOff + 42
+            _makeText(panel, yOff, "Auto Rejoin rejoins the server automatically after a kick.", 30) yOff = yOff + 36
 
         elseif tabName == "Whitelist" then
             _makeText(panel, yOff, "Click a player to cycle: None / Whitelist / Priority", 24) yOff = yOff + 30
@@ -4258,7 +4296,22 @@ local function _showPage(name)
             local lbl2 = e2 and e2.label
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
-        _buildPageContent(newPage, name)
+        local builtPanel = _buildPageContent(newPage, name)
+        if builtPanel then
+            local sDelay = 0
+            for _, ch in ipairs(builtPanel:GetChildren()) do
+                if ch:IsA("GuiObject") then
+                    local targetPos = ch.Position
+                    ch.Position = targetPos + UDim2.new(0, 0, 0, 12)
+                    task.delay(sDelay, function()
+                        if ch.Parent then
+                            services.TweenService:Create(ch, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = targetPos }):Play()
+                        end
+                    end)
+                    sDelay = sDelay + 0.012
+                end
+            end
+        end
         newPage.Position = UDim2.new(0, 8, 0, 0)
         newPage.Visible = true
         services.TweenService:Create(newPage, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
@@ -4447,6 +4500,8 @@ _saveConfig = function(name)
             Protect = { Enabled = settings.Protect.Enabled, Distance = settings.Protect.Distance, Camlock = settings.Protect.Camlock, Shoot = settings.Protect.Shoot },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
+            Sticky = { Enabled = settings.Sticky.Enabled, FOV = settings.Sticky.FOV, Smooth = settings.Sticky.Smooth },
+            Misc = { AntiAFK = settings.Misc.AntiAFK, InfJump = settings.Misc.InfJump, Rejoin = settings.Misc.Rejoin },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             TargetTags = targetTags,
@@ -4600,6 +4655,16 @@ _loadConfig = function(name)
             if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
+        end
+        if type(data.Sticky) == "table" then
+            if data.Sticky.Enabled ~= nil then settings.Sticky.Enabled = data.Sticky.Enabled end
+            if type(data.Sticky.FOV) == "number" then settings.Sticky.FOV = data.Sticky.FOV end
+            if type(data.Sticky.Smooth) == "number" then settings.Sticky.Smooth = data.Sticky.Smooth end
+        end
+        if type(data.Misc) == "table" then
+            if data.Misc.AntiAFK ~= nil then settings.Misc.AntiAFK = data.Misc.AntiAFK end
+            if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
+            if data.Misc.Rejoin ~= nil then settings.Misc.Rejoin = data.Misc.Rejoin end
         end
         if type(data.Fog) == "table" then
             settings.Fog.Color = col2(data.Fog.Color, settings.Fog.Color)
@@ -4896,6 +4961,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
             local root = v.Character:FindFirstChild("HumanoidRootPart")
+            local head = v.Character:FindFirstChild("Head")
             if root then
                 local c = state.HitboxCache[root]
                 if settings.Hitbox.Enabled then
@@ -4907,27 +4973,95 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                         c.size = settings.Hitbox.HeadSize
                         root.Size = Vector3.new(settings.Hitbox.HeadSize, settings.Hitbox.HeadSize, settings.Hitbox.HeadSize)
                         root.CanCollide = false
+                        if head then
+                            head.Size = Vector3.new(settings.Hitbox.HeadSize, settings.Hitbox.HeadSize, settings.Hitbox.HeadSize)
+                            head.CanCollide = false
+                        end
                     end
                     if c.trans ~= settings.Hitbox.Transparency then
                         c.trans = settings.Hitbox.Transparency
                         root.Transparency = settings.Hitbox.Transparency
+                        if head then head.Transparency = 1 end
                     end
                     if c.color ~= settings.Hitbox.Color then
                         c.color = settings.Hitbox.Color
                         root.Color = settings.Hitbox.Color
                         root.Material = Enum.Material.Neon
                     end
+                    root.CanQuery = false
                 elseif c then
                     state.HitboxCache[root] = nil
                     root.Size = Vector3.new(2, 2, 1)
                     root.Transparency = 1
                     root.Material = Enum.Material.Plastic
                     root.CanCollide = false
+                    root.CanQuery = true
+                    if head then
+                        head.Size = Vector3.new(2, 1, 1)
+                        head.CanCollide = false
+                        if not settings.Avatar.Headless then head.Transparency = 0 end
+                    end
                 end
             end
         end
     end
 end))
+
+local _stickyTarget = nil
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function(dt)
+    if not settings.Sticky or not settings.Sticky.Enabled or _Camlock.Active then _stickyTarget = nil return end
+    local t = _stickyTarget
+    local valid = t and t.Parent and t.Parent:FindFirstChild("Humanoid") and t.Parent.Humanoid.Health > 0
+    if valid then
+        local pos, on = camera:WorldToScreenPoint(t.Position)
+        local m = services.UIS:GetMouseLocation()
+        local gi = game:GetService("GuiService"):GetGuiInset()
+        local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
+        if (not on) or d > settings.Sticky.FOV * 1.6 then valid = false end
+    end
+    if not valid then
+        t = _getTarget(settings.Sticky.FOV)
+        _stickyTarget = t
+    end
+    if t then
+        local alpha = 1 - math.clamp(1 - settings.Sticky.Smooth, 0.01, 0.99) ^ (dt * 60)
+        camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, t.Position), alpha)
+    end
+end))
+
+table.insert(state.Connections, services.Players.LocalPlayer.Idled:Connect(function()
+    if settings.Misc.AntiAFK then
+        pcall(function()
+            local vu = game:GetService("VirtualUser")
+            vu:CaptureController()
+            vu:ClickButton2(Vector2.new())
+        end)
+    end
+end))
+
+table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
+    if settings.Misc.InfJump and LocalPlayer.Character then
+        local h = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if h then pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end) end
+    end
+end))
+
+task.spawn(function()
+    if not (type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
+    local _rejoinOld
+    _rejoinOld = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if settings.Misc.Rejoin and self == LocalPlayer and getnamecallmethod() == "Kick" then
+            pcall(function()
+                if queue_on_teleport then
+                    queue_on_teleport('loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/vavilon_galaxy_rig_fix.lua"))()')
+                end
+                game:GetService("TeleportService"):Teleport(game.PlaceId)
+            end)
+            return nil
+        end
+        return _rejoinOld(self, ...)
+    end))
+end)
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if LocalPlayer.Character then
@@ -5174,7 +5308,7 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
             pcall(function()
                 local head = char:FindFirstChild("Head")
                 local face = char:FindFirstChild("Face")
-                if head then head.Transparency = settings.Avatar.Headless and 1 or 0 end
+                if head and not settings.Hitbox.Enabled then head.Transparency = settings.Avatar.Headless and 1 or 0 end
                 if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
                 if settings.Avatar.NoAccessories then
                     for _, acc in ipairs(char:GetChildren()) do
