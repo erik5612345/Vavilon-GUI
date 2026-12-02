@@ -135,7 +135,6 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5 },
     GunEffect = { Enabled = false },
-    Debug = { Enabled = true },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -3527,19 +3526,6 @@ local function _makeFrameCircle()
     })
 end
 
-local _debugLabel = Instance.new("TextLabel")
-_debugLabel.Size = UDim2.new(0, 460, 0, 20)
-_debugLabel.Position = UDim2.new(0, 8, 0, 6)
-_debugLabel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-_debugLabel.BackgroundTransparency = 0.45
-_debugLabel.BorderSizePixel = 0
-_debugLabel.TextColor3 = Color3.fromRGB(140, 255, 140)
-_debugLabel.Font = Enum.Font.Code
-_debugLabel.TextSize = 13
-_debugLabel.TextXAlignment = Enum.TextXAlignment.Left
-_debugLabel.Visible = false
-_debugLabel.ZIndex = 999
-_debugLabel.Parent = ScreenGui
 
 _updateFovCircle = function()
     pcall(function()
@@ -4694,7 +4680,6 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
-            _makeToggle(panel, yOff, "Debug Status", "debug_enabled", settings.Debug.Enabled, function(v) settings.Debug.Enabled = v end) yOff = yOff + 38
 
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
@@ -5014,7 +4999,6 @@ _saveConfig = function(name)
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time },
             GunEffect = { Enabled = settings.GunEffect.Enabled },
-            Debug = { Enabled = settings.Debug.Enabled },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
@@ -5183,9 +5167,6 @@ _loadConfig = function(name)
         end
         if type(data.HitEffect) == "table" then
             if type(data.HitEffect.Time) == "number" then settings.HitEffect.Time = data.HitEffect.Time end
-        end
-        if type(data.Debug) == "table" then
-            if data.Debug.Enabled ~= nil then settings.Debug.Enabled = data.Debug.Enabled end
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
@@ -5389,26 +5370,9 @@ for _, tabName in ipairs(_tabList) do
     btn.MouseButton1Click:Connect(function() _playClick() _showPage(tabName) end)
 end
 
-local _dbgNext = 0
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
     _updateFovCircle()
-    if _debugLabel then
-        local dbgShow = settings.Debug.Enabled
-        _debugLabel.Visible = dbgShow
-        if dbgShow and os.clock() >= _dbgNext then
-            _dbgNext = os.clock() + 0.3
-            local ghState = (_gh and _old) and "ok" or "FAIL"
-            local ncState = _namecallOk and "ok" or "FAIL"
-            local mhState = _mouseHitOk and "ok" or "FAIL"
-            local tgtName = "-"
-            if settings.Silent.Enabled then
-                local dpart = _getTarget()
-                if dpart and dpart.Parent then tgtName = dpart.Parent.Name end
-            end
-            _debugLabel.Text = ("getAim:%s  namecall:%s  mouseHit:%s  target:%s"):format(ghState, ncState, mhState, tgtName)
-        end
-    end
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
