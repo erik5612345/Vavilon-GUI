@@ -15,6 +15,7 @@ local services = {
     HttpService = game:GetService("HttpService"),
     MarketplaceService = game:GetService("MarketplaceService"),
     Stats = game:GetService("Stats"),
+    GuiService = game:GetService("GuiService"),
 }
 
 local LocalPlayer = services.Players.LocalPlayer
@@ -56,16 +57,26 @@ local state = {
     KorbloxCache = setmetatable({}, { __mode = "k" }),
 }
 
-local themes = {
-    Dark = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(232, 232, 240), AccentLight = Color3.fromRGB(40, 40, 47), Select = Color3.fromRGB(118, 128, 242), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-    ["Dark Blue"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(88, 155, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-    ["Dark Purple"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(155, 110, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-    ["Dark Red"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 95, 95), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-    ["Dark Green"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(95, 220, 135), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-    ["Dark Orange"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 160, 80), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-    ["Dark Pink"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 120, 180), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-    ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-}
+local themes = {
+
+    Dark = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(232, 232, 240), AccentLight = Color3.fromRGB(40, 40, 47), Select = Color3.fromRGB(118, 128, 242), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    ["Dark Blue"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(88, 155, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    ["Dark Purple"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(155, 110, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    ["Dark Red"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 95, 95), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    ["Dark Green"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(95, 220, 135), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    ["Dark Orange"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 160, 80), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    ["Dark Pink"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 120, 180), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+}
+
 
 local function _darken(color, amount)
     return Color3.new(
@@ -119,7 +130,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1, AutoPrediction = true, PriorityOnly = true },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = true },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -134,7 +145,11 @@ local function _defaultSettings()
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5 },
-    GunEffect = { Enabled = false },
+    SelfChams = { Enabled = false, Material = "ForceField", Color = Color3.fromRGB(160, 110, 255), Transparency = 0 },
+    ChinaHat = { Enabled = false, Color = Color3.fromRGB(160, 110, 255), Rainbow = false, Transparency = 0.25 },
+    Crosshair = { Enabled = false, Color = Color3.fromRGB(255, 255, 255), Size = 8, Gap = 4, Thickness = 2, Spin = false, Dot = true, FollowMouse = true },
+    TargetHUD = { Enabled = false },
+    WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -321,18 +336,23 @@ local function _charPlayer(inst)
     return nil
 end
 
+local _wlParams = RaycastParams.new()
+_wlParams.FilterType = Enum.RaycastFilterType.Exclude
 local function _avoidWhitelist(origin, direction, maxDist)
+    local hasWL = false
+    for _, tag in pairs(state.PlayerTags) do
+        if tag == "whitelist" then hasWL = true break end
+    end
+    if not hasWL then return direction end
     local dist = maxDist or 500
     if dist < 10 then dist = 10 end
     if dist > 2000 then dist = 2000 end
     local dir = direction
     local ignore = { camera }
     if LocalPlayer.Character then table.insert(ignore, LocalPlayer.Character) end
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = ignore
+    _wlParams.FilterDescendantsInstances = ignore
     for attempt = 1, 10 do
-        local hit = workspace:Raycast(origin, dir * dist, params)
+        local hit = workspace:Raycast(origin, dir * dist, _wlParams)
         if not hit then return dir end
         local plr = _charPlayer(hit.Instance)
         if not plr or _tagOf(plr) ~= "whitelist" then return dir end
@@ -1477,7 +1497,11 @@ local _ok1, _err1 = pcall(function()
                         if not v458 then break end
                         str = str .. v458 .. tostring(v459)
                     end
-                end                if str ~= t13.value20 then t13.value19() end
+                end
+                if str ~= t13.value20 then
+                    t13.value20 = str
+                    t13.value19()
+                end
             end)
             shared.VavilonSkinReset = function()
                 local _nextR = next
@@ -1876,8 +1900,18 @@ local function _getPart(char)
     return closest or char:FindFirstChild("Head")
 end
 
+local function _isRevolverExcluded()
+    if not settings.Silent.Exclude then return false end
+    local ch = LocalPlayer.Character
+    local tool = ch and ch:FindFirstChildOfClass("Tool")
+    if not tool then return false end
+    local tn = string.lower(tool.Name)
+    return tn == "[revolver]" or tn == "revolver" or string.find(tn, "revolver", 1, true) ~= nil
+end
+
 local function _silentOn()
     if not settings.Silent.Enabled then return false end
+    if _isRevolverExcluded() then return false end
     if settings.Silent.Mode == "Always" then return true end
     return settings.Silent.Active == true
 end
@@ -1899,17 +1933,17 @@ local function _aimPartOf(char)
     return char:FindFirstChild("Head")
 end
 
+local _wallParams = RaycastParams.new()
+_wallParams.FilterType = Enum.RaycastFilterType.Exclude
+_wallParams.RespectCanCollide = true
 local function _silentWallClear(part)
     local origin = camera.CFrame.Position
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
     local ignore = { LocalPlayer.Character }
     for _, pl in ipairs(services.Players:GetPlayers()) do
         if pl.Character then table.insert(ignore, pl.Character) end
     end
-    params.FilterDescendantsInstances = ignore
-    params.RespectCanCollide = true
-    return workspace:Raycast(origin, part.Position - origin, params) == nil
+    _wallParams.FilterDescendantsInstances = ignore
+    return workspace:Raycast(origin, part.Position - origin, _wallParams) == nil
 end
 
 local _strafeTarget = nil
@@ -2039,25 +2073,37 @@ local function _silentPrediction()
     return 0.1256
 end
 
-local _aimCache, _aimCacheTime = nil, 0
-local function _silentAimPos()
+local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
+local function _silentAimData()
     local now = os.clock()
-    if _aimCache and now - _aimCacheTime < 0.05 then return _aimCache end
-    local pos = nil
+    if _aimCache and _aimPartCache and _aimPartCache.Parent and (now - _aimCacheTime) < 0.016 then
+        return _aimCache, _aimPartCache
+    end
+    local pos, tgtPart = nil, nil
     pcall(function()
         local target = _getTarget()
-        if not target then return end
-        local tchar = target.Parent
-        local troot = tchar and tchar:FindFirstChild("HumanoidRootPart")
-        if not troot then troot = target end
-        if troot ~= _trackRoot then _silentTrackReset(troot) end
-        local vel = _trackVel
-        if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-        pos = target.Position + vel * _silentPrediction()
+        if not target or not target.Parent then return end
+        tgtPart = target
+        local pred = _silentPrediction()
+        if pred ~= 0 then
+            local tchar = target.Parent
+            local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
+            if troot ~= _trackRoot then _silentTrackReset(troot) end
+            local vel = _trackVel
+            if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+            pos = target.Position + vel * pred
+        else
+            pos = target.Position
+        end
     end)
-    if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil end
+    if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
     _aimCache = pos
+    _aimPartCache = tgtPart
     _aimCacheTime = now
+    return pos, tgtPart
+end
+local function _silentAimPos()
+    local pos = _silentAimData()
     return pos
 end
 
@@ -2069,10 +2115,6 @@ if _ok then
     _gh = _res
     _old = _gh.getAim
     _gh.getAim = function(origin, maxDist)
-        if settings.Silent.Exclude then
-            local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-            if tool and (tool.Name == "[Revolver]" or tool.Name == "Revolver") then return _old(origin, maxDist) end
-        end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos = _silentAimPos()
@@ -2087,7 +2129,9 @@ if _ok then
             if okAim and sdir and sdist and sdir.X == sdir.X and sdist == sdist then return sdir, sdist end
         end
         local fdir, fdist = _old(origin, maxDist)
-        fdir = _avoidWhitelist(origin, fdir, fdist)
+        if fdir then
+            fdir = _avoidWhitelist(origin, fdir, fdist)
+        end
         return fdir, fdist
     end
 end
@@ -2116,64 +2160,18 @@ task.spawn(function()
     if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function" then return end
     local okH = pcall(function()
         local _oldIndex
-        local _mhPart, _mhTime = nil, 0
         _oldIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
-            if t == mouse and (k == "Hit" or k == "Target") and settings.Silent.Enabled and _silentOn() then
-                local now = os.clock()
-                if now - _mhTime > 0.05 or not (_mhPart and _mhPart.Parent) then
-                    _mhTime = now
-                    local okG, part = pcall(_getTarget)
-                    _mhPart = (okG and part) or nil
-                end
-                local part = _mhPart
+            if t == mouse and (k == "Hit" or k == "Target") and _silentOn() then
+                local pos, part = _silentAimData()
                 if part and part.Parent then
-                    local troot = part.Parent:FindFirstChild("HumanoidRootPart") or part
-                    if troot ~= _trackRoot then _silentTrackReset(troot) end
-                    local vel = _trackVel
-                    if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-                    local pos = part.Position + vel * _silentPrediction()
-                    if pos and pos.X == pos.X then
-                        if k == "Target" then return part end
-                        return CFrame.new(pos)
-                    end
+                    if k == "Target" then return part end
+                    if pos and pos.X == pos.X then return CFrame.new(pos) end
                 end
             end
             return _oldIndex(t, k)
         end))
     end)
     if okH then _mouseHitOk = true end
-end)
-
-local _btOk = false
-local _selfHasNative = false
-task.spawn(function()
-    if type(getconnections) ~= "function" then return end
-    local me = services.ReplicatedStorage:FindFirstChild("MainEvent")
-        or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
-    if not me then return end
-    local okC, conns = pcall(getconnections, me.OnClientEvent)
-    if not okC or type(conns) ~= "table" or #conns == 0 then return end
-    local saved = {}
-    for _, c in ipairs(conns) do
-        if type(c.Disable) ~= "function" or type(c.Fire) ~= "function" then return end
-        table.insert(saved, c)
-    end
-    for _, c in ipairs(saved) do
-        if not pcall(function() c:Disable() end) then return end
-    end
-    _btOk = true
-    me.OnClientEvent:Connect(function(action, ...)
-        if action == "BulletTrail" and settings.GunEffect.Enabled then return end
-        if action == "ClientBullet" then
-            local shooter = ...
-            if shooter == LocalPlayer then _selfHasNative = true end
-        end
-        local args = { action, ... }
-        local unfire = unpack or table.unpack
-        for _, c in ipairs(saved) do
-            pcall(function() c:Fire(unfire(args)) end)
-        end
-    end)
 end)
 
 local _spreadLib, _originalRoll
@@ -2190,6 +2188,7 @@ if _spreadLib and type(_spreadLib.roll) == "function" then
     end
     _spreadLib.roll = function(...)
         if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
+        if _isRevolverExcluded() then return _originalRoll(...) end
         local result = _originalRoll(...)
         if typeof(result) == "table" then
             local scaled = table.create(#result)
@@ -3607,7 +3606,7 @@ local function _replaceThemeColors(root, oldT, newT)
     apply(root)
 end
 
-local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
+local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween, _vis
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
 
 local function _makeFrameCircle()
@@ -3647,8 +3646,12 @@ end
 
 local _fcR, _fcC, _ccR, _ccC
 _updateFovCircle = function()
+    local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
+    local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
+    if not visible and not camVisible and not (_fovCircle and _fovCircle.Visible) and not (_camCircle and _camCircle.Visible) then
+        return
+    end
     pcall(function()
-        local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
         if visible then
             if not _fovCircle then _fovCircle = _makeFrameCircle() _fcR = nil _fcC = nil end
             if not _fovCircle.Visible then _fovCircle.Visible = true end
@@ -3657,12 +3660,11 @@ _updateFovCircle = function()
             local col = settings.ESP.Color
             if _fcC ~= col then _fcC = col _fovCircle.Color = col end
             local m = services.UIS:GetMouseLocation()
-            local gi = game:GetService("GuiService"):GetGuiInset()
+            local gi = services.GuiService:GetGuiInset()
             _fovCircle.Position = Vector2.new(m.X - gi.X, m.Y - gi.Y)
-        elseif _fovCircle then
+        elseif _fovCircle and _fovCircle.Visible then
             _fovCircle.Visible = false
         end
-        local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
         if camVisible then
             if not _camCircle then _camCircle = _makeFrameCircle() _ccR = nil _ccC = nil end
             if not _camCircle.Visible then _camCircle.Visible = true end
@@ -3671,9 +3673,9 @@ _updateFovCircle = function()
             local col2 = Color3.fromRGB(255, 170, 80)
             if _ccC ~= col2 then _ccC = col2 _camCircle.Color = col2 end
             local m2 = services.UIS:GetMouseLocation()
-            local gi2 = game:GetService("GuiService"):GetGuiInset()
+            local gi2 = services.GuiService:GetGuiInset()
             _camCircle.Position = Vector2.new(m2.X - gi2.X, m2.Y - gi2.Y)
-        elseif _camCircle then
+        elseif _camCircle and _camCircle.Visible then
             _camCircle.Visible = false
         end
     end)
@@ -3765,6 +3767,7 @@ local function _killAll()
         end
         if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
+        if _vis and _vis.cleanupAll then pcall(_vis.cleanupAll) end
     end)
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
@@ -3865,6 +3868,7 @@ end
 local _hitHealthCache = {}
 local _hitNext, _hitTgtChar = 0, nil
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then return end
     local nowHS = os.clock()
     if nowHS >= _hitNext then
         _hitNext = nowHS + 0.1
@@ -3913,128 +3917,388 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end
 end))
 
-local _fxTool = nil
-local _fxConn = nil
-local function _legacyShotFx(handle, shotPos)
-    local flash = Instance.new("Part")
-    flash.Shape = Enum.PartType.Ball
-    flash.Material = Enum.Material.Neon
-    flash.Color = Color3.fromRGB(255, 220, 150)
-    flash.Anchored = true
-    flash.CanCollide = false
-    flash.CastShadow = false
-    flash.Size = Vector3.new(0.2, 0.2, 0.2)
-    flash.CFrame = CFrame.new(handle.Position)
-    flash.Parent = workspace
-    services.TweenService:Create(flash, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(1.2, 1.2, 1.2), Transparency = 1 }):Play()
-    task.delay(0.15, function() pcall(function() flash:Destroy() end) end)
-    local bullet = Instance.new("Part")
-    bullet.Shape = Enum.PartType.Ball
-    bullet.Material = Enum.Material.Neon
-    bullet.Color = Color3.fromRGB(255, 230, 170)
-    bullet.Anchored = true
-    bullet.CanCollide = false
-    bullet.CastShadow = false
-    bullet.Size = Vector3.new(0.15, 0.15, 0.35)
-    bullet.CFrame = CFrame.lookAt(handle.Position, shotPos)
-    bullet.Parent = workspace
-    local blight = Instance.new("PointLight")
-    blight.Color = Color3.fromRGB(255, 210, 140)
-    blight.Brightness = 2
-    blight.Range = 8
-    blight.Parent = bullet
-    local travel = services.TweenService:Create(bullet, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(shotPos, handle.Position) })
-    travel:Play()
-    travel.Completed:Connect(function() pcall(function() bullet:Destroy() end) end)
-    task.delay(0.3, function() pcall(function() bullet:Destroy() end) end)
-end
-local function _tracerShotFx(handle, shotPos)
-    local origin = handle.Position
-    local off = shotPos - origin
-    local dist = off.Magnitude
-    if dist < 2 or off.X ~= off.X then return end
-    local dir = off.Unit
-    local line = Instance.new("Part")
-    line.Anchored = true
-    line.CanCollide = false
-    line.CastShadow = false
-    line.Material = Enum.Material.Neon
-    line.Color = Color3.fromRGB(255, 200, 130)
-    line.Transparency = 0.1
-    line.Size = Vector3.new(0.07, 0.07, dist)
-    line.CFrame = CFrame.lookAt(origin + dir * (dist * 0.5), shotPos)
-    line.Parent = workspace
-    local lt = services.TweenService:Create(line, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1, Size = Vector3.new(0.01, 0.01, dist) })
-    lt:Play()
-    task.delay(0.26, function() pcall(function() line:Destroy() end) end)
-    local dot = Instance.new("Part")
-    dot.Shape = Enum.PartType.Ball
-    dot.Anchored = true
-    dot.CanCollide = false
-    dot.CastShadow = false
-    dot.Material = Enum.Material.Neon
-    dot.Color = Color3.fromRGB(255, 235, 190)
-    dot.Size = Vector3.new(0.25, 0.25, 0.25)
-    dot.CFrame = CFrame.new(origin)
-    dot.Parent = workspace
-    local dtw = services.TweenService:Create(dot, TweenInfo.new(0.09, Enum.EasingStyle.Linear), { CFrame = CFrame.new(shotPos), Size = Vector3.new(0.1, 0.1, 0.1) })
-    dtw:Play()
-    dtw.Completed:Connect(function() pcall(function() dot:Destroy() end) end)
-    task.delay(0.2, function() pcall(function() dot:Destroy() end) end)
-    local flash = Instance.new("Part")
-    flash.Shape = Enum.PartType.Ball
-    flash.Anchored = true
-    flash.CanCollide = false
-    flash.CastShadow = false
-    flash.Material = Enum.Material.Neon
-    flash.Color = Color3.fromRGB(255, 220, 160)
-    flash.Size = Vector3.new(0.2, 0.2, 0.2)
-    flash.CFrame = CFrame.new(origin)
-    flash.Parent = workspace
-    services.TweenService:Create(flash, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(1.1, 1.1, 1.1), Transparency = 1 }):Play()
-    task.delay(0.15, function() pcall(function() flash:Destroy() end) end)
-    local tool = handle.Parent
-    if tool and not tool:FindFirstChild("_vavilonGunGlow") then
-        local hl = Instance.new("Highlight")
-        hl.Name = "_vavilonGunGlow"
-        hl.FillColor = Color3.fromRGB(255, 170, 90)
-        hl.FillTransparency = 0.45
-        hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-        hl.OutlineTransparency = 0.1
-        hl.Parent = tool
-        local ht = services.TweenService:Create(hl, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
-        ht:Play()
-        ht.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
-        task.delay(0.4, function() pcall(function() hl:Destroy() end) end)
+local _vis = {
+    chamsCache = setmetatable({}, { __mode = "k" }),
+    hatPart = nil,
+    hatWeld = nil,
+    chRoot = nil,
+    chBars = {},
+    chDot = nil,
+    hud = nil,
+    thumbCache = {},
+    cc = nil,
+    origLighting = nil,
+    hudNext = 0,
+    lastHudUser = nil,
+}
+
+function _vis.applySelfChams()
+    local char = LocalPlayer.Character
+    if not char then return end
+    if settings.SelfChams.Enabled then
+        local mat = Enum.Material[settings.SelfChams.Material] or Enum.Material.ForceField
+        local col = settings.SelfChams.Color
+        local tr = settings.SelfChams.Transparency
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Name ~= "_vavilonChinaHat" then
+                if not _vis.chamsCache[p] then
+                    _vis.chamsCache[p] = { mat = p.Material, col = p.Color, tr = p.Transparency }
+                end
+                p.Material = mat
+                p.Color = col
+                if p.Transparency < 1 then p.Transparency = tr end
+            end
+        end
+    else
+        for p, orig in pairs(_vis.chamsCache) do
+            if p and p.Parent then
+                p.Material = orig.mat
+                p.Color = orig.col
+                p.Transparency = orig.tr
+            end
+            _vis.chamsCache[p] = nil
+        end
     end
 end
-local function _bindGunFx(tool)
-    if _fxConn then pcall(function() _fxConn:Disconnect() end) _fxConn = nil end
-    if not (tool and tool:FindFirstChild("Handle")) then return end
-    _fxConn = tool.Activated:Connect(function()
-        if not settings.GunEffect.Enabled then return end
-        if not _btOk then return end
-        pcall(function()
-            local handle = tool:FindFirstChild("Handle")
-            local shotPos = mouse.Hit and mouse.Hit.Position
-            if not (handle and shotPos) then return end
-            task.delay(0.15, function()
-                if _selfHasNative then return end
-                _tracerShotFx(handle, shotPos)
-            end)
-        end)
-    end)
+
+function _vis.destroyChinaHat()
+    if _vis.hatWeld then pcall(function() _vis.hatWeld:Destroy() end) _vis.hatWeld = nil end
+    if _vis.hatPart then pcall(function() _vis.hatPart:Destroy() end) _vis.hatPart = nil end
 end
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-    local tool2 = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-    if tool2 ~= _fxTool then
-        _fxTool = tool2
-        _bindGunFx(tool2)
+
+function _vis.applyChinaHat()
+    if not settings.ChinaHat.Enabled then
+        _vis.destroyChinaHat()
+        return
+    end
+    local char = LocalPlayer.Character
+    local head = char and char:FindFirstChild("Head")
+    if not head then return end
+    if not (_vis.hatPart and _vis.hatPart.Parent == char and _vis.hatWeld and _vis.hatWeld.Part1 == head) then
+        _vis.destroyChinaHat()
+        local hat = Instance.new("Part")
+        hat.Name = "_vavilonChinaHat"
+        hat.Size = Vector3.new(2, 0.7, 2)
+        hat.CanCollide = false
+        hat.CanQuery = false
+        hat.CanTouch = false
+        hat.Massless = true
+        hat.CastShadow = false
+        hat.Material = Enum.Material.Neon
+        local mesh = Instance.new("SpecialMesh")
+        mesh.MeshType = Enum.MeshType.FileMesh
+        mesh.MeshId = "rbxassetid://1033714"
+        mesh.Scale = Vector3.new(1.85, 0.75, 1.85)
+        mesh.Parent = hat
+        hat.CFrame = head.CFrame * CFrame.new(0, 0.95, 0)
+        hat.Parent = char
+        local weld = Instance.new("Weld")
+        weld.Part0 = hat
+        weld.Part1 = head
+        weld.C0 = CFrame.new(0, -0.95, 0)
+        weld.Parent = hat
+        _vis.hatPart = hat
+        _vis.hatWeld = weld
+    end
+    _vis.hatPart.Transparency = settings.ChinaHat.Transparency
+    if not settings.ChinaHat.Rainbow then
+        _vis.hatPart.Color = settings.ChinaHat.Color
+    end
+end
+
+function _vis.applyCrosshair()
+    if not settings.Crosshair.Enabled then
+        if _vis.chRoot then _vis.chRoot.Visible = false end
+        return
+    end
+    if not _vis.chRoot then
+        local root = Instance.new("Frame")
+        root.Name = "_vavilonCrosshair"
+        root.AnchorPoint = Vector2.new(0.5, 0.5)
+        root.Position = UDim2.fromScale(0.5, 0.5)
+        root.Size = UDim2.fromOffset(0, 0)
+        root.BackgroundTransparency = 1
+        root.ZIndex = 60
+        root.Parent = ScreenGui
+        local dirs = {
+            { name = "Top", ax = Vector2.new(0.5, 1) },
+            { name = "Bottom", ax = Vector2.new(0.5, 0) },
+            { name = "Left", ax = Vector2.new(1, 0.5) },
+            { name = "Right", ax = Vector2.new(0, 0.5) },
+        }
+        for i, d in ipairs(dirs) do
+            local bar = Instance.new("Frame")
+            bar.Name = d.name
+            bar.AnchorPoint = d.ax
+            bar.BorderSizePixel = 0
+            bar.ZIndex = 60
+            bar.Parent = root
+            _vis.chBars[i] = bar
+        end
+        local dot = Instance.new("Frame")
+        dot.Name = "Dot"
+        dot.AnchorPoint = Vector2.new(0.5, 0.5)
+        dot.Position = UDim2.fromScale(0.5, 0.5)
+        dot.BorderSizePixel = 0
+        dot.ZIndex = 60
+        dot.Parent = root
+        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+        _vis.chDot = dot
+        _vis.chRoot = root
+    end
+    local cfg = settings.Crosshair
+    _vis.chRoot.Visible = true
+    if not cfg.FollowMouse then
+        _vis.chRoot.Position = UDim2.fromScale(0.5, 0.5)
+    end
+    if not cfg.Spin then
+        _vis.chRoot.Rotation = 0
+    end
+    local sz, gap, th, col = cfg.Size, cfg.Gap, cfg.Thickness, cfg.Color
+    local b = _vis.chBars
+    b[1].Size = UDim2.fromOffset(th, sz)
+    b[1].Position = UDim2.fromOffset(0, -gap)
+    b[2].Size = UDim2.fromOffset(th, sz)
+    b[2].Position = UDim2.fromOffset(0, gap)
+    b[3].Size = UDim2.fromOffset(sz, th)
+    b[3].Position = UDim2.fromOffset(-gap, 0)
+    b[4].Size = UDim2.fromOffset(sz, th)
+    b[4].Position = UDim2.fromOffset(gap, 0)
+    for i = 1, 4 do b[i].BackgroundColor3 = col end
+    if _vis.chDot then
+        _vis.chDot.Visible = cfg.Dot
+        _vis.chDot.Size = UDim2.fromOffset(th + 1, th + 1)
+        _vis.chDot.BackgroundColor3 = col
+    end
+end
+
+function _vis.ensureTargetHud()
+    if _vis.hud then return _vis.hud end
+    local t = themes[state.Current] or themes.Dark
+    local card = Instance.new("Frame")
+    card.Name = "_vavilonTargetHUD"
+    card.AnchorPoint = Vector2.new(0.5, 1)
+    card.Position = UDim2.new(0.5, 0, 1, -90)
+    card.Size = UDim2.fromOffset(250, 62)
+    card.BackgroundColor3 = t.Main
+    card.BackgroundTransparency = 0.12
+    card.BorderSizePixel = 0
+    card.Visible = false
+    card.ZIndex = 45
+    card.Parent = ScreenGui
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = t.Accent
+    stroke.Thickness = 1
+    stroke.Transparency = 0.45
+    stroke.Parent = card
+
+    local av = Instance.new("ImageLabel")
+    av.Size = UDim2.fromOffset(44, 44)
+    av.Position = UDim2.fromOffset(9, 9)
+    av.BackgroundColor3 = t.Panel
+    av.BorderSizePixel = 0
+    av.ZIndex = 46
+    av.Parent = card
+    Instance.new("UICorner", av).CornerRadius = UDim.new(0, 8)
+
+    local nameLbl = Instance.new("TextLabel")
+    nameLbl.Size = UDim2.new(1, -68, 0, 18)
+    nameLbl.Position = UDim2.fromOffset(60, 8)
+    nameLbl.BackgroundTransparency = 1
+    nameLbl.Text = ""
+    nameLbl.TextColor3 = t.Text
+    nameLbl.Font = Enum.Font.GothamBold
+    nameLbl.TextSize = 13
+    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    nameLbl.ZIndex = 46
+    nameLbl.Parent = card
+
+    local hpLbl = Instance.new("TextLabel")
+    hpLbl.Size = UDim2.new(1, -68, 0, 14)
+    hpLbl.Position = UDim2.fromOffset(60, 26)
+    hpLbl.BackgroundTransparency = 1
+    hpLbl.Text = ""
+    hpLbl.TextColor3 = Color3.fromRGB(175, 175, 190)
+    hpLbl.Font = Enum.Font.Gotham
+    hpLbl.TextSize = 11
+    hpLbl.TextXAlignment = Enum.TextXAlignment.Left
+    hpLbl.ZIndex = 46
+    hpLbl.Parent = card
+
+    local barBg = Instance.new("Frame")
+    barBg.Size = UDim2.new(1, -70, 0, 6)
+    barBg.Position = UDim2.fromOffset(60, 45)
+    barBg.BackgroundColor3 = t.Panel
+    barBg.BorderSizePixel = 0
+    barBg.ZIndex = 46
+    barBg.Parent = card
+    Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+
+    local barFill = Instance.new("Frame")
+    barFill.Size = UDim2.new(1, 0, 1, 0)
+    barFill.BackgroundColor3 = t.Accent
+    barFill.BorderSizePixel = 0
+    barFill.ZIndex = 47
+    barFill.Parent = barBg
+    Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+
+    _vis.hud = { card = card, stroke = stroke, av = av, name = nameLbl, hp = hpLbl, fill = barFill, bg = barBg }
+    return _vis.hud
+end
+
+function _vis.applyWorldVisuals()
+    local cfg = settings.WorldVisuals
+    local l = services.Lighting
+    if not _vis.origLighting then
+        _vis.origLighting = {
+            Brightness = l.Brightness,
+            ClockTime = l.ClockTime,
+            GlobalShadows = l.GlobalShadows,
+            Ambient = l.Ambient,
+            OutdoorAmbient = l.OutdoorAmbient,
+        }
+    end
+    local anyLighting = cfg.Fullbright or cfg.NoShadows or cfg.AmbientEnabled
+    if cfg.NoShadows then
+        l.GlobalShadows = false
+    else
+        l.GlobalShadows = _vis.origLighting.GlobalShadows
+    end
+    if cfg.Fullbright then
+        l.Brightness = 3
+        l.ClockTime = 14
+        l.Ambient = cfg.AmbientEnabled and cfg.AmbientColor or Color3.fromRGB(178, 178, 178)
+        l.OutdoorAmbient = cfg.AmbientEnabled and cfg.AmbientColor or Color3.fromRGB(178, 178, 178)
+    elseif cfg.AmbientEnabled then
+        l.Ambient = cfg.AmbientColor
+        l.OutdoorAmbient = cfg.AmbientColor
+    elseif not anyLighting then
+        l.Brightness = _vis.origLighting.Brightness
+        l.ClockTime = _vis.origLighting.ClockTime
+        l.Ambient = _vis.origLighting.Ambient
+        l.OutdoorAmbient = _vis.origLighting.OutdoorAmbient
+    end
+    if cfg.Saturation ~= 0 then
+        if not (_vis.cc and _vis.cc.Parent == l) then
+            local old = l:FindFirstChild("_vavilonColorFX")
+            if old then old:Destroy() end
+            local cc = Instance.new("ColorCorrectionEffect")
+            cc.Name = "_vavilonColorFX"
+            cc.Parent = l
+            _vis.cc = cc
+        end
+        _vis.cc.Enabled = true
+        _vis.cc.Saturation = cfg.Saturation
+    elseif _vis.cc then
+        _vis.cc.Enabled = false
+    end
+end
+
+function _vis.cleanupAll()
+    settings.SelfChams.Enabled = false
+    _vis.applySelfChams()
+    settings.ChinaHat.Enabled = false
+    _vis.destroyChinaHat()
+    settings.Crosshair.Enabled = false
+    if _vis.chRoot then pcall(function() _vis.chRoot:Destroy() end) _vis.chRoot = nil end
+    settings.TargetHUD.Enabled = false
+    if _vis.hud and _vis.hud.card then pcall(function() _vis.hud.card:Destroy() end) _vis.hud = nil end
+    settings.WorldVisuals.Fullbright = false
+    settings.WorldVisuals.NoShadows = false
+    settings.WorldVisuals.AmbientEnabled = false
+    settings.WorldVisuals.Saturation = 0
+    _vis.applyWorldVisuals()
+    if _vis.cc then pcall(function() _vis.cc:Destroy() end) _vis.cc = nil end
+end
+
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
+    task.delay(0.4, function()
+        if settings.SelfChams.Enabled then pcall(_vis.applySelfChams) end
+        if settings.ChinaHat.Enabled then pcall(_vis.applyChinaHat) end
+    end)
+end))
+
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(function(dt)
+    if settings.ChinaHat.Enabled and settings.ChinaHat.Rainbow and _vis.hatPart and _vis.hatPart.Parent then
+        _vis.hatPart.Color = Color3.fromHSV((os.clock() * 0.35) % 1, 0.85, 1)
+    end
+    if settings.Crosshair.Enabled and _vis.chRoot then
+        if settings.Crosshair.FollowMouse then
+            local m = services.UIS:GetMouseLocation()
+            local gi = services.GuiService:GetGuiInset()
+            _vis.chRoot.Position = UDim2.fromOffset(m.X - gi.X, m.Y - gi.Y)
+        end
+        if settings.Crosshair.Spin then
+            _vis.chRoot.Rotation = (_vis.chRoot.Rotation + dt * 160) % 360
+        end
     end
 end))
 
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not settings.TargetHUD.Enabled then
+        if _vis.hud and _vis.hud.card.Visible then _vis.hud.card.Visible = false end
+        return
+    end
+    local nowHUD = os.clock()
+    if nowHUD < _vis.hudNext then return end
+    _vis.hudNext = nowHUD + 0.08
+    local tPlr = nil
+    if _Camlock.Active and _Camlock.Target then
+        tPlr = _Camlock.Target
+    elseif _strafeTarget then
+        tPlr = _strafeTarget
+    elseif _silentOn() then
+        local _, part = _silentAimData()
+        if part and part.Parent then
+            tPlr = services.Players:GetPlayerFromCharacter(part.Parent)
+        end
+    end
+    local hud = _vis.ensureTargetHud()
+    local tChar = tPlr and tPlr.Character
+    local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+    local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+    if not (tPlr and tHum and tHum.Health > 0 and tRoot) then
+        hud.card.Visible = false
+        return
+    end
+    local t = themes[state.Current] or themes.Dark
+    hud.card.BackgroundColor3 = t.Main
+    hud.stroke.Color = t.Accent
+    hud.fill.BackgroundColor3 = t.Accent
+    hud.name.TextColor3 = t.Text
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local dist = myRoot and math.floor((myRoot.Position - tRoot.Position).Magnitude + 0.5) or 0
+    local maxHp = math.max(tHum.MaxHealth, 1)
+    local hpFrac = math.clamp(tHum.Health / maxHp, 0, 1)
+    hud.name.Text = tPlr.DisplayName .. " (@" .. tPlr.Name .. ")"
+    hud.hp.Text = string.format("%d / %d HP  •  %dm", math.round(tHum.Health), math.round(maxHp), dist)
+    hud.fill.Size = UDim2.new(hpFrac, 0, 1, 0)
+    if _vis.lastHudUser ~= tPlr.UserId then
+        _vis.lastHudUser = tPlr.UserId
+        local cachedThumb = _vis.thumbCache[tPlr.UserId]
+        if cachedThumb then
+            hud.av.Image = cachedThumb
+        else
+            hud.av.Image = ""
+            local uid = tPlr.UserId
+            task.spawn(function()
+                local okT, img = pcall(function()
+                    return services.Players:GetUserThumbnailAsync(uid, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+                end)
+                if okT and img then
+                    _vis.thumbCache[uid] = img
+                    if _vis.lastHudUser == uid and _vis.hud then _vis.hud.av.Image = img end
+                end
+            end)
+        end
+    end
+    hud.card.Visible = true
+end))
+
 local function _buildPageContent(page, tabName)
-        local twoCol = (tabName == "Combat" or tabName == "Misc" or tabName == "SkyBox")
+        local twoCol = (tabName == "Combat" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
         panel.Size = twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66)
@@ -4108,7 +4372,10 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
-            _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
+            do
+                local _apOpts = { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }
+                _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
+            end
             end
             _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end) yOff = yOff + 38
             _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
@@ -4192,10 +4459,115 @@ local function _buildPageContent(page, tabName)
             end
             _makeSlider(panel, yOff, "Hit Sound Volume", "hitsounds_volume", settings.HitSounds.Volume, 0, 10, 0.1, function(v) settings.HitSounds.Volume = v end) yOff = yOff + 42
 
-            _makeText(panel, yOff, "━━━ Effects ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Hit & Target ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hit Effect (highlight)", "hiteffect_enabled", settings.HitEffect.Enabled, function(v) settings.HitEffect.Enabled = v end, true) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Hit Effect Time", "hiteffect_time", settings.HitEffect.Time, 0.1, 2, 0.1, function(v) settings.HitEffect.Time = v end) yOff = yOff + 42
-            _makeToggle(panel, yOff, "Gun Effect (smooth shot)", "guneffect_enabled", settings.GunEffect.Enabled, function(v) settings.GunEffect.Enabled = v end, true) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Hit Effect Time", "hiteffect_time", settings.HitEffect.Time, 0.1, 2, 0.1, function(v) settings.HitEffect.Time = v end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Target HUD", "targethud_enabled", settings.TargetHUD.Enabled, function(v) settings.TargetHUD.Enabled = v end) yOff = yOff + 42
+
+            _makeText(panel, yOff, "━━━ Custom Crosshair ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Crosshair", "crosshair_enabled", settings.Crosshair.Enabled, function(v)
+                settings.Crosshair.Enabled = v
+                _vis.applyCrosshair()
+            end, true) yOff = yOff + 38
+            if settings.Crosshair.Enabled then
+                _makeToggle(panel, yOff, "Follow Mouse", "crosshair_mouse", settings.Crosshair.FollowMouse, function(v)
+                    settings.Crosshair.FollowMouse = v
+                    _vis.applyCrosshair()
+                end) yOff = yOff + 38
+                _makeToggle(panel, yOff, "Spin Crosshair", "crosshair_spin", settings.Crosshair.Spin, function(v)
+                    settings.Crosshair.Spin = v
+                    _vis.applyCrosshair()
+                end) yOff = yOff + 38
+                _makeToggle(panel, yOff, "Center Dot", "crosshair_dot", settings.Crosshair.Dot, function(v)
+                    settings.Crosshair.Dot = v
+                    _vis.applyCrosshair()
+                end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Line Length", "crosshair_size", settings.Crosshair.Size, 2, 24, 1, function(v)
+                    settings.Crosshair.Size = v
+                    _vis.applyCrosshair()
+                end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Gap", "crosshair_gap", settings.Crosshair.Gap, 0, 20, 1, function(v)
+                    settings.Crosshair.Gap = v
+                    _vis.applyCrosshair()
+                end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Thickness", "crosshair_thick", settings.Crosshair.Thickness, 1, 6, 1, function(v)
+                    settings.Crosshair.Thickness = v
+                    _vis.applyCrosshair()
+                end) yOff = yOff + 44
+                _makeColorPicker(panel, yOff, "Crosshair Color", settings.Crosshair.Color, function(color)
+                    settings.Crosshair.Color = color
+                    _vis.applyCrosshair()
+                end) yOff = yOff + 44
+            end
+
+            leftYOff = yOff
+            panel = panelR
+            yOff = 0
+
+            _makeText(panel, yOff, "━━━ Self Chams ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Self Chams", "selfchams_enabled", settings.SelfChams.Enabled, function(v)
+                settings.SelfChams.Enabled = v
+                _vis.applySelfChams()
+            end, true) yOff = yOff + 38
+            if settings.SelfChams.Enabled then
+                local _scMats = { "ForceField", "Neon", "Glass", "SmoothPlastic" }
+                _makeDropdown(panel, yOff, "Material", _scMats, table.find(_scMats, settings.SelfChams.Material) or 1, function(i, v)
+                    settings.SelfChams.Material = v
+                    _vis.applySelfChams()
+                end) yOff = yOff + 44
+                _makeSlider(panel, yOff, "Transparency", "selfchams_trans", settings.SelfChams.Transparency, 0, 0.9, 0.05, function(v)
+                    settings.SelfChams.Transparency = v
+                    _vis.applySelfChams()
+                end) yOff = yOff + 42
+                _makeColorPicker(panel, yOff, "Chams Color", settings.SelfChams.Color, function(color)
+                    settings.SelfChams.Color = color
+                    _vis.applySelfChams()
+                end) yOff = yOff + 44
+            end
+
+            _makeText(panel, yOff, "━━━ China Hat ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "China Hat", "chinahat_enabled", settings.ChinaHat.Enabled, function(v)
+                settings.ChinaHat.Enabled = v
+                _vis.applyChinaHat()
+            end, true) yOff = yOff + 38
+            if settings.ChinaHat.Enabled then
+                _makeToggle(panel, yOff, "Rainbow Hat", "chinahat_rainbow", settings.ChinaHat.Rainbow, function(v)
+                    settings.ChinaHat.Rainbow = v
+                    _vis.applyChinaHat()
+                end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Hat Transparency", "chinahat_trans", settings.ChinaHat.Transparency, 0, 0.9, 0.05, function(v)
+                    settings.ChinaHat.Transparency = v
+                    _vis.applyChinaHat()
+                end) yOff = yOff + 42
+                _makeColorPicker(panel, yOff, "Hat Color", settings.ChinaHat.Color, function(color)
+                    settings.ChinaHat.Color = color
+                    _vis.applyChinaHat()
+                end) yOff = yOff + 44
+            end
+
+            _makeText(panel, yOff, "━━━ World Visuals ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Fullbright", "world_fb", settings.WorldVisuals.Fullbright, function(v)
+                settings.WorldVisuals.Fullbright = v
+                _vis.applyWorldVisuals()
+            end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Disable Shadows (FPS+)", "world_noshadows", settings.WorldVisuals.NoShadows, function(v)
+                settings.WorldVisuals.NoShadows = v
+                _vis.applyWorldVisuals()
+            end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Custom Ambient", "world_amb_on", settings.WorldVisuals.AmbientEnabled, function(v)
+                settings.WorldVisuals.AmbientEnabled = v
+                _vis.applyWorldVisuals()
+            end, true) yOff = yOff + 38
+            if settings.WorldVisuals.AmbientEnabled then
+                _makeColorPicker(panel, yOff, "Ambient Color", settings.WorldVisuals.AmbientColor, function(color)
+                    settings.WorldVisuals.AmbientColor = color
+                    _vis.applyWorldVisuals()
+                end) yOff = yOff + 44
+            end
+            _makeSlider(panel, yOff, "Saturation", "world_sat", settings.WorldVisuals.Saturation, -1, 2, 0.05, function(v)
+                settings.WorldVisuals.Saturation = v
+                _vis.applyWorldVisuals()
+            end) yOff = yOff + 42
 
         elseif tabName == "SkyBox" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
@@ -5167,7 +5539,11 @@ _saveConfig = function(name)
             Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time },
-            GunEffect = { Enabled = settings.GunEffect.Enabled },
+            SelfChams = { Enabled = settings.SelfChams.Enabled, Material = settings.SelfChams.Material, Color = col(settings.SelfChams.Color), Transparency = settings.SelfChams.Transparency },
+            ChinaHat = { Enabled = settings.ChinaHat.Enabled, Color = col(settings.ChinaHat.Color), Rainbow = settings.ChinaHat.Rainbow, Transparency = settings.ChinaHat.Transparency },
+            Crosshair = { Enabled = settings.Crosshair.Enabled, Color = col(settings.Crosshair.Color), Size = settings.Crosshair.Size, Gap = settings.Crosshair.Gap, Thickness = settings.Crosshair.Thickness, Spin = settings.Crosshair.Spin, Dot = settings.Crosshair.Dot, FollowMouse = settings.Crosshair.FollowMouse },
+            TargetHUD = { Enabled = settings.TargetHUD.Enabled },
+            WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
@@ -5332,11 +5708,49 @@ _loadConfig = function(name)
             if type(data.Strafe.SelectRadius) == "number" then settings.Strafe.SelectRadius = data.Strafe.SelectRadius end
         end
         if type(data.HitSounds) == "table" then
+            if data.HitSounds.Enabled ~= nil then settings.HitSounds.Enabled = data.HitSounds.Enabled end
             if type(data.HitSounds.Sound) == "string" and _hitSoundIds[data.HitSounds.Sound] then settings.HitSounds.Sound = data.HitSounds.Sound end
             if type(data.HitSounds.Volume) == "number" then settings.HitSounds.Volume = data.HitSounds.Volume end
         end
         if type(data.HitEffect) == "table" then
+            if data.HitEffect.Enabled ~= nil then settings.HitEffect.Enabled = data.HitEffect.Enabled end
             if type(data.HitEffect.Time) == "number" then settings.HitEffect.Time = data.HitEffect.Time end
+        end
+        if type(data.SelfChams) == "table" then
+            if data.SelfChams.Enabled ~= nil then settings.SelfChams.Enabled = data.SelfChams.Enabled end
+            if type(data.SelfChams.Material) == "string" then settings.SelfChams.Material = data.SelfChams.Material end
+            if type(data.SelfChams.Transparency) == "number" then settings.SelfChams.Transparency = data.SelfChams.Transparency end
+            settings.SelfChams.Color = col2(data.SelfChams.Color, settings.SelfChams.Color)
+            pcall(_vis.applySelfChams)
+        end
+        if type(data.ChinaHat) == "table" then
+            if data.ChinaHat.Enabled ~= nil then settings.ChinaHat.Enabled = data.ChinaHat.Enabled end
+            if data.ChinaHat.Rainbow ~= nil then settings.ChinaHat.Rainbow = data.ChinaHat.Rainbow end
+            if type(data.ChinaHat.Transparency) == "number" then settings.ChinaHat.Transparency = data.ChinaHat.Transparency end
+            settings.ChinaHat.Color = col2(data.ChinaHat.Color, settings.ChinaHat.Color)
+            pcall(_vis.applyChinaHat)
+        end
+        if type(data.Crosshair) == "table" then
+            if data.Crosshair.Enabled ~= nil then settings.Crosshair.Enabled = data.Crosshair.Enabled end
+            if type(data.Crosshair.Size) == "number" then settings.Crosshair.Size = data.Crosshair.Size end
+            if type(data.Crosshair.Gap) == "number" then settings.Crosshair.Gap = data.Crosshair.Gap end
+            if type(data.Crosshair.Thickness) == "number" then settings.Crosshair.Thickness = data.Crosshair.Thickness end
+            if data.Crosshair.Spin ~= nil then settings.Crosshair.Spin = data.Crosshair.Spin end
+            if data.Crosshair.Dot ~= nil then settings.Crosshair.Dot = data.Crosshair.Dot end
+            if data.Crosshair.FollowMouse ~= nil then settings.Crosshair.FollowMouse = data.Crosshair.FollowMouse end
+            settings.Crosshair.Color = col2(data.Crosshair.Color, settings.Crosshair.Color)
+            pcall(_vis.applyCrosshair)
+        end
+        if type(data.TargetHUD) == "table" then
+            if data.TargetHUD.Enabled ~= nil then settings.TargetHUD.Enabled = data.TargetHUD.Enabled end
+        end
+        if type(data.WorldVisuals) == "table" then
+            if data.WorldVisuals.Fullbright ~= nil then settings.WorldVisuals.Fullbright = data.WorldVisuals.Fullbright end
+            if data.WorldVisuals.NoShadows ~= nil then settings.WorldVisuals.NoShadows = data.WorldVisuals.NoShadows end
+            if data.WorldVisuals.AmbientEnabled ~= nil then settings.WorldVisuals.AmbientEnabled = data.WorldVisuals.AmbientEnabled end
+            if type(data.WorldVisuals.Saturation) == "number" then settings.WorldVisuals.Saturation = data.WorldVisuals.Saturation end
+            settings.WorldVisuals.AmbientColor = col2(data.WorldVisuals.AmbientColor, settings.WorldVisuals.AmbientColor)
+            pcall(_vis.applyWorldVisuals)
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
@@ -5393,6 +5807,12 @@ _resetToDefaults = function()
     lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
     lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
     _applyContrast(0)
+    if _vis then
+        pcall(_vis.applySelfChams)
+        pcall(_vis.applyChinaHat)
+        pcall(_vis.applyCrosshair)
+        pcall(_vis.applyWorldVisuals)
+    end
     if LocalPlayer.Character then
         pcall(function()
             local head = LocalPlayer.Character:FindFirstChild("Head")
@@ -5444,7 +5864,7 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
-    Visuals = "Hit sounds",
+    Visuals = "Hit sounds, chams, china hat, crosshair, target HUD",
     SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
     Whitelist = "Whitelist and priority players",
@@ -5545,6 +5965,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     _updateFovCircle()
 end))
 
+local _spiderParams = RaycastParams.new()
+_spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if settings.AntiStomp.Enabled then
         local _asc = LocalPlayer.Character
@@ -5589,24 +6011,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             local hum = char:FindFirstChildOfClass("Humanoid")
             local hrp = char:FindFirstChild("HumanoidRootPart")
             if hum and hrp then
+                _spiderParams.FilterDescendantsInstances = {char}
                 if hum:GetState() == Enum.HumanoidStateType.Freefall or hum:GetState() == Enum.HumanoidStateType.Jumping then
-                    local rayOrigin = hrp.Position
-                    local rayDir = Vector3.new(0, -3.5, 0)
-                    local rayParams = RaycastParams.new()
-                    rayParams.FilterType = Enum.RaycastFilterType.Blacklist
-                    rayParams.FilterDescendantsInstances = {char}
-                    local hit = workspace:Raycast(rayOrigin, rayDir, rayParams)
+                    local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -3.5, 0), _spiderParams)
                     if hit and hit.Normal.Y < 0.4 then
                         hum:ChangeState(Enum.HumanoidStateType.Landed)
                     end
                 end
                 if hum:GetState() == Enum.HumanoidStateType.Freefall and hum.MoveDirection.Magnitude > 0 then
-                    local wallOrigin = hrp.Position + hum.MoveDirection.Unit * 2
-                    local wallDir = hum.MoveDirection.Unit * 4
-                    local rayParams2 = RaycastParams.new()
-                    rayParams2.FilterType = Enum.RaycastFilterType.Blacklist
-                    rayParams2.FilterDescendantsInstances = {char}
-                    local wallHit = workspace:Raycast(wallOrigin, wallDir, rayParams2)
+                    local wallHit = workspace:Raycast(hrp.Position + hum.MoveDirection.Unit * 2, hum.MoveDirection.Unit * 4, _spiderParams)
                     if wallHit then
                         hrp.Velocity = Vector3.new(hrp.Velocity.X, settings.Spider.Value, hrp.Velocity.Z)
                         hum:ChangeState(Enum.HumanoidStateType.Jumping)
@@ -5618,6 +6031,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
 end))
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+    if not settings.Hitbox.Enabled and not next(state.HitboxCache) then return end
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
             local root = v.Character:FindFirstChild("HumanoidRootPart")
@@ -5721,6 +6135,7 @@ task.spawn(function()
     end
 end)
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+    if not settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
         for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
@@ -5732,11 +6147,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                         kc = { mat = p.Material, col = p.Color, tr = p.Transparency }
                         state.KorbloxCache[p] = kc
                     end
-                    p.Transparency = 1
+                    if p.Transparency ~= 1 then p.Transparency = 1 end
                 elseif kc then
                     p.Material = kc.mat
                     p.Color = kc.col
                     p.Transparency = kc.tr or 0
+                    state.KorbloxCache[p] = nil
                 end
             end
         end
@@ -5750,10 +6166,22 @@ local function hum_health(plr)
     return ""
 end
 
+local _espWasOn = false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     local espOn = settings.ESP.Enabled and settings.ESP.Active
-    local espBox = espOn and settings.ESP.Box
-    local espName = espOn and settings.ESP.Name
+    if not espOn then
+        if _espWasOn then
+            _espWasOn = false
+            for _, o in pairs(state.ESPPool) do
+                if o.hl and o.hl.Enabled then o.hl.Enabled = false end
+                if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
+            end
+        end
+        return
+    end
+    _espWasOn = true
+    local espBox = settings.ESP.Box
+    local espName = settings.ESP.Name
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" then
             local o = state.ESPPool[v.UserId]
@@ -5850,7 +6278,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
         if hum and hum.Health > 0 and tpart then
             local pos, on = camera:WorldToScreenPoint(tpart.Position)
             if on then
-                local gi = game:GetService("GuiService"):GetGuiInset()
+                local gi = services.GuiService:GetGuiInset()
                 local m = services.UIS:GetMouseLocation()
                 local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
                 if d <= settings.TriggerBot.FOV then
@@ -5894,37 +6322,85 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     lroot.CFrame = CFrame.new(pos, sroot.Position)
 end))
 
-local _rfNext = 0
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-    if not settings.RapidFire.Enabled then return end
-    if type(getconnections) ~= "function" then return end
-    local nowRF = os.clock()
-    if nowRF < _rfNext then return end
-    _rfNext = nowRF + 0.05
-    local char2 = LocalPlayer.Character
-    local tool = char2 and char2:FindFirstChildOfClass("Tool")
-    if not (tool and tool:FindFirstChild("GunScript")) then return end
+local _rfState = {
+    cached = setmetatable({}, { __mode = "k" }),
+    hooked = setmetatable({}, { __mode = "k" }),
+    nextScan = 0,
+    nextMaint = 0,
+}
+local function _rfZeroList(list)
+    for _, item in ipairs(list) do
+        local fn = item.fn
+        for _, i in ipairs(item.idx) do
+            local ok, val = pcall(debug.getupvalue, fn, i)
+            if ok and type(val) == "number" and val ~= 0 then
+                pcall(debug.setupvalue, fn, i, 0)
+            end
+        end
+    end
+end
+local function _rfScanTool(tool)
+    local list = {}
     pcall(function()
         for _, v in ipairs(getconnections(tool.Activated)) do
             local fn = v.Function
             if type(fn) == "function" then
+                local idxs = {}
                 local ok, info = pcall(debug.getinfo, fn)
                 if ok and type(info) == "table" and info.nups then
                     for i = 1, info.nups do
                         local ok2, c = pcall(debug.getupvalue, fn, i)
-                        if ok2 and type(c) == "number" then pcall(debug.setupvalue, fn, i, 0) end
+                        if ok2 and type(c) == "number" then
+                            table.insert(idxs, i)
+                            if c ~= 0 then pcall(debug.setupvalue, fn, i, 0) end
+                        end
                     end
                 elseif type(getupvalues) == "function" then
                     local ok3, ups = pcall(getupvalues, fn)
                     if ok3 and type(ups) == "table" then
-                        for i, c in ipairs(ups) do
-                            if type(c) == "number" then pcall(debug.setupvalue, fn, i, 0) end
+                        for i, c in pairs(ups) do
+                            if type(i) == "number" and type(c) == "number" then
+                                table.insert(idxs, i)
+                                if c ~= 0 then pcall(debug.setupvalue, fn, i, 0) end
+                            end
                         end
                     end
+                end
+                if #idxs > 0 then
+                    table.insert(list, { fn = fn, idx = idxs })
                 end
             end
         end
     end)
+    return list
+end
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not settings.RapidFire.Enabled then return end
+    if type(getconnections) ~= "function" then return end
+    local char2 = LocalPlayer.Character
+    local tool = char2 and char2:FindFirstChildOfClass("Tool")
+    if not (tool and tool:FindFirstChild("GunScript")) then return end
+    local nowRF = os.clock()
+    local cached = _rfState.cached[tool]
+    if not cached or (#cached == 0 and nowRF >= _rfState.nextScan) then
+        _rfState.nextScan = nowRF + 0.35
+        cached = _rfScanTool(tool)
+        _rfState.cached[tool] = cached
+    end
+    if not _rfState.hooked[tool] then
+        _rfState.hooked[tool] = true
+        tool.Activated:Connect(function()
+            if not settings.RapidFire.Enabled then return end
+            local c = _rfState.cached[tool]
+            if c and #c > 0 then
+                task.defer(_rfZeroList, c)
+            end
+        end)
+    end
+    if cached and #cached > 0 and nowRF >= _rfState.nextMaint then
+        _rfState.nextMaint = nowRF + 0.2
+        _rfZeroList(cached)
+    end
 end))
 table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
@@ -5934,6 +6410,14 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         if key == settings.MenuKey then
             _main.Visible = not _main.Visible
             return
+        end
+        if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
+            if settings.Silent.Mode == "Hold" then
+                settings.Silent.Active = true
+            else
+                settings.Silent.Active = not settings.Silent.Active
+            end
+            if _updateFovCircle then _updateFovCircle() end
         end
         if key == settings.Speed.Bind and settings.Speed.Enabled then settings.Speed.Active = not settings.Speed.Active end
         if key == settings.Jump.Bind and settings.Jump.Enabled then settings.Jump.Active = not settings.Jump.Active end
@@ -5979,6 +6463,10 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
 end))
 
 table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+    if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and input.KeyCode.Name == settings.Silent.Bind then
+        settings.Silent.Active = false
+        if _updateFovCircle then _updateFovCircle() end
+    end
     if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
         if input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
             _camDisable()
