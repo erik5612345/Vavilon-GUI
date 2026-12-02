@@ -135,6 +135,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5 },
     GunEffect = { Enabled = false },
+    Debug = { Enabled = true },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -2085,6 +2086,7 @@ if _ok then
     end
 end
 
+local _namecallOk = false
 task.spawn(function()
     local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
         or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
@@ -2100,6 +2102,7 @@ task.spawn(function()
         end
         return _namecall(self, _unpack(args))
     end))
+    _namecallOk = true
 end)
 
 local _spreadLib, _originalRoll
@@ -3496,6 +3499,20 @@ local function _makeFrameCircle()
     })
 end
 
+local _debugLabel = Instance.new("TextLabel")
+_debugLabel.Size = UDim2.new(0, 460, 0, 20)
+_debugLabel.Position = UDim2.new(0, 8, 0, 6)
+_debugLabel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+_debugLabel.BackgroundTransparency = 0.45
+_debugLabel.BorderSizePixel = 0
+_debugLabel.TextColor3 = Color3.fromRGB(140, 255, 140)
+_debugLabel.Font = Enum.Font.Code
+_debugLabel.TextSize = 13
+_debugLabel.TextXAlignment = Enum.TextXAlignment.Left
+_debugLabel.Visible = false
+_debugLabel.ZIndex = 999
+_debugLabel.Parent = ScreenGui
+
 _updateFovCircle = function()
     pcall(function()
         local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
@@ -3512,7 +3529,7 @@ _updateFovCircle = function()
                 _fovCircle = (okD and dC) and dC or _makeFrameCircle()
             end
             _fovCircle.Visible = true
-            _fovCircle.Radius = settings.Silent.FOV
+            _fovCircle.Radius = math.min(settings.Silent.FOV, 900)
             _fovCircle.Color = settings.ESP.Color
             local m = services.UIS:GetMouseLocation()
             local gi = game:GetService("GuiService"):GetGuiInset()
@@ -3534,7 +3551,7 @@ _updateFovCircle = function()
                 _camCircle = (okD2 and dC2) and dC2 or _makeFrameCircle()
             end
             _camCircle.Visible = true
-            _camCircle.Radius = settings.Camlock.FOVRadius
+            _camCircle.Radius = math.min(settings.Camlock.FOVRadius, 900)
             _camCircle.Color = Color3.fromRGB(255, 170, 80)
             local m2 = services.UIS:GetMouseLocation()
             local gi2 = game:GetService("GuiService"):GetGuiInset()
@@ -3738,7 +3755,18 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             if hum and hrpHS then
                 local curr = math.round(hum.Health)
                 local prev = _hitHealthCache[pl]
-                if prev ~= nil and curr < prev and lrootHS and (lrootHS.Position - hrpHS.Position).Magnitude <= 250 then
+                local _isMyTarget = false
+                pcall(function()
+                    local tc = nil
+                    if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tc = _Camlock.Target.Character end
+                    if not tc and _strafeTarget and _strafeTarget.Character then tc = _strafeTarget.Character end
+                    if not tc and settings.Silent.Enabled then
+                        local stp = _getTarget()
+                        if stp and stp.Parent then tc = stp.Parent end
+                    end
+                    if tc and tc == pl.Character then _isMyTarget = true end
+                end)
+                if prev ~= nil and curr < prev and _isMyTarget then
                     _playHitSound()
                     if settings.HitEffect.Enabled then
                         pcall(function()
@@ -3748,13 +3776,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 hl.Name = "_vavilonHitFx"
                                 hl.FillColor = Color3.fromRGB(255, 60, 60)
                                 hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-                                hl.FillTransparency = 0.5
-                                hl.OutlineTransparency = 0
+                                hl.FillTransparency = 0.35
+                                hl.OutlineTransparency = 0.1
                                 hl.Parent = hch
-                                task.delay(settings.HitEffect.Time, function()
-                                    pcall(function() hl.FillTransparency = 1 hl.OutlineTransparency = 1 end)
-                                    task.delay(0.25, function() pcall(function() hl:Destroy() end) end)
-                                end)
+                                local tw = services.TweenService:Create(hl, TweenInfo.new(settings.HitEffect.Time, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
+                                tw:Play()
+                                tw.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
+                                task.delay(settings.HitEffect.Time + 0.5, function() pcall(function() hl:Destroy() end) end)
                             end
                         end)
                     end
@@ -3776,37 +3804,37 @@ local function _bindGunFx(tool)
             local handle = tool:FindFirstChild("Handle")
             local shotPos = mouse.Hit and mouse.Hit.Position
             if not (handle and shotPos) then return end
-            local light = Instance.new("PointLight")
-            light.Color = Color3.fromRGB(255, 200, 120)
-            light.Brightness = 3
-            light.Range = 12
-            light.Parent = handle
-            task.delay(0.08, function() pcall(function() light:Destroy() end) end)
-            local anchor = Instance.new("Part")
-            anchor.Anchored = true
-            anchor.CanCollide = false
-            anchor.Transparency = 1
-            anchor.Size = Vector3.new(0.2, 0.2, 0.2)
-            anchor.CFrame = CFrame.new(shotPos)
-            anchor.Parent = workspace
-            local a0 = Instance.new("Attachment")
-            a0.Parent = handle
-            local a1 = Instance.new("Attachment")
-            a1.Parent = anchor
-            local beam = Instance.new("Beam")
-            beam.Attachment0 = a0
-            beam.Attachment1 = a1
-            beam.Color = ColorSequence.new(Color3.fromRGB(255, 220, 150))
-            beam.Width0 = 0.12
-            beam.Width1 = 0.03
-            beam.Transparency = NumberSequence.new(0.2)
-            beam.FaceCamera = true
-            beam.LightEmission = 1
-            beam.Parent = handle
-            services.TweenService:Create(beam, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = NumberSequence.new(1), Width0 = 0, Width1 = 0 }):Play()
-            task.delay(0.3, function()
-                pcall(function() beam:Destroy() anchor:Destroy() end)
-            end)
+            local flash = Instance.new("Part")
+            flash.Shape = Enum.PartType.Ball
+            flash.Material = Enum.Material.Neon
+            flash.Color = Color3.fromRGB(255, 220, 150)
+            flash.Anchored = true
+            flash.CanCollide = false
+            flash.CastShadow = false
+            flash.Size = Vector3.new(0.2, 0.2, 0.2)
+            flash.CFrame = CFrame.new(handle.Position)
+            flash.Parent = workspace
+            services.TweenService:Create(flash, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(1.2, 1.2, 1.2), Transparency = 1 }):Play()
+            task.delay(0.15, function() pcall(function() flash:Destroy() end) end)
+            local bullet = Instance.new("Part")
+            bullet.Shape = Enum.PartType.Ball
+            bullet.Material = Enum.Material.Neon
+            bullet.Color = Color3.fromRGB(255, 230, 170)
+            bullet.Anchored = true
+            bullet.CanCollide = false
+            bullet.CastShadow = false
+            bullet.Size = Vector3.new(0.15, 0.15, 0.35)
+            bullet.CFrame = CFrame.lookAt(handle.Position, shotPos)
+            bullet.Parent = workspace
+            local blight = Instance.new("PointLight")
+            blight.Color = Color3.fromRGB(255, 210, 140)
+            blight.Brightness = 2
+            blight.Range = 8
+            blight.Parent = bullet
+            local travel = services.TweenService:Create(bullet, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(shotPos, handle.Position) })
+            travel:Play()
+            travel.Completed:Connect(function() pcall(function() bullet:Destroy() end) end)
+            task.delay(0.3, function() pcall(function() bullet:Destroy() end) end)
         end)
     end)
 end
@@ -4631,6 +4659,7 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
+            _makeToggle(panel, yOff, "Debug Status", "debug_enabled", settings.Debug.Enabled, function(v) settings.Debug.Enabled = v end) yOff = yOff + 38
 
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
@@ -4950,6 +4979,7 @@ _saveConfig = function(name)
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time },
             GunEffect = { Enabled = settings.GunEffect.Enabled },
+            Debug = { Enabled = settings.Debug.Enabled },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
@@ -5118,6 +5148,9 @@ _loadConfig = function(name)
         end
         if type(data.HitEffect) == "table" then
             if type(data.HitEffect.Time) == "number" then settings.HitEffect.Time = data.HitEffect.Time end
+        end
+        if type(data.Debug) == "table" then
+            if data.Debug.Enabled ~= nil then settings.Debug.Enabled = data.Debug.Enabled end
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
@@ -5324,6 +5357,19 @@ end
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
     _updateFovCircle()
+    if _debugLabel then
+        if settings.Debug.Enabled then
+            local ghState = (_gh and _old) and "ok" or "FAIL"
+            local ncState = _namecallOk and "ok" or "FAIL"
+            local tgtName = "-"
+            if settings.Silent.Enabled then
+                local dpart = _getTarget()
+                if dpart and dpart.Parent then tgtName = dpart.Parent.Name end
+            end
+            _debugLabel.Text = ("getAim:%s  namecall:%s  target:%s  drawing:%s"):format(ghState, ncState, tgtName, _fovCircle and "y" or "n")
+        end
+        _debugLabel.Visible = settings.Debug.Enabled
+    end
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
@@ -5688,18 +5734,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 for i = 1, info.nups do
                     local ok2, c = pcall(debug.getupvalue, v.Function, i)
                     if ok2 and type(c) == "number" then debug.setupvalue(v.Function, i, 0) end
-                end
-            end
-        end
-    end)
-    pcall(function()
-        for _, cont in ipairs({ LocalPlayer.Character, LocalPlayer.Backpack }) do
-            if cont then
-                for _, t in ipairs(cont:GetChildren()) do
-                    if t:IsA("Tool") then
-                        local cd = t:FindFirstChild("ShootingCooldown")
-                        if cd then pcall(function() cd.Value = 0 end) end
-                    end
                 end
             end
         end
