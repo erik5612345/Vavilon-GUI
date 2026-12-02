@@ -119,7 +119,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.13, AutoPrediction = true },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -131,7 +131,6 @@ local function _defaultSettings()
     },
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false },
-    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 105 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -1959,23 +1958,6 @@ local function _getTarget(fov)
     return best
 end
 
-local _pingTable = {
-    { 200, 300, 0.18742 }, { 180, 195, 0.16779 }, { 140, 180, 0.16 }, { 110, 140, 0.15934 },
-    { 105, 110, 0.138 }, { 90, 105, 0.136 }, { 80, 90, 0.134 }, { 70, 80, 0.131 },
-    { 60, 70, 0.1229 }, { 50, 60, 0.1225 }, { 0, 50, 0.1256 },
-}
-local function _silentPrediction()
-    if not settings.Silent.AutoPrediction then return settings.Silent.Prediction end
-    local ok, ping = pcall(function()
-        return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
-    end)
-    if not ok or type(ping) ~= "number" then return settings.Silent.Prediction end
-    for _, e in ipairs(_pingTable) do
-        if ping >= e[1] and ping < e[2] then return e[3] end
-    end
-    return 0.1256
-end
-
 local _trackRoot, _trackPos, _trackTime, _trackVel = nil, nil, 0, Vector3.new()
 local function _silentTrackReset(root)
     _trackRoot = root
@@ -2013,7 +1995,7 @@ local function _silentAimPos()
         if troot ~= _trackRoot then _silentTrackReset(troot) end
         local vel = _trackVel
         if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-        pos = target.Position + vel * _silentPrediction()
+        pos = target.Position + vel * settings.Silent.Prediction
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil end
     _aimCache = pos
@@ -3648,7 +3630,6 @@ local function _buildPageContent(page, tabName)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
@@ -3662,15 +3643,6 @@ local function _buildPageContent(page, tabName)
             end
 
             _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v) settings.RapidFire.Enabled = v end, true) yOff = yOff + 38
-
-            _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Strafe (orbit target)", "strafe_enabled", settings.Strafe.Enabled, function(v) settings.Strafe.Enabled = v end, true) yOff = yOff + 38
-            if settings.Strafe.Enabled then
-            _makeKeybind(panel, yOff, "Strafe Keybind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Strafe Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 300, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
-            end
 
             leftYOff = yOff
             panel = panelR
@@ -4671,7 +4643,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -4684,7 +4656,6 @@ _saveConfig = function(name)
             },
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled },
-            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
@@ -4739,7 +4710,6 @@ _loadConfig = function(name)
             if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
-            if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
@@ -4844,12 +4814,6 @@ _loadConfig = function(name)
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
             if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
-        end
-        if type(data.Strafe) == "table" then
-            if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
-            if type(data.Strafe.Radius) == "number" then settings.Strafe.Radius = data.Strafe.Radius end
-            if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
-            if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
         end
         if type(data.Fog) == "table" then
             settings.Fog.Color = col2(data.Fog.Color, settings.Fog.Color)
@@ -5401,33 +5365,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         end
     end)
 end))
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-    if not settings.Strafe.Enabled then return end
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    local target = nil
-    if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
-        target = _Camlock.Target
-    else
-        local best = math.huge
-        for _, v in ipairs(services.Players:GetPlayers()) do
-            if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
-                local r = v.Character:FindFirstChild("HumanoidRootPart")
-                if r then
-                    local d = (r.Position - hrp.Position).Magnitude
-                    if d < best then best = d target = v end
-                end
-            end
-        end
-    end
-    if not target or not target.Character then return end
-    local tRoot = target.Character:FindFirstChild("HumanoidRootPart")
-    if not tRoot then return end
-    local angle = tick() * settings.Strafe.Speed
-    local pos = tRoot.Position + Vector3.new(math.cos(angle) * settings.Strafe.Radius, settings.Strafe.Height, math.sin(angle) * settings.Strafe.Radius)
-    hrp.CFrame = CFrame.new(pos, tRoot.Position)
-end))
 table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if _keybindCapture then return end
@@ -5452,10 +5389,6 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         end
         if key == settings.TriggerBot.Bind then
             settings.TriggerBot.Enabled = not settings.TriggerBot.Enabled
-            task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
-        end
-        if key == settings.Strafe.Bind then
-            settings.Strafe.Enabled = not settings.Strafe.Enabled
             task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
         end
         if key == settings.ESP.Bind then
