@@ -119,7 +119,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1, AutoPrediction = true },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -133,6 +133,8 @@ local function _defaultSettings()
     RapidFire = { Enabled = false },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
+    HitEffect = { Enabled = false, Time = 0.5 },
+    GunEffect = { Enabled = false },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -2013,6 +2015,23 @@ local function _silentTrack()
     end
 end
 
+local _pingTable = {
+    { 200, 300, 0.18742 }, { 180, 195, 0.16779 }, { 140, 180, 0.16 }, { 110, 140, 0.15934 },
+    { 105, 110, 0.138 }, { 90, 105, 0.136 }, { 80, 90, 0.134 }, { 70, 80, 0.131 },
+    { 60, 70, 0.1229 }, { 50, 60, 0.1225 }, { 0, 50, 0.1256 },
+}
+local function _silentPrediction()
+    if not settings.Silent.AutoPrediction then return settings.Silent.Prediction end
+    local ok, ping = pcall(function()
+        return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+    end)
+    if not ok or type(ping) ~= "number" then return settings.Silent.Prediction end
+    for _, e in ipairs(_pingTable) do
+        if ping >= e[1] and ping < e[2] then return e[3] end
+    end
+    return 0.1256
+end
+
 local _aimCache, _aimCacheTime = nil, 0
 local function _silentAimPos()
     local now = os.clock()
@@ -2027,7 +2046,7 @@ local function _silentAimPos()
         if troot ~= _trackRoot then _silentTrackReset(troot) end
         local vel = _trackVel
         if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-        pos = target.Position + vel * settings.Silent.Prediction
+        pos = target.Position + vel * _silentPrediction()
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil end
     _aimCache = pos
@@ -3721,10 +3740,81 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local prev = _hitHealthCache[pl]
                 if prev ~= nil and curr < prev and lrootHS and (lrootHS.Position - hrpHS.Position).Magnitude <= 250 then
                     _playHitSound()
+                    if settings.HitEffect.Enabled then
+                        pcall(function()
+                            local hch = pl.Character
+                            if hch and not hch:FindFirstChild("_vavilonHitFx") then
+                                local hl = Instance.new("Highlight")
+                                hl.Name = "_vavilonHitFx"
+                                hl.FillColor = Color3.fromRGB(255, 60, 60)
+                                hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                                hl.FillTransparency = 0.5
+                                hl.OutlineTransparency = 0
+                                hl.Parent = hch
+                                task.delay(settings.HitEffect.Time, function()
+                                    pcall(function() hl.FillTransparency = 1 hl.OutlineTransparency = 1 end)
+                                    task.delay(0.25, function() pcall(function() hl:Destroy() end) end)
+                                end)
+                            end
+                        end)
+                    end
                 end
                 _hitHealthCache[pl] = curr
             end
         end
+    end
+end))
+
+local _fxTool = nil
+local _fxConn = nil
+local function _bindGunFx(tool)
+    if _fxConn then pcall(function() _fxConn:Disconnect() end) _fxConn = nil end
+    if not (tool and tool:FindFirstChild("Handle")) then return end
+    _fxConn = tool.Activated:Connect(function()
+        if not settings.GunEffect.Enabled then return end
+        pcall(function()
+            local handle = tool:FindFirstChild("Handle")
+            local shotPos = mouse.Hit and mouse.Hit.Position
+            if not (handle and shotPos) then return end
+            local light = Instance.new("PointLight")
+            light.Color = Color3.fromRGB(255, 200, 120)
+            light.Brightness = 3
+            light.Range = 12
+            light.Parent = handle
+            task.delay(0.08, function() pcall(function() light:Destroy() end) end)
+            local anchor = Instance.new("Part")
+            anchor.Anchored = true
+            anchor.CanCollide = false
+            anchor.Transparency = 1
+            anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+            anchor.CFrame = CFrame.new(shotPos)
+            anchor.Parent = workspace
+            local a0 = Instance.new("Attachment")
+            a0.Parent = handle
+            local a1 = Instance.new("Attachment")
+            a1.Parent = anchor
+            local beam = Instance.new("Beam")
+            beam.Attachment0 = a0
+            beam.Attachment1 = a1
+            beam.Color = ColorSequence.new(Color3.fromRGB(255, 220, 150))
+            beam.Width0 = 0.12
+            beam.Width1 = 0.03
+            beam.Transparency = NumberSequence.new(0.2)
+            beam.FaceCamera = true
+            beam.LightEmission = 1
+            beam.Parent = handle
+            services.TweenService:Create(beam, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = NumberSequence.new(1), Width0 = 0, Width1 = 0 }):Play()
+            task.delay(0.3, function()
+                pcall(function() beam:Destroy() anchor:Destroy() end)
+            end)
+        end)
+    end)
+end
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    local tool2 = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+    if tool2 ~= _fxTool then
+        _fxTool = tool2
+        _bindGunFx(tool2)
     end
 end))
 
@@ -3800,6 +3890,7 @@ local function _buildPageContent(page, tabName)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
@@ -3882,6 +3973,11 @@ local function _buildPageContent(page, tabName)
                 end) yOff = yOff + 46
             end
             _makeSlider(panel, yOff, "Hit Sound Volume", "hitsounds_volume", settings.HitSounds.Volume, 0, 10, 0.1, function(v) settings.HitSounds.Volume = v end) yOff = yOff + 42
+
+            _makeText(panel, yOff, "━━━ Effects ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Hit Effect (highlight)", "hiteffect_enabled", settings.HitEffect.Enabled, function(v) settings.HitEffect.Enabled = v end, true) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Hit Effect Time", "hiteffect_time", settings.HitEffect.Time, 0.1, 2, 0.1, function(v) settings.HitEffect.Time = v end) yOff = yOff + 42
+            _makeToggle(panel, yOff, "Gun Effect (smooth shot)", "guneffect_enabled", settings.GunEffect.Enabled, function(v) settings.GunEffect.Enabled = v end, true) yOff = yOff + 38
 
         elseif tabName == "SkyBox" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
@@ -4837,7 +4933,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -4852,6 +4948,8 @@ _saveConfig = function(name)
             RapidFire = { Enabled = settings.RapidFire.Enabled },
             Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
+            HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time },
+            GunEffect = { Enabled = settings.GunEffect.Enabled },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
@@ -4906,6 +5004,7 @@ _loadConfig = function(name)
             if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
+            if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
@@ -5016,6 +5115,9 @@ _loadConfig = function(name)
         if type(data.HitSounds) == "table" then
             if type(data.HitSounds.Sound) == "string" and _hitSoundIds[data.HitSounds.Sound] then settings.HitSounds.Sound = data.HitSounds.Sound end
             if type(data.HitSounds.Volume) == "number" then settings.HitSounds.Volume = data.HitSounds.Volume end
+        end
+        if type(data.HitEffect) == "table" then
+            if type(data.HitEffect.Time) == "number" then settings.HitEffect.Time = data.HitEffect.Time end
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
@@ -5586,6 +5688,18 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 for i = 1, info.nups do
                     local ok2, c = pcall(debug.getupvalue, v.Function, i)
                     if ok2 and type(c) == "number" then debug.setupvalue(v.Function, i, 0) end
+                end
+            end
+        end
+    end)
+    pcall(function()
+        for _, cont in ipairs({ LocalPlayer.Character, LocalPlayer.Backpack }) do
+            if cont then
+                for _, t in ipairs(cont:GetChildren()) do
+                    if t:IsA("Tool") then
+                        local cd = t:FindFirstChild("ShootingCooldown")
+                        if cd then pcall(function() cd.Value = 0 end) end
+                    end
                 end
             end
         end
