@@ -131,6 +131,7 @@ local function _defaultSettings()
     },
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false },
+    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 105 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -1912,8 +1913,22 @@ local function _silentWallClear(part)
     return workspace:Raycast(origin, part.Position - origin, params) == nil
 end
 
-local function _getTarget(fov)
+local _strafeTarget = nil
+
+local function _getTarget(fov, forceScan)
     local mpos = Vector2.new(mouse.X, mouse.Y)
+    if settings.Strafe.Enabled and not forceScan then
+        local schar = _strafeTarget and _strafeTarget.Character
+        local shum = schar and schar:FindFirstChildOfClass("Humanoid")
+        if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
+            and (not settings.Silent.Knock or not _checkKnock(schar)) then
+            local spart = _aimPartOf(schar)
+            if spart and (not settings.Silent.Wall or _silentWallClear(spart)) then
+                return spart
+            end
+        end
+        return nil
+    end
     do
         if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
             local cchar = _Camlock.Target.Character
@@ -3644,6 +3659,13 @@ local function _buildPageContent(page, tabName)
 
             _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v) settings.RapidFire.Enabled = v end, true) yOff = yOff + 38
 
+            _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Strafe (orbit target)", "strafe_enabled", settings.Strafe.Enabled, function(v) settings.Strafe.Enabled = v end, true) yOff = yOff + 38
+            _makeKeybind(panel, yOff, "Strafe Keybind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Strafe Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 300, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+
             leftYOff = yOff
             panel = panelR
             yOff = 0
@@ -4656,6 +4678,7 @@ _saveConfig = function(name)
             },
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled },
+            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
@@ -4809,6 +4832,12 @@ _loadConfig = function(name)
             if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
+        end
+        if type(data.Strafe) == "table" then
+            if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
+            if type(data.Strafe.Radius) == "number" then settings.Strafe.Radius = data.Strafe.Radius end
+            if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
+            if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
@@ -5348,6 +5377,32 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not settings.Strafe.Enabled then _strafeTarget = nil return end
+    if not _strafeTarget then
+        local apart = _getTarget(nil, true)
+        local achar = apart and apart.Parent
+        if achar then
+            for _, pl in ipairs(services.Players:GetPlayers()) do
+                if pl.Character == achar then _strafeTarget = pl break end
+            end
+        end
+    end
+    if not _strafeTarget then return end
+    local schar = _strafeTarget.Character
+    local shum = schar and schar:FindFirstChildOfClass("Humanoid")
+    if not (schar and shum and shum.Health > 0) then _strafeTarget = nil return end
+    local sroot = schar:FindFirstChild("HumanoidRootPart")
+    if not sroot then return end
+    local lchar = LocalPlayer.Character
+    local lroot = lchar and lchar:FindFirstChild("HumanoidRootPart")
+    local lhum = lchar and lchar:FindFirstChildOfClass("Humanoid")
+    if not (lroot and lhum and lhum.Health > 0) then return end
+    local angle = tick() * settings.Strafe.Speed
+    local pos = sroot.Position + Vector3.new(math.cos(angle) * settings.Strafe.Radius, settings.Strafe.Height, math.sin(angle) * settings.Strafe.Radius)
+    lroot.CFrame = CFrame.new(pos, sroot.Position)
+end))
+
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not settings.RapidFire.Enabled then return end
     if type(getconnections) ~= "function" then return end
     local char2 = LocalPlayer.Character
@@ -5389,6 +5444,10 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         end
         if key == settings.TriggerBot.Bind then
             settings.TriggerBot.Enabled = not settings.TriggerBot.Enabled
+            task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+        end
+        if key == settings.Strafe.Bind then
+            settings.Strafe.Enabled = not settings.Strafe.Enabled
             task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
         end
         if key == settings.ESP.Bind then
