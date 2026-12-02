@@ -119,7 +119,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1, AutoPrediction = true },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1, AutoPrediction = true, PriorityOnly = true },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1945,9 +1945,16 @@ local function _getTarget(fov, forceScan)
     local bestDist = fov or settings.Silent.FOV
     local pBest = nil
     local pBestDist = fov or settings.Silent.FOV
+    local priOnly = settings.Silent.PriorityOnly
+    local hasPri = false
+    if priOnly then
+        for _, v in ipairs(services.Players:GetPlayers()) do
+            if v ~= LocalPlayer and _tagOf(v) == "priority" then hasPri = true break end
+        end
+    end
     for _, v in pairs(services.Players:GetPlayers()) do
         local tag = _tagOf(v)
-        if tag ~= "whitelist" and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
+        if tag ~= "whitelist" and (not hasPri or tag == "priority") and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
             if not settings.Silent.Knock or not _checkKnock(v.Character) then
                 local part = _aimPartOf(v.Character)
                 if part then
@@ -2135,6 +2142,38 @@ task.spawn(function()
         end))
     end)
     if okH then _mouseHitOk = true end
+end)
+
+local _btOk = false
+local _selfHasNative = false
+task.spawn(function()
+    if type(getconnections) ~= "function" then return end
+    local me = services.ReplicatedStorage:FindFirstChild("MainEvent")
+        or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
+    if not me then return end
+    local okC, conns = pcall(getconnections, me.OnClientEvent)
+    if not okC or type(conns) ~= "table" or #conns == 0 then return end
+    local saved = {}
+    for _, c in ipairs(conns) do
+        if type(c.Disable) ~= "function" or type(c.Fire) ~= "function" then return end
+        table.insert(saved, c)
+    end
+    for _, c in ipairs(saved) do
+        if not pcall(function() c:Disable() end) then return end
+    end
+    _btOk = true
+    me.OnClientEvent:Connect(function(action, ...)
+        if action == "BulletTrail" and settings.GunEffect.Enabled then return end
+        if action == "ClientBullet" then
+            local shooter = ...
+            if shooter == LocalPlayer then _selfHasNative = true end
+        end
+        local args = { action, ... }
+        local unfire = unpack or table.unpack
+        for _, c in ipairs(saved) do
+            pcall(function() c:Fire(unfire(args)) end)
+        end
+    end)
 end)
 
 local _spreadLib, _originalRoll
@@ -3388,6 +3427,80 @@ local function _makeColorPicker(parent, y, label, defaultColor, cb)
     return row, swatch
 end
 
+local function _makePriorityPicker(parent, y)
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, -20, 0, 30)
+    box.Position = UDim2.new(0, 10, 0, y)
+    box.BackgroundColor3 = _inputColor()
+    box.BackgroundTransparency = 0.35
+    box.BorderSizePixel = 0
+    box.PlaceholderText = "Search player..."
+    box.Text = ""
+    box.TextColor3 = themes[state.Current].Text
+    box.PlaceholderColor3 = themes[state.Current].Text
+    box.TextTransparency = 0.15
+    box.Font = Enum.Font.Gotham
+    box.TextSize = 13
+    box.ClearTextOnFocus = false
+    box.Parent = parent
+    table.insert(state.Elements, { type = "text", label = box })
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+    local list = Instance.new("Frame")
+    list.Size = UDim2.new(1, -20, 0, 0)
+    list.Position = UDim2.new(0, 10, 0, y + 34)
+    list.BackgroundTransparency = 1
+    list.BorderSizePixel = 0
+    list.Parent = parent
+    local ll = Instance.new("UIListLayout")
+    ll.Padding = UDim.new(0, 4)
+    ll.SortOrder = Enum.SortOrder.LayoutOrder
+    ll.Parent = list
+    local function rebuild()
+        for _, ch in ipairs(list:GetChildren()) do
+            if ch:IsA("TextButton") then ch:Destroy() end
+        end
+        local q = string.lower(box.Text)
+        local matches = {}
+        for _, v in ipairs(services.Players:GetPlayers()) do
+            if v ~= LocalPlayer then
+                local nm = string.lower(v.Name)
+                local dn = string.lower(v.DisplayName)
+                if q == "" or nm:find(q, 1, true) or dn:find(q, 1, true) then table.insert(matches, v) end
+            end
+        end
+        local count = 0
+        for _, v in ipairs(matches) do
+            if count >= 5 then break end
+            count = count + 1
+            local isPri = (state.PlayerTags[v.UserId] == "priority")
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(1, 0, 0, 26)
+            b.BackgroundColor3 = _inputColor()
+            b.BackgroundTransparency = isPri and 0.05 or 0.55
+            b.BorderSizePixel = 0
+            b.Text = (isPri and "\xe2\x98\x85 " or "") .. v.DisplayName .. " (@" .. v.Name .. ")"
+            b.TextColor3 = isPri and Color3.fromRGB(255, 200, 90) or themes[state.Current].Text
+            b.Font = Enum.Font.Gotham
+            b.TextSize = 12
+            b.Parent = list
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+            b.MouseButton1Click:Connect(function()
+                _playClick()
+                if state.PlayerTags[v.UserId] == "priority" then
+                    state.PlayerTags[v.UserId] = nil
+                else
+                    state.PlayerTags[v.UserId] = "priority"
+                end
+                rebuild()
+            end)
+        end
+        list.Size = UDim2.new(1, -20, 0, count > 0 and count * 30 - 4 or 0)
+    end
+    box:GetPropertyChangedSignal("Text"):Connect(rebuild)
+    rebuild()
+    return 34 + 146 + 20
+end
+
 local function _makeButton(parent, y, text, cb)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, -20, 0, 34)
@@ -3835,40 +3948,80 @@ local function _legacyShotFx(handle, shotPos)
     travel.Completed:Connect(function() pcall(function() bullet:Destroy() end) end)
     task.delay(0.3, function() pcall(function() bullet:Destroy() end) end)
 end
+local function _tracerShotFx(handle, shotPos)
+    local origin = handle.Position
+    local off = shotPos - origin
+    local dist = off.Magnitude
+    if dist < 2 or off.X ~= off.X then return end
+    local dir = off.Unit
+    local line = Instance.new("Part")
+    line.Anchored = true
+    line.CanCollide = false
+    line.CastShadow = false
+    line.Material = Enum.Material.Neon
+    line.Color = Color3.fromRGB(255, 200, 130)
+    line.Transparency = 0.1
+    line.Size = Vector3.new(0.07, 0.07, dist)
+    line.CFrame = CFrame.lookAt(origin + dir * (dist * 0.5), shotPos)
+    line.Parent = workspace
+    local lt = services.TweenService:Create(line, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1, Size = Vector3.new(0.01, 0.01, dist) })
+    lt:Play()
+    task.delay(0.26, function() pcall(function() line:Destroy() end) end)
+    local dot = Instance.new("Part")
+    dot.Shape = Enum.PartType.Ball
+    dot.Anchored = true
+    dot.CanCollide = false
+    dot.CastShadow = false
+    dot.Material = Enum.Material.Neon
+    dot.Color = Color3.fromRGB(255, 235, 190)
+    dot.Size = Vector3.new(0.25, 0.25, 0.25)
+    dot.CFrame = CFrame.new(origin)
+    dot.Parent = workspace
+    local dtw = services.TweenService:Create(dot, TweenInfo.new(0.09, Enum.EasingStyle.Linear), { CFrame = CFrame.new(shotPos), Size = Vector3.new(0.1, 0.1, 0.1) })
+    dtw:Play()
+    dtw.Completed:Connect(function() pcall(function() dot:Destroy() end) end)
+    task.delay(0.2, function() pcall(function() dot:Destroy() end) end)
+    local flash = Instance.new("Part")
+    flash.Shape = Enum.PartType.Ball
+    flash.Anchored = true
+    flash.CanCollide = false
+    flash.CastShadow = false
+    flash.Material = Enum.Material.Neon
+    flash.Color = Color3.fromRGB(255, 220, 160)
+    flash.Size = Vector3.new(0.2, 0.2, 0.2)
+    flash.CFrame = CFrame.new(origin)
+    flash.Parent = workspace
+    services.TweenService:Create(flash, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(1.1, 1.1, 1.1), Transparency = 1 }):Play()
+    task.delay(0.15, function() pcall(function() flash:Destroy() end) end)
+    local tool = handle.Parent
+    if tool and not tool:FindFirstChild("_vavilonGunGlow") then
+        local hl = Instance.new("Highlight")
+        hl.Name = "_vavilonGunGlow"
+        hl.FillColor = Color3.fromRGB(255, 170, 90)
+        hl.FillTransparency = 0.45
+        hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+        hl.OutlineTransparency = 0.1
+        hl.Parent = tool
+        local ht = services.TweenService:Create(hl, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
+        ht:Play()
+        ht.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
+        task.delay(0.4, function() pcall(function() hl:Destroy() end) end)
+    end
+end
 local function _bindGunFx(tool)
     if _fxConn then pcall(function() _fxConn:Disconnect() end) _fxConn = nil end
     if not (tool and tool:FindFirstChild("Handle")) then return end
     _fxConn = tool.Activated:Connect(function()
         if not settings.GunEffect.Enabled then return end
+        if not _btOk then return end
         pcall(function()
             local handle = tool:FindFirstChild("Handle")
             local shotPos = mouse.Hit and mouse.Hit.Position
             if not (handle and shotPos) then return end
-            if _gh and type(_gh.shoot) == "function" then
-                local origin = handle.Position
-                local off = shotPos - origin
-                local dist = off.Magnitude
-                if dist > 1 and off.X == off.X then
-                    local hitPart, hitNorm = nil, nil
-                    pcall(function()
-                        local params = RaycastParams.new()
-                        params.FilterType = Enum.RaycastFilterType.Exclude
-                        params.FilterDescendantsInstances = { LocalPlayer.Character }
-                        local r = workspace:Raycast(origin, off.Unit * (dist + 10), params)
-                        if r then hitPart = r.Instance hitNorm = r.Normal end
-                    end)
-                    local okFx = pcall(_gh.shoot, {
-                        Shooter = LocalPlayer,
-                        AimPosition = shotPos,
-                        Hit = hitPart,
-                        Normal = hitNorm,
-                        Handle = handle,
-                        ForcedOrigin = origin,
-                    })
-                    if okFx then return end
-                end
-            end
-            _legacyShotFx(handle, shotPos)
+            task.delay(0.15, function()
+                if _selfHasNative then return end
+                _tracerShotFx(handle, shotPos)
+            end)
         end)
     end)
 end
@@ -3957,6 +4110,9 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
             end
+            _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end) yOff = yOff + 38
+            _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
+            yOff = yOff + _makePriorityPicker(panel, yOff)
             _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, function(v) settings.TriggerBot.Enabled = v end, true) yOff = yOff + 38
             if settings.TriggerBot.Enabled then
@@ -4995,7 +5151,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -5056,6 +5212,7 @@ _loadConfig = function(name)
             _uiScale.Scale = settings.UIScale
         end
         if type(data.Silent) == "table" then
+            if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Exclude ~= nil then settings.Silent.Exclude = data.Silent.Exclude end
