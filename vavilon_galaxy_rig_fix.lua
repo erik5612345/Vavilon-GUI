@@ -2109,20 +2109,25 @@ task.spawn(function()
     if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function" then return end
     local okH = pcall(function()
         local _oldIndex
+        local _mhPart, _mhTime = nil, 0
         _oldIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
-            if k == "Hit" or k == "Target" then
-                if t == mouse and settings.Silent.Enabled and _silentOn() then
+            if t == mouse and (k == "Hit" or k == "Target") and settings.Silent.Enabled and _silentOn() then
+                local now = os.clock()
+                if now - _mhTime > 0.05 or not (_mhPart and _mhPart.Parent) then
+                    _mhTime = now
                     local okG, part = pcall(_getTarget)
-                    if okG and part and part.Parent then
-                        local troot = part.Parent:FindFirstChild("HumanoidRootPart") or part
-                        if troot ~= _trackRoot then _silentTrackReset(troot) end
-                        local vel = _trackVel
-                        if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-                        local pos = part.Position + vel * _silentPrediction()
-                        if pos and pos.X == pos.X then
-                            if k == "Target" then return part end
-                            return CFrame.new(pos)
-                        end
+                    _mhPart = (okG and part) or nil
+                end
+                local part = _mhPart
+                if part and part.Parent then
+                    local troot = part.Parent:FindFirstChild("HumanoidRootPart") or part
+                    if troot ~= _trackRoot then _silentTrackReset(troot) end
+                    local vel = _trackVel
+                    if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+                    local pos = part.Position + vel * _silentPrediction()
+                    if pos and pos.X == pos.X then
+                        if k == "Target" then return part end
+                        return CFrame.new(pos)
                     end
                 end
             end
@@ -3527,14 +3532,17 @@ local function _makeFrameCircle()
 end
 
 
+local _fcR, _fcC, _ccR, _ccC
 _updateFovCircle = function()
     pcall(function()
         local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
         if visible then
-            if not _fovCircle then _fovCircle = _makeFrameCircle() end
-            _fovCircle.Visible = true
-            _fovCircle.Radius = math.min(settings.Silent.FOV, 900)
-            _fovCircle.Color = settings.ESP.Color
+            if not _fovCircle then _fovCircle = _makeFrameCircle() _fcR = nil _fcC = nil end
+            if not _fovCircle.Visible then _fovCircle.Visible = true end
+            local r = math.min(settings.Silent.FOV, 900)
+            if _fcR ~= r then _fcR = r _fovCircle.Radius = r end
+            local col = settings.ESP.Color
+            if _fcC ~= col then _fcC = col _fovCircle.Color = col end
             local m = services.UIS:GetMouseLocation()
             local gi = game:GetService("GuiService"):GetGuiInset()
             _fovCircle.Position = Vector2.new(m.X - gi.X, m.Y - gi.Y)
@@ -3543,10 +3551,12 @@ _updateFovCircle = function()
         end
         local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
         if camVisible then
-            if not _camCircle then _camCircle = _makeFrameCircle() end
-            _camCircle.Visible = true
-            _camCircle.Radius = math.min(settings.Camlock.FOVRadius, 900)
-            _camCircle.Color = Color3.fromRGB(255, 170, 80)
+            if not _camCircle then _camCircle = _makeFrameCircle() _ccR = nil _ccC = nil end
+            if not _camCircle.Visible then _camCircle.Visible = true end
+            local r2 = math.min(settings.Camlock.FOVRadius, 900)
+            if _ccR ~= r2 then _ccR = r2 _camCircle.Radius = r2 end
+            local col2 = Color3.fromRGB(255, 170, 80)
+            if _ccC ~= col2 then _ccC = col2 _camCircle.Color = col2 end
             local m2 = services.UIS:GetMouseLocation()
             local gi2 = game:GetService("GuiService"):GetGuiInset()
             _camCircle.Position = Vector2.new(m2.X - gi2.X, m2.Y - gi2.Y)
@@ -3740,27 +3750,31 @@ local function _playHitSound()
     end)
 end
 local _hitHealthCache = {}
+local _hitNext, _hitTgtChar = 0, nil
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-    local lrootHS = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local nowHS = os.clock()
+    if nowHS >= _hitNext then
+        _hitNext = nowHS + 0.1
+        local tcharHS = nil
+        pcall(function()
+            if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tcharHS = _Camlock.Target.Character end
+            if not tcharHS and _strafeTarget and _strafeTarget.Character then tcharHS = _strafeTarget.Character end
+            if not tcharHS and settings.Silent.Enabled then
+                local stp = _getTarget()
+                if stp and stp.Parent then tcharHS = stp.Parent end
+            end
+        end)
+        _hitTgtChar = tcharHS
+    end
+    local tc = _hitTgtChar
     for _, pl in ipairs(services.Players:GetPlayers()) do
         if pl ~= LocalPlayer and pl.Character then
             local hum = pl.Character:FindFirstChildOfClass("Humanoid")
-            local hrpHS = pl.Character:FindFirstChild("HumanoidRootPart")
-            if hum and hrpHS then
+            if hum then
                 local curr = math.round(hum.Health)
                 local prev = _hitHealthCache[pl]
-                local _isMyTarget = false
-                pcall(function()
-                    local tc = nil
-                    if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tc = _Camlock.Target.Character end
-                    if not tc and _strafeTarget and _strafeTarget.Character then tc = _strafeTarget.Character end
-                    if not tc and settings.Silent.Enabled then
-                        local stp = _getTarget()
-                        if stp and stp.Parent then tc = stp.Parent end
-                    end
-                    if tc and tc == pl.Character then _isMyTarget = true end
-                end)
-                if prev ~= nil and curr < prev and _isMyTarget then
+                _hitHealthCache[pl] = curr
+                if prev ~= nil and curr < prev and tc and tc == pl.Character then
                     _playHitSound()
                     if settings.HitEffect.Enabled then
                         pcall(function()
@@ -3781,7 +3795,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         end)
                     end
                 end
-                _hitHealthCache[pl] = curr
             end
         end
     end
@@ -5724,19 +5737,33 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     lroot.CFrame = CFrame.new(pos, sroot.Position)
 end))
 
+local _rfNext = 0
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not settings.RapidFire.Enabled then return end
     if type(getconnections) ~= "function" then return end
+    local nowRF = os.clock()
+    if nowRF < _rfNext then return end
+    _rfNext = nowRF + 0.05
     local char2 = LocalPlayer.Character
     local tool = char2 and char2:FindFirstChildOfClass("Tool")
     if not (tool and tool:FindFirstChild("GunScript")) then return end
     pcall(function()
         for _, v in ipairs(getconnections(tool.Activated)) do
-            local ok, info = pcall(debug.getinfo, v.Function)
-            if ok and type(info) == "table" and info.nups then
-                for i = 1, info.nups do
-                    local ok2, c = pcall(debug.getupvalue, v.Function, i)
-                    if ok2 and type(c) == "number" then debug.setupvalue(v.Function, i, 0) end
+            local fn = v.Function
+            if type(fn) == "function" then
+                local ok, info = pcall(debug.getinfo, fn)
+                if ok and type(info) == "table" and info.nups then
+                    for i = 1, info.nups do
+                        local ok2, c = pcall(debug.getupvalue, fn, i)
+                        if ok2 and type(c) == "number" then pcall(debug.setupvalue, fn, i, 0) end
+                    end
+                elseif type(getupvalues) == "function" then
+                    local ok3, ups = pcall(getupvalues, fn)
+                    if ok3 and type(ups) == "table" then
+                        for i, c in ipairs(ups) do
+                            if type(c) == "number" then pcall(debug.setupvalue, fn, i, 0) end
+                        end
+                    end
                 end
             end
         end
