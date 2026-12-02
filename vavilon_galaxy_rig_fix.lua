@@ -131,7 +131,8 @@ local function _defaultSettings()
     },
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false },
-    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 105 },
+    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400 },
+    HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -1716,10 +1717,6 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                 do
                     local skip = false
                     if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then skip = true end
-                    if not skip and settings.Camlock.Conditions.Visible then
-                        local localHead = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")
-                        if localHead and not _camIsPartVisible(localHead.Position, HumanoidRootPart, {Character}) then skip = true end
-                    end
                     if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
                     if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
                     if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
@@ -1970,6 +1967,26 @@ local function _getTarget(fov, forceScan)
         end
     end
     if pBest then return pBest end
+    return best
+end
+
+local function _strafePick()
+    local mpos = Vector2.new(mouse.X, mouse.Y)
+    local best, bestDist = nil, settings.Strafe.SelectRadius
+    for _, v in ipairs(services.Players:GetPlayers()) do
+        if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" and v.Character then
+            local ch = v.Character
+            local hum = ch:FindFirstChildOfClass("Humanoid")
+            local hrp = ch:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and hrp and not _checkKnock(ch) then
+                local spos, on = camera:WorldToScreenPoint(hrp.Position)
+                if on then
+                    local d = (Vector2.new(spos.X, spos.Y) - mpos).Magnitude
+                    if d < bestDist then best = v bestDist = d end
+                end
+            end
+        end
+    end
     return best
 end
 
@@ -2458,6 +2475,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
     local label = Instance.new("TextLabel")
     label.Size = UDim2.new(0.55, 0, 1, 0)
     label.Text = text
+    label.TextTruncate = Enum.TextTruncate.AtEnd
     label.TextColor3 = themes[state.Current].Text
     label.TextSize = 13
     label.Font = Enum.Font.GothamBold
@@ -2735,6 +2753,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     local label = Instance.new("TextLabel")
     label.Size = UDim2.new(0.30, 0, 1, 0)
     label.Text = text
+    label.TextTruncate = Enum.TextTruncate.AtEnd
     label.TextColor3 = themes[state.Current].Text
     label.TextSize = 13
     label.Font = Enum.Font.GothamBold
@@ -2944,6 +2963,7 @@ local function _makeKeybind(parent, y, text, def, cb)
     local label = Instance.new("TextLabel")
     label.Size = UDim2.new(0.4, 0, 1, 0)
     label.Text = text
+    label.TextTruncate = Enum.TextTruncate.AtEnd
     label.TextColor3 = themes[state.Current].Text
     label.TextSize = 13
     label.Font = Enum.Font.GothamBold
@@ -3423,16 +3443,54 @@ end
 local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
 
+local function _makeFrameCircle()
+    local f = Instance.new("Frame")
+    f.AnchorPoint = Vector2.new(0.5, 0.5)
+    f.BackgroundTransparency = 1
+    f.BorderSizePixel = 0
+    f.ZIndex = 50
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = f
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.5
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = f
+    f.Parent = ScreenGui
+    return setmetatable({}, {
+        __index = function(_, k)
+            if k == "Remove" then return function() f:Destroy() end end
+            if k == "Visible" then return f.Visible end
+            if k == "Radius" then return f.Size.X.Offset / 2 end
+            if k == "Color" then return stroke.Color end
+            if k == "Thickness" then return stroke.Thickness end
+            return nil
+        end,
+        __newindex = function(_, k, v)
+            if k == "Visible" then f.Visible = v
+            elseif k == "Radius" then f.Size = UDim2.new(0, v * 2, 0, v * 2)
+            elseif k == "Color" then stroke.Color = v
+            elseif k == "Position" then f.Position = UDim2.new(0, v.X, 0, v.Y)
+            elseif k == "Thickness" then stroke.Thickness = v
+            end
+        end,
+    })
+end
+
 _updateFovCircle = function()
     pcall(function()
         local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
         if visible then
             if not _fovCircle then
-                _fovCircle = Drawing.new("Circle")
-                _fovCircle.Thickness = 1.5
-                _fovCircle.NumSides = 64
-                _fovCircle.Filled = false
-                _fovCircle.Transparency = 1
+                local okD, dC = pcall(function()
+                    local c = Drawing.new("Circle")
+                    c.Thickness = 1.5
+                    c.NumSides = 64
+                    c.Filled = false
+                    c.Transparency = 1
+                    return c
+                end)
+                _fovCircle = (okD and dC) and dC or _makeFrameCircle()
             end
             _fovCircle.Visible = true
             _fovCircle.Radius = settings.Silent.FOV
@@ -3446,11 +3504,15 @@ _updateFovCircle = function()
         local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
         if camVisible then
             if not _camCircle then
-                _camCircle = Drawing.new("Circle")
-                _camCircle.Thickness = 1.5
-                _camCircle.NumSides = 64
-                _camCircle.Filled = false
-                _camCircle.Transparency = 1
+                local okD2, dC2 = pcall(function()
+                    local c = Drawing.new("Circle")
+                    c.Thickness = 1.5
+                    c.NumSides = 64
+                    c.Filled = false
+                    c.Transparency = 1
+                    return c
+                end)
+                _camCircle = (okD2 and dC2) and dC2 or _makeFrameCircle()
             end
             _camCircle.Visible = true
             _camCircle.Radius = settings.Camlock.FOVRadius
@@ -3573,6 +3635,99 @@ local function _killAll()
     ScreenGui:Destroy()
 end
 
+local _hitSoundIds = {
+    ["Bubble"] = "rbxassetid://6534947588",
+    ["Lazer"] = "rbxassetid://130791043",
+    ["Pick"] = "rbxassetid://1347140027",
+    ["Pop"] = "rbxassetid://198598793",
+    ["Rust"] = "rbxassetid://1255040462",
+    ["Sans"] = "rbxassetid://3188795283",
+    ["Fart"] = "rbxassetid://130833677",
+    ["Big"] = "rbxassetid://5332005053",
+    ["Vine"] = "rbxassetid://5332680810",
+    ["UwU"] = "rbxassetid://8679659744",
+    ["Bruh"] = "rbxassetid://4578740568",
+    ["Skeet"] = "rbxassetid://5633695679",
+    ["Neverlose"] = "rbxassetid://6534948092",
+    ["Fatality"] = "rbxassetid://6534947869",
+    ["Bonk"] = "rbxassetid://5766898159",
+    ["Minecraft"] = "rbxassetid://5869422451",
+    ["Gamesense"] = "rbxassetid://4817809188",
+    ["RIFK7"] = "rbxassetid://9102080552",
+    ["Bamboo"] = "rbxassetid://3769434519",
+    ["Crowbar"] = "rbxassetid://546410481",
+    ["Weeb"] = "rbxassetid://6442965016",
+    ["Beep"] = "rbxassetid://8177256015",
+    ["Bambi"] = "rbxassetid://8437203821",
+    ["Stone"] = "rbxassetid://3581383408",
+    ["Old Fatality"] = "rbxassetid://6607142036",
+    ["Click"] = "rbxassetid://8053704437",
+    ["Ding"] = "rbxassetid://7149516994",
+    ["Snow"] = "rbxassetid://6455527632",
+    ["Laser"] = "rbxassetid://7837461331",
+    ["Mario"] = "rbxassetid://2815207981",
+    ["Steve"] = "rbxassetid://4965083997",
+    ["Call of Duty"] = "rbxassetid://5952120301",
+    ["Bat"] = "rbxassetid://3333907347",
+    ["TF2 Critical"] = "rbxassetid://296102734",
+    ["Saber"] = "rbxassetid://8415678813",
+    ["Baimware"] = "rbxassetid://3124331820",
+    ["Osu"] = "rbxassetid://7149255551",
+    ["TF2"] = "rbxassetid://2868331684",
+    ["Slime"] = "rbxassetid://6916371803",
+    ["Among Us"] = "rbxassetid://5700183626",
+    ["One"] = "rbxassetid://7380502345",
+}
+local _hitSoundNames = { "Bubble", "Lazer", "Pick", "Pop", "Rust", "Sans", "Fart", "Big", "Vine", "UwU", "Bruh", "Skeet", "Neverlose", "Fatality", "Bonk", "Minecraft", "Gamesense", "RIFK7", "Bamboo", "Crowbar", "Weeb", "Beep", "Bambi", "Stone", "Old Fatality", "Click", "Ding", "Snow", "Laser", "Mario", "Steve", "Call of Duty", "Bat", "TF2 Critical", "Saber", "Baimware", "Osu", "TF2", "Slime", "Among Us", "One" }
+local _hitSoundsFolder = workspace:FindFirstChild("VavilonHitSounds")
+if not _hitSoundsFolder then
+    _hitSoundsFolder = Instance.new("Folder")
+    _hitSoundsFolder.Name = "VavilonHitSounds"
+    _hitSoundsFolder.Parent = workspace
+end
+for _, n in ipairs(_hitSoundNames) do
+    local _hsOld = _hitSoundsFolder:FindFirstChild(n)
+    if _hsOld then _hsOld:Destroy() end
+    local _hs = Instance.new("Sound")
+    _hs.Name = n
+    _hs.SoundId = _hitSoundIds[n]
+    _hs.Volume = settings.HitSounds.Volume
+    _hs.Parent = _hitSoundsFolder
+end
+local function _playHitSound()
+    if not settings.HitSounds.Enabled then return end
+    local src = _hitSoundsFolder:FindFirstChild(settings.HitSounds.Sound)
+    if not src then return end
+    pcall(function()
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local clone = src:Clone()
+        clone.Volume = settings.HitSounds.Volume
+        clone.Parent = hrp
+        clone:Play()
+        task.delay(4, function() pcall(function() clone:Destroy() end) end)
+    end)
+end
+local _hitHealthCache = {}
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    local lrootHS = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    for _, pl in ipairs(services.Players:GetPlayers()) do
+        if pl ~= LocalPlayer and pl.Character then
+            local hum = pl.Character:FindFirstChildOfClass("Humanoid")
+            local hrpHS = pl.Character:FindFirstChild("HumanoidRootPart")
+            if hum and hrpHS then
+                local curr = math.round(hum.Health)
+                local prev = _hitHealthCache[pl]
+                if prev ~= nil and curr < prev and lrootHS and (lrootHS.Position - hrpHS.Position).Magnitude <= 250 then
+                    _playHitSound()
+                end
+                _hitHealthCache[pl] = curr
+            end
+        end
+    end
+end))
+
 local function _buildPageContent(page, tabName)
         local twoCol = (tabName == "Combat" or tabName == "Misc" or tabName == "SkyBox")
         local panel = Instance.new("ScrollingFrame")
@@ -3660,11 +3815,15 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v) settings.RapidFire.Enabled = v end, true) yOff = yOff + 38
 
             _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Strafe (orbit target)", "strafe_enabled", settings.Strafe.Enabled, function(v) settings.Strafe.Enabled = v end, true) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Strafe Keybind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Strafe", "strafe_enabled", settings.Strafe.Enabled, function(v)
+                settings.Strafe.Enabled = v
+                if not v then _strafeTarget = nil end
+            end, true) yOff = yOff + 38
+            _makeKeybind(panel, yOff, "Strafe Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Strafe Select Radius", "strafe_select", settings.Strafe.SelectRadius, 50, 1000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Strafe Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 300, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
 
             leftYOff = yOff
             panel = panelR
@@ -3696,7 +3855,6 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Prediction Value", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v)
                 settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
             end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Wall Check", "cam_wall", settings.Camlock.Conditions.Visible, function(v) settings.Camlock.Conditions.Visible = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
             end
@@ -3710,6 +3868,20 @@ local function _buildPageContent(page, tabName)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
             end
+
+        elseif tabName == "Visuals" then
+            _makeText(panel, yOff, "━━━ Hit Sounds ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Hit Sounds", "hitsounds_enabled", settings.HitSounds.Enabled, function(v) settings.HitSounds.Enabled = v end, true) yOff = yOff + 38
+            do
+                local _defIdx = 1
+                for i, n in ipairs(_hitSoundNames) do
+                    if n == settings.HitSounds.Sound then _defIdx = i end
+                end
+                _makeDropdown(panel, yOff, "Hit Sound", _hitSoundNames, _defIdx, function(i, v)
+                    settings.HitSounds.Sound = v
+                end) yOff = yOff + 46
+            end
+            _makeSlider(panel, yOff, "Hit Sound Volume", "hitsounds_volume", settings.HitSounds.Volume, 0, 10, 0.1, function(v) settings.HitSounds.Volume = v end) yOff = yOff + 42
 
         elseif tabName == "SkyBox" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
@@ -4678,7 +4850,8 @@ _saveConfig = function(name)
             },
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled },
-            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed },
+            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
+            HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
@@ -4838,6 +5011,11 @@ _loadConfig = function(name)
             if type(data.Strafe.Radius) == "number" then settings.Strafe.Radius = data.Strafe.Radius end
             if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
             if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
+            if type(data.Strafe.SelectRadius) == "number" then settings.Strafe.SelectRadius = data.Strafe.SelectRadius end
+        end
+        if type(data.HitSounds) == "table" then
+            if type(data.HitSounds.Sound) == "string" and _hitSoundIds[data.HitSounds.Sound] then settings.HitSounds.Sound = data.HitSounds.Sound end
+            if type(data.HitSounds.Volume) == "number" then settings.HitSounds.Volume = data.HitSounds.Volume end
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
@@ -4919,13 +5097,14 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
 end))
 
 local _tabList = {
-    "Combat", "SkyBox", "Misc", "Whitelist",
+    "Combat", "Visuals", "SkyBox", "Misc", "Whitelist",
     "Avatar", "Skin Changer",
     "Theme", "Settings", "Configs"
 }
 
 local _tabIcons = {
     Combat = "rbxassetid://10734975692",
+    Visuals = "rbxassetid://10734920149",
     SkyBox = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
     Whitelist = "rbxassetid://10734920149",
@@ -4944,6 +5123,7 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
+    Visuals = "Hit sounds",
     SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
     Whitelist = "Whitelist and priority players",
@@ -5040,7 +5220,7 @@ for _, tabName in ipairs(_tabList) do
 end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
-    if settings.Silent.Enabled then _silentTrack() end
+    if settings.Silent.Enabled then pcall(_silentTrack) end
     _updateFovCircle()
 end))
 
@@ -5378,15 +5558,6 @@ end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not settings.Strafe.Enabled then _strafeTarget = nil return end
-    if not _strafeTarget then
-        local apart = _getTarget(nil, true)
-        local achar = apart and apart.Parent
-        if achar then
-            for _, pl in ipairs(services.Players:GetPlayers()) do
-                if pl.Character == achar then _strafeTarget = pl break end
-            end
-        end
-    end
     if not _strafeTarget then return end
     local schar = _strafeTarget.Character
     local shum = schar and schar:FindFirstChildOfClass("Humanoid")
@@ -5447,8 +5618,14 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
         end
         if key == settings.Strafe.Bind then
-            settings.Strafe.Enabled = not settings.Strafe.Enabled
-            task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+            if settings.Strafe.Enabled then
+                if _strafeTarget then
+                    _strafeTarget = nil
+                else
+                    _strafeTarget = _strafePick()
+                end
+                task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+            end
         end
         if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
