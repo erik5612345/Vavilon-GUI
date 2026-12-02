@@ -119,7 +119,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1, AutoPrediction = true },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0.1, AutoPrediction = true, PriorityOnly = true },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1945,9 +1945,16 @@ local function _getTarget(fov, forceScan)
     local bestDist = fov or settings.Silent.FOV
     local pBest = nil
     local pBestDist = fov or settings.Silent.FOV
+    local priOnly = settings.Silent.PriorityOnly
+    local hasPri = false
+    if priOnly then
+        for _, v in ipairs(services.Players:GetPlayers()) do
+            if v ~= LocalPlayer and _tagOf(v) == "priority" then hasPri = true break end
+        end
+    end
     for _, v in pairs(services.Players:GetPlayers()) do
         local tag = _tagOf(v)
-        if tag ~= "whitelist" and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
+        if tag ~= "whitelist" and (not hasPri or tag == "priority") and v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("Humanoid") and v.Character.Humanoid.Health > 0 then
             if not settings.Silent.Knock or not _checkKnock(v.Character) then
                 local part = _aimPartOf(v.Character)
                 if part then
@@ -3420,6 +3427,80 @@ local function _makeColorPicker(parent, y, label, defaultColor, cb)
     return row, swatch
 end
 
+local function _makePriorityPicker(parent, y)
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, -20, 0, 30)
+    box.Position = UDim2.new(0, 10, 0, y)
+    box.BackgroundColor3 = _inputColor()
+    box.BackgroundTransparency = 0.35
+    box.BorderSizePixel = 0
+    box.PlaceholderText = "Search player..."
+    box.Text = ""
+    box.TextColor3 = themes[state.Current].Text
+    box.PlaceholderColor3 = themes[state.Current].Text
+    box.TextTransparency = 0.15
+    box.Font = Enum.Font.Gotham
+    box.TextSize = 13
+    box.ClearTextOnFocus = false
+    box.Parent = parent
+    table.insert(state.Elements, { type = "text", label = box })
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+    local list = Instance.new("Frame")
+    list.Size = UDim2.new(1, -20, 0, 0)
+    list.Position = UDim2.new(0, 10, 0, y + 34)
+    list.BackgroundTransparency = 1
+    list.BorderSizePixel = 0
+    list.Parent = parent
+    local ll = Instance.new("UIListLayout")
+    ll.Padding = UDim.new(0, 4)
+    ll.SortOrder = Enum.SortOrder.LayoutOrder
+    ll.Parent = list
+    local function rebuild()
+        for _, ch in ipairs(list:GetChildren()) do
+            if ch:IsA("TextButton") then ch:Destroy() end
+        end
+        local q = string.lower(box.Text)
+        local matches = {}
+        for _, v in ipairs(services.Players:GetPlayers()) do
+            if v ~= LocalPlayer then
+                local nm = string.lower(v.Name)
+                local dn = string.lower(v.DisplayName)
+                if q == "" or nm:find(q, 1, true) or dn:find(q, 1, true) then table.insert(matches, v) end
+            end
+        end
+        local count = 0
+        for _, v in ipairs(matches) do
+            if count >= 5 then break end
+            count = count + 1
+            local isPri = (state.PlayerTags[v.UserId] == "priority")
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(1, 0, 0, 26)
+            b.BackgroundColor3 = _inputColor()
+            b.BackgroundTransparency = isPri and 0.05 or 0.55
+            b.BorderSizePixel = 0
+            b.Text = (isPri and "\xe2\x98\x85 " or "") .. v.DisplayName .. " (@" .. v.Name .. ")"
+            b.TextColor3 = isPri and Color3.fromRGB(255, 200, 90) or themes[state.Current].Text
+            b.Font = Enum.Font.Gotham
+            b.TextSize = 12
+            b.Parent = list
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+            b.MouseButton1Click:Connect(function()
+                _playClick()
+                if state.PlayerTags[v.UserId] == "priority" then
+                    state.PlayerTags[v.UserId] = nil
+                else
+                    state.PlayerTags[v.UserId] = "priority"
+                end
+                rebuild()
+            end)
+        end
+        list.Size = UDim2.new(1, -20, 0, count > 0 and count * 30 - 4 or 0)
+    end
+    box:GetPropertyChangedSignal("Text"):Connect(rebuild)
+    rebuild()
+    return 34 + 146 + 20
+end
+
 local function _makeButton(parent, y, text, cb)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, -20, 0, 34)
@@ -3993,6 +4074,9 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             _makeDropdown(panel, yOff, "Aim Part", { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }, 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
             end
+            _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end) yOff = yOff + 38
+            _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
+            yOff = yOff + _makePriorityPicker(panel, yOff)
             _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, function(v) settings.TriggerBot.Enabled = v end, true) yOff = yOff + 38
             if settings.TriggerBot.Enabled then
@@ -5031,7 +5115,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -5092,6 +5176,7 @@ _loadConfig = function(name)
             _uiScale.Scale = settings.UIScale
         end
         if type(data.Silent) == "table" then
+            if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Exclude ~= nil then settings.Silent.Exclude = data.Silent.Exclude end
