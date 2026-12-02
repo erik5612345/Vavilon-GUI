@@ -2105,6 +2105,34 @@ task.spawn(function()
     _namecallOk = true
 end)
 
+local _mouseHitOk = false
+task.spawn(function()
+    if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function" then return end
+    local okH = pcall(function()
+        local _oldIndex
+        _oldIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
+            if k == "Hit" or k == "Target" then
+                if t == mouse and settings.Silent.Enabled and _silentOn() then
+                    local okG, part = pcall(_getTarget)
+                    if okG and part and part.Parent then
+                        local troot = part.Parent:FindFirstChild("HumanoidRootPart") or part
+                        if troot ~= _trackRoot then _silentTrackReset(troot) end
+                        local vel = _trackVel
+                        if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+                        local pos = part.Position + vel * _silentPrediction()
+                        if pos and pos.X == pos.X then
+                            if k == "Target" then return part end
+                            return CFrame.new(pos)
+                        end
+                    end
+                end
+            end
+            return _oldIndex(t, k)
+        end))
+    end)
+    if okH then _mouseHitOk = true end
+end)
+
 local _spreadLib, _originalRoll
 pcall(function()
     local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
@@ -3517,17 +3545,7 @@ _updateFovCircle = function()
     pcall(function()
         local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
         if visible then
-            if not _fovCircle then
-                local okD, dC = pcall(function()
-                    local c = Drawing.new("Circle")
-                    c.Thickness = 1.5
-                    c.NumSides = 64
-                    c.Filled = false
-                    c.Transparency = 1
-                    return c
-                end)
-                _fovCircle = (okD and dC) and dC or _makeFrameCircle()
-            end
+            if not _fovCircle then _fovCircle = _makeFrameCircle() end
             _fovCircle.Visible = true
             _fovCircle.Radius = math.min(settings.Silent.FOV, 900)
             _fovCircle.Color = settings.ESP.Color
@@ -3539,17 +3557,7 @@ _updateFovCircle = function()
         end
         local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
         if camVisible then
-            if not _camCircle then
-                local okD2, dC2 = pcall(function()
-                    local c = Drawing.new("Circle")
-                    c.Thickness = 1.5
-                    c.NumSides = 64
-                    c.Filled = false
-                    c.Transparency = 1
-                    return c
-                end)
-                _camCircle = (okD2 and dC2) and dC2 or _makeFrameCircle()
-            end
+            if not _camCircle then _camCircle = _makeFrameCircle() end
             _camCircle.Visible = true
             _camCircle.Radius = math.min(settings.Camlock.FOVRadius, 900)
             _camCircle.Color = Color3.fromRGB(255, 170, 80)
@@ -3795,6 +3803,39 @@ end))
 
 local _fxTool = nil
 local _fxConn = nil
+local function _legacyShotFx(handle, shotPos)
+    local flash = Instance.new("Part")
+    flash.Shape = Enum.PartType.Ball
+    flash.Material = Enum.Material.Neon
+    flash.Color = Color3.fromRGB(255, 220, 150)
+    flash.Anchored = true
+    flash.CanCollide = false
+    flash.CastShadow = false
+    flash.Size = Vector3.new(0.2, 0.2, 0.2)
+    flash.CFrame = CFrame.new(handle.Position)
+    flash.Parent = workspace
+    services.TweenService:Create(flash, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(1.2, 1.2, 1.2), Transparency = 1 }):Play()
+    task.delay(0.15, function() pcall(function() flash:Destroy() end) end)
+    local bullet = Instance.new("Part")
+    bullet.Shape = Enum.PartType.Ball
+    bullet.Material = Enum.Material.Neon
+    bullet.Color = Color3.fromRGB(255, 230, 170)
+    bullet.Anchored = true
+    bullet.CanCollide = false
+    bullet.CastShadow = false
+    bullet.Size = Vector3.new(0.15, 0.15, 0.35)
+    bullet.CFrame = CFrame.lookAt(handle.Position, shotPos)
+    bullet.Parent = workspace
+    local blight = Instance.new("PointLight")
+    blight.Color = Color3.fromRGB(255, 210, 140)
+    blight.Brightness = 2
+    blight.Range = 8
+    blight.Parent = bullet
+    local travel = services.TweenService:Create(bullet, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(shotPos, handle.Position) })
+    travel:Play()
+    travel.Completed:Connect(function() pcall(function() bullet:Destroy() end) end)
+    task.delay(0.3, function() pcall(function() bullet:Destroy() end) end)
+end
 local function _bindGunFx(tool)
     if _fxConn then pcall(function() _fxConn:Disconnect() end) _fxConn = nil end
     if not (tool and tool:FindFirstChild("Handle")) then return end
@@ -3804,37 +3845,31 @@ local function _bindGunFx(tool)
             local handle = tool:FindFirstChild("Handle")
             local shotPos = mouse.Hit and mouse.Hit.Position
             if not (handle and shotPos) then return end
-            local flash = Instance.new("Part")
-            flash.Shape = Enum.PartType.Ball
-            flash.Material = Enum.Material.Neon
-            flash.Color = Color3.fromRGB(255, 220, 150)
-            flash.Anchored = true
-            flash.CanCollide = false
-            flash.CastShadow = false
-            flash.Size = Vector3.new(0.2, 0.2, 0.2)
-            flash.CFrame = CFrame.new(handle.Position)
-            flash.Parent = workspace
-            services.TweenService:Create(flash, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(1.2, 1.2, 1.2), Transparency = 1 }):Play()
-            task.delay(0.15, function() pcall(function() flash:Destroy() end) end)
-            local bullet = Instance.new("Part")
-            bullet.Shape = Enum.PartType.Ball
-            bullet.Material = Enum.Material.Neon
-            bullet.Color = Color3.fromRGB(255, 230, 170)
-            bullet.Anchored = true
-            bullet.CanCollide = false
-            bullet.CastShadow = false
-            bullet.Size = Vector3.new(0.15, 0.15, 0.35)
-            bullet.CFrame = CFrame.lookAt(handle.Position, shotPos)
-            bullet.Parent = workspace
-            local blight = Instance.new("PointLight")
-            blight.Color = Color3.fromRGB(255, 210, 140)
-            blight.Brightness = 2
-            blight.Range = 8
-            blight.Parent = bullet
-            local travel = services.TweenService:Create(bullet, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(shotPos, handle.Position) })
-            travel:Play()
-            travel.Completed:Connect(function() pcall(function() bullet:Destroy() end) end)
-            task.delay(0.3, function() pcall(function() bullet:Destroy() end) end)
+            if _gh and type(_gh.shoot) == "function" then
+                local origin = handle.Position
+                local off = shotPos - origin
+                local dist = off.Magnitude
+                if dist > 1 and off.X == off.X then
+                    local hitPart, hitNorm = nil, nil
+                    pcall(function()
+                        local params = RaycastParams.new()
+                        params.FilterType = Enum.RaycastFilterType.Exclude
+                        params.FilterDescendantsInstances = { LocalPlayer.Character }
+                        local r = workspace:Raycast(origin, off.Unit * (dist + 10), params)
+                        if r then hitPart = r.Instance hitNorm = r.Normal end
+                    end)
+                    local okFx = pcall(_gh.shoot, {
+                        Shooter = LocalPlayer,
+                        AimPosition = shotPos,
+                        Hit = hitPart,
+                        Normal = hitNorm,
+                        Handle = handle,
+                        ForcedOrigin = origin,
+                    })
+                    if okFx then return end
+                end
+            end
+            _legacyShotFx(handle, shotPos)
         end)
     end)
 end
@@ -5354,21 +5389,25 @@ for _, tabName in ipairs(_tabList) do
     btn.MouseButton1Click:Connect(function() _playClick() _showPage(tabName) end)
 end
 
+local _dbgNext = 0
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
     _updateFovCircle()
     if _debugLabel then
-        if settings.Debug.Enabled then
+        local dbgShow = settings.Debug.Enabled
+        _debugLabel.Visible = dbgShow
+        if dbgShow and os.clock() >= _dbgNext then
+            _dbgNext = os.clock() + 0.3
             local ghState = (_gh and _old) and "ok" or "FAIL"
             local ncState = _namecallOk and "ok" or "FAIL"
+            local mhState = _mouseHitOk and "ok" or "FAIL"
             local tgtName = "-"
             if settings.Silent.Enabled then
                 local dpart = _getTarget()
                 if dpart and dpart.Parent then tgtName = dpart.Parent.Name end
             end
-            _debugLabel.Text = ("getAim:%s  namecall:%s  target:%s  drawing:%s"):format(ghState, ncState, tgtName, _fovCircle and "y" or "n")
+            _debugLabel.Text = ("getAim:%s  namecall:%s  mouseHit:%s  target:%s"):format(ghState, ncState, mhState, tgtName)
         end
-        _debugLabel.Visible = settings.Debug.Enabled
     end
 end))
 
