@@ -130,7 +130,7 @@ local function _defaultSettings()
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
-    RapidFire = { Enabled = false, Bind = "R", Cooldown = 0 },
+    RapidFire = { Enabled = false },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 105 },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
@@ -3662,10 +3662,6 @@ local function _buildPageContent(page, tabName)
             end
 
             _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v) settings.RapidFire.Enabled = v end, true) yOff = yOff + 38
-            if settings.RapidFire.Enabled then
-            _makeKeybind(panel, yOff, "Rapid Fire Keybind", settings.RapidFire.Bind, function(v) settings.RapidFire.Bind = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Shot Delay", "rapid_cd", settings.RapidFire.Cooldown, 0, 1, 0.05, function(v) settings.RapidFire.Cooldown = v end) yOff = yOff + 42
-            end
 
             _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Strafe (orbit target)", "strafe_enabled", settings.Strafe.Enabled, function(v) settings.Strafe.Enabled = v end, true) yOff = yOff + 38
@@ -4687,7 +4683,7 @@ _saveConfig = function(name)
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
-            RapidFire = { Enabled = settings.RapidFire.Enabled, Bind = settings.RapidFire.Bind, Cooldown = settings.RapidFire.Cooldown },
+            RapidFire = { Enabled = settings.RapidFire.Enabled },
             Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
@@ -4848,10 +4844,6 @@ _loadConfig = function(name)
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
             if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
-        end
-        if type(data.RapidFire) == "table" then
-            if type(data.RapidFire.Cooldown) == "number" then settings.RapidFire.Cooldown = data.RapidFire.Cooldown end
-            if type(data.RapidFire.Bind) == "string" then settings.RapidFire.Bind = data.RapidFire.Bind end
         end
         if type(data.Strafe) == "table" then
             if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
@@ -5391,20 +5383,23 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     end
 end))
 
-table.insert(state.Connections, services.RunService.Stepped:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not settings.RapidFire.Enabled then return end
-    local cd = settings.RapidFire.Cooldown or 0
-    local function _rapidScan(container)
-        if not container then return end
-        for _, tool in ipairs(container:GetChildren()) do
-            if tool:IsA("Tool") then
-                local sc = tool:FindFirstChild("ShootingCooldown")
-                if sc and sc:IsA("NumberValue") and sc.Value ~= cd then sc.Value = cd end
+    if type(getconnections) ~= "function" then return end
+    local char2 = LocalPlayer.Character
+    local tool = char2 and char2:FindFirstChildOfClass("Tool")
+    if not (tool and tool:FindFirstChild("GunScript")) then return end
+    pcall(function()
+        for _, v in ipairs(getconnections(tool.Activated)) do
+            local ok, info = pcall(debug.getinfo, v.Function)
+            if ok and type(info) == "table" and info.nups then
+                for i = 1, info.nups do
+                    local ok2, c = pcall(debug.getupvalue, v.Function, i)
+                    if ok2 and type(c) == "number" then debug.setupvalue(v.Function, i, 0) end
+                end
             end
         end
-    end
-    _rapidScan(char)
-    _rapidScan(LocalPlayer:FindFirstChildOfClass("Backpack"))
+    end)
 end))
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not settings.Strafe.Enabled then return end
@@ -5457,10 +5452,6 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         end
         if key == settings.TriggerBot.Bind then
             settings.TriggerBot.Enabled = not settings.TriggerBot.Enabled
-            task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
-        end
-        if key == settings.RapidFire.Bind then
-            settings.RapidFire.Enabled = not settings.RapidFire.Enabled
             task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
         end
         if key == settings.Strafe.Bind then
