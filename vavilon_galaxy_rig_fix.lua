@@ -3948,6 +3948,66 @@ local function _legacyShotFx(handle, shotPos)
     travel.Completed:Connect(function() pcall(function() bullet:Destroy() end) end)
     task.delay(0.3, function() pcall(function() bullet:Destroy() end) end)
 end
+local function _tracerShotFx(handle, shotPos)
+    local origin = handle.Position
+    local off = shotPos - origin
+    local dist = off.Magnitude
+    if dist < 2 or off.X ~= off.X then return end
+    local dir = off.Unit
+    local line = Instance.new("Part")
+    line.Anchored = true
+    line.CanCollide = false
+    line.CastShadow = false
+    line.Material = Enum.Material.Neon
+    line.Color = Color3.fromRGB(255, 200, 130)
+    line.Transparency = 0.1
+    line.Size = Vector3.new(0.07, 0.07, dist)
+    line.CFrame = CFrame.lookAt(origin + dir * (dist * 0.5), shotPos)
+    line.Parent = workspace
+    local lt = services.TweenService:Create(line, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1, Size = Vector3.new(0.01, 0.01, dist) })
+    lt:Play()
+    task.delay(0.26, function() pcall(function() line:Destroy() end) end)
+    local dot = Instance.new("Part")
+    dot.Shape = Enum.PartType.Ball
+    dot.Anchored = true
+    dot.CanCollide = false
+    dot.CastShadow = false
+    dot.Material = Enum.Material.Neon
+    dot.Color = Color3.fromRGB(255, 235, 190)
+    dot.Size = Vector3.new(0.25, 0.25, 0.25)
+    dot.CFrame = CFrame.new(origin)
+    dot.Parent = workspace
+    local dtw = services.TweenService:Create(dot, TweenInfo.new(0.09, Enum.EasingStyle.Linear), { CFrame = CFrame.new(shotPos), Size = Vector3.new(0.1, 0.1, 0.1) })
+    dtw:Play()
+    dtw.Completed:Connect(function() pcall(function() dot:Destroy() end) end)
+    task.delay(0.2, function() pcall(function() dot:Destroy() end) end)
+    local flash = Instance.new("Part")
+    flash.Shape = Enum.PartType.Ball
+    flash.Anchored = true
+    flash.CanCollide = false
+    flash.CastShadow = false
+    flash.Material = Enum.Material.Neon
+    flash.Color = Color3.fromRGB(255, 220, 160)
+    flash.Size = Vector3.new(0.2, 0.2, 0.2)
+    flash.CFrame = CFrame.new(origin)
+    flash.Parent = workspace
+    services.TweenService:Create(flash, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(1.1, 1.1, 1.1), Transparency = 1 }):Play()
+    task.delay(0.15, function() pcall(function() flash:Destroy() end) end)
+    local tool = handle.Parent
+    if tool and not tool:FindFirstChild("_vavilonGunGlow") then
+        local hl = Instance.new("Highlight")
+        hl.Name = "_vavilonGunGlow"
+        hl.FillColor = Color3.fromRGB(255, 170, 90)
+        hl.FillTransparency = 0.45
+        hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+        hl.OutlineTransparency = 0.1
+        hl.Parent = tool
+        local ht = services.TweenService:Create(hl, TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
+        ht:Play()
+        ht.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
+        task.delay(0.4, function() pcall(function() hl:Destroy() end) end)
+    end
+end
 local function _bindGunFx(tool)
     if _fxConn then pcall(function() _fxConn:Disconnect() end) _fxConn = nil end
     if not (tool and tool:FindFirstChild("Handle")) then return end
@@ -3960,31 +4020,7 @@ local function _bindGunFx(tool)
             if not (handle and shotPos) then return end
             task.delay(0.15, function()
                 if _selfHasNative then return end
-                if _gh and type(_gh.shoot) == "function" then
-                    local origin = handle.Position
-                    local off = shotPos - origin
-                    local dist = off.Magnitude
-                    if dist > 1 and off.X == off.X then
-                        local hitPart, hitNorm = nil, nil
-                        pcall(function()
-                            local params = RaycastParams.new()
-                            params.FilterType = Enum.RaycastFilterType.Exclude
-                            params.FilterDescendantsInstances = { LocalPlayer.Character }
-                            local r = workspace:Raycast(origin, off.Unit * (dist + 10), params)
-                            if r then hitPart = r.Instance hitNorm = r.Normal end
-                        end)
-                        local okFx = pcall(_gh.shoot, {
-                            Shooter = LocalPlayer,
-                            AimPosition = shotPos,
-                            Hit = hitPart,
-                            Normal = hitNorm,
-                            Handle = handle,
-                            ForcedOrigin = origin,
-                        })
-                        if okFx then return end
-                    end
-                end
-                _legacyShotFx(handle, shotPos)
+                _tracerShotFx(handle, shotPos)
             end)
         end)
     end)
