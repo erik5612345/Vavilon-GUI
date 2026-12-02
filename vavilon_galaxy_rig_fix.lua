@@ -2137,6 +2137,38 @@ task.spawn(function()
     if okH then _mouseHitOk = true end
 end)
 
+local _btOk = false
+local _selfHasNative = false
+task.spawn(function()
+    if type(getconnections) ~= "function" then return end
+    local me = services.ReplicatedStorage:FindFirstChild("MainEvent")
+        or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
+    if not me then return end
+    local okC, conns = pcall(getconnections, me.OnClientEvent)
+    if not okC or type(conns) ~= "table" or #conns == 0 then return end
+    local saved = {}
+    for _, c in ipairs(conns) do
+        if type(c.Disable) ~= "function" or type(c.Fire) ~= "function" then return end
+        table.insert(saved, c)
+    end
+    for _, c in ipairs(saved) do
+        if not pcall(function() c:Disable() end) then return end
+    end
+    _btOk = true
+    me.OnClientEvent:Connect(function(action, ...)
+        if action == "BulletTrail" and settings.GunEffect.Enabled then return end
+        if action == "ClientBullet" then
+            local shooter = ...
+            if shooter == LocalPlayer then _selfHasNative = true end
+        end
+        local args = { action, ... }
+        local unfire = unpack or table.unpack
+        for _, c in ipairs(saved) do
+            pcall(function() c:Fire(unfire(args)) end)
+        end
+    end)
+end)
+
 local _spreadLib, _originalRoll
 pcall(function()
     local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
@@ -3840,35 +3872,39 @@ local function _bindGunFx(tool)
     if not (tool and tool:FindFirstChild("Handle")) then return end
     _fxConn = tool.Activated:Connect(function()
         if not settings.GunEffect.Enabled then return end
+        if not _btOk then return end
         pcall(function()
             local handle = tool:FindFirstChild("Handle")
             local shotPos = mouse.Hit and mouse.Hit.Position
             if not (handle and shotPos) then return end
-            if _gh and type(_gh.shoot) == "function" then
-                local origin = handle.Position
-                local off = shotPos - origin
-                local dist = off.Magnitude
-                if dist > 1 and off.X == off.X then
-                    local hitPart, hitNorm = nil, nil
-                    pcall(function()
-                        local params = RaycastParams.new()
-                        params.FilterType = Enum.RaycastFilterType.Exclude
-                        params.FilterDescendantsInstances = { LocalPlayer.Character }
-                        local r = workspace:Raycast(origin, off.Unit * (dist + 10), params)
-                        if r then hitPart = r.Instance hitNorm = r.Normal end
-                    end)
-                    local okFx = pcall(_gh.shoot, {
-                        Shooter = LocalPlayer,
-                        AimPosition = shotPos,
-                        Hit = hitPart,
-                        Normal = hitNorm,
-                        Handle = handle,
-                        ForcedOrigin = origin,
-                    })
-                    if okFx then return end
+            task.delay(0.15, function()
+                if _selfHasNative then return end
+                if _gh and type(_gh.shoot) == "function" then
+                    local origin = handle.Position
+                    local off = shotPos - origin
+                    local dist = off.Magnitude
+                    if dist > 1 and off.X == off.X then
+                        local hitPart, hitNorm = nil, nil
+                        pcall(function()
+                            local params = RaycastParams.new()
+                            params.FilterType = Enum.RaycastFilterType.Exclude
+                            params.FilterDescendantsInstances = { LocalPlayer.Character }
+                            local r = workspace:Raycast(origin, off.Unit * (dist + 10), params)
+                            if r then hitPart = r.Instance hitNorm = r.Normal end
+                        end)
+                        local okFx = pcall(_gh.shoot, {
+                            Shooter = LocalPlayer,
+                            AimPosition = shotPos,
+                            Hit = hitPart,
+                            Normal = hitNorm,
+                            Handle = handle,
+                            ForcedOrigin = origin,
+                        })
+                        if okFx then return end
+                    end
                 end
-            end
-            _legacyShotFx(handle, shotPos)
+                _legacyShotFx(handle, shotPos)
+            end)
         end)
     end)
 end
