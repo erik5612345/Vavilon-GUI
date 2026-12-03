@@ -166,7 +166,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Exclude = false, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = true },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = true },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1933,18 +1933,8 @@ local function _getPart(char)
     return closest or char:FindFirstChild("Head")
 end
 
-local function _isRevolverExcluded()
-    if not settings.Silent.Exclude then return false end
-    local ch = LocalPlayer.Character
-    local tool = ch and ch:FindFirstChildOfClass("Tool")
-    if not tool then return false end
-    local tn = string.lower(tool.Name)
-    return tn == "[revolver]" or tn == "revolver" or string.find(tn, "revolver", 1, true) ~= nil
-end
-
 local function _silentOn()
     if not settings.Silent.Enabled then return false end
-    if _isRevolverExcluded() then return false end
     if settings.Silent.Mode == "Always" then return true end
     return settings.Silent.Active == true
 end
@@ -2237,7 +2227,6 @@ if _spreadLib and type(_spreadLib.roll) == "function" then
     end
     _spreadLib.roll = function(...)
         if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
-        if _isRevolverExcluded() then return _originalRoll(...) end
         local result = _originalRoll(...)
         if typeof(result) == "table" then
             local scaled = table.create(#result)
@@ -3595,8 +3584,11 @@ local function _updateUITheme()
             end
             if e.items then
                 for _, item in pairs(e.items) do
-                    item.BackgroundColor3 = t.Panel
-                    item.TextColor3 = t.Text
+                    if type(item) == "table" and item.btn then item = item.btn end
+                    if typeof(item) == "Instance" then
+                        item.BackgroundColor3 = t.Panel
+                        item.TextColor3 = t.Text
+                    end
                 end
             end
         elseif e.type == "keybind" then
@@ -4103,7 +4095,6 @@ local function _buildPageContent(page, tabName)
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 40
             end
-            _makeToggle(panel, yOff, "Exclude Revolver", "silent_exclude", settings.Silent.Exclude, function(v) settings.Silent.Exclude = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 40
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 38
@@ -4119,9 +4110,11 @@ local function _buildPageContent(page, tabName)
                 _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
             end
             end
-            _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end) yOff = yOff + 38
-            _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
-            yOff = yOff + _makePriorityPicker(panel, yOff)
+            _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end, true) yOff = yOff + 38
+            if settings.Silent.PriorityOnly then
+                _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
+                yOff = yOff + _makePriorityPicker(panel, yOff)
+            end
             _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, function(v) settings.TriggerBot.Enabled = v end, true) yOff = yOff + 38
             if settings.TriggerBot.Enabled then
@@ -4563,8 +4556,6 @@ local function _buildPageContent(page, tabName)
             end)
             yOff = yOff + 42
 
-            _makeText(panel, yOff, "Pick a skin for each weapon. Changes apply live.", 32) yOff = yOff + 38
-
             local weaponOrder = {
                 "[Knife]", "[Revolver]", "[Double-Barrel SG]", "[TacticalShotgun]",
                 "[Shotgun]", "[Drum-Shotgun]", "[Deagle]", "[Flintlock]",
@@ -4593,6 +4584,13 @@ local function _buildPageContent(page, tabName)
                     end
                 end
             end)
+
+            local function _scSkins()
+                if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
+                    return shared.Saved.GunModifiers.SkinChanger.Skins
+                end
+                return nil
+            end
 
             local function _getWeaponSkins(weaponKey, fallback)
                 local cached = state.SkinLists[weaponKey]
@@ -4625,85 +4623,245 @@ local function _buildPageContent(page, tabName)
                 return merged
             end
 
+            local function _preloadSkin(skinName)
+                task.spawn(function()
+                    pcall(function()
+                        local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
+                        if not sm then return end
+                        local target
+                        local meshes = sm:FindFirstChild("Meshes")
+                        if meshes then target = meshes:FindFirstChild(skinName) end
+                        if not target then
+                            local knives = sm:FindFirstChild("Knives")
+                            if knives then target = knives:FindFirstChild(skinName) end
+                        end
+                        if target then
+                            local parts = {}
+                            if target:IsA("MeshPart") then table.insert(parts, target) end
+                            for _, d in ipairs(target:GetDescendants()) do
+                                if d:IsA("MeshPart") or d:IsA("Texture") or d:IsA("Decal") or d:IsA("Sound") then table.insert(parts, d) end
+                            end
+                            if #parts > 0 then services.ContentProvider:PreloadAsync(parts) end
+                        end
+                    end)
+                end)
+            end
+
+            local hdr = Instance.new("Frame")
+            hdr.Size = UDim2.new(1, -20, 0, 32)
+            hdr.Position = UDim2.new(0, 10, 0, yOff)
+            hdr.BackgroundTransparency = 1
+            hdr.Parent = panel
+
+            local statusLbl = Instance.new("TextLabel")
+            statusLbl.Size = UDim2.new(1, -130, 1, 0)
+            statusLbl.BackgroundTransparency = 1
+            statusLbl.Font = Enum.Font.Gotham
+            statusLbl.TextSize = 12
+            statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+            statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            statusLbl.TextColor3 = skinLoaderLoaded and Color3.fromRGB(80, 255, 180) or Color3.fromRGB(255, 200, 80)
+            statusLbl.Text = skinLoaderLoaded and ("Skin loader loaded · " .. #liveSkins .. " skins found") or ("Warning: " .. tostring(_skinErr):sub(1, 90))
+            statusLbl.Parent = hdr
+            table.insert(state.Elements, { type = "text", label = statusLbl })
+
+            local reloadBtn = Instance.new("TextButton")
+            reloadBtn.Size = UDim2.new(0, 120, 1, 0)
+            reloadBtn.Position = UDim2.new(1, -120, 0, 0)
+            reloadBtn.BackgroundColor3 = _inputColor()
+            reloadBtn.BackgroundTransparency = 0.35
+            reloadBtn.Text = "Reload skins"
+            reloadBtn.TextColor3 = themes[state.Current].Text
+            reloadBtn.Font = Enum.Font.Gotham
+            reloadBtn.TextSize = 12
+            reloadBtn.Parent = hdr
+            Instance.new("UICorner", reloadBtn).CornerRadius = UDim.new(0, 8)
+            reloadBtn.MouseButton1Click:Connect(function()
+                _playClick()
+                for _, other in pairs(state.SkinDropdowns) do
+                    pcall(function() other:Destroy() end)
+                end
+                state.SkinDropdowns = {}
+                state.SkinLists = {}
+                task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+            end)
+            table.insert(state.Elements, { type = "button", btn = reloadBtn })
+            yOff = yOff + 40
+
+            local search = Instance.new("TextBox")
+            search.Size = UDim2.new(1, -20, 0, 30)
+            search.Position = UDim2.new(0, 10, 0, yOff)
+            search.BackgroundColor3 = _inputColor()
+            search.BackgroundTransparency = 0.35
+            search.BorderSizePixel = 0
+            search.PlaceholderText = "Search weapon..."
+            search.Text = ""
+            search.TextColor3 = themes[state.Current].Text
+            search.PlaceholderColor3 = themes[state.Current].Text
+            search.TextTransparency = 0.15
+            search.Font = Enum.Font.Gotham
+            search.TextSize = 13
+            search.ClearTextOnFocus = false
+            search.Parent = panel
+            table.insert(state.Elements, { type = "text", label = search })
+            Instance.new("UICorner", search).CornerRadius = UDim.new(0, 8)
+            yOff = yOff + 38
+
+            local listTop = yOff
+            local rows, mainBtns = {}, {}
+
+            local function _refreshWeaponFilter()
+                local q = string.lower(search.Text)
+                local vis = 0
+                for _, r in ipairs(rows) do
+                    local ok = q == "" or string.lower(r.wname):find(q, 1, true) ~= nil
+                    r.frame.Visible = ok
+                    if ok then vis = vis + 1 end
+                end
+                panel.CanvasSize = UDim2.new(0, 0, 0, listTop + vis * 52 + 76)
+            end
+
             for _, weaponKey in ipairs(weaponOrder) do
                 local config = weaponConfigs[weaponKey]
                 if config then
                     local skinsList = _getWeaponSkins(weaponKey, config.skins)
                     local row = Instance.new("Frame")
-                    row.Size = UDim2.new(1, -20, 0, 34)
-                    row.Position = UDim2.new(0, 10, 0, yOff)
-                    row.BackgroundTransparency = 1
+                    row.Size = UDim2.new(1, -20, 0, 46)
+                    row.Position = UDim2.new(0, 10, 0, listTop + #rows * 52)
+                    row.BackgroundColor3 = _inputColor()
+                    row.BackgroundTransparency = 0.5
+                    row.BorderSizePixel = 0
                     row.Parent = panel
+                    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
+
+                    local bar = Instance.new("Frame")
+                    bar.Size = UDim2.new(0, 4, 1, -12)
+                    bar.Position = UDim2.new(0, 8, 0, 6)
+                    bar.BackgroundColor3 = themes[state.Current].Accent
+                    bar.BackgroundTransparency = 0.25
+                    bar.BorderSizePixel = 0
+                    bar.Parent = row
+                    Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 2)
 
                     local lbl = Instance.new("TextLabel")
-                    lbl.Size = UDim2.new(0.35, 0, 1, 0)
+                    lbl.Size = UDim2.new(1, -210, 0, 18)
+                    lbl.Position = UDim2.new(0, 20, 0, 6)
                     lbl.BackgroundTransparency = 1
                     lbl.Text = config.name
                     lbl.TextColor3 = themes[state.Current].Text
                     lbl.TextSize = 13
                     lbl.Font = Enum.Font.GothamBold
                     lbl.TextXAlignment = Enum.TextXAlignment.Left
+                    lbl.TextTruncate = Enum.TextTruncate.AtEnd
                     lbl.Parent = row
 
-                    local currentSkin = (shared.Saved.GunModifiers.SkinChanger.Skins[weaponKey]) or "Default"
+                    local countLbl = Instance.new("TextLabel")
+                    countLbl.Size = UDim2.new(1, -210, 0, 12)
+                    countLbl.Position = UDim2.new(0, 20, 1, -18)
+                    countLbl.BackgroundTransparency = 1
+                    countLbl.Text = tostring(#skinsList) .. " skins"
+                    countLbl.TextColor3 = themes[state.Current].Text
+                    countLbl.TextTransparency = 0.45
+                    countLbl.TextSize = 10
+                    countLbl.Font = Enum.Font.Gotham
+                    countLbl.TextXAlignment = Enum.TextXAlignment.Left
+                    countLbl.Parent = row
+
+                    local sc = _scSkins()
+                    local currentSkin = (sc and sc[weaponKey]) or "Default"
                     local mainBtn = Instance.new("TextButton")
-                    mainBtn.Size = UDim2.new(0, 160, 0, 30)
-                    mainBtn.Position = UDim2.new(1, -170, 0.5, -15)
+                    mainBtn.Size = UDim2.new(0, 150, 0, 30)
+                    mainBtn.Position = UDim2.new(1, -160, 0.5, -15)
                     mainBtn.BackgroundColor3 = _inputColor()
-                    mainBtn.BackgroundTransparency = 0.4
+                    mainBtn.BackgroundTransparency = 0.25
                     mainBtn.Text = currentSkin
                     mainBtn.TextColor3 = themes[state.Current].Text
                     mainBtn.Font = Enum.Font.Gotham
                     mainBtn.TextSize = 12
+                    mainBtn.TextTruncate = Enum.TextTruncate.AtEnd
                     mainBtn.ZIndex = 5
                     mainBtn.Parent = row
-                    Instance.new("UICorner", mainBtn).CornerRadius = UDim.new(0, 6)
+                    Instance.new("UICorner", mainBtn).CornerRadius = UDim.new(0, 8)
 
                     local scroll = Instance.new("ScrollingFrame")
-                    scroll.Size = UDim2.new(0, 160, 0, math.min(#skinsList * 28, 220))
-                    scroll.Position = UDim2.new(1, -170, 0, 34)
+                    scroll.Size = UDim2.new(0, 150, 0, math.min(#skinsList * 26 + 34, 240))
+                    scroll.Position = UDim2.new(1, -160, 0, 48)
                     scroll.BackgroundColor3 = themes[state.Current].Panel
-                    scroll.BackgroundTransparency = 0.1
+                    scroll.BackgroundTransparency = 0.05
                     scroll.BorderSizePixel = 0
                     scroll.Visible = false
                     scroll.ZIndex = 10
-                    scroll.CanvasSize = UDim2.new(0, 0, 0, #skinsList * 28)
+                    scroll.CanvasSize = UDim2.new(0, 0, 0, #skinsList * 26 + 34)
                     scroll.ScrollBarThickness = 2
                     scroll.ScrollBarImageColor3 = themes[state.Current].Accent
                     scroll.Parent = row
-                    Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 6)
+                    Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 8)
 
-                    local element = { type = "dropdown", label = lbl, main = mainBtn, scroll = scroll, items = nil }
+                    local ssearch = Instance.new("TextBox")
+                    ssearch.Size = UDim2.new(1, -8, 0, 26)
+                    ssearch.Position = UDim2.new(0, 4, 0, 4)
+                    ssearch.BackgroundColor3 = _inputColor()
+                    ssearch.BackgroundTransparency = 0.3
+                    ssearch.BorderSizePixel = 0
+                    ssearch.PlaceholderText = "Search skin..."
+                    ssearch.Text = ""
+                    ssearch.TextColor3 = themes[state.Current].Text
+                    ssearch.PlaceholderColor3 = themes[state.Current].Text
+                    ssearch.TextTransparency = 0.2
+                    ssearch.Font = Enum.Font.Gotham
+                    ssearch.TextSize = 12
+                    ssearch.ClearTextOnFocus = false
+                    ssearch.ZIndex = 11
+                    ssearch.Parent = scroll
+                    Instance.new("UICorner", ssearch).CornerRadius = UDim.new(0, 6)
+
+                    local optionButtons = {}
+                    for i, opt in ipairs(skinsList) do
+                        local optBtn = Instance.new("TextButton")
+                        optBtn.Size = UDim2.new(1, -6, 0, 24)
+                        optBtn.Position = UDim2.new(0, 3, 0, (i - 1) * 26 + 34)
+                        optBtn.BackgroundColor3 = (opt == currentSkin) and themes[state.Current].Accent or themes[state.Current].Panel
+                        optBtn.BackgroundTransparency = (opt == currentSkin) and 0.35 or 0.2
+                        optBtn.Text = "  " .. opt
+                        optBtn.TextColor3 = (opt == currentSkin) and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
+                        optBtn.TextSize = 12
+                        optBtn.Font = Enum.Font.Gotham
+                        optBtn.TextXAlignment = Enum.TextXAlignment.Left
+                        optBtn.TextTruncate = Enum.TextTruncate.AtEnd
+                        optBtn.ZIndex = 11
+                        optBtn.Parent = scroll
+                        Instance.new("UICorner", optBtn).CornerRadius = UDim.new(0, 6)
+                        table.insert(optionButtons, { btn = optBtn, name = opt })
+                        optBtn.MouseButton1Click:Connect(function()
+                            _playClick()
+                            mainBtn.Text = opt
+                            scroll.Visible = false
+                            local sk = _scSkins()
+                            if sk then sk[weaponKey] = opt end
+                            _preloadSkin(opt)
+                        end)
+                    end
+
+                    local function _applySkinFilter()
+                        local q = string.lower(ssearch.Text)
+                        local pos = 0
+                        for _, ob in ipairs(optionButtons) do
+                            local ok = q == "" or string.lower(ob.name):find(q, 1, true) ~= nil
+                            ob.btn.Visible = ok
+                            if ok then
+                                ob.btn.Position = UDim2.new(0, 3, 0, pos * 26 + 34)
+                                pos = pos + 1
+                            end
+                        end
+                        scroll.CanvasSize = UDim2.new(0, 0, 0, pos * 26 + 34)
+                    end
+                    ssearch:GetPropertyChangedSignal("Text"):Connect(_applySkinFilter)
+
+                    local element = { type = "dropdown", label = lbl, main = mainBtn, scroll = scroll, items = optionButtons }
                     table.insert(state.Elements, element)
 
                     mainBtn.MouseButton1Click:Connect(function()
                         _playClick()
-                        if not element.items then
-                            local optionButtons = {}
-                            for i, opt in ipairs(skinsList) do
-                                local optBtn = Instance.new("TextButton")
-                                optBtn.Size = UDim2.new(1, 0, 0, 26)
-                                optBtn.Position = UDim2.new(0, 0, 0, (i - 1) * 28)
-                                optBtn.BackgroundColor3 = themes[state.Current].Panel
-                                optBtn.BackgroundTransparency = 0.2
-                                optBtn.Text = "  " .. opt
-                                optBtn.TextColor3 = themes[state.Current].Text
-                                optBtn.TextSize = 12
-                                optBtn.Font = Enum.Font.Gotham
-                                optBtn.TextXAlignment = Enum.TextXAlignment.Left
-                                optBtn.ZIndex = 11
-                                optBtn.Parent = scroll
-                                Instance.new("UICorner", optBtn).CornerRadius = UDim.new(0, 4)
-                                table.insert(optionButtons, optBtn)
-                                optBtn.MouseButton1Click:Connect(function()
-                                    _playClick()
-                                    mainBtn.Text = opt
-                                    scroll.Visible = false
-                                    shared.Saved.GunModifiers.SkinChanger.Skins[weaponKey] = opt
-                                end)
-                            end
-                            element.items = optionButtons
-                        end
                         scroll.Visible = not scroll.Visible
                         for _, other in pairs(state.SkinDropdowns) do
                             if other ~= scroll then other.Visible = false end
@@ -4711,29 +4869,67 @@ local function _buildPageContent(page, tabName)
                     end)
                     state.SkinDropdowns[weaponKey] = scroll
 
-                    yOff = yOff + 38
+                    table.insert(rows, { frame = row, wname = config.name })
+                    mainBtns[weaponKey] = mainBtn
                 end
             end
 
-            yOff = yOff + 10
-            local statusLbl = Instance.new("TextLabel")
-            statusLbl.Size = UDim2.new(1, -20, 0, 30)
-            statusLbl.Position = UDim2.new(0, 10, 0, yOff)
-            statusLbl.BackgroundTransparency = 1
-            if skinLoaderLoaded then
-                statusLbl.Text = "✅ Skin loader loaded"
-                statusLbl.TextColor3 = Color3.fromRGB(80, 255, 180)
-            else
-                statusLbl.Text = "⚠️ " .. tostring(_skinErr):sub(1, 150)
-                statusLbl.TextColor3 = Color3.fromRGB(255, 200, 80)
-            end
-            statusLbl.TextWrapped = true
-            statusLbl.TextSize = 12
-            statusLbl.Font = Enum.Font.Gotham
-            statusLbl.TextXAlignment = Enum.TextXAlignment.Center
-            statusLbl.Parent = panel
-            table.insert(state.Elements, { type = "text", label = statusLbl })
-            yOff = yOff + 40
+            yOff = listTop + #rows * 52 + 6
+
+            local rndBtn = Instance.new("TextButton")
+            rndBtn.Size = UDim2.new(0.5, -14, 0, 32)
+            rndBtn.Position = UDim2.new(0, 10, 0, yOff)
+            rndBtn.BackgroundColor3 = _inputColor()
+            rndBtn.BackgroundTransparency = 0.3
+            rndBtn.Text = "Random All"
+            rndBtn.TextColor3 = themes[state.Current].Text
+            rndBtn.Font = Enum.Font.Gotham
+            rndBtn.TextSize = 12
+            rndBtn.Parent = panel
+            Instance.new("UICorner", rndBtn).CornerRadius = UDim.new(0, 8)
+            rndBtn.MouseButton1Click:Connect(function()
+                _playClick()
+                for _, weaponKey in ipairs(weaponOrder) do
+                    local list = state.SkinLists[weaponKey]
+                    local mb = mainBtns[weaponKey]
+                    if list and #list > 0 and mb then
+                        local pick = list[math.random(1, #list)]
+                        local sk = _scSkins()
+                        if sk then sk[weaponKey] = pick end
+                        mb.Text = pick
+                        _preloadSkin(pick)
+                    end
+                end
+            end)
+            table.insert(state.Elements, { type = "button", btn = rndBtn })
+
+            local rstBtn = Instance.new("TextButton")
+            rstBtn.Size = UDim2.new(0.5, -14, 0, 32)
+            rstBtn.Position = UDim2.new(0.5, 4, 0, yOff)
+            rstBtn.BackgroundColor3 = _inputColor()
+            rstBtn.BackgroundTransparency = 0.3
+            rstBtn.Text = "Reset All"
+            rstBtn.TextColor3 = themes[state.Current].Text
+            rstBtn.Font = Enum.Font.Gotham
+            rstBtn.TextSize = 12
+            rstBtn.Parent = panel
+            Instance.new("UICorner", rstBtn).CornerRadius = UDim.new(0, 8)
+            rstBtn.MouseButton1Click:Connect(function()
+                _playClick()
+                local sk = _scSkins()
+                if sk then
+                    for k in pairs(sk) do sk[k] = nil end
+                end
+                if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
+                for _, weaponKey in ipairs(weaponOrder) do
+                    if mainBtns[weaponKey] then mainBtns[weaponKey].Text = "Default" end
+                end
+            end)
+            table.insert(state.Elements, { type = "button", btn = rstBtn })
+            yOff = yOff + 42
+
+            search:GetPropertyChangedSignal("Text"):Connect(_refreshWeaponFilter)
+            _refreshWeaponFilter()
 
         elseif tabName == "Theme" then
             local title = Instance.new("TextLabel")
@@ -5238,7 +5434,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Exclude = settings.Silent.Exclude, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -5303,7 +5499,6 @@ _loadConfig = function(name)
             if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
-            if data.Silent.Exclude ~= nil then settings.Silent.Exclude = data.Silent.Exclude end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
