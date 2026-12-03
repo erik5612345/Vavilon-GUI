@@ -95,6 +95,21 @@ local function _makeStroke(parent)
     return nil
 end
 
+local _UI_CLICK_SOUNDS = {
+    ["Default"] = "rbxassetid://113397864512278",
+    ["Roblox Click"] = "rbxasset://sounds/clickfast.wav",
+    ["Switch"] = "rbxasset://sounds/switch.wav",
+    ["Button"] = "rbxasset://sounds/button.wav",
+    ["Pop"] = "rbxasset://sounds/pop.wav",
+    ["Snap"] = "rbxasset://sounds/snap.wav",
+    ["Electronic Ping"] = "rbxasset://sounds/electronicpingshort.wav",
+    ["Page Turn"] = "rbxasset://sounds/pageturn.wav",
+    ["Soft Tick"] = "rbxassetid://9120299506",
+}
+local _UI_CLICK_SOUND_NAMES = {
+    "Default", "Roblox Click", "Switch", "Button", "Pop", "Snap", "Electronic Ping", "Page Turn", "Soft Tick"
+}
+
 local _hoverSound = Instance.new("Sound")
 _hoverSound.SoundId = "rbxassetid://9120299506"
 _hoverSound.Volume = 0.18
@@ -102,8 +117,8 @@ _hoverSound.PlaybackSpeed = 2.0
 _hoverSound.Parent = services.SoundService
 
 local _clickSound = Instance.new("Sound")
-_clickSound.SoundId = "rbxassetid://113397864512278"
-_clickSound.Volume = 0.28
+_clickSound.SoundId = _UI_CLICK_SOUNDS["Default"]
+_clickSound.Volume = 0.35
 _clickSound.Parent = services.SoundService
 
 task.spawn(function()
@@ -117,8 +132,29 @@ local function _play(sound, dur)
     services.SoundService:PlayLocalSound(sound)
     if dur then task.delay(dur, function() if sound.IsPlaying then sound:Stop() end end) end
 end
-local function _playHover() _play(_hoverSound, 0.12) end
-local function _playClick() _play(_clickSound, 0.08) end
+local settings
+
+local function _playHover()
+    pcall(function()
+        if type(settings) == "table" and settings.UISound and settings.UISound.Enabled == false then return end
+        _play(_hoverSound, 0.12)
+    end)
+end
+local function _playClick()
+    pcall(function()
+        if type(settings) == "table" and settings.UISound then
+            if settings.UISound.Enabled == false then return end
+            local preset = settings.UISound.Preset or "Default"
+            local targetId = _UI_CLICK_SOUNDS[preset] or _UI_CLICK_SOUNDS["Default"]
+            if _clickSound.SoundId ~= targetId then
+                _clickSound.SoundId = targetId
+            end
+            _clickSound.Volume = settings.UISound.Volume or 0.35
+        end
+        local dur = (_clickSound.SoundId:sub(1, 10) == "rbxasset://") and 0.25 or 0.12
+        _play(_clickSound, dur)
+    end)
+end
 
 local oldGui = services.CoreGui:FindFirstChild("_ui")
 if oldGui then oldGui:Destroy() end
@@ -161,10 +197,11 @@ local function _defaultSettings()
     FPS = { Unlock = true, Cap = 1000 },
     MenuKey = "RightShift",
     UIScale = 1,
+    UISound = { Enabled = true, Preset = "Default", Volume = 0.35 },
     }
 end
 
-local settings = _defaultSettings()
+settings = _defaultSettings()
 
 shared.Saved = {
     ["GunModifiers"] = {
@@ -1085,7 +1122,7 @@ local _ok1, _err1 = pcall(function()
                                 end
                             end
                         end
-                        if p37_2 then v315 = if not p37_2:IsA("MeshPart") then p37_2:GetChildren() else p37_2 end
+                        if p37_2 then if not p37_2:IsA("MeshPart") then v315 = p37_2:GetChildren() else v315 = p37_2 end end
                     end
                 end
                 if not v316 and v315 then
@@ -2155,9 +2192,10 @@ task.spawn(function()
     local _unpack = unpack or table.unpack
     local _namecall
     _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if self ~= _mainEvent then return _namecall(self, ...) end
+        if getnamecallmethod() ~= "FireServer" then return _namecall(self, ...) end
         local args = { ... }
-        if self == _mainEvent and getnamecallmethod() == "FireServer"
-            and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
+        if (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
             local npos = _silentAimPos()
             if npos then args[2] = npos end
         end
@@ -2306,8 +2344,9 @@ _bgImage.Name = "_bgImage"
 _bgImage.Size = UDim2.new(1, 0, 1, 0)
 _bgImage.BackgroundTransparency = 1
 _bgImage.Image = ""
+_bgImage.ImageTransparency = 0
 _bgImage.ScaleType = Enum.ScaleType.Crop
-_bgImage.ZIndex = 0
+_bgImage.ZIndex = 1
 _bgImage.Visible = false
 _bgImage.Parent = _main
 Instance.new("UICorner", _bgImage).CornerRadius = UDim.new(0, 12)
@@ -3488,7 +3527,7 @@ local function _makePriorityPicker(parent, y)
             b.BackgroundColor3 = _inputColor()
             b.BackgroundTransparency = isPri and 0.05 or 0.55
             b.BorderSizePixel = 0
-            b.Text = (isPri and "\xe2\x98\x85 " or "") .. v.DisplayName .. " (@" .. v.Name .. ")"
+            b.Text = (isPri and "\226\152\133 " or "") .. v.DisplayName .. " (@" .. v.Name .. ")"
             b.TextColor3 = isPri and Color3.fromRGB(255, 200, 90) or themes[state.Current].Text
             b.Font = Enum.Font.Gotham
             b.TextSize = 12
@@ -3703,6 +3742,8 @@ local function _killAll()
         settings.Jump.Enabled = false settings.Jump.Active = false
         settings.Spider.Enabled = false settings.Spider.Active = false
         settings.Hitbox.Enabled = false
+        settings.RapidFire.Enabled = false
+        pcall(function() if _rfRearm then _rfRearm(false) end end)
         settings.ESP.Enabled = false settings.ESP.Active = false
         settings.Avatar.Headless = false
         settings.Avatar.Korblox = false
@@ -4089,7 +4130,10 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Trigger Delay", "trigger_delay", settings.TriggerBot.Delay, 0.05, 1, 0.05, function(v) settings.TriggerBot.Delay = v end) yOff = yOff + 42
             end
 
-            _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v) settings.RapidFire.Enabled = v end, true) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v)
+                settings.RapidFire.Enabled = v
+                if _rfRearm then _rfRearm(v) end
+            end, true) yOff = yOff + 38
 
             _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Strafe", "strafe_enabled", settings.Strafe.Enabled, function(v)
@@ -4741,18 +4785,26 @@ local function _buildPageContent(page, tabName)
             pcall(function()
                 if makefolder and isfolder and not isfolder("vavilon_bg") then makefolder("vavilon_bg") end
             end)
-            local bgFiles = {}
-            pcall(function()
-                if listfiles and isfolder and isfolder("vavilon_bg") then
-                    for _, f in ipairs(listfiles("vavilon_bg")) do
-                        local ext = tostring(f):lower():match("%.(%w+)$")
-                        if ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "webp" or ext == "gif" then table.insert(bgFiles, f) end
+            local bgFiles, seenBg = {}, {}
+            local function _scanBgDir(dir)
+                if not listfiles then return end
+                local ok, list = pcall(listfiles, dir)
+                if not ok or type(list) ~= "table" then return end
+                for _, f in ipairs(list) do
+                    local norm = tostring(f):gsub("\\", "/")
+                    local ext = norm:lower():match("%.([%w]+)$")
+                    if (ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "webp" or ext == "gif") and not seenBg[norm] then
+                        seenBg[norm] = true
+                        table.insert(bgFiles, norm)
                     end
                 end
-            end)
+            end
+            _scanBgDir("vavilon_bg")
+            _scanBgDir("")
+            local _getAssetFn = getcustomasset or getsynasset
             if #bgFiles == 0 then
-                _makeText(panel, yOff, "Put .png/.jpg pictures into the vavilon_bg folder (executor workspace folder), then reopen this tab.", 40) yOff = yOff + 46
-            elseif not getcustomasset then
+                _makeText(panel, yOff, "Put .png/.jpg pictures into workspace or workspace/vavilon_bg, then reopen this tab.", 40) yOff = yOff + 46
+            elseif not _getAssetFn then
                 _makeText(panel, yOff, "Your executor has no getcustomasset - custom pictures unavailable.", 22) yOff = yOff + 26
             else
                 for _, f in ipairs(bgFiles) do
@@ -4846,7 +4898,19 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 46
             _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
-            _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 54
+            _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
+
+            _makeText(panel, yOff, "━━━ UI Click Sounds ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Click Sounds", "uisound_enabled", settings.UISound.Enabled, function(v)
+                settings.UISound.Enabled = v
+            end) yOff = yOff + 38
+            _makeDropdown(panel, yOff, "Click Sound", _UI_CLICK_SOUND_NAMES, table.find(_UI_CLICK_SOUND_NAMES, settings.UISound.Preset) or 1, function(i, v)
+                settings.UISound.Preset = v
+                _playClick()
+            end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Click Volume", "uisound_vol", settings.UISound.Volume, 0, 1, 0.05, function(v)
+                settings.UISound.Volume = v
+            end) yOff = yOff + 46
 
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
@@ -4962,6 +5026,9 @@ local function _showPage(name)
         local rightPanel = newPage:FindFirstChild("_panelR")
         if builtPanel then builtPanel.CanvasPosition = savedScroll end
         if rightPanel then rightPanel.CanvasPosition = savedScrollR end
+        local _hasBg = (_bgImage and _bgImage.Visible) or (_bgFrame and _bgFrame.Visible)
+        if builtPanel then builtPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
+        if rightPanel then rightPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
         newPage.Position = UDim2.new(0, 8, 0, 0)
         newPage.Visible = true
         services.TweenService:Create(newPage, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
@@ -5057,28 +5124,51 @@ _applyBackground = function(name, customPath)
         end
         if _bgImage then _bgImage.Visible = false end
         if _bgFrame then _bgFrame.Visible = false end
+        _main.BackgroundTransparency = 0
         _sidebar.BackgroundTransparency = 0
         _content.BackgroundTransparency = 0
+        for _, pg in pairs(state.Pages) do
+            for _, pn in ipairs({ "_panel", "_panelR" }) do
+                local pnl = pg:FindFirstChild(pn)
+                if pnl then pnl.BackgroundTransparency = 0 end
+            end
+        end
         if not name or name == "None" then return end
+
+        local function _enableTransparentPanels()
+            _main.BackgroundTransparency = 0.25
+            _sidebar.BackgroundTransparency = 0.45
+            _content.BackgroundTransparency = 0.45
+            for _, pg in pairs(state.Pages) do
+                for _, pn in ipairs({ "_panel", "_panelR" }) do
+                    local pnl = pg:FindFirstChild(pn)
+                    if pnl then pnl.BackgroundTransparency = 0.35 end
+                end
+            end
+        end
+
         if name == "Custom" then
             local txt = tostring(customPath or "")
             local num = txt:match("rbxassetid://(%d+)") or txt:match("^%s*(%d+)%s*$")
             if num then
                 _bgImage.Image = "rbxassetid://" .. num
                 _bgImage.Visible = true
-                _sidebar.BackgroundTransparency = 0.35
-                _content.BackgroundTransparency = 0.35
+                _enableTransparentPanels()
                 return
             end
+            local _getAssetFn = getcustomasset or getsynasset
             local ok, content = false, nil
-            if getcustomasset and customPath and customPath ~= "" then
-                ok, content = pcall(getcustomasset, customPath)
+            if _getAssetFn and customPath and customPath ~= "" then
+                local cleanPath = tostring(customPath):gsub("\\", "/")
+                ok, content = pcall(_getAssetFn, cleanPath)
+                if (not ok or type(content) ~= "string" or content == "") and not cleanPath:find("/") then
+                    ok, content = pcall(_getAssetFn, "vavilon_bg/" .. cleanPath)
+                end
             end
             if ok and type(content) == "string" and content ~= "" then
                 _bgImage.Image = content
                 _bgImage.Visible = true
-                _sidebar.BackgroundTransparency = 0.35
-                _content.BackgroundTransparency = 0.35
+                _enableTransparentPanels()
             end
             return
         end
@@ -5100,8 +5190,7 @@ _applyBackground = function(name, customPath)
                 grad.Rotation = 90
             end
         end
-        _sidebar.BackgroundTransparency = 0.35
-        _content.BackgroundTransparency = 0.35
+        _enableTransparentPanels()
     end)
 end
 
@@ -5172,6 +5261,7 @@ _saveConfig = function(name)
             Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
+            UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
             TargetTags = targetTags,
             ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
@@ -5277,6 +5367,11 @@ _loadConfig = function(name)
             if type(data.Background.Preset) == "string" then settings.Background.Preset = data.Background.Preset end
             if type(data.Background.Custom) == "string" then settings.Background.Custom = data.Background.Custom end
             pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
+        end
+        if type(data.UISound) == "table" then
+            if data.UISound.Enabled ~= nil then settings.UISound.Enabled = data.UISound.Enabled end
+            if type(data.UISound.Preset) == "string" and _UI_CLICK_SOUNDS[data.UISound.Preset] then settings.UISound.Preset = data.UISound.Preset end
+            if type(data.UISound.Volume) == "number" then settings.UISound.Volume = math.clamp(data.UISound.Volume, 0, 1) end
         end
         if type(data.TargetTags) == "table" then
             for k, tg in pairs(data.TargetTags) do
@@ -5622,8 +5717,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end
 end))
 
+local _hbFrame = 0
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     if not settings.Hitbox.Enabled and not next(state.HitboxCache) then return end
+    _hbFrame = _hbFrame + 1
+    if _hbFrame % 2 ~= 0 then return end
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
             local root = v.Character:FindFirstChild("HumanoidRootPart")
@@ -5633,7 +5731,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                     local hum = v.Character:FindFirstChildOfClass("Humanoid")
                     if hum and hum.Health > 0 then
                         if not c then
-                            c = { ors = nil, color = nil }
+                            c = { ors = nil, color = nil, ol = false }
                             state.HitboxCache[root] = c
                         end
                         if c.ors == nil then c.ors = root.Size end
@@ -5651,13 +5749,18 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                             root.Color = settings.Hitbox.Color
                             root.Material = Enum.Material.Neon
                         end
-                        if not root:FindFirstChild("_vavilonOutline") then
-                            local outline = Instance.new("SelectionBox")
-                            outline.Name = "_vavilonOutline"
-                            outline.Adornee = root
-                            outline.LineThickness = 0.05
-                            outline.Color3 = Color3.fromRGB(0, 0, 0)
-                            outline.Parent = root
+                        local ol = c.ol
+                        if ol == false then
+                            ol = root:FindFirstChild("_vavilonOutline")
+                            if not ol then
+                                ol = Instance.new("SelectionBox")
+                                ol.Name = "_vavilonOutline"
+                                ol.Adornee = root
+                                ol.LineThickness = 0.05
+                                ol.Color3 = Color3.fromRGB(0, 0, 0)
+                                ol.Parent = root
+                            end
+                            c.ol = ol
                         end
                     end
                 elseif c then
@@ -5667,8 +5770,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                     root.Material = Enum.Material.Plastic
                     root.CanCollide = false
                     root.CanQuery = true
-                    local ol = root:FindFirstChild("_vavilonOutline")
-                    if ol then ol:Destroy() end
+                    if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
                 end
             end
         end
@@ -5759,6 +5861,7 @@ local function hum_health(plr)
 end
 
 local _espWasOn = false
+local _espFrame = 0
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
     local espOn = settings.ESP.Enabled and settings.ESP.Active
     if not espOn then
@@ -5772,13 +5875,16 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
         return
     end
     _espWasOn = true
+    _espFrame = _espFrame + 1
+    if _espFrame % 2 ~= 0 then return end
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" then
             local o = state.ESPPool[v.UserId]
             if espOn and v.Character then
-                local root = v.Character:FindFirstChild("HumanoidRootPart")
+                local root = (o and o.root and o.root.Parent == v.Character) and o.root or nil
+                if not root then root = v.Character:FindFirstChild("HumanoidRootPart") end
                 if root then
                     if not o or o.root ~= root or o.hl.Parent ~= v.Character then
                         if o then
@@ -5918,9 +6024,23 @@ local _rfState = {
     cached = setmetatable({}, { __mode = "k" }),
     hooked = setmetatable({}, { __mode = "k" }),
     queued = setmetatable({}, { __mode = "k" }),
+    conns = setmetatable({}, { __mode = "k" }),
     nextScan = 0,
     nextMaint = 0,
 }
+_rfRearm = function(on)
+    if on then
+        table.clear(_rfState.cached)
+        table.clear(_rfState.hooked)
+        _rfState.nextScan = 0
+        _rfState.nextMaint = 0
+    else
+        for _, c in pairs(_rfState.conns) do pcall(function() c:Disconnect() end) end
+        table.clear(_rfState.conns)
+        table.clear(_rfState.hooked)
+        table.clear(_rfState.queued)
+    end
+end
 local function _rfZeroList(list)
     for _, item in ipairs(list) do
         local fn = item.fn
@@ -5975,24 +6095,29 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not (tool and tool:FindFirstChild("GunScript")) then return end
     local nowRF = os.clock()
     local cached = _rfState.cached[tool]
-    if not cached or (#cached == 0 and nowRF >= _rfState.nextScan) then
-        _rfState.nextScan = nowRF + 0.35
+    if not cached or nowRF >= _rfState.nextScan then
+        _rfState.nextScan = nowRF + 1.0
         cached = _rfScanTool(tool)
         _rfState.cached[tool] = cached
     end
     if not _rfState.hooked[tool] then
-        _rfState.hooked[tool] = true
-        tool.Activated:Connect(function()
-            if not settings.RapidFire.Enabled or _rfState.queued[tool] then return end
-            local c = _rfState.cached[tool]
-            if c and #c > 0 then
-                _rfState.queued[tool] = true
-                task.defer(function()
-                    _rfState.queued[tool] = nil
-                    _rfZeroList(c)
-                end)
-            end
+        local okH, conn = pcall(function()
+            return tool.Activated:Connect(function()
+                if not settings.RapidFire.Enabled or _rfState.queued[tool] then return end
+                local c = _rfState.cached[tool]
+                if c and #c > 0 then
+                    _rfState.queued[tool] = true
+                    task.defer(function()
+                        _rfState.queued[tool] = nil
+                        _rfZeroList(c)
+                    end)
+                end
+            end)
         end)
+        if okH and conn then
+            _rfState.hooked[tool] = true
+            _rfState.conns[tool] = conn
+        end
     end
     if cached and #cached > 0 and nowRF >= _rfState.nextMaint then
         _rfState.nextMaint = nowRF + 0.2
