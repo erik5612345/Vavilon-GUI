@@ -404,7 +404,7 @@ end
 
 local skinLoaderLoaded = false
 local _skinOk, _skinErr = false, "loading..."
-task.delay(3, function()
+task.delay(3, LPH_NO_VIRTUALIZE(function()
 local _ok1, _err1 = pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
@@ -1558,7 +1558,7 @@ local _ok1, _err1 = pcall(function()
 end)
 _skinOk = _ok1
 if not _ok1 then _skinErr = _err1 end
-end)
+end))
 if _skinOk then
     skinLoaderLoaded = true
 else
