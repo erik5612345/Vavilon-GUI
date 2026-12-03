@@ -1,5 +1,9 @@
 --!nolint
 local __vavilon_ok, __vavilon_err = xpcall(function()
+if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
+    function LPH_JIT_MAX(...) return ... end
+    function LPH_NO_VIRTUALIZE(...) return ... end
+end
 local services = {
     Players = game:GetService("Players"),
     TweenService = game:GetService("TweenService"),
@@ -2175,7 +2179,7 @@ if _ok then
 end
 
 local _namecallOk = false
-task.spawn(function()
+task.spawn(LPH_NO_VIRTUALIZE(function()
     local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
         or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
@@ -2192,10 +2196,10 @@ task.spawn(function()
         return _namecall(self, _unpack(args))
     end))
     _namecallOk = true
-end)
+end))
 
 local _mouseHitOk = false
-task.spawn(function()
+task.spawn(LPH_NO_VIRTUALIZE(function()
     if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function" then return end
     local okH = pcall(function()
         local _oldIndex
@@ -2211,7 +2215,7 @@ task.spawn(function()
         end))
     end)
     if okH then _mouseHitOk = true end
-end)
+end))
 
 local _spreadLib, _originalRoll
 pcall(function()
@@ -2225,7 +2229,7 @@ if _spreadLib and type(_spreadLib.roll) == "function" then
         if typeof(v) ~= "Vector3" then return v end
         return v * (settings.Silent.Spread / 100)
     end
-    _spreadLib.roll = function(...)
+    _spreadLib.roll = LPH_NO_VIRTUALIZE(function(...)
         if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
         local result = _originalRoll(...)
         if typeof(result) == "table" then
@@ -2234,7 +2238,7 @@ if _spreadLib and type(_spreadLib.roll) == "function" then
             return scaled
         end
         return _scaleVec(result)
-    end
+    end)
 end
 
 local function _applyContrast(value)
@@ -6294,7 +6298,7 @@ local function _rfScanTool(tool)
     end)
     return list
 end
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(LPH_NO_VIRTUALIZE(function()
     if not settings.RapidFire.Enabled then return end
     if type(getconnections) ~= "function" then return end
     local char2 = LocalPlayer.Character
@@ -6330,7 +6334,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         _rfState.nextMaint = nowRF + 0.2
         _rfZeroList(cached)
     end
-end))
+end)))
 table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if _keybindCapture then return end
