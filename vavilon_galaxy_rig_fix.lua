@@ -6075,7 +6075,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     for _, v in pairs(services.Players:GetPlayers()) do
-        if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" then
+        local tag = _tagOf(v)
+        if v ~= LocalPlayer then
             local o = state.ESPPool[v.UserId]
             if espOn and v.Character then
                 local root = (o and o.root and o.root.Parent == v.Character) and o.root or nil
@@ -6110,11 +6111,17 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                         o.bill.Parent = root
                         state.ESPPool[v.UserId] = o
                     end
-                    if o.lastColor ~= settings.ESP.Color then
-                        o.lastColor = settings.ESP.Color
-                        o.hl.FillColor = settings.ESP.Color
-                        o.hl.OutlineColor = settings.ESP.Color
-                        o.label.TextColor3 = settings.ESP.Color
+                    local espColor = settings.ESP.Color
+                    if tag == "priority" then
+                        espColor = Color3.fromRGB(255, 200, 90)
+                    elseif tag == "whitelist" then
+                        espColor = Color3.fromRGB(80, 255, 180)
+                    end
+                    if o.lastColor ~= espColor then
+                        o.lastColor = espColor
+                        o.hl.FillColor = espColor
+                        o.hl.OutlineColor = espColor
+                        o.label.TextColor3 = espColor
                     end
                     if o.hl.Enabled ~= espBox then o.hl.Enabled = espBox end
                     if o.bill.Enabled ~= espName then o.bill.Enabled = espName end
@@ -6129,6 +6136,11 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
                                 dist = " [" .. tostring(math.floor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "m]"
                             end
                             local txt = v.Name .. hp .. dist
+                            if tag == "priority" then
+                                txt = "[PRI] " .. txt
+                            elseif tag == "whitelist" then
+                                txt = "[WL] " .. txt
+                            end
                             if o.lastText ~= txt then
                                 o.lastText = txt
                                 o.label.Text = txt
