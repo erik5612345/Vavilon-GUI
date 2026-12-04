@@ -10,6 +10,9 @@ if type(getfenv) == "function" then
     if __okCtn and type(__envCtn) == "table" then __ctnEnv = __envCtn end
 end
 __ctnEnv["CTN_" .. "NO_VIRTUALIZE"] = function(...) return ... end
+if type(getgenv) == "function" and type(getgenv().VAVILON_UNLOAD) == "function" then
+    pcall(getgenv().VAVILON_UNLOAD)
+end
 local services = {
     Players = game:GetService("Players"),
     TweenService = game:GetService("TweenService"),
@@ -6574,14 +6577,119 @@ local function _frameSquare(transp)
 end
 
 local function _espNewLine()
-    return _frameLine()
+    if state.ESPDrawApi == nil then
+        local okL = false
+        if type(Drawing) ~= "nil" then
+            pcall(function()
+                local t = Drawing.new("Line")
+                t:Remove()
+                okL = true
+            end)
+        end
+        state.ESPDrawApi = okL
+    end
+    if not state.ESPDrawApi then
+        return _frameLine()
+    end
+    local d = Drawing.new("Line")
+    d.Thickness = 2
+    d.Visible = false
+    local o = {}
+    return setmetatable(o, {
+        __index = function(_, k)
+            if k == "Visible" then return d.Visible end
+            if k == "Color" then return d.Color end
+            if k == "Remove" then return function() d:Remove() end end
+            return nil
+        end,
+        __newindex = function(_, k, v)
+            if k == "Visible" then d.Visible = v return end
+            if k == "Color" then d.Color = v return end
+            if k == "Thickness" then d.Thickness = v return end
+            if k == "Transparency" then d.Transparency = v return end
+            if k == "From" then d.From = v return end
+            if k == "To" then d.To = v return end
+            rawset(o, k, v)
+        end,
+    })
 end
 
 local function _espNewSquare(filled, transp)
-    return _frameSquare(transp)
+    if state.ESPDrawApi == nil then
+        local okS = false
+        if type(Drawing) ~= "nil" then
+            pcall(function()
+                local t = Drawing.new("Line")
+                t:Remove()
+                okS = true
+            end)
+        end
+        state.ESPDrawApi = okS
+    end
+    if not state.ESPDrawApi then
+        return _frameSquare(transp)
+    end
+    local d = Drawing.new("Square")
+    d.Filled = filled and true or false
+    d.Thickness = 1
+    d.Transparency = transp or 1
+    d.Visible = false
+    local o = {}
+    return setmetatable(o, {
+        __index = function(_, k)
+            if k == "Visible" then return d.Visible end
+            if k == "Color" then return d.Color end
+            if k == "Remove" then return function() d:Remove() end end
+            return nil
+        end,
+        __newindex = function(_, k, v)
+            if k == "Visible" then d.Visible = v return end
+            if k == "Color" then d.Color = v return end
+            if k == "Position" then d.Position = v return end
+            if k == "Size" then d.Size = v return end
+            if k == "Filled" or k == "Transparency" or k == "Thickness" then d[k] = v return end
+            rawset(o, k, v)
+        end,
+    })
 end
 
 local function _espNewText()
+    if state.ESPDrawApi == nil then
+        local okT = false
+        if type(Drawing) ~= "nil" then
+            pcall(function()
+                local t = Drawing.new("Line")
+                t:Remove()
+                okT = true
+            end)
+        end
+        state.ESPDrawApi = okT
+    end
+    if state.ESPDrawApi then
+        local d = Drawing.new("Text")
+        d.Size = 14
+        d.Center = true
+        d.Outline = true
+        d.Visible = false
+        pcall(function() d.Font = 2 end)
+        local o = {}
+        return setmetatable(o, {
+            __index = function(_, k)
+                if k == "Visible" then return d.Visible end
+                if k == "Color" then return d.Color end
+                if k == "Text" then return d.Text end
+                if k == "Remove" then return function() d:Remove() end end
+                return nil
+            end,
+            __newindex = function(_, k, v)
+                if k == "Visible" then d.Visible = v return end
+                if k == "Color" then d.Color = v return end
+                if k == "Text" then d.Text = v return end
+                if k == "Position" then d.Position = v return end
+                rawset(o, k, v)
+            end,
+        })
+    end
     local t = Instance.new("TextLabel")
     t.BackgroundTransparency = 1
     t.Font = Enum.Font.GothamBold
@@ -7201,6 +7309,18 @@ pcall(function() _applyBackground(settings.Background.Preset, settings.Backgroun
 pcall(function() if setfpscap then setfpscap(1000) end end)
 _showPage("Combat")
 task.spawn(function() pcall(_loadConfig) end)
+if type(getgenv) == "function" then
+    getgenv().VAVILON_UNLOAD = function()
+        for _, _uc in ipairs(state.Connections) do
+            pcall(function() _uc:Disconnect() end)
+        end
+        state.Connections = {}
+        for _, _uo in pairs(state.ESPPool) do pcall(_espDestroy, _uo) end
+        state.ESPPool = {}
+        pcall(function() ScreenGui:Destroy() end)
+        getgenv().VAVILON_UNLOAD = nil
+    end
+end
 end, function(e)
 	local cg = game:GetService("CoreGui")
 	local g = Instance.new("ScreenGui")
