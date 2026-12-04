@@ -3621,11 +3621,11 @@ local function _makeButton(parent, y, text, cb)
     return btn
 end
 
-_toggleAvatarPopup = function()
+_toggleAvatarPopup = CTN_NO_VIRTUALIZE(function()
     if not _avatarPopup then
         local pop = Instance.new("Frame")
         pop.Name = "AvatarPopup"
-        pop.Size = UDim2.fromOffset(240, 268)
+        pop.Size = UDim2.fromOffset(240, 292)
         pop.Position = UDim2.new(0, 8, 1, -46)
         pop.AnchorPoint = Vector2.new(0, 1)
         pop.BackgroundColor3 = themes[state.Current].Panel
@@ -3747,9 +3747,28 @@ _toggleAvatarPopup = function()
         statusLbl.Parent = pop
         table.insert(state.Elements, { type = "text", label = statusLbl })
 
+        local manualBox = Instance.new("TextBox")
+        manualBox.Size = UDim2.new(1, -20, 0, 24)
+        manualBox.Position = UDim2.new(0, 10, 0, 130)
+        manualBox.BackgroundColor3 = _inputColor()
+        manualBox.BackgroundTransparency = 0.35
+        manualBox.BorderSizePixel = 0
+        manualBox.PlaceholderText = "or file name in executor workspace"
+        manualBox.PlaceholderColor3 = themes[state.Current].Text
+        manualBox.Text = ""
+        manualBox.TextColor3 = themes[state.Current].Text
+        manualBox.Font = Enum.Font.Gotham
+        manualBox.TextSize = 12
+        manualBox.ClearTextOnFocus = false
+        manualBox.TextXAlignment = Enum.TextXAlignment.Left
+        manualBox.ZIndex = 31
+        manualBox.Parent = pop
+        Instance.new("UICorner", manualBox).CornerRadius = UDim.new(0, 6)
+        table.insert(state.Elements, { type = "textbox", label = title, box = manualBox })
+
         local scroll = Instance.new("ScrollingFrame")
-        scroll.Size = UDim2.new(1, -20, 1, -136)
-        scroll.Position = UDim2.new(0, 10, 0, 130)
+        scroll.Size = UDim2.new(1, -20, 1, -164)
+        scroll.Position = UDim2.new(0, 10, 0, 158)
         scroll.BackgroundTransparency = 1
         scroll.BorderSizePixel = 0
         scroll.ScrollBarThickness = 2
@@ -3772,50 +3791,56 @@ _toggleAvatarPopup = function()
             return ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp"
         end
 
-        local function _scanBody()
+        local function _scan()
             for _, c in ipairs(scroll:GetChildren()) do
                 if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
             end
             pendingFile, pendingRow = nil, nil
+            if type(listfiles) ~= "function" then
+                statusLbl.Text = "listfiles: not supported by executor"
+                return
+            end
             local files = {}
-            local lastErr = nil
-            if type(listfiles) == "function" then
-                for _, base in ipairs({ "", "./", "workspace", "./workspace" }) do
-                    local ok, res = pcall(listfiles, base)
-                    if ok and type(res) == "table" then
-                        for _, p in ipairs(res) do
-                            if _isImg(p) then table.insert(files, p) end
-                        end
-                    elseif not ok and type(res) == "string" and lastErr == nil then
-                        lastErr = res
+            local function _tryList(p)
+                local ok, res = pcall(listfiles, p)
+                if ok and type(res) == "table" then return res end
+                return nil
+            end
+            statusLbl.Text = "scan: workspace..."
+            for _, base in ipairs({ "", "./", "workspace", "./workspace" }) do
+                local res = _tryList(base)
+                if res then
+                    for _, p in ipairs(res) do
+                        if _isImg(p) then table.insert(files, p) end
                     end
-                    if #files > 0 then break end
                 end
-                local okWu, wUsers = pcall(listfiles, "C:\\Users")
-                if okWu and type(wUsers) == "table" then
-                    for _, u in ipairs(wUsers) do
-                        if type(u) == "string" then
-                            for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
-                                local okF, fl = pcall(listfiles, u .. "\\" .. sub)
-                                if okF and type(fl) == "table" then
-                                    for _, p in ipairs(fl) do
-                                        if _isImg(p) and #files < 300 then table.insert(files, p) end
-                                    end
+                if #files > 0 then break end
+            end
+            statusLbl.Text = "scan: user folders..."
+            local wUsers = _tryList("C:\\Users")
+            if wUsers then
+                for _, u in ipairs(wUsers) do
+                    if type(u) == "string" then
+                        for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                            local fl = _tryList(u .. "\\" .. sub)
+                            if fl then
+                                for _, p in ipairs(fl) do
+                                    if _isImg(p) and #files < 300 then table.insert(files, p) end
                                 end
                             end
                         end
                     end
                 end
-                local okMu, mUsers = pcall(listfiles, "/Users")
-                if okMu and type(mUsers) == "table" then
-                    for _, u in ipairs(mUsers) do
-                        if type(u) == "string" then
-                            for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
-                                local okF, fl = pcall(listfiles, u .. "/" .. sub)
-                                if okF and type(fl) == "table" then
-                                    for _, p in ipairs(fl) do
-                                        if _isImg(p) and #files < 300 then table.insert(files, p) end
-                                    end
+            end
+            local mUsers = _tryList("/Users")
+            if mUsers then
+                for _, u in ipairs(mUsers) do
+                    if type(u) == "string" then
+                        for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                            local fl = _tryList(u .. "/" .. sub)
+                            if fl then
+                                for _, p in ipairs(fl) do
+                                    if _isImg(p) and #files < 300 then table.insert(files, p) end
                                 end
                             end
                         end
@@ -3823,17 +3848,11 @@ _toggleAvatarPopup = function()
                 end
             end
             if #files == 0 then
-                if type(listfiles) ~= "function" then
-                    statusLbl.Text = "listfiles not supported"
-                elseif lastErr then
-                    statusLbl.Text = "error: " .. tostring(lastErr):sub(1, 70)
-                else
-                    statusLbl.Text = "no images found"
-                end
+                statusLbl.Text = "no images found — type file name below"
                 local hint = Instance.new("TextLabel")
                 hint.Size = UDim2.new(1, -8, 0, 44)
                 hint.BackgroundTransparency = 1
-                hint.Text = "Press Choose custom avatar — scans Downloads, Desktop, Pictures, Documents"
+                hint.Text = "Executor may block folder listing. Put a png/jpg into its workspace folder and type the file name in the field below, then Apply."
                 hint.TextColor3 = themes[state.Current].Text
                 hint.TextTransparency = 0.35
                 hint.Font = Enum.Font.Gotham
@@ -3869,30 +3888,48 @@ _toggleAvatarPopup = function()
                 end)
             end
         end
-        local function _scan()
-            local okS, errS = pcall(_scanBody)
-            if not okS then
-                statusLbl.Text = "error: " .. tostring(errS):sub(1, 70)
-            end
+
+        local function _runScan()
+            statusLbl.Text = "scanning..."
+            task.delay(0.1, function()
+                local okS, errS = pcall(_scan)
+                if not okS then
+                    statusLbl.Text = "error: " .. tostring(errS):sub(1, 70)
+                end
+            end)
         end
-        chooseBtn.MouseButton1Click:Connect(function() _scan() end)
-        _refreshAvatarFiles = _scan
+        chooseBtn.MouseButton1Click:Connect(_runScan)
+        _refreshAvatarFiles = _runScan
 
         applyBtn.MouseButton1Click:Connect(function()
             settings.CustomAvatar.Name = nameBox.Text:match("^%s*(.-)%s*$") or ""
+            local applied = false
             if pendingFile then
                 settings.CustomAvatar.Image = "file:" .. pendingFile
                 settings.CustomAvatar.Enabled = true
+                applied = true
+            else
+                local nm = manualBox.Text:match("^%s*(.-)%s*$") or ""
+                if nm ~= "" then
+                    local okC, content = pcall(readfile, nm)
+                    if okC and content then
+                        settings.CustomAvatar.Image = "file:" .. nm
+                        settings.CustomAvatar.Enabled = true
+                        applied = true
+                    else
+                        statusLbl.Text = "file not found: " .. nm
+                    end
+                end
             end
             _applyFooterAvatar()
-            statusLbl.Text = "applied"
+            if applied then statusLbl.Text = "applied" end
         end)
     end
     _avatarPopup.Visible = not _avatarPopup.Visible
     if _avatarPopup.Visible and _refreshAvatarFiles then
         _refreshAvatarFiles()
     end
-end
+end)
 
 local function _updateUITheme()
     local t = themes[state.Current]
