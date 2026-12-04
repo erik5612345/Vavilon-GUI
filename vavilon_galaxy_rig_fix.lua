@@ -2533,7 +2533,7 @@ _sidebarLine.ZIndex = 5
 _sidebarLine.Parent = _sidebar
 
 local _tabRow = Instance.new("ScrollingFrame")
-_tabRow.Size = UDim2.new(1, -16, 1, -128)
+_tabRow.Size = UDim2.new(1, -16, 1, -148)
 _tabRow.Position = UDim2.new(0, 8, 0, 78)
 _tabRow.BackgroundTransparency = 1
 _tabRow.BorderSizePixel = 0
@@ -6161,7 +6161,7 @@ local _tabList = {
 
 local _tabIcons = {
     Combat = "rbxassetid://10734975692",
-    Rage = "rbxassetid://10734962068",
+    Rage = "rbxassetid://10723396107",
     Visuals = "rbxassetid://10734920149",
     SkyBox = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
@@ -6519,7 +6519,7 @@ local function _frameLine()
         if fr and to then
             local dx, dy = to.X - fr.X, to.Y - fr.Y
             local len = math.sqrt(dx * dx + dy * dy)
-            local th = math.max(o.Thickness or 2, 2)
+            local th = math.max(o.Thickness or 2, 1)
             if len < 1 then len = 1 end
             if len < th then th = len end
             f.AnchorPoint = Vector2.new(0, 0.5)
@@ -6532,12 +6532,14 @@ local function _frameLine()
         __index = function(_, k)
             if k == "Visible" then return f.Visible end
             if k == "Color" then return f.BackgroundColor3 end
+            if k == "Transparency" then return f.BackgroundTransparency end
             if k == "Remove" then return function() f:Destroy() end end
             return nil
         end,
         __newindex = function(_, k, v)
             if k == "Visible" then f.Visible = v return end
             if k == "Color" then f.BackgroundColor3 = v return end
+            if k == "Transparency" then f.BackgroundTransparency = v return end
             if k == "Thickness" then o.Thickness = v _apply() return end
             rawset(o, k, v)
             if k == "From" or k == "To" then _apply() end
@@ -6714,9 +6716,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         d.af = _espNewSquare(true, 1)
                         d.af.Color = Color3.fromRGB(52, 131, 235)
                         d.tr = _espNewLine()
-                        d.tr.Thickness = 2
+                        d.tr.Thickness = 1
+                        d.tr.Transparency = 0.25
                         d.ll = _espNewLine()
-                        d.ll.Thickness = 2
+                        d.ll.Thickness = 1
                         d.tx = _espNewText()
                         d.ix = _espNewText()
                         o.d = d
@@ -6928,6 +6931,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             end
         end
     end)
+    state.AutoArmorNext = os.clock() + 3
 end)))
 
 local _triggerNext, _noClipOn = 0, false
