@@ -5397,9 +5397,6 @@ local function _buildPageContent(page, tabName)
                 settings.UISound.Volume = v
             end) yOff = yOff + 46
 
-            _makeText(panel, yOff, "━━━ Custom Avatar ━━━", 24) yOff = yOff + 30
-            _makeText(panel, yOff, "Нажми на аватарку возле имени внизу меню,", 12) yOff = yOff + 26
-            _makeText(panel, yOff, "чтобы открыть окно изменения аватарки", 12) yOff = yOff + 34
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
             end) yOff = yOff + 40
