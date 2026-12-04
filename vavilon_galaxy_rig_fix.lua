@@ -179,7 +179,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, WallBang = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -190,7 +190,8 @@ local function _defaultSettings()
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
-    RapidFire = { Enabled = false },
+    RapidFire = { Enabled = false, Floor = 0.05 },
+    Resolver = { Enabled = false, Forgiveness = 14.4, Refresh = 3 },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
@@ -1984,6 +1985,74 @@ local function _silentWallClear(part)
     return workspace:Raycast(origin, part.Position - origin, _wallParams) == nil
 end
 
+state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
+    if not root or not root.Parent then return fallback end
+    local h = state.ResolverHist
+    if not h then h = setmetatable({}, { __mode = "k" }) state.ResolverHist = h end
+    local rec = h[root]
+    if not rec then rec = { entries = {}, refresh = 0, scan = 0, pattern = nil } h[root] = rec end
+    local nowT = os.clock()
+    if nowT - rec.refresh >= settings.Resolver.Refresh then
+        table.clear(rec.entries)
+        rec.refresh = nowT
+        rec.pattern = nil
+    end
+    local cur = root.Position
+    local entries = rec.entries
+    entries[#entries + 1] = cur
+    if #entries > 80 then table.remove(entries, 1) end
+    if #entries < 10 then return fallback end
+    local tol = settings.Resolver.Forgiveness
+    local voidDist = math.abs(cur.X) + math.abs(cur.Z)
+    if voidDist < 8955 then tol = tol + 5 end
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if myRoot then
+        local pen = ((cur - myRoot.Position).Magnitude / 100) * 2
+        tol = math.clamp(tol - pen, 1, 100)
+    end
+    if nowT - rec.scan >= 0.15 then
+        rec.scan = nowT
+        local bestC, bestN = nil, 0
+        local n0 = #entries
+        for i = math.max(1, n0 - 40), n0 do
+            local base = entries[i]
+            local n, sx, sy, sz = 0, 0, 0, 0
+            for j = i, n0 do
+                local cp = entries[j]
+                if (base - cp).Magnitude <= tol then
+                    n = n + 1
+                    sx = sx + cp.X
+                    sy = sy + cp.Y
+                    sz = sz + cp.Z
+                end
+            end
+            if n >= 4 and n > bestN then
+                bestN = n
+                bestC = Vector3.new(sx / n, sy / n, sz / n)
+            end
+        end
+        if bestC then rec.pattern = bestC end
+    end
+    return rec.pattern or fallback
+end)
+
+state._wallBangPos = function(part, origin)
+    local okW, res = pcall(function()
+        local ig = { LocalPlayer.Character, part.Parent }
+        local ignored = workspace:FindFirstChild("Ignored")
+        if ignored then ig[#ig + 1] = ignored end
+        _wallParams.FilterDescendantsInstances = ig
+        local hit = workspace:Raycast(origin, part.Position - origin, _wallParams)
+        if not hit then return nil end
+        local adjusted = hit.Position + (origin - hit.Position).Unit * 0.001
+        if (adjusted - part.Position).Magnitude < 25 then return adjusted end
+        return nil
+    end)
+    if okW then return res end
+    return nil
+end
+
 local _strafeTarget = nil
 
 local function _getTarget(fov, forceScan)
@@ -2146,6 +2215,19 @@ local function _silentAimData()
             pos = target.Position + vel * pred
         else
             pos = target.Position
+        end
+        if settings.Resolver.Enabled then
+            local tchar = target.Parent
+            local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
+            if troot ~= _trackRoot then _silentTrackReset(troot) end
+            local vel = _trackVel
+            if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+            local resolved = state._resolvePos(troot, target.Position)
+            if resolved then pos = resolved + vel * pred end
+        end
+        if settings.Silent.WallBang and pos then
+            local wpos = state._wallBangPos(target, camera.CFrame.Position)
+            if wpos then pos = wpos end
         end
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
@@ -4523,6 +4605,9 @@ local function _buildPageContent(page, tabName)
                 settings.RapidFire.Enabled = v
                 if _rfRearm then _rfRearm(v) end
             end, true) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Fire Rate Floor (s)", "rapid_floor", settings.RapidFire.Floor, 0, 0.2, 0.01, function(v)
+                settings.RapidFire.Floor = v
+            end) yOff = yOff + 42
 
 
             leftYOff = yOff
@@ -4571,6 +4656,13 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
 
+            _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
+            if settings.Resolver.Enabled then
+            _makeSlider(panel, yOff, "Forgiveness", "resolver_forg", settings.Resolver.Forgiveness, 0, 20, 0.1, function(v) settings.Resolver.Forgiveness = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Refresh Time (s)", "resolver_refr", settings.Resolver.Refresh, 0, 10, 0.5, function(v) settings.Resolver.Refresh = v end) yOff = yOff + 42
+            end
+
             leftYOff = yOff
             panel = panelR
             yOff = 0
@@ -4583,6 +4675,12 @@ local function _buildPageContent(page, tabName)
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
+            end
+
+            _makeText(panel, yOff, "━━━ Wall Bang ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Wall Bang", "wallbang_enabled", settings.Silent.WallBang, function(v) settings.Silent.WallBang = v end, true) yOff = yOff + 38
+            if settings.Silent.WallBang then
+            _makeText(panel, yOff, "Silent shoots through walls (25 studs)", 18) yOff = yOff + 22
             end
 
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
@@ -5853,7 +5951,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, WallBang = settings.Silent.WallBang, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -5865,7 +5963,8 @@ _saveConfig = function(name)
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
-            RapidFire = { Enabled = settings.RapidFire.Enabled },
+            RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
+            Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
             Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
@@ -5921,6 +6020,7 @@ _loadConfig = function(name)
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
+            if data.Silent.WallBang ~= nil then settings.Silent.WallBang = data.Silent.WallBang end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
@@ -6038,6 +6138,15 @@ _loadConfig = function(name)
         if type(data.AutoArmor) == "table" then
             if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
             if type(data.AutoArmor.Min) == "number" then settings.AutoArmor.Min = data.AutoArmor.Min end
+        end
+        if type(data.RapidFire) == "table" then
+            if data.RapidFire.Enabled ~= nil then settings.RapidFire.Enabled = data.RapidFire.Enabled end
+            if type(data.RapidFire.Floor) == "number" then settings.RapidFire.Floor = data.RapidFire.Floor end
+        end
+        if type(data.Resolver) == "table" then
+            if data.Resolver.Enabled ~= nil then settings.Resolver.Enabled = data.Resolver.Enabled end
+            if type(data.Resolver.Forgiveness) == "number" then settings.Resolver.Forgiveness = data.Resolver.Forgiveness end
+            if type(data.Resolver.Refresh) == "number" then settings.Resolver.Refresh = data.Resolver.Refresh end
         end
         if type(data.Sticky) == "table" then
         end
@@ -6184,7 +6293,7 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
-    Rage = "Strafe and hitbox expander",
+    Rage = "Strafe, Resolver, Wall Bang, hitbox expander",
     Visuals = "Hit sounds, hit effect color, world visuals",
     SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
@@ -6777,8 +6886,11 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         return
     end
     _espWasOn = true
-    _espFrame = _espFrame + 1
-    if _espFrame % 2 ~= 0 then return end
+    do
+        local _nowE = os.clock()
+        if _nowE - _espFrame < 0.015 then return end
+        _espFrame = _nowE
+    end
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     local espHealth = settings.ESP.Health
@@ -6812,7 +6924,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     end
                     if not o or o.root ~= root then
                         if o then _espDestroy(o) end
-                        o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, lastHpKey = -1 }
+                        o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, nextInfo = 0, lastHpKey = -1 }
                         local d = { c = {} }
                         for i = 1, 8 do d.c[i] = _espNewLine() end
                         for i = 1, 8 do d.c[i].Thickness = 3 end
@@ -6968,8 +7080,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         end
                         if espHealth or espArmor or espDist then
                             local now = os.clock()
-                            if now >= o.nextText then
-                                o.nextText = now + 0.2
+                            if now >= o.nextInfo then
+                                o.nextInfo = now + 0.2
                                 local info = _espText(v, tag, hum, espHealth, espArmor, espDist, myRoot, root)
                                 if o.lastInfo ~= info then
                                     o.lastInfo = info
@@ -6994,6 +7106,13 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         end
     end
 end)))
+
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not settings.ESP.Enabled or not _espWasOn then return end
+    if os.clock() - (_espFrame or 0) > 1 then
+        for _, o in pairs(state.ESPPool) do _espHideDraw(o) end
+    end
+end))
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     local o = state.ESPPool[plr.UserId]
@@ -7024,6 +7143,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 local head = item:FindFirstChild("Head")
                 local cd = item:FindFirstChildOfClass("ClickDetector")
                 if head and cd then
+                    print("[Vavilon] Auto Armor: attempting purchase")
                     local old = root.CFrame
                     root.CFrame = head.CFrame
                     task.wait(0.1)
@@ -7123,12 +7243,13 @@ _rfRearm = function(on)
     end
 end
 local function _rfZeroList(list)
+    local floor = settings.RapidFire.Floor or 0
     for _, item in ipairs(list) do
         local fn = item.fn
         for _, i in ipairs(item.idx) do
             local ok, val = pcall(debug.getupvalue, fn, i)
-            if ok and type(val) == "number" and val ~= 0 then
-                pcall(debug.setupvalue, fn, i, 0)
+            if ok and type(val) == "number" and val > floor then
+                pcall(debug.setupvalue, fn, i, floor)
             end
         end
     end
