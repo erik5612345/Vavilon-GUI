@@ -6509,16 +6509,19 @@ local function _frameLine()
     f.Visible = false
     f.ZIndex = 50
     f.Parent = ScreenGui
-    local o = {}
+    local o = { Thickness = 2 }
     local function _apply()
         local fr, to = o.From, o.To
         if fr and to then
-            local w = math.abs(to.X - fr.X)
-            local h = math.abs(to.Y - fr.Y)
-            if w < 2 then w = 2 end
-            if h < 2 then h = 2 end
-            f.Position = UDim2.new(0, math.min(fr.X, to.X), 0, math.min(fr.Y, to.Y) - _espInsetY)
-            f.Size = UDim2.new(0, w, 0, h)
+            local dx, dy = to.X - fr.X, to.Y - fr.Y
+            local len = math.sqrt(dx * dx + dy * dy)
+            local th = math.max(o.Thickness or 2, 2)
+            if len < 1 then len = 1 end
+            if len < th then th = len end
+            f.AnchorPoint = Vector2.new(0, 0.5)
+            f.Rotation = math.deg(math.atan2(dy, dx))
+            f.Position = UDim2.new(0, fr.X, 0, fr.Y - _espInsetY)
+            f.Size = UDim2.new(0, len, 0, th)
         end
     end
     return setmetatable(o, {
@@ -6531,7 +6534,7 @@ local function _frameLine()
         __newindex = function(_, k, v)
             if k == "Visible" then f.Visible = v return end
             if k == "Color" then f.BackgroundColor3 = v return end
-            if k == "Thickness" then return end
+            if k == "Thickness" then o.Thickness = v _apply() return end
             rawset(o, k, v)
             if k == "From" or k == "To" then _apply() end
         end,
@@ -6576,8 +6579,8 @@ local function _espNewText()
     local t = Instance.new("TextLabel")
     t.BackgroundTransparency = 1
     t.Font = Enum.Font.GothamBold
-    t.TextSize = 12
-    t.TextStrokeTransparency = 0.5
+    t.TextSize = 14
+    t.TextStrokeTransparency = 0.35
     t.TextXAlignment = Enum.TextXAlignment.Center
     t.Size = UDim2.new(0, 160, 0, 14)
     t.Visible = false
@@ -6698,6 +6701,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, lastHpKey = -1 }
                         local d = { c = {} }
                         for i = 1, 8 do d.c[i] = _espNewLine() end
+                        for i = 1, 8 do d.c[i].Thickness = 3 end
                         d.hb = _espNewSquare(true, 0.6)
                         d.hb.Color = _espBlack
                         d.hf = _espNewSquare(true, 1)
@@ -6706,9 +6710,9 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         d.af = _espNewSquare(true, 1)
                         d.af.Color = Color3.fromRGB(52, 131, 235)
                         d.tr = _espNewLine()
-                        d.tr.Thickness = 1
+                        d.tr.Thickness = 2
                         d.ll = _espNewLine()
-                        d.ll.Thickness = 1
+                        d.ll.Thickness = 2
                         d.tx = _espNewText()
                         d.ix = _espNewText()
                         o.d = d
@@ -6730,13 +6734,13 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     local pos2d, onScr = cam:WorldToViewportPoint(root.Position)
                     if alive and onScr then
                         local distV = (camPos - root.Position).Magnitude
-                        local boxH = math.clamp(5 * (vp.Y / 2) / (fovTan * distV), 14, 900)
-                        local boxW = boxH * 0.55
+                        local boxH = math.clamp(6.5 * (vp.Y / 2) / (fovTan * distV), 24, 900)
+                        local boxW = boxH * 0.7
                         local x0 = pos2d.X - boxW / 2
                         local y0 = pos2d.Y - boxH / 2
                         local x1 = x0 + boxW
                         local y1 = y0 + boxH
-                        local cl = math.clamp(boxH / 5, 4, 40)
+                        local cl = math.clamp(boxH / 3.2, 8, 90)
                         if espBox then
                             local c = d.c
                             c[1].From = Vector2.new(x0, y0) c[1].To = Vector2.new(x0 + cl, y0)
@@ -6761,12 +6765,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                 o.lastHpKey = hpKey
                                 d.hf.Color = Color3.fromRGB(math.floor(255 * (1 - frac) + 0.5), math.floor(255 * frac + 0.5), 0)
                             end
-                            d.hb.Position = Vector2.new(x0 - 6, y0)
-                            d.hb.Size = Vector2.new(3, boxH)
+                            d.hb.Position = Vector2.new(x0 - 8, y0)
+                            d.hb.Size = Vector2.new(4, boxH)
                             d.hb.Visible = true
                             if frac > 0 then
-                                d.hf.Position = Vector2.new(x0 - 5, y0 + boxH * (1 - frac))
-                                d.hf.Size = Vector2.new(1, boxH * frac)
+                                d.hf.Position = Vector2.new(x0 - 7, y0 + boxH * (1 - frac))
+                                d.hf.Size = Vector2.new(2, boxH * frac)
                                 d.hf.Visible = true
                             else
                                 d.hf.Visible = false
@@ -6780,12 +6784,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             local ar = be and be:FindFirstChild("Armor")
                             if ar then
                                 local frac = math.clamp(ar.Value / 100, 0, 1)
-                                d.ab.Position = Vector2.new(x1 + 3, y0)
-                                d.ab.Size = Vector2.new(3, boxH)
+                                d.ab.Position = Vector2.new(x1 + 4, y0)
+                                d.ab.Size = Vector2.new(4, boxH)
                                 d.ab.Visible = true
                                 if frac > 0 then
-                                    d.af.Position = Vector2.new(x1 + 4, y0 + boxH * (1 - frac))
-                                    d.af.Size = Vector2.new(1, boxH * frac)
+                                    d.af.Position = Vector2.new(x1 + 5, y0 + boxH * (1 - frac))
+                                    d.af.Size = Vector2.new(2, boxH * frac)
                                     d.af.Visible = true
                                 else
                                     d.af.Visible = false
@@ -6840,7 +6844,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                     d.tx.Text = nm
                                 end
                             end
-                            d.tx.Position = Vector2.new(pos2d.X, y0 - 16)
+                            d.tx.Position = Vector2.new(pos2d.X, y0 - 18)
                             d.tx.Color = espColor
                             d.tx.Visible = true
                         elseif d.tx.Visible then
@@ -6856,7 +6860,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                     d.ix.Text = info
                                 end
                             end
-                            d.ix.Position = Vector2.new(pos2d.X, y1 + 2)
+                            d.ix.Position = Vector2.new(pos2d.X, y1 + 4)
                             d.ix.Color = espColor
                             d.ix.Visible = true
                         elseif d.ix.Visible then
