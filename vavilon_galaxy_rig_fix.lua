@@ -2606,26 +2606,29 @@ local function _applyFooterAvatar()
     local ca = settings.CustomAvatar
     local v = (ca and ca.Enabled and type(ca.Image) == "string") and ca.Image or ""
     local applied = false
-    if v:sub(1, 5) == "file:" then
-        pcall(function()
-            if getcustomasset then
-                local path = v:sub(6)
-                local okSet = pcall(function() _footerAvatar.Image = getcustomasset(path) end)
-                if not okSet or _footerAvatar.Image == "" then
-                    local ok, content = pcall(readfile, path)
-                    if ok and content then
-                        local ext = path:lower():match("%.(%w+)$") or "png"
-                        local fname = "vavilon_avatar_custom." .. ext
-                        writefile(fname, content)
-                        _footerAvatar.Image = getcustomasset(fname)
+    if v:sub(1, 5) == "file:" and getcustomasset then
+        local path = v:sub(6)
+        local okSet, asset = pcall(getcustomasset, path)
+        if okSet and asset then
+            applied = pcall(function() _footerAvatar.Image = asset end)
+        end
+        if not applied then
+            local ok, content = pcall(readfile, path)
+            if ok and type(content) == "string" and #content > 0 then
+                local ext = path:lower():match("%.(%w+)$") or "png"
+                local fname = "vavilon_avatar_custom." .. ext
+                if pcall(writefile, fname, content) then
+                    local ok2, asset2 = pcall(getcustomasset, fname)
+                    if ok2 and asset2 then
+                        applied = pcall(function() _footerAvatar.Image = asset2 end)
                     end
                 end
-                applied = true
             end
-        end)
+        end
     end
     if not applied then _footerHeadshot() end
     _footerName.Text = (ca and type(ca.Name) == "string" and ca.Name ~= "") and ca.Name or LocalPlayer.DisplayName
+    return applied
 end
 
 task.spawn(_applyFooterAvatar)
@@ -3621,315 +3624,329 @@ local function _makeButton(parent, y, text, cb)
     return btn
 end
 
-_toggleAvatarPopup = CTN_NO_VIRTUALIZE(function()
-    if not _avatarPopup then
-        local pop = Instance.new("Frame")
-        pop.Name = "AvatarPopup"
-        pop.Size = UDim2.fromOffset(240, 292)
-        pop.Position = UDim2.new(0, 8, 1, -46)
-        pop.AnchorPoint = Vector2.new(0, 1)
-        pop.BackgroundColor3 = themes[state.Current].Panel
-        pop.BorderSizePixel = 0
+do
+    local pop = Instance.new("Frame")
+    pop.Name = "AvatarPopup"
+    pop.Size = UDim2.fromOffset(240, 292)
+    pop.Position = UDim2.new(0, 8, 1, -46)
+    pop.AnchorPoint = Vector2.new(0, 1)
+    pop.BackgroundColor3 = themes[state.Current].Panel
+    pop.BorderSizePixel = 0
+    pop.Visible = false
+    pop.ZIndex = 30
+    pop.Parent = _main
+    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
+    _avatarPopup = pop
+
+    local function _close()
         pop.Visible = false
-        pop.ZIndex = 30
-        pop.Parent = _main
-        Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
-        _avatarPopup = pop
+    end
 
-        local function _close()
-            pop.Visible = false
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -76, 0, 22)
+    title.Position = UDim2.new(0, 10, 0, 4)
+    title.BackgroundTransparency = 1
+    title.Text = "Change Avatar"
+    title.TextColor3 = themes[state.Current].Text
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.ZIndex = 31
+    title.Parent = pop
+    table.insert(state.Elements, { type = "text", label = title })
+
+    local resetBtn = Instance.new("TextButton")
+    resetBtn.Size = UDim2.fromOffset(42, 20)
+    resetBtn.Position = UDim2.new(1, -68, 0, 5)
+    resetBtn.BackgroundTransparency = 1
+    resetBtn.Text = "Reset"
+    resetBtn.TextColor3 = themes[state.Current].Text
+    resetBtn.Font = Enum.Font.GothamBold
+    resetBtn.TextSize = 11
+    resetBtn.ZIndex = 31
+    resetBtn.Parent = pop
+    table.insert(state.Elements, { type = "button", btn = resetBtn })
+    resetBtn.MouseButton1Click:Connect(function()
+        settings.CustomAvatar.Enabled = false
+        settings.CustomAvatar.Image = ""
+        _applyFooterAvatar()
+        _close()
+    end)
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.fromOffset(20, 20)
+    closeBtn.Position = UDim2.new(1, -26, 0, 5)
+    closeBtn.BackgroundTransparency = 1
+    closeBtn.Text = "X"
+    closeBtn.TextColor3 = themes[state.Current].Text
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextSize = 13
+    closeBtn.ZIndex = 31
+    closeBtn.Parent = pop
+    table.insert(state.Elements, { type = "button", btn = closeBtn })
+    closeBtn.MouseButton1Click:Connect(_close)
+
+    local chooseBtn = Instance.new("TextButton")
+    chooseBtn.Size = UDim2.new(1, -20, 0, 26)
+    chooseBtn.Position = UDim2.new(0, 10, 0, 28)
+    chooseBtn.BackgroundColor3 = _inputColor()
+    chooseBtn.BackgroundTransparency = 0.35
+    chooseBtn.BorderSizePixel = 0
+    chooseBtn.Text = "Choose custom avatar"
+    chooseBtn.TextColor3 = themes[state.Current].Text
+    chooseBtn.Font = Enum.Font.GothamBold
+    chooseBtn.TextSize = 12
+    chooseBtn.ZIndex = 31
+    chooseBtn.Parent = pop
+    Instance.new("UICorner", chooseBtn).CornerRadius = UDim.new(0, 6)
+    table.insert(state.Elements, { type = "button", btn = chooseBtn })
+
+    local nameBox = Instance.new("TextBox")
+    nameBox.Size = UDim2.new(1, -20, 0, 24)
+    nameBox.Position = UDim2.new(0, 10, 0, 58)
+    nameBox.BackgroundColor3 = _inputColor()
+    nameBox.BackgroundTransparency = 0.35
+    nameBox.BorderSizePixel = 0
+    nameBox.PlaceholderText = "name (empty = default)"
+    nameBox.PlaceholderColor3 = themes[state.Current].Text
+    nameBox.Text = settings.CustomAvatar.Name or ""
+    nameBox.TextColor3 = themes[state.Current].Text
+    nameBox.Font = Enum.Font.Gotham
+    nameBox.TextSize = 12
+    nameBox.ClearTextOnFocus = false
+    nameBox.TextXAlignment = Enum.TextXAlignment.Left
+    nameBox.ZIndex = 31
+    nameBox.Parent = pop
+    Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
+    table.insert(state.Elements, { type = "textbox", label = title, box = nameBox })
+
+    local applyBtn = Instance.new("TextButton")
+    applyBtn.Size = UDim2.new(1, -20, 0, 24)
+    applyBtn.Position = UDim2.new(0, 10, 0, 86)
+    applyBtn.BackgroundColor3 = _inputColor()
+    applyBtn.BackgroundTransparency = 0.35
+    applyBtn.BorderSizePixel = 0
+    applyBtn.Text = "Apply"
+    applyBtn.TextColor3 = themes[state.Current].Text
+    applyBtn.Font = Enum.Font.GothamBold
+    applyBtn.TextSize = 12
+    applyBtn.ZIndex = 31
+    applyBtn.Parent = pop
+    Instance.new("UICorner", applyBtn).CornerRadius = UDim.new(0, 6)
+    table.insert(state.Elements, { type = "button", btn = applyBtn })
+
+    local statusLbl = Instance.new("TextLabel")
+    statusLbl.Size = UDim2.new(1, -20, 0, 14)
+    statusLbl.Position = UDim2.new(0, 10, 0, 114)
+    statusLbl.BackgroundTransparency = 1
+    statusLbl.Text = ""
+    statusLbl.TextColor3 = themes[state.Current].Text
+    statusLbl.TextTransparency = 0.35
+    statusLbl.Font = Enum.Font.Gotham
+    statusLbl.TextSize = 10
+    statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+    statusLbl.ZIndex = 31
+    statusLbl.Parent = pop
+    table.insert(state.Elements, { type = "text", label = statusLbl })
+
+    local manualBox = Instance.new("TextBox")
+    manualBox.Size = UDim2.new(1, -20, 0, 24)
+    manualBox.Position = UDim2.new(0, 10, 0, 130)
+    manualBox.BackgroundColor3 = _inputColor()
+    manualBox.BackgroundTransparency = 0.35
+    manualBox.BorderSizePixel = 0
+    manualBox.PlaceholderText = "or file name in executor workspace"
+    manualBox.PlaceholderColor3 = themes[state.Current].Text
+    manualBox.Text = ""
+    manualBox.TextColor3 = themes[state.Current].Text
+    manualBox.Font = Enum.Font.Gotham
+    manualBox.TextSize = 12
+    manualBox.ClearTextOnFocus = false
+    manualBox.TextXAlignment = Enum.TextXAlignment.Left
+    manualBox.ZIndex = 31
+    manualBox.Parent = pop
+    Instance.new("UICorner", manualBox).CornerRadius = UDim.new(0, 6)
+    table.insert(state.Elements, { type = "textbox", label = title, box = manualBox })
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -20, 1, -164)
+    scroll.Position = UDim2.new(0, 10, 0, 158)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 2
+    scroll.ScrollBarImageColor3 = themes[state.Current].Accent
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ClipsDescendants = true
+    scroll.ZIndex = 31
+    scroll.Parent = pop
+
+    local list = Instance.new("UIListLayout")
+    list.Padding = UDim.new(0, 3)
+    list.SortOrder = Enum.SortOrder.LayoutOrder
+    list.Parent = scroll
+
+    local pendingFile, pendingRow = nil, nil
+    local function _isImg(p)
+        if type(p) ~= "string" then return false end
+        local ext = p:lower():match("%.(%w+)$")
+        return ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp"
+    end
+
+    local _scan = CTN_NO_VIRTUALIZE(function()
+        for _, c in ipairs(scroll:GetChildren()) do
+            if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
         end
-
-        local title = Instance.new("TextLabel")
-        title.Size = UDim2.new(1, -76, 0, 22)
-        title.Position = UDim2.new(0, 10, 0, 4)
-        title.BackgroundTransparency = 1
-        title.Text = "Change Avatar"
-        title.TextColor3 = themes[state.Current].Text
-        title.Font = Enum.Font.GothamBold
-        title.TextSize = 13
-        title.TextXAlignment = Enum.TextXAlignment.Left
-        title.ZIndex = 31
-        title.Parent = pop
-        table.insert(state.Elements, { type = "text", label = title })
-
-        local resetBtn = Instance.new("TextButton")
-        resetBtn.Size = UDim2.fromOffset(42, 20)
-        resetBtn.Position = UDim2.new(1, -68, 0, 5)
-        resetBtn.BackgroundTransparency = 1
-        resetBtn.Text = "Reset"
-        resetBtn.TextColor3 = themes[state.Current].Text
-        resetBtn.Font = Enum.Font.GothamBold
-        resetBtn.TextSize = 11
-        resetBtn.ZIndex = 31
-        resetBtn.Parent = pop
-        table.insert(state.Elements, { type = "button", btn = resetBtn })
-        resetBtn.MouseButton1Click:Connect(function()
-            settings.CustomAvatar.Enabled = false
-            settings.CustomAvatar.Image = ""
-            _applyFooterAvatar()
-            _close()
-        end)
-
-        local closeBtn = Instance.new("TextButton")
-        closeBtn.Size = UDim2.fromOffset(20, 20)
-        closeBtn.Position = UDim2.new(1, -26, 0, 5)
-        closeBtn.BackgroundTransparency = 1
-        closeBtn.Text = "X"
-        closeBtn.TextColor3 = themes[state.Current].Text
-        closeBtn.Font = Enum.Font.GothamBold
-        closeBtn.TextSize = 13
-        closeBtn.ZIndex = 31
-        closeBtn.Parent = pop
-        table.insert(state.Elements, { type = "button", btn = closeBtn })
-        closeBtn.MouseButton1Click:Connect(_close)
-
-        local chooseBtn = Instance.new("TextButton")
-        chooseBtn.Size = UDim2.new(1, -20, 0, 26)
-        chooseBtn.Position = UDim2.new(0, 10, 0, 28)
-        chooseBtn.BackgroundColor3 = _inputColor()
-        chooseBtn.BackgroundTransparency = 0.35
-        chooseBtn.BorderSizePixel = 0
-        chooseBtn.Text = "Choose custom avatar"
-        chooseBtn.TextColor3 = themes[state.Current].Text
-        chooseBtn.Font = Enum.Font.GothamBold
-        chooseBtn.TextSize = 12
-        chooseBtn.ZIndex = 31
-        chooseBtn.Parent = pop
-        Instance.new("UICorner", chooseBtn).CornerRadius = UDim.new(0, 6)
-        table.insert(state.Elements, { type = "button", btn = chooseBtn })
-
-        local nameBox = Instance.new("TextBox")
-        nameBox.Size = UDim2.new(1, -20, 0, 24)
-        nameBox.Position = UDim2.new(0, 10, 0, 58)
-        nameBox.BackgroundColor3 = _inputColor()
-        nameBox.BackgroundTransparency = 0.35
-        nameBox.BorderSizePixel = 0
-        nameBox.PlaceholderText = "name (empty = default)"
-        nameBox.PlaceholderColor3 = themes[state.Current].Text
-        nameBox.Text = settings.CustomAvatar.Name or ""
-        nameBox.TextColor3 = themes[state.Current].Text
-        nameBox.Font = Enum.Font.Gotham
-        nameBox.TextSize = 12
-        nameBox.ClearTextOnFocus = false
-        nameBox.TextXAlignment = Enum.TextXAlignment.Left
-        nameBox.ZIndex = 31
-        nameBox.Parent = pop
-        Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
-        table.insert(state.Elements, { type = "textbox", label = title, box = nameBox })
-
-        local applyBtn = Instance.new("TextButton")
-        applyBtn.Size = UDim2.new(1, -20, 0, 24)
-        applyBtn.Position = UDim2.new(0, 10, 0, 86)
-        applyBtn.BackgroundColor3 = _inputColor()
-        applyBtn.BackgroundTransparency = 0.35
-        applyBtn.BorderSizePixel = 0
-        applyBtn.Text = "Apply"
-        applyBtn.TextColor3 = themes[state.Current].Text
-        applyBtn.Font = Enum.Font.GothamBold
-        applyBtn.TextSize = 12
-        applyBtn.ZIndex = 31
-        applyBtn.Parent = pop
-        Instance.new("UICorner", applyBtn).CornerRadius = UDim.new(0, 6)
-        table.insert(state.Elements, { type = "button", btn = applyBtn })
-
-        local statusLbl = Instance.new("TextLabel")
-        statusLbl.Size = UDim2.new(1, -20, 0, 14)
-        statusLbl.Position = UDim2.new(0, 10, 0, 114)
-        statusLbl.BackgroundTransparency = 1
-        statusLbl.Text = ""
-        statusLbl.TextColor3 = themes[state.Current].Text
-        statusLbl.TextTransparency = 0.35
-        statusLbl.Font = Enum.Font.Gotham
-        statusLbl.TextSize = 10
-        statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-        statusLbl.ZIndex = 31
-        statusLbl.Parent = pop
-        table.insert(state.Elements, { type = "text", label = statusLbl })
-
-        local manualBox = Instance.new("TextBox")
-        manualBox.Size = UDim2.new(1, -20, 0, 24)
-        manualBox.Position = UDim2.new(0, 10, 0, 130)
-        manualBox.BackgroundColor3 = _inputColor()
-        manualBox.BackgroundTransparency = 0.35
-        manualBox.BorderSizePixel = 0
-        manualBox.PlaceholderText = "or file name in executor workspace"
-        manualBox.PlaceholderColor3 = themes[state.Current].Text
-        manualBox.Text = ""
-        manualBox.TextColor3 = themes[state.Current].Text
-        manualBox.Font = Enum.Font.Gotham
-        manualBox.TextSize = 12
-        manualBox.ClearTextOnFocus = false
-        manualBox.TextXAlignment = Enum.TextXAlignment.Left
-        manualBox.ZIndex = 31
-        manualBox.Parent = pop
-        Instance.new("UICorner", manualBox).CornerRadius = UDim.new(0, 6)
-        table.insert(state.Elements, { type = "textbox", label = title, box = manualBox })
-
-        local scroll = Instance.new("ScrollingFrame")
-        scroll.Size = UDim2.new(1, -20, 1, -164)
-        scroll.Position = UDim2.new(0, 10, 0, 158)
-        scroll.BackgroundTransparency = 1
-        scroll.BorderSizePixel = 0
-        scroll.ScrollBarThickness = 2
-        scroll.ScrollBarImageColor3 = themes[state.Current].Accent
-        scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        scroll.ClipsDescendants = true
-        scroll.ZIndex = 31
-        scroll.Parent = pop
-
-        local list = Instance.new("UIListLayout")
-        list.Padding = UDim.new(0, 3)
-        list.SortOrder = Enum.SortOrder.LayoutOrder
-        list.Parent = scroll
-
-        local pendingFile, pendingRow = nil, nil
-        local function _isImg(p)
-            if type(p) ~= "string" then return false end
-            local ext = p:lower():match("%.(%w+)$")
-            return ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp"
+        pendingFile, pendingRow = nil, nil
+        if type(listfiles) ~= "function" then
+            statusLbl.Text = "listfiles: not supported by executor"
+            return
         end
-
-        local function _scan()
-            for _, c in ipairs(scroll:GetChildren()) do
-                if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
-            end
-            pendingFile, pendingRow = nil, nil
-            if type(listfiles) ~= "function" then
-                statusLbl.Text = "listfiles: not supported by executor"
-                return
-            end
-            local files = {}
-            local function _tryList(p)
-                local ok, res = pcall(listfiles, p)
-                if ok and type(res) == "table" then return res end
-                return nil
-            end
-            statusLbl.Text = "scan: workspace..."
-            for _, base in ipairs({ "", "./", "workspace", "./workspace" }) do
-                local res = _tryList(base)
-                if res then
-                    for _, p in ipairs(res) do
-                        if _isImg(p) then table.insert(files, p) end
-                    end
+        local files = {}
+        local function _tryList(p)
+            local ok, res = pcall(listfiles, p)
+            if ok and type(res) == "table" then return res end
+            return nil
+        end
+        statusLbl.Text = "scan: workspace..."
+        local dirs = {}
+        for _, base in ipairs({ "", "./", "workspace", "./workspace" }) do
+            local res = _tryList(base)
+            if res then
+                for _, p in ipairs(res) do
+                    if _isImg(p) then table.insert(files, p) end
+                    local nm = p:match("[/\\]([^/\\]+)$") or p
+                    if not nm:find("%.") then table.insert(dirs, p) end
                 end
-                if #files > 0 then break end
             end
-            statusLbl.Text = "scan: user folders..."
-            local wUsers = _tryList("C:\\Users")
-            if wUsers then
-                for _, u in ipairs(wUsers) do
-                    if type(u) == "string" then
-                        for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
-                            local fl = _tryList(u .. "\\" .. sub)
-                            if fl then
-                                for _, p in ipairs(fl) do
-                                    if _isImg(p) and #files < 300 then table.insert(files, p) end
-                                end
+            if #files > 0 then break end
+        end
+        statusLbl.Text = "scan: workspace folders..."
+        for _, d in ipairs(dirs) do
+            if #files >= 300 then break end
+            local fl = _tryList(d)
+            if fl then
+                for _, p in ipairs(fl) do
+                    if _isImg(p) and #files < 300 then table.insert(files, p) end
+                end
+            end
+        end
+        statusLbl.Text = "scan: user folders..."
+        local wUsers = _tryList("C:\\Users")
+        if wUsers then
+            for _, u in ipairs(wUsers) do
+                if type(u) == "string" then
+                    for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                        local fl = _tryList(u .. "\\" .. sub)
+                        if fl then
+                            for _, p in ipairs(fl) do
+                                if _isImg(p) and #files < 300 then table.insert(files, p) end
                             end
                         end
                     end
                 end
             end
-            local mUsers = _tryList("/Users")
-            if mUsers then
-                for _, u in ipairs(mUsers) do
-                    if type(u) == "string" then
-                        for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
-                            local fl = _tryList(u .. "/" .. sub)
-                            if fl then
-                                for _, p in ipairs(fl) do
-                                    if _isImg(p) and #files < 300 then table.insert(files, p) end
-                                end
+        end
+        local mUsers = _tryList("/Users")
+        if mUsers then
+            for _, u in ipairs(mUsers) do
+                if type(u) == "string" then
+                    for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                        local fl = _tryList(u .. "/" .. sub)
+                        if fl then
+                            for _, p in ipairs(fl) do
+                                if _isImg(p) and #files < 300 then table.insert(files, p) end
                             end
                         end
                     end
                 end
             end
-            if #files == 0 then
-                statusLbl.Text = "no images found — type file name below"
-                local hint = Instance.new("TextLabel")
-                hint.Size = UDim2.new(1, -8, 0, 44)
-                hint.BackgroundTransparency = 1
-                hint.Text = "Executor may block folder listing. Put a png/jpg into its workspace folder and type the file name in the field below, then Apply."
-                hint.TextColor3 = themes[state.Current].Text
-                hint.TextTransparency = 0.35
-                hint.Font = Enum.Font.Gotham
-                hint.TextSize = 10
-                hint.TextWrapped = true
-                hint.ZIndex = 31
-                hint.Parent = scroll
-                return
-            end
-            statusLbl.Text = "found: " .. #files .. " — click file, then Apply"
-            for i, p in ipairs(files) do
-                local row = Instance.new("TextButton")
-                row.Size = UDim2.new(1, -4, 0, 22)
-                row.BackgroundColor3 = _inputColor()
-                row.BackgroundTransparency = 0.35
-                row.BorderSizePixel = 0
-                row.Text = p:match("[/\\]([^/\\]+)$") or p
-                row.TextColor3 = themes[state.Current].Text
-                row.Font = Enum.Font.Gotham
-                row.TextSize = 11
-                row.TextTruncate = Enum.TextTruncate.AtEnd
-                row.ZIndex = 31
-                row.Parent = scroll
-                Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-                row.MouseButton1Click:Connect(function()
-                    if pendingRow and pendingRow ~= row then
-                        pendingRow.BackgroundTransparency = 0.35
-                    end
-                    pendingRow = row
-                    pendingFile = p
-                    row.BackgroundTransparency = 0
-                    statusLbl.Text = "selected: " .. (p:match("[/\\]([^/\\]+)$") or p)
-                end)
-            end
         end
-
-        local function _runScan()
-            statusLbl.Text = "scanning..."
-            task.delay(0.1, function()
-                local okS, errS = pcall(_scan)
-                if not okS then
-                    statusLbl.Text = "error: " .. tostring(errS):sub(1, 70)
+        if #files == 0 then
+            statusLbl.Text = "no images found — type file name below"
+            local hint = Instance.new("TextLabel")
+            hint.Size = UDim2.new(1, -8, 0, 44)
+            hint.BackgroundTransparency = 1
+            hint.Text = "Executor may block folder listing. Put a png/jpg into its workspace folder and type the file name in the field below, then Apply."
+            hint.TextColor3 = themes[state.Current].Text
+            hint.TextTransparency = 0.35
+            hint.Font = Enum.Font.Gotham
+            hint.TextSize = 10
+            hint.TextWrapped = true
+            hint.ZIndex = 31
+            hint.Parent = scroll
+            return
+        end
+        statusLbl.Text = "found: " .. #files .. " — click file, then Apply"
+        for i, p in ipairs(files) do
+            local row = Instance.new("TextButton")
+            row.Size = UDim2.new(1, -4, 0, 22)
+            row.BackgroundColor3 = _inputColor()
+            row.BackgroundTransparency = 0.35
+            row.BorderSizePixel = 0
+            row.Text = p:match("[/\\]([^/\\]+)$") or p
+            row.TextColor3 = themes[state.Current].Text
+            row.Font = Enum.Font.Gotham
+            row.TextSize = 11
+            row.TextTruncate = Enum.TextTruncate.AtEnd
+            row.ZIndex = 31
+            row.Parent = scroll
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+            row.MouseButton1Click:Connect(function()
+                if pendingRow and pendingRow ~= row then
+                    pendingRow.BackgroundTransparency = 0.35
                 end
+                pendingRow = row
+                pendingFile = p
+                row.BackgroundTransparency = 0
+                statusLbl.Text = "selected: " .. (p:match("[/\\]([^/\\]+)$") or p)
             end)
         end
-        chooseBtn.MouseButton1Click:Connect(_runScan)
-        _refreshAvatarFiles = _runScan
+    end)
 
-        applyBtn.MouseButton1Click:Connect(function()
-            settings.CustomAvatar.Name = nameBox.Text:match("^%s*(.-)%s*$") or ""
-            local applied = false
-            if pendingFile then
-                settings.CustomAvatar.Image = "file:" .. pendingFile
-                settings.CustomAvatar.Enabled = true
-                applied = true
-            else
-                local nm = manualBox.Text:match("^%s*(.-)%s*$") or ""
-                if nm ~= "" then
-                    local okC, content = pcall(readfile, nm)
-                    if okC and content then
-                        settings.CustomAvatar.Image = "file:" .. nm
-                        settings.CustomAvatar.Enabled = true
-                        applied = true
-                    else
-                        statusLbl.Text = "file not found: " .. nm
-                    end
-                end
+    local function _runScan()
+        statusLbl.Text = "scanning..."
+        task.delay(0.1, function()
+            local okS, errS = pcall(_scan)
+            if not okS then
+                statusLbl.Text = "error: " .. tostring(errS):sub(1, 70)
             end
-            _applyFooterAvatar()
-            if applied then statusLbl.Text = "applied" end
         end)
     end
+    chooseBtn.MouseButton1Click:Connect(_runScan)
+    _refreshAvatarFiles = _runScan
+
+    applyBtn.MouseButton1Click:Connect(function()
+        settings.CustomAvatar.Name = nameBox.Text:match("^%s*(.-)%s*$") or ""
+        local nm = manualBox.Text:match("^%s*(.-)%s*$") or ""
+        local applied = false
+        if pendingFile then
+            settings.CustomAvatar.Image = "file:" .. pendingFile
+            settings.CustomAvatar.Enabled = true
+            applied = _applyFooterAvatar()
+        elseif nm ~= "" then
+            settings.CustomAvatar.Image = "file:" .. nm
+            settings.CustomAvatar.Enabled = true
+            applied = _applyFooterAvatar()
+        else
+            _applyFooterAvatar()
+            applied = true
+        end
+        if applied then
+            statusLbl.Text = "applied"
+        else
+            statusLbl.Text = "failed: file not readable — move it to executor workspace"
+        end
+    end)
+end
+
+_toggleAvatarPopup = function()
+    if not _avatarPopup then return end
     _avatarPopup.Visible = not _avatarPopup.Visible
     if _avatarPopup.Visible and _refreshAvatarFiles then
         _refreshAvatarFiles()
     end
-end)
+end
 
 local function _updateUITheme()
     local t = themes[state.Current]
