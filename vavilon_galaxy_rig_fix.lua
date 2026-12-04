@@ -191,7 +191,7 @@ local function _defaultSettings()
     },
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
-    Resolver = { Enabled = false, Forgiveness = 14.4, Refresh = 1.5 },
+    Resolver = { Enabled = false, Forgiveness = 10, Refresh = 1.5 },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
@@ -2170,6 +2170,9 @@ local _silentTrack = CTN_NO_VIRTUALIZE(function()
         _trackPos = root.Position
         _trackTime = now
     end
+    if settings.Resolver.Enabled then
+        pcall(state._resolvePos, root, root.Position)
+    end
 end)
 
 local _pingTable = {
@@ -2219,10 +2222,6 @@ local function _silentAimData()
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
             local okR, resolved = pcall(state._resolvePos, troot, target.Position)
             if okR and resolved then pos = resolved + vel * pred end
-        end
-        if settings.Silent.WallBang and pos then
-            local wpos = state._wallBangPos(target, camera.CFrame.Position)
-            if wpos then pos = wpos end
         end
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
@@ -2284,6 +2283,44 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     end))
     _namecallOk = true
 end))
+
+pcall(function()
+    if type(hookfunction) ~= "function" or type(newcclosure) ~= "function" then
+        warn("[Vavilon] Wall Bang: executor does not support hookfunction")
+        return
+    end
+    local _origRay = workspace.Raycast
+    state._wbRay = newcclosure(function(origin, direction, params)
+        local res = _origRay(origin, direction, params)
+        if state._wbBusy or not settings.Silent.WallBang then return res end
+        if not res or not res.Instance then return res end
+        local mdl = res.Instance:FindFirstAncestorOfClass("Model")
+        if mdl and services.Players:GetPlayerFromCharacter(mdl) then return res end
+        if not _silentOn() then return res end
+        state._wbBusy = true
+        local okT, _, tpart = pcall(_silentAimData)
+        state._wbBusy = false
+        if not (okT and tpart and tpart.Parent) then return res end
+        local tchar = tpart.Parent
+        state._wbBusy = true
+        local ok2, tRes = pcall(function()
+            local p2 = RaycastParams.new()
+            p2.FilterType = Enum.RaycastFilterType.Include
+            p2.FilterDescendantsInstances = { tchar }
+            return _origRay(origin, direction, p2)
+        end)
+        state._wbBusy = false
+        if ok2 and tRes and tRes.Instance then
+            local wallDist = (res.Position - origin).Magnitude
+            local tgtDist = (tRes.Position - origin).Magnitude
+            if tgtDist > wallDist and (tgtDist - wallDist) <= 25 and tgtDist <= 400 then
+                return tRes
+            end
+        end
+        return res
+    end)
+    hookfunction(workspace.Raycast, state._wbRay)
+end)
 
 local _mouseHitOk = false
 task.spawn(CTN_NO_VIRTUALIZE(function()
@@ -4675,7 +4712,7 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ Wall Bang ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Wall Bang", "wallbang_enabled", settings.Silent.WallBang, function(v) settings.Silent.WallBang = v end, true) yOff = yOff + 38
             if settings.Silent.WallBang then
-            _makeText(panel, yOff, "Silent shoots through walls (25 studs)", 18) yOff = yOff + 22
+            _makeText(panel, yOff, "Bullets penetrate walls up to 25 studs", 18) yOff = yOff + 22
             end
 
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
