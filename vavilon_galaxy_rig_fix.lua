@@ -2625,7 +2625,7 @@ local function _applyFooterAvatar()
         end)
     end
     if not applied then _footerHeadshot() end
-    _footerName.Text = (ca and ca.Enabled and type(ca.Name) == "string" and ca.Name ~= "") and ca.Name or LocalPlayer.DisplayName
+    _footerName.Text = (ca and type(ca.Name) == "string" and ca.Name ~= "") and ca.Name or LocalPlayer.DisplayName
 end
 
 task.spawn(_applyFooterAvatar)
@@ -3772,7 +3772,7 @@ _toggleAvatarPopup = function()
             return ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp"
         end
 
-        local function _scan()
+        local function _scanBody()
             for _, c in ipairs(scroll:GetChildren()) do
                 if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
             end
@@ -3867,6 +3867,12 @@ _toggleAvatarPopup = function()
                     row.BackgroundTransparency = 0
                     statusLbl.Text = "selected: " .. (p:match("[/\\]([^/\\]+)$") or p)
                 end)
+            end
+        end
+        local function _scan()
+            local okS, errS = pcall(_scanBody)
+            if not okS then
+                statusLbl.Text = "error: " .. tostring(errS):sub(1, 70)
             end
         end
         chooseBtn.MouseButton1Click:Connect(function() _scan() end)
@@ -6417,6 +6423,69 @@ end
 local _espBlack = Color3.fromRGB(0, 0, 0)
 local _espWasOn = false
 local _espFrame = 0
+local _espInsetY = 0
+
+local function _frameLine()
+    local f = Instance.new("Frame")
+    f.BorderSizePixel = 0
+    f.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+    f.Visible = false
+    f.ZIndex = 50
+    f.Parent = ScreenGui
+    local o = {}
+    local function _apply()
+        local fr, to = o.From, o.To
+        if fr and to then
+            local w = math.abs(to.X - fr.X)
+            local h = math.abs(to.Y - fr.Y)
+            if w < 2 then w = 2 end
+            if h < 2 then h = 2 end
+            f.Position = UDim2.new(0, math.min(fr.X, to.X), 0, math.min(fr.Y, to.Y) - _espInsetY)
+            f.Size = UDim2.new(0, w, 0, h)
+        end
+    end
+    return setmetatable(o, {
+        __index = function(_, k)
+            if k == "Visible" then return f.Visible end
+            if k == "Color" then return f.BackgroundColor3 end
+            if k == "Remove" then return function() f:Destroy() end end
+            return nil
+        end,
+        __newindex = function(_, k, v)
+            if k == "Visible" then f.Visible = v return end
+            if k == "Color" then f.BackgroundColor3 = v return end
+            if k == "Thickness" then return end
+            rawset(o, k, v)
+            if k == "From" or k == "To" then _apply() end
+        end,
+    })
+end
+
+local function _frameSquare(transp)
+    local f = Instance.new("Frame")
+    f.BorderSizePixel = 0
+    f.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+    f.BackgroundTransparency = transp
+    f.Visible = false
+    f.ZIndex = 50
+    f.Parent = ScreenGui
+    local o = {}
+    return setmetatable(o, {
+        __index = function(_, k)
+            if k == "Visible" then return f.Visible end
+            if k == "Color" then return f.BackgroundColor3 end
+            if k == "Remove" then return function() f:Destroy() end end
+            return nil
+        end,
+        __newindex = function(_, k, v)
+            if k == "Visible" then f.Visible = v return end
+            if k == "Color" then f.BackgroundColor3 = v return end
+            if k == "Filled" or k == "Transparency" or k == "Thickness" then return end
+            if k == "Position" then f.Position = UDim2.new(0, v.X, 0, v.Y - _espInsetY) return end
+            if k == "Size" then f.Size = UDim2.new(0, math.max(v.X, 1), 0, math.max(v.Y, 1)) return end
+        end,
+    })
+end
 
 local function _espNewLine()
     local l = Drawing.new("Line")
@@ -6460,14 +6529,15 @@ local function _espHideDraw(o)
     if d.hb.Visible then d.hb.Visible = false end
     if d.hf.Visible then d.hf.Visible = false end
     if d.tr.Visible then d.tr.Visible = false end
-    if d.tx.Visible then d.tx.Visible = false end
+    if d.tx and d.tx.Visible then d.tx.Visible = false end
 end
 
 local function _espDestroy(o)
     if o.d then
         pcall(function()
             for i = 1, 8 do o.d.c[i]:Remove() end
-            o.d.hb:Remove() o.d.hf:Remove() o.d.tr:Remove() o.d.tx:Remove()
+            o.d.hb:Remove() o.d.hf:Remove() o.d.tr:Remove()
+            if o.d.tx then o.d.tx:Remove() end
         end)
         o.d = nil
     end
@@ -6499,6 +6569,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local camPos = cam.CFrame.Position
     local vp = cam.ViewportSize
     local fovTan = math.tan(math.rad(cam.FieldOfView / 2))
+    if not _espDrawing then
+        local gi = services.GuiService:GetGuiInset()
+        _espInsetY = gi.Y
+    end
     local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer then
@@ -6541,8 +6615,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         o.label.Parent = o.bill
                         o.bill.Enabled = false
                         o.bill.Parent = root
+                        local d = { c = {} }
                         if _espDrawing then
-                            local d = { c = {} }
                             for i = 1, 8 do d.c[i] = _espNewLine() end
                             d.hb = _espNewSquare(true, 0.6)
                             d.hb.Color = _espBlack
@@ -6550,8 +6624,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             d.tr = _espNewLine()
                             d.tr.Thickness = 1
                             d.tx = _espNewText()
-                            o.d = d
+                        else
+                            for i = 1, 8 do d.c[i] = _frameLine() end
+                            d.hb = _frameSquare(0.6)
+                            d.hb.Color = _espBlack
+                            d.hf = _frameSquare(1)
+                            d.tr = _frameLine()
                         end
+                        o.d = d
                         state.ESPPool[v.UserId] = o
                     end
                     o.root = root
@@ -6561,7 +6641,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         o.hl.OutlineColor = espColor
                         o.label.TextColor3 = espColor
                     end
-                    o.hl.Enabled = espHighlight or (espBox and not _espDrawing)
+                    o.hl.Enabled = espHighlight
                     o.bill.Enabled = espName and not _espDrawing
                     if o.bill.Enabled then
                         local now = os.clock()
@@ -6648,7 +6728,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             elseif d.tr.Visible then
                                 d.tr.Visible = false
                             end
-                            if espName then
+                            if espName and d.tx then
                                 local now = os.clock()
                                 if now >= o.nextDist then
                                     o.nextDist = now + 0.2
@@ -6671,7 +6751,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                 d.tx.Position = Vector2.new(pos2d.X, y0 - 16)
                                 d.tx.Color = espColor
                                 d.tx.Visible = true
-                            else
+                            elseif d.tx and d.tx.Visible then
                                 d.tx.Visible = false
                             end
                         else
