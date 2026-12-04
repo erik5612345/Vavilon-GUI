@@ -2606,35 +2606,28 @@ local function _applyFooterAvatar()
     local ca = settings.CustomAvatar
     local v = (ca and ca.Enabled and type(ca.Image) == "string") and ca.Image or ""
     local applied = false
-    if v ~= "" then
-        if v:sub(1, 5) == "file:" then
-            pcall(function()
-                if getcustomasset then
-                    local path = v:sub(6)
+    if v:sub(1, 5) == "file:" then
+        pcall(function()
+            if getcustomasset then
+                local path = v:sub(6)
+                local okSet = pcall(function() _footerAvatar.Image = getcustomasset(path) end)
+                if not okSet or _footerAvatar.Image == "" then
                     local ok, content = pcall(readfile, path)
                     if ok and content then
-                        _footerAvatar.Image = getcustomasset(path)
-                        applied = true
+                        local ext = path:lower():match("%.(%w+)$") or "png"
+                        local fname = "vavilon_avatar_custom." .. ext
+                        writefile(fname, content)
+                        _footerAvatar.Image = getcustomasset(fname)
                     end
                 end
-            end)
-        elseif v:sub(1, 8) == "https://" or v:sub(1, 7) == "http://" then
-            pcall(function()
-                if writefile and getcustomasset then
-                    local ext = v:match("%.(%w+)")
-                    ext = ext and ext:lower() or "png"
-                    if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "gif" and ext ~= "webp" then ext = "png" end
-                    local fname = "vavilon_avatar." .. ext
-                    writefile(fname, game:HttpGet(v))
-                    _footerAvatar.Image = getcustomasset(fname)
-                    applied = true
-                end
-            end)
-        end
+                applied = true
+            end
+        end)
     end
     if not applied then _footerHeadshot() end
     _footerName.Text = (ca and ca.Enabled and type(ca.Name) == "string" and ca.Name ~= "") and ca.Name or LocalPlayer.DisplayName
 end
+
 task.spawn(_applyFooterAvatar)
 
 _footerAvatar.MouseEnter:Connect(function()
@@ -3632,7 +3625,7 @@ _toggleAvatarPopup = function()
     if not _avatarPopup then
         local pop = Instance.new("Frame")
         pop.Name = "AvatarPopup"
-        pop.Size = UDim2.fromOffset(250, 320)
+        pop.Size = UDim2.fromOffset(240, 236)
         pop.Position = UDim2.new(0, 8, 1, -46)
         pop.AnchorPoint = Vector2.new(0, 1)
         pop.BackgroundColor3 = themes[state.Current].Panel
@@ -3648,10 +3641,10 @@ _toggleAvatarPopup = function()
         end
 
         local title = Instance.new("TextLabel")
-        title.Size = UDim2.new(1, -44, 0, 24)
-        title.Position = UDim2.new(0, 10, 0, 6)
+        title.Size = UDim2.new(1, -76, 0, 22)
+        title.Position = UDim2.new(0, 10, 0, 4)
         title.BackgroundTransparency = 1
-        title.Text = "Изменение аватарки"
+        title.Text = "Смена аватарки"
         title.TextColor3 = themes[state.Current].Text
         title.Font = Enum.Font.GothamBold
         title.TextSize = 13
@@ -3660,64 +3653,54 @@ _toggleAvatarPopup = function()
         title.Parent = pop
         table.insert(state.Elements, { type = "text", label = title })
 
+        local resetBtn = Instance.new("TextButton")
+        resetBtn.Size = UDim2.fromOffset(42, 20)
+        resetBtn.Position = UDim2.new(1, -68, 0, 5)
+        resetBtn.BackgroundTransparency = 1
+        resetBtn.Text = "Сброс"
+        resetBtn.TextColor3 = themes[state.Current].Text
+        resetBtn.Font = Enum.Font.GothamBold
+        resetBtn.TextSize = 11
+        resetBtn.ZIndex = 31
+        resetBtn.Parent = pop
+        table.insert(state.Elements, { type = "button", btn = resetBtn })
+        resetBtn.MouseButton1Click:Connect(function()
+            settings.CustomAvatar.Enabled = false
+            _applyFooterAvatar()
+            _close()
+        end)
+
         local closeBtn = Instance.new("TextButton")
-        closeBtn.Size = UDim2.fromOffset(24, 24)
-        closeBtn.Position = UDim2.new(1, -30, 0, 6)
+        closeBtn.Size = UDim2.fromOffset(20, 20)
+        closeBtn.Position = UDim2.new(1, -26, 0, 5)
         closeBtn.BackgroundTransparency = 1
         closeBtn.Text = "X"
         closeBtn.TextColor3 = themes[state.Current].Text
         closeBtn.Font = Enum.Font.GothamBold
-        closeBtn.TextSize = 14
+        closeBtn.TextSize = 13
         closeBtn.ZIndex = 31
         closeBtn.Parent = pop
         table.insert(state.Elements, { type = "button", btn = closeBtn })
         closeBtn.MouseButton1Click:Connect(_close)
 
-        local urlBox = Instance.new("TextBox")
-        urlBox.Size = UDim2.new(1, -20, 0, 26)
-        urlBox.Position = UDim2.new(0, 10, 0, 34)
-        urlBox.BackgroundColor3 = _inputColor()
-        urlBox.BackgroundTransparency = 0.35
-        urlBox.BorderSizePixel = 0
-        urlBox.PlaceholderText = "https:// ссылка на картинку (Enter)"
-        urlBox.PlaceholderColor3 = themes[state.Current].Text
-        urlBox.Text = ""
-        urlBox.TextColor3 = themes[state.Current].Text
-        urlBox.Font = Enum.Font.Gotham
-        urlBox.TextSize = 12
-        urlBox.ClearTextOnFocus = false
-        urlBox.TextXAlignment = Enum.TextXAlignment.Left
-        urlBox.ZIndex = 31
-        urlBox.Parent = pop
-        Instance.new("UICorner", urlBox).CornerRadius = UDim.new(0, 6)
-        table.insert(state.Elements, { type = "textbox", label = title, box = urlBox })
-        urlBox.FocusLost:Connect(function(enterPressed)
-            if not enterPressed then return end
-            local v = urlBox.Text:match("^%s*(.-)%s*$") or ""
-            if v:sub(1, 8) == "https://" or v:sub(1, 7) == "http://" then
-                settings.CustomAvatar.Image = v
-                settings.CustomAvatar.Enabled = true
-                _applyFooterAvatar()
-                urlBox.Text = ""
-                _close()
-            end
-        end)
-
-        local nameLbl = Instance.new("TextLabel")
-        nameLbl.Size = UDim2.fromOffset(46, 26)
-        nameLbl.Position = UDim2.new(0, 10, 0, 66)
-        nameLbl.BackgroundTransparency = 1
-        nameLbl.Text = "Имя"
-        nameLbl.TextColor3 = themes[state.Current].Text
-        nameLbl.Font = Enum.Font.GothamBold
-        nameLbl.TextSize = 12
-        nameLbl.ZIndex = 31
-        nameLbl.Parent = pop
-        table.insert(state.Elements, { type = "text", label = nameLbl })
+        local chooseBtn = Instance.new("TextButton")
+        chooseBtn.Size = UDim2.new(1, -20, 0, 26)
+        chooseBtn.Position = UDim2.new(0, 10, 0, 28)
+        chooseBtn.BackgroundColor3 = _inputColor()
+        chooseBtn.BackgroundTransparency = 0.35
+        chooseBtn.BorderSizePixel = 0
+        chooseBtn.Text = "Choose custom avatar"
+        chooseBtn.TextColor3 = themes[state.Current].Text
+        chooseBtn.Font = Enum.Font.GothamBold
+        chooseBtn.TextSize = 12
+        chooseBtn.ZIndex = 31
+        chooseBtn.Parent = pop
+        Instance.new("UICorner", chooseBtn).CornerRadius = UDim.new(0, 6)
+        table.insert(state.Elements, { type = "button", btn = chooseBtn })
 
         local nameBox = Instance.new("TextBox")
-        nameBox.Size = UDim2.new(1, -76, 0, 26)
-        nameBox.Position = UDim2.new(0, 60, 0, 66)
+        nameBox.Size = UDim2.new(1, -20, 0, 24)
+        nameBox.Position = UDim2.new(0, 10, 0, 58)
         nameBox.BackgroundColor3 = _inputColor()
         nameBox.BackgroundTransparency = 0.35
         nameBox.BorderSizePixel = 0
@@ -3732,41 +3715,30 @@ _toggleAvatarPopup = function()
         nameBox.ZIndex = 31
         nameBox.Parent = pop
         Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
-        table.insert(state.Elements, { type = "textbox", label = nameLbl, box = nameBox })
+        table.insert(state.Elements, { type = "textbox", label = title, box = nameBox })
         nameBox.FocusLost:Connect(function(enterPressed)
             if not enterPressed then return end
             settings.CustomAvatar.Name = nameBox.Text:match("^%s*(.-)%s*$") or ""
             _applyFooterAvatar()
         end)
 
-        local filesHdr = Instance.new("TextLabel")
-        filesHdr.Size = UDim2.new(1, -40, 0, 18)
-        filesHdr.Position = UDim2.new(0, 10, 0, 98)
-        filesHdr.BackgroundTransparency = 1
-        filesHdr.Text = "Файлы в workspace"
-        filesHdr.TextColor3 = themes[state.Current].Text
-        filesHdr.Font = Enum.Font.GothamBold
-        filesHdr.TextSize = 11
-        filesHdr.TextXAlignment = Enum.TextXAlignment.Left
-        filesHdr.ZIndex = 31
-        filesHdr.Parent = pop
-        table.insert(state.Elements, { type = "text", label = filesHdr })
-
-        local refreshBtn = Instance.new("TextButton")
-        refreshBtn.Size = UDim2.fromOffset(20, 18)
-        refreshBtn.Position = UDim2.new(1, -30, 0, 98)
-        refreshBtn.BackgroundTransparency = 1
-        refreshBtn.Text = "⟳"
-        refreshBtn.TextColor3 = themes[state.Current].Text
-        refreshBtn.Font = Enum.Font.GothamBold
-        refreshBtn.TextSize = 13
-        refreshBtn.ZIndex = 31
-        refreshBtn.Parent = pop
-        table.insert(state.Elements, { type = "button", btn = refreshBtn })
+        local statusLbl = Instance.new("TextLabel")
+        statusLbl.Size = UDim2.new(1, -20, 0, 14)
+        statusLbl.Position = UDim2.new(0, 10, 0, 86)
+        statusLbl.BackgroundTransparency = 1
+        statusLbl.Text = ""
+        statusLbl.TextColor3 = themes[state.Current].Text
+        statusLbl.TextTransparency = 0.35
+        statusLbl.Font = Enum.Font.Gotham
+        statusLbl.TextSize = 10
+        statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+        statusLbl.ZIndex = 31
+        statusLbl.Parent = pop
+        table.insert(state.Elements, { type = "text", label = statusLbl })
 
         local scroll = Instance.new("ScrollingFrame")
-        scroll.Size = UDim2.new(1, -20, 1, -180)
-        scroll.Position = UDim2.new(0, 10, 0, 120)
+        scroll.Size = UDim2.new(1, -20, 1, -110)
+        scroll.Position = UDim2.new(0, 10, 0, 102)
         scroll.BackgroundTransparency = 1
         scroll.BorderSizePixel = 0
         scroll.ScrollBarThickness = 2
@@ -3778,53 +3750,78 @@ _toggleAvatarPopup = function()
         scroll.Parent = pop
 
         local list = Instance.new("UIListLayout")
-        list.Padding = UDim.new(0, 4)
+        list.Padding = UDim.new(0, 3)
         list.SortOrder = Enum.SortOrder.LayoutOrder
         list.Parent = scroll
 
-        local function _refreshFiles()
+        local function _isImg(p)
+            if type(p) ~= "string" then return false end
+            local ext = p:lower():match("%.(%w+)$")
+            return ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp"
+        end
+
+        local function _scan()
             for _, c in ipairs(scroll:GetChildren()) do
                 if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
             end
             local files = {}
             if type(listfiles) == "function" then
-                local ok, res = pcall(listfiles, "")
-                if not ok or type(res) ~= "table" then ok, res = pcall(listfiles, "./") end
-                if ok and type(res) == "table" then
-                    for _, p in ipairs(res) do
-                        if type(p) == "string" then
-                            local ext = p:lower():match("%.(%w+)$")
-                            if ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp" then
-                                table.insert(files, p)
+                local okW, ws = pcall(listfiles, "")
+                if okW and type(ws) == "table" then
+                    for _, p in ipairs(ws) do
+                        if _isImg(p) then table.insert(files, p) end
+                    end
+                end
+                local roots = {}
+                local okWu, wUsers = pcall(listfiles, "C:\\Users")
+                if okWu and type(wUsers) == "table" then
+                    for _, u in ipairs(wUsers) do
+                        if type(u) == "string" then table.insert(roots, { u, "\\\\" }) end
+                    end
+                end
+                local okMu, mUsers = pcall(listfiles, "/Users")
+                if okMu and type(mUsers) == "table" then
+                    for _, u in ipairs(mUsers) do
+                        if type(u) == "string" then table.insert(roots, { u, "/" }) end
+                    end
+                end
+                for _, r in ipairs(roots) do
+                    for _, sub in ipairs({ "Downloads", "Desktop", "Pictures" }) do
+                        local okF, fl = pcall(listfiles, r[1] .. r[2] .. sub)
+                        if okF and type(fl) == "table" then
+                            for _, p in ipairs(fl) do
+                                if _isImg(p) and #files < 300 then table.insert(files, p) end
                             end
                         end
                     end
                 end
             end
             if #files == 0 then
+                statusLbl.Text = (type(listfiles) == "function") and "картинки не найдены" or "listfiles не поддерживается"
                 local hint = Instance.new("TextLabel")
                 hint.Size = UDim2.new(1, -8, 0, 44)
                 hint.BackgroundTransparency = 1
-                hint.Text = "Положи png/jpg в папку workspace экзекутора и нажми ⟳"
+                hint.Text = "Нажми Choose custom avatar — я найду картинки в Загрузках, на Рабочем столе и в Pictures"
                 hint.TextColor3 = themes[state.Current].Text
                 hint.TextTransparency = 0.35
                 hint.Font = Enum.Font.Gotham
-                hint.TextSize = 11
+                hint.TextSize = 10
                 hint.TextWrapped = true
                 hint.ZIndex = 31
                 hint.Parent = scroll
                 return
             end
+            statusLbl.Text = "найдено: " .. #files
             for i, p in ipairs(files) do
                 local row = Instance.new("TextButton")
-                row.Size = UDim2.new(1, -4, 0, 24)
+                row.Size = UDim2.new(1, -4, 0, 22)
                 row.BackgroundColor3 = _inputColor()
                 row.BackgroundTransparency = 0.35
                 row.BorderSizePixel = 0
                 row.Text = p:match("[/\\]([^/\\]+)$") or p
                 row.TextColor3 = themes[state.Current].Text
                 row.Font = Enum.Font.Gotham
-                row.TextSize = 12
+                row.TextSize = 11
                 row.TextTruncate = Enum.TextTruncate.AtEnd
                 row.ZIndex = 31
                 row.Parent = scroll
@@ -3837,28 +3834,8 @@ _toggleAvatarPopup = function()
                 end)
             end
         end
-        refreshBtn.MouseButton1Click:Connect(function() _refreshFiles() end)
-        _refreshAvatarFiles = _refreshFiles
-
-        local resetBtn = Instance.new("TextButton")
-        resetBtn.Size = UDim2.new(1, -20, 0, 24)
-        resetBtn.Position = UDim2.new(0, 10, 1, -32)
-        resetBtn.BackgroundColor3 = _inputColor()
-        resetBtn.BackgroundTransparency = 0.35
-        resetBtn.BorderSizePixel = 0
-        resetBtn.Text = "Сбросить (обычный аватар)"
-        resetBtn.TextColor3 = themes[state.Current].Text
-        resetBtn.Font = Enum.Font.GothamBold
-        resetBtn.TextSize = 12
-        resetBtn.ZIndex = 31
-        resetBtn.Parent = pop
-        Instance.new("UICorner", resetBtn).CornerRadius = UDim.new(0, 6)
-        table.insert(state.Elements, { type = "button", btn = resetBtn })
-        resetBtn.MouseButton1Click:Connect(function()
-            settings.CustomAvatar.Enabled = false
-            _applyFooterAvatar()
-            _close()
-        end)
+        chooseBtn.MouseButton1Click:Connect(function() _scan() end)
+        _refreshAvatarFiles = _scan
     end
     _avatarPopup.Visible = not _avatarPopup.Visible
     if _avatarPopup.Visible and _refreshAvatarFiles then
@@ -5420,9 +5397,6 @@ local function _buildPageContent(page, tabName)
                 settings.UISound.Volume = v
             end) yOff = yOff + 46
 
-            _makeText(panel, yOff, "━━━ Custom Avatar ━━━", 24) yOff = yOff + 30
-            _makeText(panel, yOff, "Нажми на аватарку возле имени внизу меню,", 12) yOff = yOff + 26
-            _makeText(panel, yOff, "чтобы открыть окно изменения аватарки", 12) yOff = yOff + 34
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
             end) yOff = yOff + 40
