@@ -4,9 +4,12 @@ if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
     function LPH_JIT_MAX(...) return ... end
     function LPH_NO_VIRTUALIZE(...) return ... end
 end
-if not CTN_OBFUSCATED then
-    _G["CTN_" .. "NO_VIRTUALIZE"] = function(...) return ... end
+local __ctnEnv = _G
+if type(getfenv) == "function" then
+    local __okCtn, __envCtn = pcall(getfenv)
+    if __okCtn and type(__envCtn) == "table" then __ctnEnv = __envCtn end
 end
+__ctnEnv["CTN_" .. "NO_VIRTUALIZE"] = function(...) return ... end
 local services = {
     Players = game:GetService("Players"),
     TweenService = game:GetService("TweenService"),
