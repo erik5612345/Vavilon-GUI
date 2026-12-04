@@ -176,7 +176,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = true },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -192,11 +192,12 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
-    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Distance = false, Tracer = false, Look = false, Color = Color3.fromRGB(255, 0, 0) },
+    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
+    AutoArmor = { Enabled = false, Min = 93 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
@@ -205,7 +206,7 @@ local function _defaultSettings()
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
     FPS = { Unlock = true, Cap = 1000 },
-    MenuKey = "RightShift",
+    MenuKey = "F6",
     UIScale = 1,
     UISound = { Enabled = true, Preset = "Default", Volume = 0.35 },
     CustomAvatar = { Enabled = false, Image = "", Name = "" },
@@ -2648,7 +2649,7 @@ _hint.Size = UDim2.new(0, 260, 0, 26)
 _hint.Position = UDim2.new(1, -12, 1, -32)
 _hint.AnchorPoint = Vector2.new(1, 0)
 _hint.BackgroundTransparency = 1
-_hint.Text = "RightShift to toggle"
+_hint.Text = "F6 to toggle"
 _hint.TextColor3 = Color3.fromRGB(130, 130, 140)
 _hint.TextSize = 11
 _hint.Font = Enum.Font.Gotham
@@ -3793,7 +3794,8 @@ do
         return ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp"
     end
 
-    local _scan = CTN_NO_VIRTUALIZE(function()
+    local _scan
+    _scan = function()
         for _, c in ipairs(scroll:GetChildren()) do
             if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
         end
@@ -3824,6 +3826,7 @@ do
         statusLbl.Text = "scan: workspace folders..."
         for _, d in ipairs(dirs) do
             if #files >= 300 then break end
+            task.wait()
             local fl = _tryList(d)
             if fl then
                 for _, p in ipairs(fl) do
@@ -3837,6 +3840,7 @@ do
             for _, u in ipairs(wUsers) do
                 if type(u) == "string" then
                     for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                        task.wait()
                         local fl = _tryList(u .. "\\" .. sub)
                         if fl then
                             for _, p in ipairs(fl) do
@@ -3852,6 +3856,7 @@ do
             for _, u in ipairs(mUsers) do
                 if type(u) == "string" then
                     for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                        task.wait()
                         local fl = _tryList(u .. "/" .. sub)
                         if fl then
                             for _, p in ipairs(fl) do
@@ -3902,7 +3907,7 @@ do
                 statusLbl.Text = "selected: " .. (p:match("[/\\]([^/\\]+)$") or p)
             end)
         end
-    end)
+    end
 
     local function _runScan()
         statusLbl.Text = "scanning..."
@@ -4576,6 +4581,16 @@ local function _buildPageContent(page, tabName)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
             end
+
+            _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
+                settings.AutoArmor.Enabled = v
+            end, true) yOff = yOff + 38
+            if settings.AutoArmor.Enabled then
+            _makeSlider(panel, yOff, "Buy At Armor Below", "autoarmor_min", settings.AutoArmor.Min, 0, 100, 1, function(v)
+                settings.AutoArmor.Min = v
+            end) yOff = yOff + 42
+            end
         elseif tabName == "Visuals" then
             _makeText(panel, yOff, "━━━ Hit Sounds ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hit Sounds", "hitsounds_enabled", settings.HitSounds.Enabled, function(v) settings.HitSounds.Enabled = v end, true) yOff = yOff + 38
@@ -4767,6 +4782,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Health", "esp_health", settings.ESP.Health, function(v) settings.ESP.Health = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 46
@@ -5857,11 +5873,12 @@ _saveConfig = function(name)
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
             CustomAvatar = { Enabled = settings.CustomAvatar.Enabled, Image = settings.CustomAvatar.Image, Name = settings.CustomAvatar.Name },
             TargetTags = targetTags,
-            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, Color = col(settings.ESP.Color) },
+            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Armor = settings.ESP.Armor, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
+            AutoArmor = { Enabled = settings.AutoArmor.Enabled, Min = settings.AutoArmor.Min },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
@@ -5984,6 +6001,7 @@ _loadConfig = function(name)
             if data.ESP.Box ~= nil then settings.ESP.Box = data.ESP.Box end
             if data.ESP.Name ~= nil then settings.ESP.Name = data.ESP.Name end
             if data.ESP.Health ~= nil then settings.ESP.Health = data.ESP.Health end
+            if data.ESP.Armor ~= nil then settings.ESP.Armor = data.ESP.Armor end
             if data.ESP.Tracer ~= nil then settings.ESP.Tracer = data.ESP.Tracer end
             if data.ESP.Distance ~= nil then settings.ESP.Distance = data.ESP.Distance end
             if data.ESP.Look ~= nil then settings.ESP.Look = data.ESP.Look end
@@ -6009,6 +6027,10 @@ _loadConfig = function(name)
             if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
+        end
+        if type(data.AutoArmor) == "table" then
+            if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
+            if type(data.AutoArmor.Min) == "number" then settings.AutoArmor.Min = data.AutoArmor.Min end
         end
         if type(data.Sticky) == "table" then
         end
@@ -6135,7 +6157,7 @@ local _tabList = {
 
 local _tabIcons = {
     Combat = "rbxassetid://10734975692",
-    Rage = "rbxassetid://10734975692",
+    Rage = "rbxassetid://10734962068",
     Visuals = "rbxassetid://10734920149",
     SkyBox = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
@@ -6475,15 +6497,6 @@ local function _espText(v, tag, hum, showHp, showDist, myRoot, root)
     return txt
 end
 
-local _espDrawing = false
-do
-    local okD, obj = pcall(function() return Drawing.new("Line") end)
-    if okD and obj then
-        _espDrawing = true
-        pcall(function() obj:Remove() end)
-    end
-end
-
 local _espBlack = Color3.fromRGB(0, 0, 0)
 local _espWasOn = false
 local _espFrame = 0
@@ -6552,35 +6565,41 @@ local function _frameSquare(transp)
 end
 
 local function _espNewLine()
-    local l = Drawing.new("Line")
-    l.Thickness = 2
-    l.Transparency = 1
-    l.Visible = false
-    l.From = Vector2.new(0, 0)
-    l.To = Vector2.new(0, 0)
-    return l
+    return _frameLine()
 end
 
 local function _espNewSquare(filled, transp)
-    local s = Drawing.new("Square")
-    s.Filled = filled
-    s.Transparency = transp
-    s.Thickness = 1
-    s.Visible = false
-    s.Size = Vector2.new(0, 0)
-    s.Position = Vector2.new(0, 0)
-    return s
+    return _frameSquare(transp)
 end
 
 local function _espNewText()
-    local t = Drawing.new("Text")
-    t.Size = 12
-    t.Center = true
-    t.Outline = true
-    t.OutlineColor = _espBlack
+    local t = Instance.new("TextLabel")
+    t.BackgroundTransparency = 1
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = 12
+    t.TextStrokeTransparency = 0.5
+    t.TextXAlignment = Enum.TextXAlignment.Center
+    t.Size = UDim2.new(0, 160, 0, 14)
     t.Visible = false
-    t.Position = Vector2.new(0, 0)
-    return t
+    t.ZIndex = 51
+    t.Parent = ScreenGui
+    local o = {}
+    return setmetatable(o, {
+        __index = function(_, k)
+            if k == "Visible" then return t.Visible end
+            if k == "Color" then return t.TextColor3 end
+            if k == "Text" then return t.Text end
+            if k == "Remove" then return function() t:Destroy() end end
+            return nil
+        end,
+        __newindex = function(_, k, v)
+            if k == "Visible" then t.Visible = v return end
+            if k == "Color" then t.TextColor3 = v return end
+            if k == "Text" then t.Text = v return end
+            if k == "Position" then t.Position = UDim2.new(0, v.X - 80, 0, v.Y - _espInsetY) return end
+            rawset(o, k, v)
+        end,
+    })
 end
 
 local function _espHideDraw(o)
@@ -6592,20 +6611,41 @@ local function _espHideDraw(o)
     end
     if d.hb.Visible then d.hb.Visible = false end
     if d.hf.Visible then d.hf.Visible = false end
+    if d.ab.Visible then d.ab.Visible = false end
+    if d.af.Visible then d.af.Visible = false end
     if d.tr.Visible then d.tr.Visible = false end
     if d.ll.Visible then d.ll.Visible = false end
-    if d.tx and d.tx.Visible then d.tx.Visible = false end
+    if d.tx.Visible then d.tx.Visible = false end
+    if d.ix.Visible then d.ix.Visible = false end
 end
 
 local function _espDestroy(o)
     if o.d then
         pcall(function()
             for i = 1, 8 do o.d.c[i]:Remove() end
-            o.d.hb:Remove() o.d.hf:Remove() o.d.tr:Remove() o.d.ll:Remove()
-            if o.d.tx then o.d.tx:Remove() end
+            o.d.hb:Remove() o.d.hf:Remove() o.d.ab:Remove() o.d.af:Remove() o.d.tr:Remove() o.d.ll:Remove()
+            o.d.tx:Remove() o.d.ix:Remove()
         end)
         o.d = nil
     end
+end
+
+local function _espText(v, tag, hum, showHp, showArmor, showDist, myRoot, root)
+    local parts = {}
+    if showHp and hum then
+        parts[#parts + 1] = tostring(math.round(hum.Health)) .. "hp"
+    end
+    if showArmor then
+        local be = v.Character and v.Character:FindFirstChild("BodyEffects")
+        local ar = be and be:FindFirstChild("Armor")
+        if ar then
+            parts[#parts + 1] = tostring(math.round(ar.Value)) .. "ar"
+        end
+    end
+    if showDist and myRoot then
+        parts[#parts + 1] = tostring(math.floor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "st"
+    end
+    return table.concat(parts, " | ")
 end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
@@ -6614,7 +6654,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         if _espWasOn then
             _espWasOn = false
             for _, o in pairs(state.ESPPool) do
-                if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
                 _espHideDraw(o)
             end
         end
@@ -6626,6 +6665,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     local espHealth = settings.ESP.Health
+    local espArmor = settings.ESP.Armor
     local espDist = settings.ESP.Distance
     local espTracer = settings.ESP.Tracer
     local espLook = settings.ESP.Look
@@ -6634,7 +6674,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local camPos = cam.CFrame.Position
     local vp = cam.ViewportSize
     local fovTan = math.tan(math.rad(cam.FieldOfView / 2))
-    if not _espDrawing then
+    do
         local gi = services.GuiService:GetGuiInset()
         _espInsetY = gi.Y
     end
@@ -6654,44 +6694,23 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         espColor = Color3.fromRGB(80, 255, 180)
                     end
                     if not o or o.root ~= root then
-                        if o then
-                            if o.bill then o.bill:Destroy() end
-                            _espDestroy(o)
-                        end
-                        o = { root = root, lastText = nil, lastColor = nil, nextDist = 0, lastHpKey = -1 }
-                        o.bill = Instance.new("BillboardGui")
-                        o.bill.Size = UDim2.new(0, 200, 0, 24)
-                        o.bill.Adornee = root
-                        o.bill.AlwaysOnTop = true
-                        o.bill.StudsOffset = Vector3.new(0, 3, 0)
-                        o.label = Instance.new("TextLabel")
-                        o.label.Size = UDim2.new(1, 0, 1, 0)
-                        o.label.Text = v.Name
-                        o.label.BackgroundTransparency = 1
-                        o.label.TextSize = 12
-                        o.label.Font = Enum.Font.Gotham
-                        o.label.Parent = o.bill
-                        o.bill.Enabled = false
-                        o.bill.Parent = root
+                        if o then _espDestroy(o) end
+                        o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, lastHpKey = -1 }
                         local d = { c = {} }
-                        if _espDrawing then
-                            for i = 1, 8 do d.c[i] = _espNewLine() end
-                            d.hb = _espNewSquare(true, 0.6)
-                            d.hb.Color = _espBlack
-                            d.hf = _espNewSquare(true, 1)
-                            d.tr = _espNewLine()
-                            d.tr.Thickness = 1
-                            d.tx = _espNewText()
-                            d.ll = _espNewLine()
-                            d.ll.Thickness = 1
-                        else
-                            for i = 1, 8 do d.c[i] = _frameLine() end
-                            d.hb = _frameSquare(0.6)
-                            d.hb.Color = _espBlack
-                            d.hf = _frameSquare(1)
-                            d.tr = _frameLine()
-                            d.ll = _frameLine()
-                        end
+                        for i = 1, 8 do d.c[i] = _espNewLine() end
+                        d.hb = _espNewSquare(true, 0.6)
+                        d.hb.Color = _espBlack
+                        d.hf = _espNewSquare(true, 1)
+                        d.ab = _espNewSquare(true, 0.6)
+                        d.ab.Color = _espBlack
+                        d.af = _espNewSquare(true, 1)
+                        d.af.Color = Color3.fromRGB(52, 131, 235)
+                        d.tr = _espNewLine()
+                        d.tr.Thickness = 1
+                        d.ll = _espNewLine()
+                        d.ll.Thickness = 1
+                        d.tx = _espNewText()
+                        d.ix = _espNewText()
                         o.d = d
                         state.ESPPool[v.UserId] = o
                     end
@@ -6703,124 +6722,153 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     end
                     if o.lastColor ~= espColor then
                         o.lastColor = espColor
-                        o.label.TextColor3 = espColor
-                    end
-                    o.bill.Enabled = espName and not _espDrawing
-                    if o.bill.Enabled then
-                        local now = os.clock()
-                        if now >= o.nextDist then
-                            o.nextDist = now + 0.2
-                            local txt = _espText(v, tag, hum, espHealth, espDist, myRoot, root)
-                            if o.lastText ~= txt then
-                                o.lastText = txt
-                                o.label.Text = txt
-                            end
-                        end
+                        o.d.tx.Color = espColor
+                        o.d.ix.Color = espColor
                     end
                     local d = o.d
-                    if d then
-                        local alive = not hum or hum.Health > 0
-                        local pos2d, onScr = cam:WorldToViewportPoint(root.Position)
-                        if alive and onScr then
-                            local distV = (camPos - root.Position).Magnitude
-                            local boxH = math.clamp(5 * (vp.Y / 2) / (fovTan * distV), 14, 900)
-                            local boxW = boxH * 0.55
-                            local x0 = pos2d.X - boxW / 2
-                            local y0 = pos2d.Y - boxH / 2
-                            local x1 = x0 + boxW
-                            local y1 = y0 + boxH
-                            local cl = math.clamp(boxH / 5, 4, 40)
-                            if espBox then
-                                local c = d.c
-                                c[1].From = Vector2.new(x0, y0) c[1].To = Vector2.new(x0 + cl, y0)
-                                c[2].From = Vector2.new(x0, y0) c[2].To = Vector2.new(x0, y0 + cl)
-                                c[3].From = Vector2.new(x1, y0) c[3].To = Vector2.new(x1 - cl, y0)
-                                c[4].From = Vector2.new(x1, y0) c[4].To = Vector2.new(x1, y0 + cl)
-                                c[5].From = Vector2.new(x0, y1) c[5].To = Vector2.new(x0 + cl, y1)
-                                c[6].From = Vector2.new(x0, y1) c[6].To = Vector2.new(x0, y1 - cl)
-                                c[7].From = Vector2.new(x1, y1) c[7].To = Vector2.new(x1 - cl, y1)
-                                c[8].From = Vector2.new(x1, y1) c[8].To = Vector2.new(x1, y1 - cl)
-                                for i = 1, 8 do
-                                    c[i].Color = espColor
-                                    c[i].Visible = true
-                                end
-                            elseif d.c[1].Visible then
-                                for i = 1, 8 do d.c[i].Visible = false end
+                    local alive = not hum or hum.Health > 0
+                    local pos2d, onScr = cam:WorldToViewportPoint(root.Position)
+                    if alive and onScr then
+                        local distV = (camPos - root.Position).Magnitude
+                        local boxH = math.clamp(5 * (vp.Y / 2) / (fovTan * distV), 14, 900)
+                        local boxW = boxH * 0.55
+                        local x0 = pos2d.X - boxW / 2
+                        local y0 = pos2d.Y - boxH / 2
+                        local x1 = x0 + boxW
+                        local y1 = y0 + boxH
+                        local cl = math.clamp(boxH / 5, 4, 40)
+                        if espBox then
+                            local c = d.c
+                            c[1].From = Vector2.new(x0, y0) c[1].To = Vector2.new(x0 + cl, y0)
+                            c[2].From = Vector2.new(x0, y0) c[2].To = Vector2.new(x0, y0 + cl)
+                            c[3].From = Vector2.new(x1, y0) c[3].To = Vector2.new(x1 - cl, y0)
+                            c[4].From = Vector2.new(x1, y0) c[4].To = Vector2.new(x1, y0 + cl)
+                            c[5].From = Vector2.new(x0, y1) c[5].To = Vector2.new(x0 + cl, y1)
+                            c[6].From = Vector2.new(x0, y1) c[6].To = Vector2.new(x0, y1 - cl)
+                            c[7].From = Vector2.new(x1, y1) c[7].To = Vector2.new(x1 - cl, y1)
+                            c[8].From = Vector2.new(x1, y1) c[8].To = Vector2.new(x1, y1 - cl)
+                            for i = 1, 8 do
+                                c[i].Color = espColor
+                                c[i].Visible = true
                             end
-                            if espHealth and hum then
-                                local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-                                local hpKey = math.floor(frac * 20 + 0.5)
-                                if o.lastHpKey ~= hpKey then
-                                    o.lastHpKey = hpKey
-                                    d.hf.Color = Color3.fromRGB(math.floor(255 * (1 - frac) + 0.5), math.floor(255 * frac + 0.5), 0)
-                                end
-                                d.hb.Position = Vector2.new(x0 - 6, y0)
-                                d.hb.Size = Vector2.new(3, boxH)
-                                d.hb.Visible = true
-                                if frac > 0 then
-                                    d.hf.Position = Vector2.new(x0 - 5, y0 + boxH * (1 - frac))
-                                    d.hf.Size = Vector2.new(1, boxH * frac)
-                                    d.hf.Visible = true
-                                else
-                                    d.hf.Visible = false
-                                end
-                            elseif d.hb.Visible then
-                                d.hb.Visible = false
+                        elseif d.c[1].Visible then
+                            for i = 1, 8 do d.c[i].Visible = false end
+                        end
+                        if espHealth and hum then
+                            local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                            local hpKey = math.floor(frac * 20 + 0.5)
+                            if o.lastHpKey ~= hpKey then
+                                o.lastHpKey = hpKey
+                                d.hf.Color = Color3.fromRGB(math.floor(255 * (1 - frac) + 0.5), math.floor(255 * frac + 0.5), 0)
+                            end
+                            d.hb.Position = Vector2.new(x0 - 6, y0)
+                            d.hb.Size = Vector2.new(3, boxH)
+                            d.hb.Visible = true
+                            if frac > 0 then
+                                d.hf.Position = Vector2.new(x0 - 5, y0 + boxH * (1 - frac))
+                                d.hf.Size = Vector2.new(1, boxH * frac)
+                                d.hf.Visible = true
+                            else
                                 d.hf.Visible = false
                             end
-                            if espTracer then
-                                d.tr.From = Vector2.new(pos2d.X, vp.Y)
-                                d.tr.To = Vector2.new(pos2d.X, y1)
-                                d.tr.Color = espColor
-                                d.tr.Visible = true
-                            elseif d.tr.Visible then
-                                d.tr.Visible = false
+                        elseif d.hb.Visible then
+                            d.hb.Visible = false
+                            d.hf.Visible = false
+                        end
+                        if espArmor then
+                            local be = char:FindFirstChild("BodyEffects")
+                            local ar = be and be:FindFirstChild("Armor")
+                            if ar then
+                                local frac = math.clamp(ar.Value / 100, 0, 1)
+                                d.ab.Position = Vector2.new(x1 + 3, y0)
+                                d.ab.Size = Vector2.new(3, boxH)
+                                d.ab.Visible = true
+                                if frac > 0 then
+                                    d.af.Position = Vector2.new(x1 + 4, y0 + boxH * (1 - frac))
+                                    d.af.Size = Vector2.new(1, boxH * frac)
+                                    d.af.Visible = true
+                                else
+                                    d.af.Visible = false
+                                end
+                            elseif d.ab.Visible then
+                                d.ab.Visible = false
+                                d.af.Visible = false
                             end
-                            if espLook then
-                                local head = char:FindFirstChild("Head")
-                                if head then
-                                    local p1, ok1 = cam:WorldToViewportPoint(head.Position)
-                                    local p2, ok2 = cam:WorldToViewportPoint(head.Position + root.CFrame.LookVector * 6)
-                                    if ok1 and ok2 then
-                                        d.ll.From = Vector2.new(p1.X, p1.Y)
-                                        d.ll.To = Vector2.new(p2.X, p2.Y)
-                                        d.ll.Color = espColor
-                                        d.ll.Visible = true
-                                    elseif d.ll.Visible then
-                                        d.ll.Visible = false
-                                    end
+                        elseif d.ab.Visible then
+                            d.ab.Visible = false
+                            d.af.Visible = false
+                        end
+                        if espTracer then
+                            d.tr.From = Vector2.new(pos2d.X, vp.Y)
+                            d.tr.To = Vector2.new(pos2d.X, y1)
+                            d.tr.Color = espColor
+                            d.tr.Visible = true
+                        elseif d.tr.Visible then
+                            d.tr.Visible = false
+                        end
+                        if espLook then
+                            local head = char:FindFirstChild("Head")
+                            if head then
+                                local p1, ok1 = cam:WorldToViewportPoint(head.Position)
+                                local p2, ok2 = cam:WorldToViewportPoint(head.Position + root.CFrame.LookVector * 6)
+                                if ok1 and ok2 then
+                                    d.ll.From = Vector2.new(p1.X, p1.Y)
+                                    d.ll.To = Vector2.new(p2.X, p2.Y)
+                                    d.ll.Color = espColor
+                                    d.ll.Visible = true
                                 elseif d.ll.Visible then
                                     d.ll.Visible = false
                                 end
                             elseif d.ll.Visible then
                                 d.ll.Visible = false
                             end
-                            if espName and d.tx then
-                                local now = os.clock()
-                                if now >= o.nextDist then
-                                    o.nextDist = now + 0.2
-                                    local txt = _espText(v, tag, hum, espHealth, espDist, myRoot, root)
-                                    if o.lastText ~= txt then
-                                        o.lastText = txt
-                                        d.tx.Text = txt
-                                    end
-                                end
-                                d.tx.Position = Vector2.new(pos2d.X, y0 - 16)
-                                d.tx.Color = espColor
-                                d.tx.Visible = true
-                            elseif d.tx and d.tx.Visible then
-                                d.tx.Visible = false
-                            end
-                        else
-                            _espHideDraw(o)
+                        elseif d.ll.Visible then
+                            d.ll.Visible = false
                         end
+                        if espName then
+                            local now = os.clock()
+                            if now >= o.nextText then
+                                o.nextText = now + 0.2
+                                local nm = v.Name
+                                if tag == "priority" then
+                                    nm = "[PRI] " .. nm
+                                elseif tag == "whitelist" then
+                                    nm = "[WL] " .. nm
+                                end
+                                if o.lastText ~= nm then
+                                    o.lastText = nm
+                                    d.tx.Text = nm
+                                end
+                            end
+                            d.tx.Position = Vector2.new(pos2d.X, y0 - 16)
+                            d.tx.Color = espColor
+                            d.tx.Visible = true
+                        elseif d.tx.Visible then
+                            d.tx.Visible = false
+                        end
+                        if espHealth or espArmor or espDist then
+                            local now = os.clock()
+                            if now >= o.nextText then
+                                o.nextText = now + 0.2
+                                local info = _espText(v, tag, hum, espHealth, espArmor, espDist, myRoot, root)
+                                if o.lastInfo ~= info then
+                                    o.lastInfo = info
+                                    d.ix.Text = info
+                                end
+                            end
+                            d.ix.Position = Vector2.new(pos2d.X, y1 + 2)
+                            d.ix.Color = espColor
+                            d.ix.Visible = true
+                        elseif d.ix.Visible then
+                            d.ix.Visible = false
+                        end
+                    else
+                        _espHideDraw(o)
                     end
                 elseif o then
-                    if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
                     _espHideDraw(o)
                 end
             elseif o then
-                if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
                 _espHideDraw(o)
             end
         end
@@ -6830,13 +6878,48 @@ end)))
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     local o = state.ESPPool[plr.UserId]
     if o then
-        pcall(function()
-            if o.bill then o.bill:Destroy() end
-        end)
         _espDestroy(o)
         state.ESPPool[plr.UserId] = nil
     end
 end))
+
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    if not settings.AutoArmor.Enabled then return end
+    local now = os.clock()
+    if now < (state.AutoArmorNext or 0) then return end
+    state.AutoArmorNext = now + 0.5
+    local char = LocalPlayer.Character
+    local be = char and char:FindFirstChild("BodyEffects")
+    local armor = be and be:FindFirstChild("Armor")
+    if not (armor and armor.Value < settings.AutoArmor.Min) then return end
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not (hum and root and hum.Health > 0) then return end
+    pcall(function()
+        local shop = workspace:FindFirstChild("Ignored")
+        shop = shop and shop:FindFirstChild("Shop")
+        if not shop then return end
+        for _, item in ipairs(shop:GetChildren()) do
+            if item.Name:lower():find("full armor") then
+                local head = item:FindFirstChild("Head")
+                local cd = item:FindFirstChildOfClass("ClickDetector")
+                if head and cd then
+                    local old = root.CFrame
+                    root.CFrame = head.CFrame
+                    task.wait(0.1)
+                    fireclickdetector(cd)
+                    task.wait(0.1)
+                    if armor.Value > 0 then
+                        root.CFrame = old
+                    else
+                        fireclickdetector(cd)
+                    end
+                    break
+                end
+            end
+        end
+    end)
+end)))
 
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
