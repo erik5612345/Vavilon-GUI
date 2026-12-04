@@ -2575,8 +2575,8 @@ local _toggleAvatarPopup, _refreshAvatarFiles
 local _avatarPopup
 
 local _footerAvatar = Instance.new("ImageButton")
-_footerAvatar.Size = UDim2.fromOffset(26, 26)
-_footerAvatar.Position = UDim2.new(0, 12, 1, -44)
+_footerAvatar.Size = UDim2.fromOffset(44, 44)
+_footerAvatar.Position = UDim2.new(0, 12, 1, -58)
 _footerAvatar.BackgroundTransparency = 1
 _footerAvatar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 _footerAvatar.AutoButtonColor = false
@@ -2585,8 +2585,8 @@ _footerAvatar.Parent = _main
 Instance.new("UICorner", _footerAvatar).CornerRadius = UDim.new(1, 0)
 
 local _footerName = Instance.new("TextLabel")
-_footerName.Size = UDim2.new(1, -70, 0, 26)
-_footerName.Position = UDim2.new(0, 46, 1, -44)
+_footerName.Size = UDim2.new(1, -92, 0, 44)
+_footerName.Position = UDim2.new(0, 64, 1, -58)
 _footerName.BackgroundTransparency = 1
 _footerName.Text = LocalPlayer.DisplayName
 _footerName.TextColor3 = themes["Dark"].Text
@@ -3629,7 +3629,7 @@ do
     local pop = Instance.new("Frame")
     pop.Name = "AvatarPopup"
     pop.Size = UDim2.fromOffset(240, 292)
-    pop.Position = UDim2.new(0, 8, 1, -46)
+    pop.Position = UDim2.new(0, 8, 1, -70)
     pop.AnchorPoint = Vector2.new(0, 1)
     pop.BackgroundColor3 = themes[state.Current].Panel
     pop.BorderSizePixel = 0
