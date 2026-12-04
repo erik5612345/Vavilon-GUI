@@ -1565,12 +1565,12 @@ local _ok1, _err1 = pcall(function()
 end)
 _skinOk = _ok1
 if not _ok1 then _skinErr = _err1 end
-end))
 if _skinOk then
     skinLoaderLoaded = true
 else
     warn("[Vavilon] SkinChanger init failed:", _skinErr)
 end
+end))
 task.delay(6, function()
     pcall(function()
         local CP = game:GetService("ContentProvider")
