@@ -191,7 +191,7 @@ local function _defaultSettings()
     },
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
-    Resolver = { Enabled = false, Forgiveness = 14.4, Refresh = 3 },
+    Resolver = { Enabled = false, Forgiveness = 14.4, Refresh = 1.5 },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
@@ -2011,28 +2011,23 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
         local pen = ((cur - myRoot.Position).Magnitude / 100) * 2
         tol = math.clamp(tol - pen, 1, 100)
     end
-    if nowT - rec.scan >= 0.15 then
+    if nowT - rec.scan >= 0.1 then
         rec.scan = nowT
-        local bestC, bestN = nil, 0
         local n0 = #entries
-        for i = math.max(1, n0 - 40), n0 do
+        local wStart = math.max(1, n0 - 25)
+        local bestIdx, bestN = nil, 0
+        for i = n0, wStart, -1 do
             local base = entries[i]
-            local n, sx, sy, sz = 0, 0, 0, 0
-            for j = i, n0 do
-                local cp = entries[j]
-                if (base - cp).Magnitude <= tol then
-                    n = n + 1
-                    sx = sx + cp.X
-                    sy = sy + cp.Y
-                    sz = sz + cp.Z
-                end
+            local n = 0
+            for j = 1, n0 do
+                if (base - entries[j]).Magnitude <= tol then n = n + 1 end
             end
-            if n >= 4 and n > bestN then
-                bestN = n
-                bestC = Vector3.new(sx / n, sy / n, sz / n)
-            end
+            if n > bestN then bestN = n bestIdx = i end
         end
-        if bestC then rec.pattern = bestC end
+        if bestN >= 4 and bestIdx then
+            local cand = entries[bestIdx]
+            if (cand - cur).Magnitude <= 25 then rec.pattern = cand end
+        end
     end
     return rec.pattern or fallback
 end)
@@ -2063,7 +2058,7 @@ local function _getTarget(fov, forceScan)
         if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
             and (not settings.Silent.Knock or not _checkKnock(schar)) then
             local spart = _aimPartOf(schar)
-            if spart and (not settings.Silent.Wall or _silentWallClear(spart)) then
+            if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or settings.Silent.WallBang) then
                 return spart
             end
         end
@@ -2075,7 +2070,7 @@ local function _getTarget(fov, forceScan)
             if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
                 and (not settings.Silent.Knock or not _checkKnock(cchar)) then
                 local cpart = _aimPartOf(cchar)
-                if cpart and (not settings.Silent.Wall or _silentWallClear(cpart)) then
+                if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or settings.Silent.WallBang) then
                     return cpart
                 end
             end
@@ -2119,7 +2114,7 @@ local function _getTarget(fov, forceScan)
                             local vec = Vector2.new(pos.X, pos.Y)
                             local dist = (vec - mpos).Magnitude
                             if dist < lim then
-                                local good = not settings.Silent.Wall or _silentWallClear(part)
+                                local good = (not settings.Silent.Wall or _silentWallClear(part)) or settings.Silent.WallBang
                                 if good then
                                     if useP then pBestDist = dist pBest = part else bestDist = dist best = part end
                                 end
@@ -2222,8 +2217,8 @@ local function _silentAimData()
             if troot ~= _trackRoot then _silentTrackReset(troot) end
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-            local resolved = state._resolvePos(troot, target.Position)
-            if resolved then pos = resolved + vel * pred end
+            local okR, resolved = pcall(state._resolvePos, troot, target.Position)
+            if okR and resolved then pos = resolved + vel * pred end
         end
         if settings.Silent.WallBang and pos then
             local wpos = state._wallBangPos(target, camera.CFrame.Position)
