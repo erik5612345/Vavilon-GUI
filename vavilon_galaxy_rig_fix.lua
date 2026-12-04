@@ -2230,10 +2230,6 @@ local function _silentAimData()
             local okR, resolved = pcall(state._resolvePos, troot, target.Position)
             if okR and resolved then pos = resolved + vel * pred end
         end
-        if settings.Silent.WallBang and pos then
-            local okW2, wpos2 = pcall(state._wallBangPos, target, camera.CFrame.Position)
-            if okW2 and wpos2 then pos = wpos2 end
-        end
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
     _aimCache = pos
@@ -2275,6 +2271,14 @@ if _ok then
     end
 end
 
+state._wbOrigRay = workspace.Raycast
+state._wbIncParams = function(tchar)
+    local p2 = RaycastParams.new()
+    p2.FilterType = Enum.RaycastFilterType.Include
+    p2.FilterDescendantsInstances = { tchar }
+    return p2
+end
+
 local _namecallOk = false
 task.spawn(CTN_NO_VIRTUALIZE(function()
     local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
@@ -2283,6 +2287,39 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local _unpack = unpack or table.unpack
     local _namecall
     _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if settings.Silent.WallBang and self == workspace and not state._wbBusy then
+            local mth = getnamecallmethod()
+            if mth == "Raycast" or mth == "FindPartOnRay" or mth == "FindPartOnRayWithIgnoreList" then
+                local args = { ... }
+                state._wbBusy = true
+                local okW, p1, p2r, p3r, p4r = pcall(_namecall, self, _unpack(args))
+                state._wbBusy = false
+                if not okW then error(tostring(p1)) end
+                local isRay = mth == "Raycast"
+                local hitInst = (isRay and p1) and p1.Instance or p1
+                local hitPos = (isRay and p1) and p1.Position or p2r
+                local mdl = hitInst and hitInst:FindFirstAncestorOfClass("Model")
+                local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
+                if okC and plrC then return p1, p2r, p3r, p4r end
+                if not _silentOn() then return p1, p2r, p3r, p4r end
+                local okT, _, tpart = pcall(_silentAimData)
+                if not (okT and tpart and tpart.Parent) then return p1, p2r, p3r, p4r end
+                local origin = isRay and args[1] or (type(args[1]) == "userdata" and args[1].Origin or nil)
+                if not origin then return p1, p2r, p3r, p4r end
+                state._wbBusy = true
+                local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
+                state._wbBusy = false
+                if ok2 and tRes and tRes.Instance then
+                    local wallDist = hitPos and (hitPos - origin).Magnitude or 0
+                    local tgtDist = (tRes.Position - origin).Magnitude
+                    if tgtDist > wallDist and (tgtDist - wallDist) <= 25 and tgtDist <= 400 then
+                        if isRay then return tRes end
+                        return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
+                    end
+                end
+                return p1, p2r, p3r, p4r
+            end
+        end
         if self ~= _mainEvent then return _namecall(self, ...) end
         if getnamecallmethod() ~= "FireServer" then return _namecall(self, ...) end
         local args = { ... }
@@ -7189,11 +7226,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             print("[Vavilon] Auto Armor: Ignored.Shop not found (not Da Hood?)")
             return
         end
+        local found = false
         for _, item in ipairs(shop:GetChildren()) do
             if item.Name:lower():find("full armor") then
                 local head = item:FindFirstChild("Head")
                 local cd = item:FindFirstChildOfClass("ClickDetector")
                 if head and cd then
+                    found = true
                     print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
                     fireclickdetector(cd)
                     task.wait(0.2)
@@ -7212,6 +7251,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     break
                 end
             end
+        end
+        if not found then
+            print("[Vavilon] Auto Armor: no usable shop item (Full Armor with Head + ClickDetector)")
         end
     end)
     state.AutoArmorNext = os.clock() + 1.5
