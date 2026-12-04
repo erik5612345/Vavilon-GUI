@@ -3625,7 +3625,7 @@ _toggleAvatarPopup = function()
     if not _avatarPopup then
         local pop = Instance.new("Frame")
         pop.Name = "AvatarPopup"
-        pop.Size = UDim2.fromOffset(240, 236)
+        pop.Size = UDim2.fromOffset(240, 268)
         pop.Position = UDim2.new(0, 8, 1, -46)
         pop.AnchorPoint = Vector2.new(0, 1)
         pop.BackgroundColor3 = themes[state.Current].Panel
@@ -3666,6 +3666,7 @@ _toggleAvatarPopup = function()
         table.insert(state.Elements, { type = "button", btn = resetBtn })
         resetBtn.MouseButton1Click:Connect(function()
             settings.CustomAvatar.Enabled = false
+            settings.CustomAvatar.Image = ""
             _applyFooterAvatar()
             _close()
         end)
@@ -3716,15 +3717,25 @@ _toggleAvatarPopup = function()
         nameBox.Parent = pop
         Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
         table.insert(state.Elements, { type = "textbox", label = title, box = nameBox })
-        nameBox.FocusLost:Connect(function(enterPressed)
-            if not enterPressed then return end
-            settings.CustomAvatar.Name = nameBox.Text:match("^%s*(.-)%s*$") or ""
-            _applyFooterAvatar()
-        end)
+
+        local applyBtn = Instance.new("TextButton")
+        applyBtn.Size = UDim2.new(1, -20, 0, 24)
+        applyBtn.Position = UDim2.new(0, 10, 0, 86)
+        applyBtn.BackgroundColor3 = _inputColor()
+        applyBtn.BackgroundTransparency = 0.35
+        applyBtn.BorderSizePixel = 0
+        applyBtn.Text = "Apply"
+        applyBtn.TextColor3 = themes[state.Current].Text
+        applyBtn.Font = Enum.Font.GothamBold
+        applyBtn.TextSize = 12
+        applyBtn.ZIndex = 31
+        applyBtn.Parent = pop
+        Instance.new("UICorner", applyBtn).CornerRadius = UDim.new(0, 6)
+        table.insert(state.Elements, { type = "button", btn = applyBtn })
 
         local statusLbl = Instance.new("TextLabel")
         statusLbl.Size = UDim2.new(1, -20, 0, 14)
-        statusLbl.Position = UDim2.new(0, 10, 0, 86)
+        statusLbl.Position = UDim2.new(0, 10, 0, 114)
         statusLbl.BackgroundTransparency = 1
         statusLbl.Text = ""
         statusLbl.TextColor3 = themes[state.Current].Text
@@ -3737,8 +3748,8 @@ _toggleAvatarPopup = function()
         table.insert(state.Elements, { type = "text", label = statusLbl })
 
         local scroll = Instance.new("ScrollingFrame")
-        scroll.Size = UDim2.new(1, -20, 1, -110)
-        scroll.Position = UDim2.new(0, 10, 0, 102)
+        scroll.Size = UDim2.new(1, -20, 1, -136)
+        scroll.Position = UDim2.new(0, 10, 0, 130)
         scroll.BackgroundTransparency = 1
         scroll.BorderSizePixel = 0
         scroll.ScrollBarThickness = 2
@@ -3754,6 +3765,7 @@ _toggleAvatarPopup = function()
         list.SortOrder = Enum.SortOrder.LayoutOrder
         list.Parent = scroll
 
+        local pendingFile, pendingRow = nil, nil
         local function _isImg(p)
             if type(p) ~= "string" then return false end
             local ext = p:lower():match("%.(%w+)$")
@@ -3764,44 +3776,64 @@ _toggleAvatarPopup = function()
             for _, c in ipairs(scroll:GetChildren()) do
                 if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
             end
+            pendingFile, pendingRow = nil, nil
             local files = {}
+            local lastErr = nil
             if type(listfiles) == "function" then
-                local okW, ws = pcall(listfiles, "")
-                if okW and type(ws) == "table" then
-                    for _, p in ipairs(ws) do
-                        if _isImg(p) then table.insert(files, p) end
+                for _, base in ipairs({ "", "./", "workspace", "./workspace" }) do
+                    local ok, res = pcall(listfiles, base)
+                    if ok and type(res) == "table" then
+                        for _, p in ipairs(res) do
+                            if _isImg(p) then table.insert(files, p) end
+                        end
+                    elseif not ok and type(res) == "string" and lastErr == nil then
+                        lastErr = res
                     end
+                    if #files > 0 then break end
                 end
-                local roots = {}
                 local okWu, wUsers = pcall(listfiles, "C:\\Users")
                 if okWu and type(wUsers) == "table" then
                     for _, u in ipairs(wUsers) do
-                        if type(u) == "string" then table.insert(roots, { u, "\\\\" }) end
+                        if type(u) == "string" then
+                            for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                                local okF, fl = pcall(listfiles, u .. "\\" .. sub)
+                                if okF and type(fl) == "table" then
+                                    for _, p in ipairs(fl) do
+                                        if _isImg(p) and #files < 300 then table.insert(files, p) end
+                                    end
+                                end
+                            end
+                        end
                     end
                 end
                 local okMu, mUsers = pcall(listfiles, "/Users")
                 if okMu and type(mUsers) == "table" then
                     for _, u in ipairs(mUsers) do
-                        if type(u) == "string" then table.insert(roots, { u, "/" }) end
-                    end
-                end
-                for _, r in ipairs(roots) do
-                    for _, sub in ipairs({ "Downloads", "Desktop", "Pictures" }) do
-                        local okF, fl = pcall(listfiles, r[1] .. r[2] .. sub)
-                        if okF and type(fl) == "table" then
-                            for _, p in ipairs(fl) do
-                                if _isImg(p) and #files < 300 then table.insert(files, p) end
+                        if type(u) == "string" then
+                            for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
+                                local okF, fl = pcall(listfiles, u .. "/" .. sub)
+                                if okF and type(fl) == "table" then
+                                    for _, p in ipairs(fl) do
+                                        if _isImg(p) and #files < 300 then table.insert(files, p) end
+                                    end
+                                end
                             end
                         end
                     end
                 end
             end
             if #files == 0 then
-                statusLbl.Text = (type(listfiles) == "function") and "no images found" or "listfiles not supported"
+                if type(listfiles) ~= "function" then
+                    statusLbl.Text = "listfiles not supported"
+                elseif lastErr then
+                    statusLbl.Text = "error: " .. tostring(lastErr):sub(1, 70)
+                else
+                    statusLbl.Text = "no images found"
+                end
                 local hint = Instance.new("TextLabel")
                 hint.Size = UDim2.new(1, -8, 0, 44)
                 hint.BackgroundTransparency = 1
-                hint.Text = "Press Choose custom avatar — scans Downloads, Desktop and Pictures"
+                hint.Text = "Press Choose custom avatar — scans Downloads, Desktop, Pictures, Documents"
                 hint.TextColor3 = themes[state.Current].Text
                 hint.TextTransparency = 0.35
                 hint.Font = Enum.Font.Gotham
@@ -3811,7 +3843,7 @@ _toggleAvatarPopup = function()
                 hint.Parent = scroll
                 return
             end
-            statusLbl.Text = "found: " .. #files
+            statusLbl.Text = "found: " .. #files .. " — click file, then Apply"
             for i, p in ipairs(files) do
                 local row = Instance.new("TextButton")
                 row.Size = UDim2.new(1, -4, 0, 22)
@@ -3827,15 +3859,28 @@ _toggleAvatarPopup = function()
                 row.Parent = scroll
                 Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
                 row.MouseButton1Click:Connect(function()
-                    settings.CustomAvatar.Image = "file:" .. p
-                    settings.CustomAvatar.Enabled = true
-                    _applyFooterAvatar()
-                    _close()
+                    if pendingRow and pendingRow ~= row then
+                        pendingRow.BackgroundTransparency = 0.35
+                    end
+                    pendingRow = row
+                    pendingFile = p
+                    row.BackgroundTransparency = 0
+                    statusLbl.Text = "selected: " .. (p:match("[/\\]([^/\\]+)$") or p)
                 end)
             end
         end
         chooseBtn.MouseButton1Click:Connect(function() _scan() end)
         _refreshAvatarFiles = _scan
+
+        applyBtn.MouseButton1Click:Connect(function()
+            settings.CustomAvatar.Name = nameBox.Text:match("^%s*(.-)%s*$") or ""
+            if pendingFile then
+                settings.CustomAvatar.Image = "file:" .. pendingFile
+                settings.CustomAvatar.Enabled = true
+            end
+            _applyFooterAvatar()
+            statusLbl.Text = "applied"
+        end)
     end
     _avatarPopup.Visible = not _avatarPopup.Visible
     if _avatarPopup.Visible and _refreshAvatarFiles then
