@@ -1977,7 +1977,7 @@ local _strafeTarget = nil
 
 local function _getTarget(fov, forceScan)
     local mpos = Vector2.new(mouse.X, mouse.Y)
-    if settings.Strafe.Enabled and not forceScan then
+    if settings.Strafe.Enabled and not forceScan and _strafeTarget then
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
         if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
@@ -1987,7 +1987,6 @@ local function _getTarget(fov, forceScan)
                 return spart
             end
         end
-        return nil
     end
     do
         if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
@@ -2526,7 +2525,7 @@ _sidebarLine.ZIndex = 5
 _sidebarLine.Parent = _sidebar
 
 local _tabRow = Instance.new("Frame")
-_tabRow.Size = UDim2.new(1, -16, 0, 386)
+_tabRow.Size = UDim2.new(1, -16, 0, 424)
 _tabRow.Position = UDim2.new(0, 8, 0, 78)
 _tabRow.BackgroundTransparency = 1
 _tabRow.ZIndex = 5
@@ -4036,7 +4035,7 @@ function _vis.cleanupAll()
 end
 
 local function _buildPageContent(page, tabName)
-        local twoCol = (tabName == "Combat" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
+        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
         panel.Size = twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66)
@@ -4132,16 +4131,6 @@ local function _buildPageContent(page, tabName)
                 if _rfRearm then _rfRearm(v) end
             end, true) yOff = yOff + 38
 
-            _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Strafe", "strafe_enabled", settings.Strafe.Enabled, function(v)
-                settings.Strafe.Enabled = v
-                if not v then _strafeTarget = nil end
-            end, true) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Strafe Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Strafe Select Radius", "strafe_select", settings.Strafe.SelectRadius, 50, 1000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
 
             leftYOff = yOff
             panel = panelR
@@ -4177,6 +4166,22 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
             end
 
+        elseif tabName == "Rage" then
+            _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Strafe", "strafe_enabled", settings.Strafe.Enabled, function(v)
+                settings.Strafe.Enabled = v
+                if not v then _strafeTarget = nil end
+            end, true) yOff = yOff + 38
+            _makeKeybind(panel, yOff, "Strafe Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Strafe Select Radius", "strafe_select", settings.Strafe.SelectRadius, 50, 1000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Strafe Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+
+            leftYOff = yOff
+            panel = panelR
+            yOff = 0
+
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 38
             if settings.Hitbox.Enabled then
@@ -4186,7 +4191,6 @@ local function _buildPageContent(page, tabName)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
             end
-
         elseif tabName == "Visuals" then
             _makeText(panel, yOff, "━━━ Hit Sounds ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hit Sounds", "hitsounds_enabled", settings.HitSounds.Enabled, function(v) settings.HitSounds.Enabled = v end, true) yOff = yOff + 38
@@ -5724,13 +5728,14 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
 end))
 
 local _tabList = {
-    "Combat", "Visuals", "SkyBox", "Misc", "Whitelist",
+    "Combat", "Rage", "Visuals", "SkyBox", "Misc", "Whitelist",
     "Avatar", "Skin Changer",
     "Theme", "Settings", "Configs"
 }
 
 local _tabIcons = {
     Combat = "rbxassetid://10734975692",
+    Rage = "rbxassetid://10734975692",
     Visuals = "rbxassetid://10734920149",
     SkyBox = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
@@ -5750,6 +5755,7 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
+    Rage = "Strafe and hitbox expander",
     Visuals = "Hit sounds, hit effect color, world visuals",
     SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
