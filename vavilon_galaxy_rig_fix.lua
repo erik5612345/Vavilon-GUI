@@ -192,7 +192,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
-    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Tracer = false, Highlight = false, Color = Color3.fromRGB(255, 0, 0) },
+    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Distance = false, Tracer = false, Look = false, Color = Color3.fromRGB(255, 0, 0) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
@@ -4192,7 +4192,6 @@ local function _killAll()
         pcall(function()
             if o.box then o.box:Destroy() end
             if o.bill then o.bill:Destroy() end
-            if o.hl then o.hl:Destroy() end
         end)
     end
     state.ESPPool = {}
@@ -4751,8 +4750,9 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Health", "esp_health", settings.ESP.Health, function(v) settings.ESP.Health = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Highlight", "esp_highlight", settings.ESP.Highlight, function(v) settings.ESP.Highlight = v end) yOff = yOff + 46
+            _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 46
             _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
                 settings.ESP.Color = color
             end) yOff = yOff + 44
@@ -5840,7 +5840,7 @@ _saveConfig = function(name)
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
             CustomAvatar = { Enabled = settings.CustomAvatar.Enabled, Image = settings.CustomAvatar.Image, Name = settings.CustomAvatar.Name },
             TargetTags = targetTags,
-            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Tracer = settings.ESP.Tracer, Highlight = settings.ESP.Highlight, Color = col(settings.ESP.Color) },
+            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
@@ -5968,7 +5968,8 @@ _loadConfig = function(name)
             if data.ESP.Name ~= nil then settings.ESP.Name = data.ESP.Name end
             if data.ESP.Health ~= nil then settings.ESP.Health = data.ESP.Health end
             if data.ESP.Tracer ~= nil then settings.ESP.Tracer = data.ESP.Tracer end
-            if data.ESP.Highlight ~= nil then settings.ESP.Highlight = data.ESP.Highlight end
+            if data.ESP.Distance ~= nil then settings.ESP.Distance = data.ESP.Distance end
+            if data.ESP.Look ~= nil then settings.ESP.Look = data.ESP.Look end
             settings.ESP.Color = col2(data.ESP.Color, settings.ESP.Color)
         end
         if type(data.Speed) == "table" then
@@ -6441,11 +6442,20 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     end
 end)))
 
-local function hum_health(plr)
-    local c = plr.Character
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    if h then return " " .. tostring(math.round(h.Health)) .. "hp" end
-    return ""
+local function _espText(v, tag, hum, showHp, showDist, myRoot, root)
+    local txt = v.Name
+    if showHp and hum then
+        txt = txt .. " " .. tostring(math.round(hum.Health)) .. "hp"
+    end
+    if showDist and myRoot then
+        txt = txt .. " [" .. tostring(math.floor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "m]"
+    end
+    if tag == "priority" then
+        txt = "[PRI] " .. txt
+    elseif tag == "whitelist" then
+        txt = "[WL] " .. txt
+    end
+    return txt
 end
 
 local _espDrawing = false
@@ -6566,6 +6576,7 @@ local function _espHideDraw(o)
     if d.hb.Visible then d.hb.Visible = false end
     if d.hf.Visible then d.hf.Visible = false end
     if d.tr.Visible then d.tr.Visible = false end
+    if d.ll.Visible then d.ll.Visible = false end
     if d.tx and d.tx.Visible then d.tx.Visible = false end
 end
 
@@ -6573,7 +6584,7 @@ local function _espDestroy(o)
     if o.d then
         pcall(function()
             for i = 1, 8 do o.d.c[i]:Remove() end
-            o.d.hb:Remove() o.d.hf:Remove() o.d.tr:Remove()
+            o.d.hb:Remove() o.d.hf:Remove() o.d.tr:Remove() o.d.ll:Remove()
             if o.d.tx then o.d.tx:Remove() end
         end)
         o.d = nil
@@ -6586,7 +6597,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         if _espWasOn then
             _espWasOn = false
             for _, o in pairs(state.ESPPool) do
-                if o.hl and o.hl.Enabled then o.hl.Enabled = false end
                 if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
                 _espHideDraw(o)
             end
@@ -6599,8 +6609,9 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     local espHealth = settings.ESP.Health
+    local espDist = settings.ESP.Distance
     local espTracer = settings.ESP.Tracer
-    local espHighlight = settings.ESP.Highlight
+    local espLook = settings.ESP.Look
     local cam = workspace.CurrentCamera
     if not cam then return end
     local camPos = cam.CFrame.Position
@@ -6625,19 +6636,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     elseif tag == "whitelist" then
                         espColor = Color3.fromRGB(80, 255, 180)
                     end
-                    if not o or o.root ~= root or (o.hl and o.hl.Parent ~= char) then
+                    if not o or o.root ~= root then
                         if o then
                             if o.bill then o.bill:Destroy() end
-                            if o.hl then o.hl:Destroy() end
                             _espDestroy(o)
                         end
                         o = { root = root, lastText = nil, lastColor = nil, nextDist = 0, lastHpKey = -1 }
-                        o.hl = Instance.new("Highlight")
-                        o.hl.FillTransparency = 0.75
-                        o.hl.OutlineTransparency = 0
-                        o.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        o.hl.Enabled = false
-                        o.hl.Parent = char
                         o.bill = Instance.new("BillboardGui")
                         o.bill.Size = UDim2.new(0, 200, 0, 24)
                         o.bill.Adornee = root
@@ -6661,40 +6665,35 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             d.tr = _espNewLine()
                             d.tr.Thickness = 1
                             d.tx = _espNewText()
+                            d.ll = _espNewLine()
+                            d.ll.Thickness = 1
                         else
                             for i = 1, 8 do d.c[i] = _frameLine() end
                             d.hb = _frameSquare(0.6)
                             d.hb.Color = _espBlack
                             d.hf = _frameSquare(1)
                             d.tr = _frameLine()
+                            d.ll = _frameLine()
                         end
                         o.d = d
                         state.ESPPool[v.UserId] = o
                     end
                     o.root = root
+                    local hum = o.hum
+                    if not (hum and hum.Parent == char) then
+                        hum = char:FindFirstChildOfClass("Humanoid")
+                        o.hum = hum
+                    end
                     if o.lastColor ~= espColor then
                         o.lastColor = espColor
-                        o.hl.FillColor = espColor
-                        o.hl.OutlineColor = espColor
                         o.label.TextColor3 = espColor
                     end
-                    o.hl.Enabled = espHighlight
                     o.bill.Enabled = espName and not _espDrawing
                     if o.bill.Enabled then
                         local now = os.clock()
                         if now >= o.nextDist then
                             o.nextDist = now + 0.2
-                            local hp = hum_health(v)
-                            local dist = ""
-                            if myRoot then
-                                dist = " [" .. tostring(math.floor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "m]"
-                            end
-                            local txt = v.Name .. hp .. dist
-                            if tag == "priority" then
-                                txt = "[PRI] " .. txt
-                            elseif tag == "whitelist" then
-                                txt = "[WL] " .. txt
-                            end
+                            local txt = _espText(v, tag, hum, espHealth, espDist, myRoot, root)
                             if o.lastText ~= txt then
                                 o.lastText = txt
                                 o.label.Text = txt
@@ -6703,11 +6702,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     end
                     local d = o.d
                     if d then
-                        local hum = o.hum
-                        if not (hum and hum.Parent == char) then
-                            hum = char:FindFirstChildOfClass("Humanoid")
-                            o.hum = hum
-                        end
                         local alive = not hum or hum.Health > 0
                         local pos2d, onScr = cam:WorldToViewportPoint(root.Position)
                         if alive and onScr then
@@ -6765,21 +6759,30 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             elseif d.tr.Visible then
                                 d.tr.Visible = false
                             end
+                            if espLook then
+                                local head = char:FindFirstChild("Head")
+                                if head then
+                                    local p1, ok1 = cam:WorldToViewportPoint(head.Position)
+                                    local p2, ok2 = cam:WorldToViewportPoint(head.Position + root.CFrame.LookVector * 6)
+                                    if ok1 and ok2 then
+                                        d.ll.From = Vector2.new(p1.X, p1.Y)
+                                        d.ll.To = Vector2.new(p2.X, p2.Y)
+                                        d.ll.Color = espColor
+                                        d.ll.Visible = true
+                                    elseif d.ll.Visible then
+                                        d.ll.Visible = false
+                                    end
+                                elseif d.ll.Visible then
+                                    d.ll.Visible = false
+                                end
+                            elseif d.ll.Visible then
+                                d.ll.Visible = false
+                            end
                             if espName and d.tx then
                                 local now = os.clock()
                                 if now >= o.nextDist then
                                     o.nextDist = now + 0.2
-                                    local hp = hum_health(v)
-                                    local dist = ""
-                                    if myRoot then
-                                        dist = " [" .. tostring(math.floor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "m]"
-                                    end
-                                    local txt = v.Name .. hp .. dist
-                                    if tag == "priority" then
-                                        txt = "[PRI] " .. txt
-                                    elseif tag == "whitelist" then
-                                        txt = "[WL] " .. txt
-                                    end
+                                    local txt = _espText(v, tag, hum, espHealth, espDist, myRoot, root)
                                     if o.lastText ~= txt then
                                         o.lastText = txt
                                         d.tx.Text = txt
@@ -6796,12 +6799,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         end
                     end
                 elseif o then
-                    if o.hl and o.hl.Enabled then o.hl.Enabled = false end
                     if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
                     _espHideDraw(o)
                 end
             elseif o then
-                if o.hl and o.hl.Enabled then o.hl.Enabled = false end
                 if o.bill and o.bill.Parent and o.bill.Enabled then o.bill.Enabled = false end
                 _espHideDraw(o)
             end
@@ -6814,7 +6815,6 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if o then
         pcall(function()
             if o.bill then o.bill:Destroy() end
-            if o.hl then o.hl:Destroy() end
         end)
         _espDestroy(o)
         state.ESPPool[plr.UserId] = nil
