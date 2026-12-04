@@ -4,6 +4,9 @@ if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
     function LPH_JIT_MAX(...) return ... end
     function LPH_NO_VIRTUALIZE(...) return ... end
 end
+if not CTN_OBFUSCATED then
+    _G["CTN_" .. "NO_VIRTUALIZE"] = function(...) return ... end
+end
 local services = {
     Players = game:GetService("Players"),
     TweenService = game:GetService("TweenService"),
@@ -354,12 +357,12 @@ FLAT_KNIFE_MOUNT_ROTATIONS = {
     xmas25 = CFrame.new(0, 0, 0, 0, -1, 0, 0, 0, 1, -1, 0, 0), -- tip -1, v3-verts
 }
 
-local function _tagOf(plr)
+local _tagOf = CTN_NO_VIRTUALIZE(function(plr)
     if not plr then return nil end
     local tag = state.PlayerTags[plr.UserId]
     if tag == "whitelist" or tag == "priority" then return tag end
     return nil
-end
+end)
 
 local function _charPlayer(inst)
     local model = inst
@@ -404,7 +407,7 @@ end
 
 local skinLoaderLoaded = false
 local _skinOk, _skinErr = false, "loading..."
-task.delay(3, LPH_NO_VIRTUALIZE(function()
+task.delay(3, CTN_NO_VIRTUALIZE(function()
 local _ok1, _err1 = pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
@@ -1832,7 +1835,7 @@ end
 
 local _Camlock = { Target = nil, Active = false, Connection = nil }
 
-local function _camUpdate()
+local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if not settings.Camlock.Enabled then
         _Camlock.Active = false
         _Camlock.Target = nil
@@ -1887,7 +1890,7 @@ local function _camUpdate()
     end
     local EasedSmoothing = services.TweenService:GetValue(Smoothing, Enum.EasingStyle[settings.Camlock.EasingStyle], Enum.EasingDirection[settings.Camlock.EasingDirection])
     camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, HitPosition), EasedSmoothing)
-end
+end)
 
 local function _camEnable()
     if not settings.Camlock.Enabled then return end
@@ -2084,7 +2087,7 @@ local function _silentTrackReset(root)
     if _trackVel.Magnitude > 300 then _trackVel = _trackVel.Unit * 300 end
     if _trackVel.X ~= _trackVel.X then _trackVel = Vector3.new() end
 end
-local function _silentTrack()
+local _silentTrack = CTN_NO_VIRTUALIZE(function()
     local root = _trackRoot
     if not root or not root.Parent then _trackRoot = nil return end
     local now = os.clock()
@@ -2096,7 +2099,7 @@ local function _silentTrack()
         _trackPos = root.Position
         _trackTime = now
     end
-end
+end)
 
 local _pingTable = {
     { 200, 300, 0.18742 }, { 180, 195, 0.16779 }, { 140, 180, 0.16 }, { 110, 140, 0.15934 },
@@ -2179,7 +2182,7 @@ if _ok then
 end
 
 local _namecallOk = false
-task.spawn(LPH_NO_VIRTUALIZE(function()
+task.spawn(CTN_NO_VIRTUALIZE(function()
     local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
         or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
@@ -2199,7 +2202,7 @@ task.spawn(LPH_NO_VIRTUALIZE(function()
 end))
 
 local _mouseHitOk = false
-task.spawn(LPH_NO_VIRTUALIZE(function()
+task.spawn(CTN_NO_VIRTUALIZE(function()
     if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function" then return end
     local okH = pcall(function()
         local _oldIndex
@@ -2229,7 +2232,7 @@ if _spreadLib and type(_spreadLib.roll) == "function" then
         if typeof(v) ~= "Vector3" then return v end
         return v * (settings.Silent.Spread / 100)
     end
-    _spreadLib.roll = LPH_NO_VIRTUALIZE(function(...)
+    _spreadLib.roll = CTN_NO_VIRTUALIZE(function(...)
         if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
         local result = _originalRoll(...)
         if typeof(result) == "table" then
@@ -3691,7 +3694,7 @@ end
 
 
 local _fcR, _fcC, _ccR, _ccC
-_updateFovCircle = function()
+_updateFovCircle = CTN_NO_VIRTUALIZE(function()
     local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
     local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
     if not visible and not camVisible and not (_fovCircle and _fovCircle.Visible) and not (_camCircle and _camCircle.Visible) then
@@ -3725,7 +3728,7 @@ _updateFovCircle = function()
             _camCircle.Visible = false
         end
     end)
-end
+end)
 
 local function _killAll()
     pcall(function()
@@ -3915,7 +3918,7 @@ local function _playHitSound()
 end
 local _hitLastHealth, _hitLastChar = nil, nil
 local _hitNext, _hitTgtChar = 0, nil
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then
         _hitLastChar = nil
         _hitLastHealth = nil
@@ -3971,7 +3974,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             end)
         end
     end
-end))
+end)))
 
 local _vis = {
     cc = nil,
@@ -5846,14 +5849,14 @@ for _, tabName in ipairs(_tabList) do
     btn.MouseButton1Click:Connect(function() _playClick() _showPage(tabName) end)
 end
 
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
     _updateFovCircle()
-end))
+end)))
 
 local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.AntiStomp.Enabled then
         local _asc = LocalPlayer.Character
         local _ase = _asc and _asc:FindFirstChild("BodyEffects")
@@ -5914,10 +5917,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             end
         end
     end
-end))
+end)))
 
 local _hbFrame = 0
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Hitbox.Enabled and not next(state.HitboxCache) then return end
     _hbFrame = _hbFrame + 1
     if _hbFrame % 2 ~= 0 then return end
@@ -5974,7 +5977,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
             end
         end
     end
-end))
+end)))
 
 local _infJumpLast = 0
 table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
@@ -6027,7 +6030,7 @@ task.spawn(function()
         end
     end
 end)
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
@@ -6050,7 +6053,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
             end
         end
     end
-end))
+end)))
 
 local function hum_health(plr)
     local c = plr.Character
@@ -6061,7 +6064,7 @@ end
 
 local _espWasOn = false
 local _espFrame = 0
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     local espOn = settings.ESP.Enabled and settings.ESP.Active
     if not espOn then
         if _espWasOn then
@@ -6158,7 +6161,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
             end
         end
     end
-end))
+end)))
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     local o = state.ESPPool[plr.UserId]
@@ -6173,7 +6176,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
 end))
 
 local _triggerNext, _noClipOn = 0, false
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(function()
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.TriggerBot.Enabled or _main.Visible then return end
     if os.clock() < _triggerNext then return end
     local char = LocalPlayer.Character
@@ -6197,7 +6200,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(functi
             end
         end
     end
-end))
+end)))
 table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     local char = LocalPlayer.Character
     if not char then return end
@@ -6214,7 +6217,7 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     end
 end))
 
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Strafe.Enabled then _strafeTarget = nil return end
     if not _strafeTarget then return end
     local schar = _strafeTarget.Character
@@ -6229,7 +6232,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     local angle = tick() * settings.Strafe.Speed
     local pos = sroot.Position + Vector3.new(math.cos(angle) * settings.Strafe.Radius, settings.Strafe.Height, math.sin(angle) * settings.Strafe.Radius)
     lroot.CFrame = CFrame.new(pos, sroot.Position)
-end))
+end)))
 
 local _rfState = {
     cached = setmetatable({}, { __mode = "k" }),
@@ -6298,7 +6301,7 @@ local function _rfScanTool(tool)
     end)
     return list
 end
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(LPH_NO_VIRTUALIZE(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.RapidFire.Enabled then return end
     if type(getconnections) ~= "function" then return end
     local char2 = LocalPlayer.Character
