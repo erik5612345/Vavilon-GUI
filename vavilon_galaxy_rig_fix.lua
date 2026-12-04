@@ -856,14 +856,21 @@ local _ok1, _err1 = pcall(function()
 -- aligned with the Default knife center. Skins missing here (private
 -- meshes) fall back to the bbox heuristic below.
             local cFrame = CFrame.new(-0.00207519531, 0.0318723917, 0.0401077271, 0, 0, -1, 0, 1, 0, 1, 0, 0)
-            t13.value11 = { ["[Silencer]:Electric"] = cFrame, ["[Glock]:Electric"] = cFrame }
+            t13.value11 = { ["[Silencer]:Electric"] = cFrame, ["[Glock]:Electric"] = cFrame, ["[Double-Barrel SG]:8 Bit"] = CFrame.Angles(0, math.pi / 2, 0) }
             function t13.value12(p19, p20, p21)
+                local key1 = p19.Name .. ":" .. p20
+                local v205 = t13.value11[key1]
+                if not v205 then
+                    local k1 = key1:lower()
+                    for k, v in pairs(t13.value11) do
+                        if k:lower() == k1 then v205 = v break end
+                    end
+                end
+                if v205 then return v205 end
                 local v204 = p21
                 if p21 then v204 = p21.CFrame if v204 then v204 = typeof(p21.CFrame) == "CFrame" end end
                 if v204 then return p21.CFrame end
-                local v205 = t13.value11[p19.Name .. ":" .. p20]
-                if not v205 then v205 = CFrame.new() end
-                return v205
+                return CFrame.new()
             end
             local function v51(p22, p23, p24)
                 local t17 = {}
@@ -2223,6 +2230,10 @@ local function _silentAimData()
             local okR, resolved = pcall(state._resolvePos, troot, target.Position)
             if okR and resolved then pos = resolved + vel * pred end
         end
+        if settings.Silent.WallBang and pos then
+            local okW2, wpos2 = pcall(state._wallBangPos, target, camera.CFrame.Position)
+            if okW2 and wpos2 then pos = wpos2 end
+        end
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
     _aimCache = pos
@@ -2307,7 +2318,7 @@ pcall(function()
             local p2 = RaycastParams.new()
             p2.FilterType = Enum.RaycastFilterType.Include
             p2.FilterDescendantsInstances = { tchar }
-            return _origRay(origin, direction, p2)
+            return _origRay(origin, tpart.Position - origin, p2)
         end)
         state._wbBusy = false
         if ok2 and tRes and tRes.Instance then
@@ -6057,12 +6068,14 @@ _loadConfig = function(name)
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
             if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
+            if data.Silent.Enabled ~= nil then settings.Silent.Enabled = data.Silent.Enabled settings.Silent.Active = data.Silent.Enabled and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
+            if c.Enabled ~= nil then settings.Camlock.Enabled = c.Enabled end
             if type(c.ToggleKey) == "string" then settings.Camlock.ToggleKey = c.ToggleKey end
             if type(c.Mode) == "string" then settings.Camlock.Mode = c.Mode end
             if c.AutoToggle ~= nil then settings.Camlock.AutoToggle = c.AutoToggle end
@@ -6181,6 +6194,7 @@ _loadConfig = function(name)
             if type(data.Resolver.Refresh) == "number" then settings.Resolver.Refresh = data.Resolver.Refresh end
         end
         if type(data.Sticky) == "table" then
+            if data.Sticky.Enabled ~= nil then settings.Sticky.Enabled = data.Sticky.Enabled end
         end
         if type(data.Misc) == "table" then
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
@@ -6196,6 +6210,7 @@ _loadConfig = function(name)
             if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
             if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
             if type(data.Strafe.SelectRadius) == "number" then settings.Strafe.SelectRadius = data.Strafe.SelectRadius end
+            if data.Strafe.Enabled ~= nil then settings.Strafe.Enabled = data.Strafe.Enabled end
         end
         if type(data.HitSounds) == "table" then
             if data.HitSounds.Enabled ~= nil then settings.HitSounds.Enabled = data.HitSounds.Enabled end
@@ -6219,6 +6234,7 @@ _loadConfig = function(name)
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
             if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
+            if data.TriggerBot.Enabled ~= nil then settings.TriggerBot.Enabled = data.TriggerBot.Enabled end
         end
         if type(data.Fog) == "table" then
             settings.Fog.Color = col2(data.Fog.Color, settings.Fog.Color)
@@ -7169,29 +7185,36 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     pcall(function()
         local shop = workspace:FindFirstChild("Ignored")
         shop = shop and shop:FindFirstChild("Shop")
-        if not shop then return end
+        if not shop then
+            print("[Vavilon] Auto Armor: Ignored.Shop not found (not Da Hood?)")
+            return
+        end
         for _, item in ipairs(shop:GetChildren()) do
             if item.Name:lower():find("full armor") then
                 local head = item:FindFirstChild("Head")
                 local cd = item:FindFirstChildOfClass("ClickDetector")
                 if head and cd then
-                    print("[Vavilon] Auto Armor: attempting purchase")
-                    local old = root.CFrame
-                    root.CFrame = head.CFrame
-                    task.wait(0.1)
+                    print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
                     fireclickdetector(cd)
-                    task.wait(0.1)
-                    if armor.Value > 0 then
-                        root.CFrame = old
-                    else
+                    task.wait(0.2)
+                    if armor.Value == 0 then
+                        local old = root.CFrame
+                        root.CFrame = head.CFrame
+                        task.wait(0.15)
                         fireclickdetector(cd)
+                        task.wait(0.15)
+                        if armor.Value > 0 then
+                            root.CFrame = old
+                        else
+                            fireclickdetector(cd)
+                        end
                     end
                     break
                 end
             end
         end
     end)
-    state.AutoArmorNext = os.clock() + 3
+    state.AutoArmorNext = os.clock() + 1.5
 end)))
 
 local _triggerNext, _noClipOn = 0, false
