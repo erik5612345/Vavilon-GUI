@@ -208,6 +208,7 @@ local function _defaultSettings()
     MenuKey = "RightShift",
     UIScale = 1,
     UISound = { Enabled = true, Preset = "Default", Volume = 0.35 },
+    CustomAvatar = { Enabled = false, Image = "", Name = "" },
     }
 end
 
@@ -2530,12 +2531,23 @@ _sidebarLine.BorderSizePixel = 0
 _sidebarLine.ZIndex = 5
 _sidebarLine.Parent = _sidebar
 
-local _tabRow = Instance.new("Frame")
-_tabRow.Size = UDim2.new(1, -16, 0, 424)
+local _tabRow = Instance.new("ScrollingFrame")
+_tabRow.Size = UDim2.new(1, -16, 1, -128)
 _tabRow.Position = UDim2.new(0, 8, 0, 78)
 _tabRow.BackgroundTransparency = 1
+_tabRow.BorderSizePixel = 0
+_tabRow.ScrollBarThickness = 2
+_tabRow.ScrollBarImageColor3 = themes["Dark"].Accent
+_tabRow.ScrollBarImageTransparency = 0.4
+_tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
+_tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
+_tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
+_tabRow.ClipsDescendants = true
 _tabRow.ZIndex = 5
 _tabRow.Parent = _sidebar
+local _tabRowPad = Instance.new("UIPadding")
+_tabRowPad.PaddingBottom = UDim.new(0, 6)
+_tabRowPad.Parent = _tabRow
 
 local _tabLayout = Instance.new("UIListLayout")
 _tabLayout.Padding = UDim.new(0, 4)
@@ -2580,12 +2592,40 @@ _footerName.TextTruncate = Enum.TextTruncate.AtEnd
 _footerName.ZIndex = 5
 _footerName.Parent = _main
 
-task.spawn(function()
-    local ok, img = pcall(function()
-        return services.Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+local function _footerHeadshot()
+    pcall(function()
+        _footerAvatar.Image = services.Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
     end)
-    if ok then _footerAvatar.Image = img end
-end)
+end
+local function _applyFooterAvatar()
+    local ca = settings.CustomAvatar
+    if ca and ca.Enabled and type(ca.Image) == "string" and ca.Image ~= "" then
+        local v = ca.Image
+        local applied = false
+        if v:match("^rbxasset") or v:match("^rbxthumb") then
+            _footerAvatar.Image = v
+            applied = true
+        elseif tonumber(v) then
+            _footerAvatar.Image = "rbxassetid://" .. tonumber(v)
+            applied = true
+        elseif v:sub(1, 8) == "https://" or v:sub(1, 7) == "http://" then
+            pcall(function()
+                if writefile and getcustomasset then
+                    local ext = v:match("%.(%w+)") or "png"
+                    local fname = "vavilon_avatar." .. ext
+                    writefile(fname, game:HttpGet(v))
+                    _footerAvatar.Image = getcustomasset(fname)
+                    applied = true
+                end
+            end)
+        end
+        if not applied then _footerHeadshot() end
+    else
+        _footerHeadshot()
+    end
+    _footerName.Text = (ca and ca.Enabled and type(ca.Name) == "string" and ca.Name ~= "") and ca.Name or LocalPlayer.DisplayName
+end
+task.spawn(_applyFooterAvatar)
 
 local _hint = Instance.new("TextLabel")
 _hint.Size = UDim2.new(0, 260, 0, 26)
@@ -5122,6 +5162,82 @@ local function _buildPageContent(page, tabName)
                 settings.UISound.Volume = v
             end) yOff = yOff + 46
 
+            _makeText(panel, yOff, "━━━ Custom Avatar ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Use Custom Avatar", "avatar_custom_enabled", settings.CustomAvatar.Enabled, function(v)
+                settings.CustomAvatar.Enabled = v
+                _applyFooterAvatar()
+            end) yOff = yOff + 38
+            local _lbl = Instance.new("TextLabel")
+            _lbl.Size = UDim2.new(0.35, 0, 0, 30)
+            _lbl.Position = UDim2.new(0, 10, 0, yOff)
+            _lbl.BackgroundTransparency = 1
+            _lbl.Text = "Image (id or URL)"
+            _lbl.TextColor3 = themes[state.Current].Text
+            _lbl.TextSize = 13
+            _lbl.Font = Enum.Font.GothamBold
+            _lbl.TextXAlignment = Enum.TextXAlignment.Left
+            _lbl.Parent = panel
+            table.insert(state.Elements, { type = "text", label = _lbl })
+
+            local _box = Instance.new("TextBox")
+            _box.Size = UDim2.new(0.45, 0, 0, 30)
+            _box.Position = UDim2.new(0.5, 0, 0, yOff)
+            _box.BackgroundColor3 = _inputColor()
+            _box.BackgroundTransparency = 0.35
+            _box.BorderSizePixel = 0
+            _box.PlaceholderText = "asset id or URL"
+            _box.PlaceholderColor3 = themes[state.Current].Text
+            _box.Text = settings.CustomAvatar.Image or ""
+            _box.TextColor3 = themes[state.Current].Text
+            _box.Font = Enum.Font.Gotham
+            _box.TextSize = 12
+            _box.ClearTextOnFocus = false
+            _box.TextXAlignment = Enum.TextXAlignment.Center
+            _box.Parent = panel
+            Instance.new("UICorner", _box).CornerRadius = UDim.new(0, 6)
+            table.insert(state.Elements, { type = "textbox", label = _lbl, box = _box })
+            _box.FocusLost:Connect(function(enterPressed)
+                if not enterPressed then return end
+                settings.CustomAvatar.Image = _box.Text
+                _applyFooterAvatar()
+            end)
+            yOff = yOff + 40
+            local _lbl = Instance.new("TextLabel")
+            _lbl.Size = UDim2.new(0.35, 0, 0, 30)
+            _lbl.Position = UDim2.new(0, 10, 0, yOff)
+            _lbl.BackgroundTransparency = 1
+            _lbl.Text = "Name"
+            _lbl.TextColor3 = themes[state.Current].Text
+            _lbl.TextSize = 13
+            _lbl.Font = Enum.Font.GothamBold
+            _lbl.TextXAlignment = Enum.TextXAlignment.Left
+            _lbl.Parent = panel
+            table.insert(state.Elements, { type = "text", label = _lbl })
+
+            local _box = Instance.new("TextBox")
+            _box.Size = UDim2.new(0.45, 0, 0, 30)
+            _box.Position = UDim2.new(0.5, 0, 0, yOff)
+            _box.BackgroundColor3 = _inputColor()
+            _box.BackgroundTransparency = 0.35
+            _box.BorderSizePixel = 0
+            _box.PlaceholderText = "display name"
+            _box.PlaceholderColor3 = themes[state.Current].Text
+            _box.Text = settings.CustomAvatar.Name or ""
+            _box.TextColor3 = themes[state.Current].Text
+            _box.Font = Enum.Font.Gotham
+            _box.TextSize = 12
+            _box.ClearTextOnFocus = false
+            _box.TextXAlignment = Enum.TextXAlignment.Center
+            _box.Parent = panel
+            Instance.new("UICorner", _box).CornerRadius = UDim.new(0, 6)
+            table.insert(state.Elements, { type = "textbox", label = _lbl, box = _box })
+            _box.FocusLost:Connect(function(enterPressed)
+                if not enterPressed then return end
+                settings.CustomAvatar.Name = _box.Text
+                _applyFooterAvatar()
+            end)
+            yOff = yOff + 40
+
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
             end) yOff = yOff + 40
@@ -5472,6 +5588,7 @@ _saveConfig = function(name)
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
+            CustomAvatar = { Enabled = settings.CustomAvatar.Enabled, Image = settings.CustomAvatar.Image, Name = settings.CustomAvatar.Name },
             TargetTags = targetTags,
             ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
@@ -5581,6 +5698,12 @@ _loadConfig = function(name)
             if data.UISound.Enabled ~= nil then settings.UISound.Enabled = data.UISound.Enabled end
             if type(data.UISound.Preset) == "string" and _UI_CLICK_SOUNDS[data.UISound.Preset] then settings.UISound.Preset = data.UISound.Preset end
             if type(data.UISound.Volume) == "number" then settings.UISound.Volume = math.clamp(data.UISound.Volume, 0, 1) end
+        end
+        if type(data.CustomAvatar) == "table" then
+            if data.CustomAvatar.Enabled ~= nil then settings.CustomAvatar.Enabled = data.CustomAvatar.Enabled end
+            if type(data.CustomAvatar.Image) == "string" then settings.CustomAvatar.Image = data.CustomAvatar.Image end
+            if type(data.CustomAvatar.Name) == "string" then settings.CustomAvatar.Name = data.CustomAvatar.Name end
+            if _applyFooterAvatar then _applyFooterAvatar() end
         end
         if type(data.TargetTags) == "table" then
             for k, tg in pairs(data.TargetTags) do
@@ -5775,9 +5898,10 @@ local _tabDescriptions = {
 
 _showPageFn = _showPage
 
-for _, tabName in ipairs(_tabList) do
+for _tabIdx, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
     btn.Name = tabName .. "_btn"
+    btn.LayoutOrder = _tabIdx
     btn.Size = UDim2.new(1, 0, 0, 34)
     btn.BackgroundColor3 = themes["Dark"].Select or themes["Dark"].Accent
     btn.BackgroundTransparency = 1
