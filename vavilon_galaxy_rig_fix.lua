@@ -7284,7 +7284,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not (hum and root and hum.Health > 0) then return end
-    print("[Vavilon] Auto Armor: tick (armor=" .. tostring(armor.Value) .. ")")
+    if now - (state.AutoArmorLastTick or 0) >= 10 then
+        state.AutoArmorLastTick = now
+        print("[Vavilon] Auto Armor: tick (armor=" .. tostring(armor.Value) .. ")")
+    end
     pcall(function()
         local shop = workspace:FindFirstChild("Ignored")
         shop = shop and shop:FindFirstChild("Shop")
@@ -7318,7 +7321,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 end
             end
         end
-        if not found then
+        if not found and os.clock() - (state.AutoArmorLastDump or 0) >= 60 then
+            state.AutoArmorLastDump = os.clock()
             local names = {}
             for i, item in ipairs(shop:GetChildren()) do
                 if i > 15 then break end
