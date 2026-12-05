@@ -2312,7 +2312,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
         if settings.Silent.WallBang and self == workspace and not state._wbBusy then
             local mth = getnamecallmethod()
-            if (mth == "Raycast" or mth == "FindPartOnRay" or mth == "FindPartOnRayWithIgnoreList") and _silentOn() then
+            if (mth == "Raycast" or mth == "FindPartOnRay" or mth == "FindPartOnRayWithIgnoreList" or mth == "FindPartOnRayWithWhitelist") and _silentOn() then
                 local now = os.clock()
                 if now - (state._wbLastTry or 0) >= 0.02 then
                     state._wbLastTry = now
@@ -2361,73 +2361,6 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     end))
     _namecallOk = true
 end))
-
-pcall(function()
-    if type(hookfunction) ~= "function" or type(newcclosure) ~= "function" then
-        warn("[Vavilon] Wall Bang: executor does not support hookfunction")
-        return
-    end
-    local _origFPOR = workspace.FindPartOnRay
-    state._wbFPOR = newcclosure(function(ray, ignore, cells, water)
-        local p1, p2r, p3r, p4r = _origFPOR(ray, ignore, cells, water)
-        if state._wbBusy or not settings.Silent.WallBang then return p1, p2r, p3r, p4r end
-        if not p1 or not _silentOn() then return p1, p2r, p3r, p4r end
-        local now = os.clock()
-        if now - (state._wbLastTry or 0) < 0.02 then return p1, p2r, p3r, p4r end
-        local mdl = p1:FindFirstAncestorOfClass("Model")
-        local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
-        if okC and plrC then return p1, p2r, p3r, p4r end
-        local okT, _, tpart = pcall(_silentAimData)
-        if not (okT and tpart and tpart.Parent) then return p1, p2r, p3r, p4r end
-        local origin = type(ray) == "userdata" and ray.Origin or nil
-        if not origin then return p1, p2r, p3r, p4r end
-        state._wbLastTry = now
-        state._wbBusy = true
-        local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
-        state._wbBusy = false
-        if ok2 and tRes and tRes.Instance then
-            local wallDist = p2r and (p2r - origin).Magnitude or 0
-            local tgtDist = (tRes.Position - origin).Magnitude
-            if tgtDist > wallDist and (tgtDist - wallDist) <= 25 then
-                return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
-            end
-        end
-        return p1, p2r, p3r, p4r
-    end)
-    hookfunction(workspace.FindPartOnRay, state._wbFPOR)
-end)
-
-pcall(function()
-    if type(hookfunction) ~= "function" or type(newcclosure) ~= "function" then return end
-    local _origFPWIL = workspace.FindPartOnRayWithIgnoreList
-    state._wbFPWIL = newcclosure(function(ray, ignoreList, cells, water)
-        local p1, p2r, p3r, p4r = _origFPWIL(ray, ignoreList, cells, water)
-        if state._wbBusy or not settings.Silent.WallBang then return p1, p2r, p3r, p4r end
-        if not p1 or not _silentOn() then return p1, p2r, p3r, p4r end
-        local now = os.clock()
-        if now - (state._wbLastTry or 0) < 0.02 then return p1, p2r, p3r, p4r end
-        local mdl = p1:FindFirstAncestorOfClass("Model")
-        local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
-        if okC and plrC then return p1, p2r, p3r, p4r end
-        local okT, _, tpart = pcall(_silentAimData)
-        if not (okT and tpart and tpart.Parent) then return p1, p2r, p3r, p4r end
-        local origin = type(ray) == "userdata" and ray.Origin or nil
-        if not origin then return p1, p2r, p3r, p4r end
-        state._wbLastTry = now
-        state._wbBusy = true
-        local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
-        state._wbBusy = false
-        if ok2 and tRes and tRes.Instance then
-            local wallDist = p2r and (p2r - origin).Magnitude or 0
-            local tgtDist = (tRes.Position - origin).Magnitude
-            if tgtDist > wallDist and (tgtDist - wallDist) <= 25 then
-                return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
-            end
-        end
-        return p1, p2r, p3r, p4r
-    end)
-    hookfunction(workspace.FindPartOnRayWithIgnoreList, state._wbFPWIL)
-end)
 
 local _mouseHitOk = false
 task.spawn(CTN_NO_VIRTUALIZE(function()
@@ -7025,6 +6958,7 @@ local function _espText(v, tag, hum, showHp, showArmor, showDist, myRoot, root)
 end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
+    local okESP = pcall(function()
     local espOn = settings.ESP.Enabled and settings.ESP.Active
     if not espOn then
         if _espWasOn then
@@ -7078,6 +7012,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         local d = { c = {} }
                         for i = 1, 8 do d.c[i] = _espNewLine() end
                         for i = 1, 8 do d.c[i].Thickness = 3 end
+                        for i = 1, 8 do d.c[i].From = Vector2.new(-50, -50) d.c[i].To = Vector2.new(-50, -50) end
                         d.hb = _espNewSquare(true, 0.6)
                         d.hb.Color = _espBlack
                         d.hf = _espNewSquare(true, 1)
@@ -7090,8 +7025,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         d.tr.Transparency = 0.25
                         d.ll = _espNewLine()
                         d.ll.Thickness = 1
+                        d.tr.From = Vector2.new(-50, -50)
+                        d.tr.To = Vector2.new(-50, -50)
+                        d.ll.From = Vector2.new(-50, -50)
+                        d.ll.To = Vector2.new(-50, -50)
                         d.tx = _espNewText()
                         d.ix = _espNewText()
+                        d.tx.Position = Vector2.new(-50, -50)
+                        d.ix.Position = Vector2.new(-50, -50)
                         o.d = d
                         state.ESPPool[v.UserId] = o
                     end
@@ -7191,9 +7132,11 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         if espLook then
                             local head = char:FindFirstChild("Head")
                             if head then
+                                local lookLen = math.clamp(distV * 0.4, 1.5, 6)
                                 local p1, ok1 = cam:WorldToViewportPoint(head.Position)
-                                local p2, ok2 = cam:WorldToViewportPoint(head.Position + root.CFrame.LookVector * 6)
-                                if ok1 and ok2 then
+                                local p2, ok2 = cam:WorldToViewportPoint(head.Position + root.CFrame.LookVector * lookLen)
+                                local okLen = (Vector2.new(p2.X, p2.Y) - Vector2.new(p1.X, p1.Y)).Magnitude <= math.max(vp.X, vp.Y) * 0.3
+                                if ok1 and ok2 and okLen then
                                     d.ll.From = Vector2.new(p1.X, p1.Y)
                                     d.ll.To = Vector2.new(p2.X, p2.Y)
                                     d.ll.Color = espColor
@@ -7254,6 +7197,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 _espHideDraw(o)
             end
         end
+    end
+    end)
+    if not okESP then
+        for _, o in pairs(state.ESPPool) do _espHideDraw(o) end
     end
 end)))
 
