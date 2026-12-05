@@ -856,7 +856,7 @@ local _ok1, _err1 = pcall(function()
 -- aligned with the Default knife center. Skins missing here (private
 -- meshes) fall back to the bbox heuristic below.
             local cFrame = CFrame.new(-0.00207519531, 0.0318723917, 0.0401077271, 0, 0, -1, 0, 1, 0, 1, 0, 0)
-            t13.value11 = { ["[Silencer]:Electric"] = cFrame, ["[Glock]:Electric"] = cFrame, ["[Double-Barrel SG]:8 Bit"] = CFrame.Angles(0, math.pi / 2, 0) }
+            t13.value11 = { ["[Silencer]:Electric"] = cFrame, ["[Glock]:Electric"] = cFrame, ["[Double-Barrel SG]:8 Bit"] = CFrame.Angles(math.pi / 2, 0, 0) }
             function t13.value12(p19, p20, p21)
                 local key1 = p19.Name .. ":" .. p20
                 local v205 = t13.value11[key1]
@@ -2273,9 +2273,16 @@ end
 
 state._wbOrigRay = workspace.Raycast
 state._wbIncParams = function(tchar)
-    local p2 = RaycastParams.new()
-    p2.FilterType = Enum.RaycastFilterType.Include
-    p2.FilterDescendantsInstances = { tchar }
+    local p2 = state._wbParams
+    if not p2 then
+        p2 = RaycastParams.new()
+        p2.FilterType = Enum.RaycastFilterType.Include
+        state._wbParams = p2
+    end
+    if state._wbLastChar ~= tchar then
+        p2.FilterDescendantsInstances = { tchar }
+        state._wbLastChar = tchar
+    end
     return p2
 end
 
@@ -2289,35 +2296,42 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
         if settings.Silent.WallBang and self == workspace and not state._wbBusy then
             local mth = getnamecallmethod()
-            if mth == "Raycast" or mth == "FindPartOnRay" or mth == "FindPartOnRayWithIgnoreList" then
-                local args = { ... }
-                state._wbBusy = true
-                local okW, p1, p2r, p3r, p4r = pcall(_namecall, self, _unpack(args))
-                state._wbBusy = false
-                if not okW then error(tostring(p1)) end
-                local isRay = mth == "Raycast"
-                local hitInst = (isRay and p1) and p1.Instance or p1
-                local hitPos = (isRay and p1) and p1.Position or p2r
-                local mdl = hitInst and hitInst:FindFirstAncestorOfClass("Model")
-                local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
-                if okC and plrC then return p1, p2r, p3r, p4r end
-                if not _silentOn() then return p1, p2r, p3r, p4r end
-                local okT, _, tpart = pcall(_silentAimData)
-                if not (okT and tpart and tpart.Parent) then return p1, p2r, p3r, p4r end
-                local origin = isRay and args[1] or (type(args[1]) == "userdata" and args[1].Origin or nil)
-                if not origin then return p1, p2r, p3r, p4r end
-                state._wbBusy = true
-                local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
-                state._wbBusy = false
-                if ok2 and tRes and tRes.Instance then
-                    local wallDist = hitPos and (hitPos - origin).Magnitude or 0
-                    local tgtDist = (tRes.Position - origin).Magnitude
-                    if tgtDist > wallDist and (tgtDist - wallDist) <= 25 and tgtDist <= 400 then
-                        if isRay then return tRes end
-                        return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
+            if (mth == "Raycast" or mth == "FindPartOnRay" or mth == "FindPartOnRayWithIgnoreList") and _silentOn() then
+                local now = os.clock()
+                if now - (state._wbLastTry or 0) >= 0.02 then
+                    local args = { ... }
+                    local origin = (mth == "Raycast") and args[1] or (type(args[1]) == "userdata" and args[1].Origin or nil)
+                    if origin then
+                        state._wbBusy = true
+                        local okW, p1, p2r, p3r, p4r = pcall(_namecall, self, _unpack(args))
+                        state._wbBusy = false
+                        if not okW then error(tostring(p1)) end
+                        local isRay = mth == "Raycast"
+                        local hitInst = (isRay and p1) and p1.Instance or p1
+                        local hitPos = (isRay and p1) and p1.Position or p2r
+                        if hitPos and (hitPos - origin).Magnitude <= 400 then
+                            state._wbLastTry = now
+                            local mdl = hitInst and hitInst:FindFirstAncestorOfClass("Model")
+                            local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
+                            if not (okC and plrC) then
+                                local okT, _, tpart = pcall(_silentAimData)
+                                if okT and tpart and tpart.Parent then
+                                    state._wbBusy = true
+                                    local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
+                                    state._wbBusy = false
+                                    if ok2 and tRes and tRes.Instance then
+                                        local wallDist = (hitPos - origin).Magnitude
+                                        local tgtDist = (tRes.Position - origin).Magnitude
+                                        if tgtDist > wallDist and (tgtDist - wallDist) <= 25 then
+                                            if isRay then return tRes end
+                                            return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
+                                        end
+                                    end
+                                end
+                            end
+                        end
                     end
                 end
-                return p1, p2r, p3r, p4r
             end
         end
         if self ~= _mainEvent then return _namecall(self, ...) end
@@ -2337,37 +2351,66 @@ pcall(function()
         warn("[Vavilon] Wall Bang: executor does not support hookfunction")
         return
     end
-    local _origRay = workspace.Raycast
-    state._wbRay = newcclosure(function(origin, direction, params)
-        local res = _origRay(origin, direction, params)
-        if state._wbBusy or not settings.Silent.WallBang then return res end
-        if not res or not res.Instance then return res end
-        local mdl = res.Instance:FindFirstAncestorOfClass("Model")
-        if mdl and services.Players:GetPlayerFromCharacter(mdl) then return res end
-        if not _silentOn() then return res end
-        state._wbBusy = true
+    local _origFPOR = workspace.FindPartOnRay
+    state._wbFPOR = newcclosure(function(ray, ignore, cells, water)
+        local p1, p2r, p3r, p4r = _origFPOR(ray, ignore, cells, water)
+        if state._wbBusy or not settings.Silent.WallBang then return p1, p2r, p3r, p4r end
+        if not p1 or not _silentOn() then return p1, p2r, p3r, p4r end
+        local now = os.clock()
+        if now - (state._wbLastTry or 0) < 0.02 then return p1, p2r, p3r, p4r end
+        local mdl = p1:FindFirstAncestorOfClass("Model")
+        local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
+        if okC and plrC then return p1, p2r, p3r, p4r end
         local okT, _, tpart = pcall(_silentAimData)
-        state._wbBusy = false
-        if not (okT and tpart and tpart.Parent) then return res end
-        local tchar = tpart.Parent
+        if not (okT and tpart and tpart.Parent) then return p1, p2r, p3r, p4r end
+        local origin = type(ray) == "userdata" and ray.Origin or nil
+        if not origin then return p1, p2r, p3r, p4r end
+        state._wbLastTry = now
         state._wbBusy = true
-        local ok2, tRes = pcall(function()
-            local p2 = RaycastParams.new()
-            p2.FilterType = Enum.RaycastFilterType.Include
-            p2.FilterDescendantsInstances = { tchar }
-            return _origRay(origin, tpart.Position - origin, p2)
-        end)
+        local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
         state._wbBusy = false
         if ok2 and tRes and tRes.Instance then
-            local wallDist = (res.Position - origin).Magnitude
+            local wallDist = p2r and (p2r - origin).Magnitude or 0
             local tgtDist = (tRes.Position - origin).Magnitude
-            if tgtDist > wallDist and (tgtDist - wallDist) <= 25 and tgtDist <= 400 then
-                return tRes
+            if tgtDist > wallDist and (tgtDist - wallDist) <= 25 then
+                return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
             end
         end
-        return res
+        return p1, p2r, p3r, p4r
     end)
-    hookfunction(workspace.Raycast, state._wbRay)
+    hookfunction(workspace.FindPartOnRay, state._wbFPOR)
+end)
+
+pcall(function()
+    if type(hookfunction) ~= "function" or type(newcclosure) ~= "function" then return end
+    local _origFPWIL = workspace.FindPartOnRayWithIgnoreList
+    state._wbFPWIL = newcclosure(function(ray, ignoreList, cells, water)
+        local p1, p2r, p3r, p4r = _origFPWIL(ray, ignoreList, cells, water)
+        if state._wbBusy or not settings.Silent.WallBang then return p1, p2r, p3r, p4r end
+        if not p1 or not _silentOn() then return p1, p2r, p3r, p4r end
+        local now = os.clock()
+        if now - (state._wbLastTry or 0) < 0.02 then return p1, p2r, p3r, p4r end
+        local mdl = p1:FindFirstAncestorOfClass("Model")
+        local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
+        if okC and plrC then return p1, p2r, p3r, p4r end
+        local okT, _, tpart = pcall(_silentAimData)
+        if not (okT and tpart and tpart.Parent) then return p1, p2r, p3r, p4r end
+        local origin = type(ray) == "userdata" and ray.Origin or nil
+        if not origin then return p1, p2r, p3r, p4r end
+        state._wbLastTry = now
+        state._wbBusy = true
+        local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
+        state._wbBusy = false
+        if ok2 and tRes and tRes.Instance then
+            local wallDist = p2r and (p2r - origin).Magnitude or 0
+            local tgtDist = (tRes.Position - origin).Magnitude
+            if tgtDist > wallDist and (tgtDist - wallDist) <= 25 then
+                return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
+            end
+        end
+        return p1, p2r, p3r, p4r
+    end)
+    hookfunction(workspace.FindPartOnRayWithIgnoreList, state._wbFPWIL)
 end)
 
 local _mouseHitOk = false
@@ -7219,6 +7262,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not (hum and root and hum.Health > 0) then return end
+    print("[Vavilon] Auto Armor: tick (armor=" .. tostring(armor.Value) .. ")")
     pcall(function()
         local shop = workspace:FindFirstChild("Ignored")
         shop = shop and shop:FindFirstChild("Shop")
