@@ -13,6 +13,22 @@ __ctnEnv["CTN_" .. "NO_VIRTUALIZE"] = function(...) return ... end
 if type(getgenv) == "function" and type(getgenv().VAVILON_UNLOAD) == "function" then
     pcall(getgenv().VAVILON_UNLOAD)
 end
+do
+    local _gd = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS
+    if type(_gd) == "table" then
+        for _, _dw in pairs(_gd) do
+            pcall(function() _dw:Remove() end)
+        end
+    end
+    if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
+    pcall(function()
+        for _, _ch in ipairs(game:GetService("CoreGui"):GetChildren()) do
+            if _ch.Name == "_ui" or _ch.Name == "_vavilon_load_error" then
+                pcall(function() _ch:Destroy() end)
+            end
+        end
+    end)
+end
 local services = {
     Players = game:GetService("Players"),
     TweenService = game:GetService("TweenService"),
@@ -2299,6 +2315,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             if (mth == "Raycast" or mth == "FindPartOnRay" or mth == "FindPartOnRayWithIgnoreList") and _silentOn() then
                 local now = os.clock()
                 if now - (state._wbLastTry or 0) >= 0.02 then
+                    state._wbLastTry = now
                     local args = { ... }
                     local origin = (mth == "Raycast") and args[1] or (type(args[1]) == "userdata" and args[1].Origin or nil)
                     if origin then
@@ -2310,7 +2327,6 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                         local hitInst = (isRay and p1) and p1.Instance or p1
                         local hitPos = (isRay and p1) and p1.Position or p2r
                         if hitPos and (hitPos - origin).Magnitude <= 400 then
-                            state._wbLastTry = now
                             local mdl = hitInst and hitInst:FindFirstAncestorOfClass("Model")
                             local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
                             if not (okC and plrC) then
@@ -6829,6 +6845,8 @@ local function _espNewLine()
         return _frameLine()
     end
     local d = Drawing.new("Line")
+    local _reg = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS
+    if type(_reg) == "table" then _reg[#_reg + 1] = d end
     d.Thickness = 2
     d.Visible = false
     local o = {}
@@ -6867,6 +6885,8 @@ local function _espNewSquare(filled, transp)
         return _frameSquare(transp)
     end
     local d = Drawing.new("Square")
+    local _reg = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS
+    if type(_reg) == "table" then _reg[#_reg + 1] = d end
     d.Filled = filled and true or false
     d.Thickness = 1
     d.Transparency = transp or 1
@@ -6904,6 +6924,8 @@ local function _espNewText()
     end
     if state.ESPDrawApi then
         local d = Drawing.new("Text")
+        local _reg = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS
+        if type(_reg) == "table" then _reg[#_reg + 1] = d end
         d.Size = 14
         d.Center = true
         d.Outline = true
@@ -7297,7 +7319,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             end
         end
         if not found then
-            print("[Vavilon] Auto Armor: no usable shop item (Full Armor with Head + ClickDetector)")
+            local names = {}
+            for i, item in ipairs(shop:GetChildren()) do
+                if i > 15 then break end
+                names[#names + 1] = item.Name
+            end
+            print("[Vavilon] Auto Armor: no usable shop item (" .. tostring(#shop:GetChildren()) .. " children): " .. table.concat(names, ", "))
         end
     end)
     state.AutoArmorNext = os.clock() + 1.5
@@ -7579,6 +7606,7 @@ if type(getgenv) == "function" then
         state.Connections = {}
         for _, _uo in pairs(state.ESPPool) do pcall(_espDestroy, _uo) end
         state.ESPPool = {}
+        if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
         pcall(function() ScreenGui:Destroy() end)
         getgenv().VAVILON_UNLOAD = nil
     end
