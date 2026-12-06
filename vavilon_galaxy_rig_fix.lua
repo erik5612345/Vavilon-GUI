@@ -195,7 +195,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -2078,7 +2078,7 @@ local function _getTarget(fov, forceScan)
         if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
             and (not settings.Silent.Knock or not _checkKnock(schar)) then
             local spart = _aimPartOf(schar)
-            if spart and (not settings.Silent.Wall or _silentWallClear(spart)) then
+            if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and (spart.Position.Y < -50 or spart.Position.Y > 400))) then
                 return spart
             end
         end
@@ -2090,7 +2090,7 @@ local function _getTarget(fov, forceScan)
             if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
                 and (not settings.Silent.Knock or not _checkKnock(cchar)) then
                 local cpart = _aimPartOf(cchar)
-                if cpart and (not settings.Silent.Wall or _silentWallClear(cpart)) then
+                if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and (cpart.Position.Y < -50 or cpart.Position.Y > 400))) then
                     return cpart
                 end
             end
@@ -2100,6 +2100,8 @@ local function _getTarget(fov, forceScan)
     local bestDist = fov or settings.Silent.FOV
     local pBest = nil
     local pBestDist = fov or settings.Silent.FOV
+    local vBest, vBestDist = nil, fov or settings.Silent.FOV
+    local pVBest, pVBestDist = nil, fov or settings.Silent.FOV
     local priOnly = settings.Silent.PriorityOnly
     local players = services.Players:GetPlayers()
     local hasPri = false
@@ -2130,15 +2132,18 @@ local function _getTarget(fov, forceScan)
                     local part = _aimPartOf(v.Character)
                     if part then
                         local pos, on = camera:WorldToScreenPoint(part.Position)
+                        local vec = Vector2.new(pos.X, pos.Y)
+                        local dist = (vec - mpos).Magnitude
+                        local isVoid = settings.Silent.VoidTarget and (part.Position.Y < -50 or part.Position.Y > 400)
                         if on then
-                            local vec = Vector2.new(pos.X, pos.Y)
-                            local dist = (vec - mpos).Magnitude
                             if dist < lim then
                                 local good = not settings.Silent.Wall or _silentWallClear(part)
                                 if good then
                                     if useP then pBestDist = dist pBest = part else bestDist = dist best = part end
                                 end
                             end
+                        elseif isVoid and dist < (useP and pVBestDist or vBestDist) then
+                            if useP then pVBestDist = dist pVBest = part else vBestDist = dist vBest = part end
                         end
                     end
                 end
@@ -2146,7 +2151,9 @@ local function _getTarget(fov, forceScan)
         end
     end
     if pBest then return pBest end
-    return best
+    if best then return best end
+    if pVBest then return pVBest end
+    return vBest
 end
 
 local function _strafePick()
@@ -2175,7 +2182,7 @@ local function _silentTrackReset(root)
     _trackPos = root.Position
     _trackTime = os.clock()
     _trackVel = root.Velocity
-    if _trackVel.Magnitude > 300 then _trackVel = _trackVel.Unit * 300 end
+    if _trackVel.Magnitude > 600 then _trackVel = _trackVel.Unit * 600 end
     if _trackVel.X ~= _trackVel.X then _trackVel = Vector3.new() end
 end
 local _silentTrack = CTN_NO_VIRTUALIZE(function()
@@ -2185,7 +2192,7 @@ local _silentTrack = CTN_NO_VIRTUALIZE(function()
     local dt = now - _trackTime
     if dt >= 0.05 then
         local mv = (root.Position - _trackPos) / dt
-        if mv.Magnitude > 300 then mv = mv.Unit * 300 end
+        if mv.Magnitude > 600 then mv = mv.Unit * 600 end
         _trackVel = _trackVel + (mv - _trackVel) * math.clamp(dt * 8, 0.2, 1)
         _trackPos = root.Position
         _trackTime = now
@@ -2230,7 +2237,11 @@ local function _silentAimData()
             if troot ~= _trackRoot then _silentTrackReset(troot) end
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-            pos = target.Position + vel * pred
+            local lead = pred
+            if settings.Silent.FastLead and vel.Magnitude > 60 then
+                lead = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.5)
+            end
+            pos = target.Position + vel * lead
         else
             pos = target.Position
         end
@@ -2241,7 +2252,13 @@ local function _silentAimData()
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
             local okR, resolved = pcall(state._resolvePos, troot, target.Position)
-            if okR and resolved then pos = resolved + vel * pred end
+            if okR and resolved then
+                local leadR = pred
+                if settings.Silent.FastLead and vel.Magnitude > 60 then
+                    leadR = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.5)
+                end
+                pos = resolved + vel * leadR
+            end
         end
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
@@ -4595,6 +4612,8 @@ local function _buildPageContent(page, tabName)
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Fast Mover Lead (runners/flyers)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Void Targeting (under map/off-screen)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             do
@@ -5999,7 +6018,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -6077,6 +6096,8 @@ _loadConfig = function(name)
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
+            if data.Silent.FastLead ~= nil then settings.Silent.FastLead = data.Silent.FastLead and true or false end
+            if data.Silent.VoidTarget ~= nil then settings.Silent.VoidTarget = data.Silent.VoidTarget and true or false end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
