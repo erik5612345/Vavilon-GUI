@@ -7604,8 +7604,19 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         if key == settings.Misc.ClickTPBind and settings.Misc.ClickTP then
             local c = LocalPlayer.Character
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
-            if hrp and mouse.Target and mouse.Hit then
-                pcall(function() hrp.CFrame = CFrame.new(mouse.Hit.Position + Vector3.new(0, 3, 0)) end)
+            if hrp then
+                pcall(function()
+                    local cam = workspace.CurrentCamera
+                    local mloc = services.UIS:GetMouseLocation()
+                    local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
+                    local params = RaycastParams.new()
+                    params.FilterType = Enum.RaycastFilterType.Exclude
+                    params.FilterDescendantsInstances = { c }
+                    local res = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
+                    if res and res.Position then
+                        hrp.CFrame = CFrame.new(res.Position + Vector3.new(0, 3, 0))
+                    end
+                end)
             end
         end
         if key == settings.Misc.NoClipBind and settings.Misc.NoClip then
