@@ -6123,17 +6123,17 @@ _loadConfig = function(name)
             settings.ESP.Color = col2(data.ESP.Color, settings.ESP.Color)
         end
         if type(data.Speed) == "table" then
-            if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled end
+            if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
             if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
         end
         if type(data.Jump) == "table" then
-            if data.Jump.Enabled ~= nil then settings.Jump.Enabled = data.Jump.Enabled end
+            if data.Jump.Enabled ~= nil then settings.Jump.Enabled = data.Jump.Enabled settings.Jump.Active = data.Jump.Enabled end
             if type(data.Jump.Value) == "number" then settings.Jump.Value = data.Jump.Value end
             if type(data.Jump.Bind) == "string" then settings.Jump.Bind = data.Jump.Bind end
         end
         if type(data.Spider) == "table" then
-            if data.Spider.Enabled ~= nil then settings.Spider.Enabled = data.Spider.Enabled end
+            if data.Spider.Enabled ~= nil then settings.Spider.Enabled = data.Spider.Enabled settings.Spider.Active = data.Spider.Enabled end
             if type(data.Spider.Value) == "number" then settings.Spider.Value = data.Spider.Value end
             if type(data.Spider.Bind) == "string" then settings.Spider.Bind = data.Spider.Bind end
         end
@@ -7178,9 +7178,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
         local found = false
         for _, item in ipairs(shop:GetChildren()) do
-            if item.Name:lower():find("full armor") then
-                local head = item:FindFirstChild("Head")
+            local lname = item.Name:lower()
+            if lname:find("armor") then
+                local head = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
                 local cd = item:FindFirstChildOfClass("ClickDetector")
+                if not cd then
+                    for _, d in ipairs(item:GetDescendants()) do
+                        if d:IsA("ClickDetector") then cd = d break end
+                    end
+                end
                 if head and cd then
                     found = true
                     print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
@@ -7199,6 +7205,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         end
                     end
                     break
+                else
+                    if os.clock() - (state.AutoArmorLastPartial or 0) >= 60 then
+                        state.AutoArmorLastPartial = os.clock()
+                        local kids = {}
+                        for _, ch in ipairs(item:GetChildren()) do
+                            kids[#kids + 1] = ch.Name .. "(" .. ch.ClassName .. ")"
+                        end
+                        print("[Vavilon] Auto Armor: matched '" .. item.Name .. "' but no usable part/detector (head=" .. tostring(head ~= nil) .. " detector=" .. tostring(cd ~= nil) .. "): " .. table.concat(kids, ", "))
+                    end
                 end
             end
         end
