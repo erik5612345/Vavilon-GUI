@@ -6407,6 +6407,27 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     _updateFovCircle()
 end)))
 
+do
+    local function _speedHookChar(char)
+        local h = char:WaitForChild("Humanoid", 10)
+        if not h then return end
+        table.insert(state.Connections, h:GetPropertyChangedSignal("WalkSpeed"):Connect(CTN_NO_VIRTUALIZE(function()
+            if settings.Speed.Enabled and settings.Speed.Active and h.WalkSpeed ~= settings.Speed.Value then
+                h.WalkSpeed = settings.Speed.Value
+            end
+        end)))
+        table.insert(state.Connections, h:GetPropertyChangedSignal("JumpPower"):Connect(CTN_NO_VIRTUALIZE(function()
+            if settings.Jump.Enabled and settings.Jump.Active and h.JumpPower ~= settings.Jump.Value then
+                h.JumpPower = settings.Jump.Value
+            end
+        end)))
+        if settings.Speed.Enabled and settings.Speed.Active then h.WalkSpeed = settings.Speed.Value end
+        if settings.Jump.Enabled and settings.Jump.Active then h.JumpPower = settings.Jump.Value end
+    end
+    if LocalPlayer.Character then task.spawn(_speedHookChar, LocalPlayer.Character) end
+    table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) task.spawn(_speedHookChar, char) end))
+end
+
 local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
@@ -7190,18 +7211,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 if head and cd then
                     found = true
                     print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
+                    local old = root.CFrame
+                    root.CFrame = head.CFrame
+                    task.wait(0.15)
                     fireclickdetector(cd)
                     task.wait(0.2)
-                    if armor.Value == 0 then
-                        local old = root.CFrame
-                        root.CFrame = head.CFrame
-                        task.wait(0.15)
+                    if armor.Value < settings.AutoArmor.Min then
                         fireclickdetector(cd)
-                        task.wait(0.15)
-                        if armor.Value > 0 then
-                            root.CFrame = old
-                        else
-                            fireclickdetector(cd)
+                        task.wait(0.2)
+                    end
+                    root.CFrame = old
+                    if armor.Value >= settings.AutoArmor.Min then
+                        state.AutoArmorFails = 0
+                    else
+                        state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
+                        if state.AutoArmorFails >= 4 then
+                            state.AutoArmorFails = 0
+                            state.AutoArmorNext = os.clock() + 30
+                            print("[Vavilon] Auto Armor: purchase not registering (need cash?), retrying in 30s")
                         end
                     end
                     break
@@ -7497,7 +7524,6 @@ _applyTheme("Dark")
 pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
 pcall(function() if setfpscap then setfpscap(1000) end end)
 _showPage("Combat")
-task.spawn(function() pcall(_loadConfig) end)
 if type(getgenv) == "function" then
     getgenv().VAVILON_UNLOAD = function()
         for _, _uc in ipairs(state.Connections) do
