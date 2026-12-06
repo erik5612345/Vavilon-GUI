@@ -195,7 +195,7 @@ ScreenGui.Parent = services.CoreGui
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, WallBang = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -2077,7 +2077,7 @@ local function _getTarget(fov, forceScan)
         if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
             and (not settings.Silent.Knock or not _checkKnock(schar)) then
             local spart = _aimPartOf(schar)
-            if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or settings.Silent.WallBang) then
+            if spart and (not settings.Silent.Wall or _silentWallClear(spart)) then
                 return spart
             end
         end
@@ -2089,7 +2089,7 @@ local function _getTarget(fov, forceScan)
             if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
                 and (not settings.Silent.Knock or not _checkKnock(cchar)) then
                 local cpart = _aimPartOf(cchar)
-                if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or settings.Silent.WallBang) then
+                if cpart and (not settings.Silent.Wall or _silentWallClear(cpart)) then
                     return cpart
                 end
             end
@@ -2133,7 +2133,7 @@ local function _getTarget(fov, forceScan)
                             local vec = Vector2.new(pos.X, pos.Y)
                             local dist = (vec - mpos).Magnitude
                             if dist < lim then
-                                local good = (not settings.Silent.Wall or _silentWallClear(part)) or settings.Silent.WallBang
+                                local good = not settings.Silent.Wall or _silentWallClear(part)
                                 if good then
                                     if useP then pBestDist = dist pBest = part else bestDist = dist best = part end
                                 end
@@ -2321,64 +2321,6 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     end)
     if okH then _mouseHitOk = true end
 end))
-
--- Wall Bang v104 (bullet TP): on each shot the gun GripPos is teleported to
--- the aim target for 0.3s so the bullet originates at the target (walls are
--- bypassed), then the original grip is restored. Same mechanism as public
--- Da Hood bullet-tp scripts; no raycast hooks involved.
-do
-    local _wbBusy = false
-    local _wbHookTool
-    _wbHookTool = function(tool)
-        if not (tool and tool:IsA("Tool")) then return end
-        table.insert(state.Connections, tool.Activated:Connect(function()
-            if _wbBusy then return end
-            if not settings.Silent.WallBang or not _silentOn() then return end
-            local okT, _, tpart = pcall(_silentAimData)
-            if not (okT and tpart and tpart.Parent) then return end
-            local char = LocalPlayer.Character
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            local bp = LocalPlayer:FindFirstChild("Backpack")
-            if not (root and bp) then return end
-            local okG = pcall(function() return tool.GripPos end)
-            if not okG then return end
-            local troot = tpart.Parent:FindFirstChild("HumanoidRootPart") or tpart
-            local okR, setPos = pcall(function()
-                local rel = root.CFrame:PointToObjectSpace(troot.Position)
-                return Vector3.new(-rel.Z, 0, rel.X)
-            end)
-            if not (okR and setPos) then return end
-            _wbBusy = true
-            task.spawn(function()
-                pcall(function()
-                    local oldGrip = tool.GripPos
-                    tool.GripPos = setPos
-                    tool.Parent = bp
-                    tool.Parent = char
-                    task.wait(0.3)
-                    tool.GripPos = oldGrip
-                    if tool.Parent == char then
-                        tool.Parent = bp
-                        tool.Parent = char
-                    end
-                end)
-                _wbBusy = false
-            end)
-        end))
-    end
-    local function _wbHookCharacter(char)
-        if not char then return end
-        table.insert(state.Connections, char.ChildAdded:Connect(_wbHookTool))
-        table.insert(state.Connections, char.ChildRemoved:Connect(function(child)
-            if child:IsA("Tool") then _wbBusy = false end
-        end))
-        for _, child in ipairs(char:GetChildren()) do
-            if child:IsA("Tool") then _wbHookTool(child) end
-        end
-    end
-    _wbHookCharacter(LocalPlayer.Character)
-    table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(_wbHookCharacter))
-end
 
 local _spreadLib, _originalRoll
 pcall(function()
@@ -4748,12 +4690,6 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 44
             end
 
-            _makeText(panel, yOff, "━━━ Wall Bang ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Wall Bang", "wallbang_enabled", settings.Silent.WallBang, function(v) settings.Silent.WallBang = v end, true) yOff = yOff + 38
-            if settings.Silent.WallBang then
-            _makeText(panel, yOff, "Bullet TP: shot fires from the target", 18) yOff = yOff + 22
-            end
-
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
                 settings.AutoArmor.Enabled = v
@@ -6022,7 +5958,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, WallBang = settings.Silent.WallBang, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -6091,7 +6027,6 @@ _loadConfig = function(name)
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
-            if data.Silent.WallBang ~= nil then settings.Silent.WallBang = data.Silent.WallBang end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
