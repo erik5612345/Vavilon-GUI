@@ -6966,6 +6966,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not espOn then
         if _espWasOn then
             _espWasOn = false
+            state.EspWasOnMirror = false
             for _, o in pairs(state.ESPPool) do
                 _espHideDraw(o)
             end
@@ -6973,10 +6974,22 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         return
     end
     _espWasOn = true
+    if not state.EspWasOnMirror then
+        state.EspWasOnMirror = true
+        state.EspPoolRebuild = 0
+    end
     do
         local _nowE = os.clock()
         if _nowE - _espFrame < 0.015 then return end
         _espFrame = _nowE
+    end
+    do
+        local _nowR = os.clock()
+        if _nowR >= (state.EspPoolRebuild or 0) then
+            state.EspPoolRebuild = _nowR + (state.ESPDrawApi == false and 60 or 15)
+            for _, o in pairs(state.ESPPool) do _espDestroy(o) end
+            state.ESPPool = {}
+        end
     end
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
@@ -7199,6 +7212,18 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
             elseif o then
                 _espHideDraw(o)
             end
+        end
+    end
+    do
+        local _nowS = os.clock()
+        if _nowS - (state.EspStatLast or 0) >= 10 then
+            state.EspStatLast = _nowS
+            local _tracked, _drawn = 0, 0
+            for _, o in pairs(state.ESPPool) do
+                _tracked = _tracked + 1
+                if o.d and o.d.c and o.d.c[1].Visible then _drawn = _drawn + 1 end
+            end
+            print("[Vavilon] ESP stats: " .. _drawn .. "/" .. _tracked .. " players drawn, mode=" .. (state.ESPDrawApi == false and "frames" or (state.ESPDrawApi and "Drawing" or "unset")))
         end
     end
     end)
