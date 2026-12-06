@@ -218,6 +218,7 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false, Min = 93 },
+    Shop = { Auto = {} },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
@@ -4523,7 +4524,7 @@ function _vis.cleanupAll()
 end
 
 local function _buildPageContent(page, tabName)
-        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
+        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
         panel.Size = twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66)
@@ -4699,6 +4700,31 @@ local function _buildPageContent(page, tabName)
                 settings.AutoArmor.Min = v
             end) yOff = yOff + 42
             end
+        elseif tabName == "Shop" then
+            _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
+            for _, gun in ipairs(state.ShopGuns) do
+                _makeButton(panel, yOff, "Buy [" .. gun .. "]", function()
+                    task.spawn(function()
+                        if state._shopBuy and state._shopBuy(gun) then
+                            print("[Vavilon] Shop: purchased [" .. gun .. "]")
+                        else
+                            print("[Vavilon] Shop: [" .. gun .. "] not found in Ignored.Shop")
+                        end
+                    end)
+                end) yOff = yOff + 40
+            end
+
+            leftYOff = yOff
+            panel = panelR
+            yOff = 0
+
+            _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 30
+            for _, gun in ipairs(state.ShopGuns) do
+                _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
+                    if v then settings.Shop.Auto[gun] = true else settings.Shop.Auto[gun] = nil end
+                end, true) yOff = yOff + 38
+            end
+            yOff = yOff + 4
         elseif tabName == "Visuals" then
             _makeText(panel, yOff, "━━━ Hit Sounds ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Hit Sounds", "hitsounds_enabled", settings.HitSounds.Enabled, function(v) settings.HitSounds.Enabled = v end, true) yOff = yOff + 38
@@ -5616,7 +5642,7 @@ local function _buildPageContent(page, tabName)
             _makeButton(panel, yOff, "Reset Default Config", function()
                 _resetToDefaults()
             end) yOff = yOff + 46
-            _makeText(panel, yOff, "Default config auto-loads on startup. Named configs are separate files.", 40) yOff = yOff + 50
+            _makeText(panel, yOff, "Configs load only via the Load Config button. Fresh injects start with defaults.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
@@ -5991,6 +6017,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled, Min = settings.AutoArmor.Min },
+            Shop = { Auto = settings.Shop.Auto },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
@@ -6147,6 +6174,12 @@ _loadConfig = function(name)
             if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
             if type(data.AutoArmor.Min) == "number" then settings.AutoArmor.Min = data.AutoArmor.Min end
         end
+        if type(data.Shop) == "table" and type(data.Shop.Auto) == "table" then
+            settings.Shop.Auto = {}
+            for _sk, _sv in pairs(data.Shop.Auto) do
+                if _sv then settings.Shop.Auto[_sk] = true end
+            end
+        end
         if type(data.RapidFire) == "table" then
             if data.RapidFire.Enabled ~= nil then settings.RapidFire.Enabled = data.RapidFire.Enabled end
             if type(data.RapidFire.Floor) == "number" then settings.RapidFire.Floor = data.RapidFire.Floor end
@@ -6276,14 +6309,17 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if _Camlock.Target == plr then _camDisable() end
 end))
 
+state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower" }
+
 local _tabList = {
-    "Combat", "Rage", "Visuals", "SkyBox", "Misc", "Whitelist",
+    "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
     "Avatar", "Skin Changer",
     "Theme", "Settings", "Configs"
 }
 
 local _tabIcons = {
     Combat = "rbxassetid://10734975692",
+    Shop = "rbxassetid://10734975692",
     Rage = "rbxassetid://10723396107",
     Visuals = "rbxassetid://10734920149",
     SkyBox = "rbxassetid://10709805477",
@@ -6305,6 +6341,7 @@ end)
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
     Rage = "Strafe, Resolver, Wall Bang, hitbox expander",
+    Shop = "Buy guns and auto buy after death",
     Visuals = "Hit sounds, hit effect color, world visuals",
     SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
@@ -7255,6 +7292,67 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
     end)
     state.AutoArmorNext = os.clock() + 1.5
+end)))
+
+state._shopBuy = function(itemName)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not (hum and root and hum.Health > 0) then return false end
+    local shop = workspace:FindFirstChild("Ignored")
+    shop = shop and shop:FindFirstChild("Shop")
+    if not shop then return false end
+    local lname = itemName:lower()
+    for _, item in ipairs(shop:GetChildren()) do
+        local bn = item.Name:match("^%[(.+)%]")
+        if bn and bn:lower() == lname then
+            local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
+            local cd = item:FindFirstChildOfClass("ClickDetector")
+            if not cd then
+                for _, d in ipairs(item:GetDescendants()) do
+                    if d:IsA("ClickDetector") then cd = d break end
+                end
+            end
+            if part and cd then
+                local old = root.CFrame
+                root.CFrame = part.CFrame
+                task.wait(0.15)
+                fireclickdetector(cd)
+                task.wait(0.2)
+                root.CFrame = old
+                return true
+            end
+        end
+    end
+    return false
+end
+
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    local now = os.clock()
+    if now < (state.ShopNext or 0) then return end
+    state.ShopNext = now + 2
+    local hasAny = false
+    for _, on in pairs(settings.Shop.Auto) do
+        if on then hasAny = true break end
+    end
+    if not hasAny then return end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not (hum and hum.Health > 0 and char and char:FindFirstChild("HumanoidRootPart")) then return end
+    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+    for itemName, on in pairs(settings.Shop.Auto) do
+        if on then
+            local tname = "[" .. itemName .. "]"
+            if not (char:FindFirstChild(tname) or (bp and bp:FindFirstChild(tname))) then
+                print("[Vavilon] Auto Buy: purchasing [" .. itemName .. "]")
+                if not state._shopBuy(itemName) and os.clock() - (state.ShopMissLast or 0) >= 10 then
+                    state.ShopMissLast = os.clock()
+                    print("[Vavilon] Auto Buy: [" .. itemName .. "] not found in Ignored.Shop")
+                end
+                break
+            end
+        end
+    end
 end)))
 
 local _triggerNext, _noClipOn = 0, false
