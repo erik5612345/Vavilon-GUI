@@ -7251,11 +7251,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     local old = root.CFrame
                     root.CFrame = head.CFrame
                     task.wait(0.15)
-                    fireclickdetector(cd)
-                    task.wait(0.2)
-                    if armor.Value < settings.AutoArmor.Min then
+                    for _ = 1, 6 do
+                        if armor.Value >= settings.AutoArmor.Min then break end
                         fireclickdetector(cd)
-                        task.wait(0.2)
+                        task.wait(0.25)
                     end
                     root.CFrame = old
                     if armor.Value >= settings.AutoArmor.Min then
@@ -7302,10 +7301,12 @@ state._shopBuy = function(itemName)
     local shop = workspace:FindFirstChild("Ignored")
     shop = shop and shop:FindFirstChild("Shop")
     if not shop then return false end
-    local lname = itemName:lower()
+    local lname = itemName:lower():gsub("%s+", "")
+    state._shopBuyFound = false
     for _, item in ipairs(shop:GetChildren()) do
         local bn = item.Name:match("^%[(.+)%]")
-        if bn and bn:lower() == lname then
+        if bn and bn:lower():gsub("%s+", "") == lname then
+            state._shopBuyFound = true
             local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
             local cd = item:FindFirstChildOfClass("ClickDetector")
             if not cd then
@@ -7315,14 +7316,37 @@ state._shopBuy = function(itemName)
             end
             if part and cd then
                 local old = root.CFrame
+                local tname = "[" .. itemName .. "]"
                 root.CFrame = part.CFrame
                 task.wait(0.15)
-                fireclickdetector(cd)
-                task.wait(0.2)
+                for _ = 1, 6 do
+                    fireclickdetector(cd)
+                    task.wait(0.25)
+                    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+                    if char:FindFirstChild(tname) or (bp and bp:FindFirstChild(tname)) then break end
+                end
                 root.CFrame = old
-                return true
+                local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+                return char:FindFirstChild(tname) ~= nil or (bp and bp:FindFirstChild(tname)) ~= nil
+            end
+            return false
+        end
+    end
+    if os.clock() - (state.ShopDumpLast or 0) >= 60 then
+        state.ShopDumpLast = os.clock()
+        local first = itemName:lower():match("^%S+") or ""
+        local names = {}
+        for _, item in ipairs(shop:GetChildren()) do
+            local bn = item.Name:match("^%[(.+)%]")
+            if bn and bn:lower():find(first, 1, true) and #names < 10 then names[#names + 1] = bn end
+        end
+        if #names == 0 then
+            for _, item in ipairs(shop:GetChildren()) do
+                local bn = item.Name:match("^%[(.+)%]")
+                if bn and #names < 30 then names[#names + 1] = bn end
             end
         end
+        print("[Vavilon] Shop: '" .. itemName .. "' not found in Ignored.Shop. Shop item names: " .. table.concat(names, " | "))
     end
     return false
 end
@@ -7341,13 +7365,18 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not (hum and hum.Health > 0 and char and char:FindFirstChild("HumanoidRootPart")) then return end
     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
     for itemName, on in pairs(settings.Shop.Auto) do
-        if on then
+        if on and now >= (state.ShopCooldown[itemName] or 0) then
             local tname = "[" .. itemName .. "]"
             if not (char:FindFirstChild(tname) or (bp and bp:FindFirstChild(tname))) then
                 print("[Vavilon] Auto Buy: purchasing [" .. itemName .. "]")
-                if not state._shopBuy(itemName) and os.clock() - (state.ShopMissLast or 0) >= 10 then
-                    state.ShopMissLast = os.clock()
-                    print("[Vavilon] Auto Buy: [" .. itemName .. "] not found in Ignored.Shop")
+                if state._shopBuy(itemName) then
+                    state.ShopCooldown[itemName] = nil
+                elseif state._shopBuyFound then
+                    state.ShopCooldown[itemName] = os.clock() + 5
+                    print("[Vavilon] Auto Buy: [" .. itemName .. "] purchase did not register, retrying in 5s")
+                else
+                    state.ShopCooldown[itemName] = os.clock() + 30
+                    print("[Vavilon] Auto Buy: [" .. itemName .. "] not found in Ignored.Shop, paused 30s")
                 end
                 break
             end
