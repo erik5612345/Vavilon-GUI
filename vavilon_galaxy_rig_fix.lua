@@ -4693,7 +4693,7 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ Wall Bang ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Wall Bang", "wallbang_enabled", settings.Silent.WallBang, function(v) settings.Silent.WallBang = v end, true) yOff = yOff + 38
             if settings.Silent.WallBang then
-            _makeText(panel, yOff, "Silent Aim can target through walls", 18) yOff = yOff + 22
+            _makeText(panel, yOff, "Bullets ignore walls along your aim", 18) yOff = yOff + 22
             end
 
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
@@ -7222,6 +7222,66 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state.AutoArmorNext = os.clock() + 1.5
 end)))
 
+-- Wall Bang (v103): hook-free. Walls along the aim ray are made invisible to
+-- raycasts (CanQuery=false, client-side only, not replicated) so the client
+-- gun ray passes through them. Restored when the toggle goes off or unload.
+state._wbQueryOff = setmetatable({}, { __mode = "k" })
+do
+    local _wbNext = 0
+    local _wbCount = 0
+    local _wbRestore = function()
+        for part in pairs(state._wbQueryOff) do
+            pcall(function() part.CanQuery = true end)
+        end
+        state._wbQueryOff = setmetatable({}, { __mode = "k" })
+        _wbCount = 0
+    end
+    state._wbRestore = _wbRestore
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+        if not settings.Silent.WallBang then
+            if _wbCount > 0 then _wbRestore() end
+            return
+        end
+        local now = os.clock()
+        if now < _wbNext then return end
+        _wbNext = now + 0.2
+        local char = LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local aimPos = mouse.Hit and mouse.Hit.Position
+        if not aimPos or aimPos.X ~= aimPos.X then return end
+        local origin = root.Position
+        local dir = aimPos - origin
+        if dir.Magnitude < 1 then return end
+        local probe = state._wbProbeParams
+        if not probe then
+            probe = RaycastParams.new()
+            probe.FilterType = Enum.RaycastFilterType.Exclude
+            probe.RespectCanCollide = false
+            state._wbProbeParams = probe
+        end
+        probe.FilterDescendantsInstances = { char }
+        for _ = 1, 12 do
+            local okH, hit = pcall(function() return workspace:Raycast(origin, dir, probe) end)
+            if not okH or not hit or not hit.Instance then break end
+            local inst = hit.Instance
+            local mdl = inst:FindFirstAncestorOfClass("Model")
+            local isPlr = mdl and services.Players:GetPlayerFromCharacter(mdl) ~= nil
+            if not isPlr and _wbCount < 500 and not state._wbQueryOff[inst] and inst.CanQuery then
+                local okQ = pcall(function() inst.CanQuery = false end)
+                if okQ then
+                    state._wbQueryOff[inst] = true
+                    _wbCount = _wbCount + 1
+                end
+            end
+            if isPlr then break end
+            origin = hit.Position + dir.Unit * 0.05
+            dir = aimPos - origin
+            if dir.Magnitude < 0.1 then break end
+        end
+    end))
+end
+
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.TriggerBot.Enabled or _main.Visible then return end
@@ -7496,6 +7556,7 @@ if type(getgenv) == "function" then
             pcall(function() _uc:Disconnect() end)
         end
         state.Connections = {}
+        if state._wbRestore then pcall(state._wbRestore) end
         for _, _uo in pairs(state.ESPPool) do pcall(_espDestroy, _uo) end
         state.ESPPool = {}
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
