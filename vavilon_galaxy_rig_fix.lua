@@ -222,7 +222,7 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = true },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -4698,6 +4698,10 @@ local function _buildPageContent(page, tabName)
             if settings.AutoArmor.Enabled then
             _makeText(panel, yOff, "Buys armor when it is fully broken (armor = 0)", 40) yOff = yOff + 46
             end
+            _makeText(panel, yOff, "━━━ Death ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
+                settings.Misc.ReturnDeath = v
+            end, true) yOff = yOff + 38
         elseif tabName == "Shop" then
             _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
             for _, gun in ipairs(state.ShopGuns) do
@@ -4722,7 +4726,12 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             for _, gun in ipairs(state.ShopGuns) do
                 _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
-                    if v then settings.Shop.Auto[gun] = true else settings.Shop.Auto[gun] = nil end
+                    if v then
+                        settings.Shop.Auto[gun] = true
+                        if gun == "Ammo" then state.ShopAmmoPending = true end
+                    else
+                        settings.Shop.Auto[gun] = nil
+                    end
                 end, true) yOff = yOff + 38
             end
             yOff = yOff + 4
@@ -6011,7 +6020,7 @@ _saveConfig = function(name)
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -6207,6 +6216,7 @@ _loadConfig = function(name)
             if data.Misc.ClickTP ~= nil then settings.Misc.ClickTP = data.Misc.ClickTP end
             if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
+            if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
             if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
         end
         if type(data.Strafe) == "table" then
@@ -6328,7 +6338,7 @@ local _tabList = {
 
 local _tabIcons = {
     Combat = "rbxassetid://10734975692",
-    Shop = "rbxassetid://10734975692",
+    Shop = "rbxassetid://10734952273",
     Rage = "rbxassetid://10723396107",
     Visuals = "rbxassetid://10734920149",
     SkyBox = "rbxassetid://10709805477",
@@ -7298,6 +7308,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
                     local old = root.CFrame
                     state._shopBusy = true
+                    pcall(function() hum:UnequipTools() end)
                     root.CFrame = head.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     task.wait(0.1)
@@ -7381,6 +7392,7 @@ state._shopBuyTimes = function(itemName, count)
             if (part and #cds > 0) or #prompts > 0 then
                 local old = root.CFrame
                 state._shopBusy = true
+                pcall(function() hum:UnequipTools() end)
                 if part then
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
@@ -7428,6 +7440,7 @@ state._shopBuy = function(itemName)
             if (part and #cds > 0) or #prompts > 0 then
                 local old = root.CFrame
                 state._shopBusy = true
+                pcall(function() hum:UnequipTools() end)
                 if part then
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
@@ -7509,9 +7522,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 print("[Vavilon] Auto Buy: purchasing [" .. itemName .. "]")
                 local ok, existed = false, true
                 if itemName == "Ammo" then
-                    state.ShopAmmoPending = false
                     ok = state._shopBuyTimes("Ammo", math.max(1, settings.Shop.AmmoAmount or 2))
                     existed = ok
+                    state.ShopAmmoPending = not ok
                 else
                     ok = state._shopBuy(itemName)
                     existed = state._shopBuyFound
@@ -7533,6 +7546,36 @@ end)))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     if settings.Shop.Auto.Ammo then state.ShopAmmoPending = true end
+end))
+
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c)
+    task.spawn(function()
+        local h = c:WaitForChild("Humanoid", 5)
+        if h then
+            h.Died:Connect(function()
+                local r = c:FindFirstChild("HumanoidRootPart")
+                if r then state.LastDeathCFrame = r.CFrame end
+            end)
+        end
+    end)
+end))
+
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
+    if not settings.Misc.ReturnDeath then return end
+    local dcf = state.LastDeathCFrame
+    if not dcf then return end
+    state.LastDeathCFrame = nil
+    task.delay(2, function()
+        local t0 = os.clock()
+        while state._shopBusy and os.clock() - t0 < 10 do task.wait(0.25) end
+        local ch = LocalPlayer.Character
+        local hr = ch and ch:FindFirstChild("HumanoidRootPart")
+        local hh = ch and ch:FindFirstChildOfClass("Humanoid")
+        if hr and hh and hh.Health > 0 then
+            pcall(function() hr.CFrame = dcf + Vector3.new(0, 3, 0) end)
+            print("[Vavilon] Returned to death location")
+        end
+    end)
 end))
 
 local _triggerNext, _noClipOn = 0, false
