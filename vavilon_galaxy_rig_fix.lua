@@ -4924,8 +4924,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Force Frame ESP (use if nothing renders)", "esp_forceframes", settings.ESP.ForceFrames, function(v)
                 settings.ESP.ForceFrames = v
                 state.ESPDrawApi = nil
-                for _, o in pairs(state.ESPPool) do _espDestroy(o) end
-                state.ESPPool = {}
+                state.EspForceRebuild = true
             end) yOff = yOff + 42
             _makeSlider(panel, yOff, "ESP Render Distance", "esp_rendist", settings.ESP.RenderDist, 25, 2000, 5, function(v)
                 settings.ESP.RenderDist = v
@@ -6974,6 +6973,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         return
     end
     _espWasOn = true
+    if state.EspForceRebuild then
+        state.EspForceRebuild = nil
+        state.EspPoolRebuild = 0
+    end
     if not state.EspWasOnMirror then
         state.EspWasOnMirror = true
         state.EspPoolRebuild = 0
@@ -7253,6 +7256,7 @@ end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.AutoArmor.Enabled then return end
+    if state._shopBusy then return end
     local now = os.clock()
     if now < (state.AutoArmorNext or 0) then return end
     state.AutoArmorNext = now + 0.5
@@ -7260,6 +7264,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local be = char and char:FindFirstChild("BodyEffects")
     local armor = be and be:FindFirstChild("Armor")
     if not (armor and armor.Value <= 0) then return end
+    do
+        local ko = be and be:FindFirstChild("K.O")
+        if ko and ko.Value then return end
+    end
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not (hum and root and hum.Health > 0) then return end
@@ -7289,7 +7297,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     found = true
                     print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
                     local old = root.CFrame
+                    state._shopBusy = true
                     root.CFrame = head.CFrame + Vector3.new(0, 3, 0)
+                    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     task.wait(0.1)
                     for _ = 1, 5 do
                         if armor.Value > 0 then break end
@@ -7298,6 +7308,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         task.wait(0.15)
                     end
                     root.CFrame = old
+                    state._shopBusy = nil
                     if armor.Value > 0 then
                         state.AutoArmorFails = 0
                     else
@@ -7369,14 +7380,23 @@ state._shopBuyTimes = function(itemName, count)
             end
             if (part and #cds > 0) or #prompts > 0 then
                 local old = root.CFrame
-                if part then root.CFrame = part.CFrame + Vector3.new(0, 3, 0) end
+                state._shopBusy = true
+                if part then
+                    root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                end
                 task.wait(0.1)
                 for _ = 1, count do
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
+                        root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                    end
                     task.wait(0.15)
                 end
                 root.CFrame = old
+                state._shopBusy = nil
                 return true
             end
             return false
@@ -7407,15 +7427,24 @@ state._shopBuy = function(itemName)
             end
             if (part and #cds > 0) or #prompts > 0 then
                 local old = root.CFrame
-                if part then root.CFrame = part.CFrame + Vector3.new(0, 3, 0) end
+                state._shopBusy = true
+                if part then
+                    root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                end
                 task.wait(0.1)
                 for _ = 1, 6 do
                     if state._hasTool(itemName) then break end
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
+                        root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                    end
                     task.wait(0.15)
                 end
                 root.CFrame = old
+                state._shopBusy = nil
                 local got = state._hasTool(itemName)
                 if not got and os.clock() - (state.ShopStructLast or 0) >= 60 then
                     state.ShopStructLast = os.clock()
@@ -7459,9 +7488,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         if on then hasAny = true break end
     end
     if not hasAny then return end
+    if state._shopBusy then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not (hum and hum.Health > 0 and char and char:FindFirstChild("HumanoidRootPart")) then return end
+    do
+        local beAB = char:FindFirstChild("BodyEffects")
+        local koAB = beAB and beAB:FindFirstChild("K.O")
+        if koAB and koAB.Value then return end
+    end
     for itemName, on in pairs(settings.Shop.Auto) do
         if on and now >= (state.ShopCooldown[itemName] or 0) then
             local need = false
@@ -7544,6 +7579,7 @@ end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Strafe.Enabled then _strafeTarget = nil return end
+    if state._shopBusy then return end
     if not _strafeTarget then return end
     local schar = _strafeTarget.Character
     local shum = schar and schar:FindFirstChildOfClass("Humanoid")
