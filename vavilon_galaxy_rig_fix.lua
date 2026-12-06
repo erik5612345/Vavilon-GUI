@@ -913,11 +913,23 @@ local _ok1, _err1 = pcall(function()
                 clone.Anchored = false
                 clone.CanCollide = false
                 clone.Name = "\000"
-                clone.CFrame = p25.CFrame
+                clone.CFrame = p25.CFrame * p27
+                local finalC0 = p27:Inverse()
+                pcall(function()
+                    local ext = clone.ExtentsCFrame
+                    local hExt = p25.ExtentsCFrame
+                    if ext and hExt then
+                        local off = clone.CFrame:ToObjectSpace(ext)
+                        local rot = clone.CFrame - clone.CFrame.Position
+                        local desired = CFrame.new(hExt.Position) * rot * off:Inverse()
+                        finalC0 = desired:Inverse() * p25.CFrame
+                        clone.CFrame = desired
+                    end
+                end)
                 local Weld = Instance.new("Weld")
                 Weld.Part0 = clone
                 Weld.Part1 = p25
-                Weld.C0 = p27:Inverse()
+                Weld.C0 = finalC0
                 Weld.Name = "\000"
                 Weld.Parent = clone
                 p25.Transparency = 1
@@ -2055,22 +2067,6 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
     return rec.pattern or fallback
 end)
 
-state._wallBangPos = function(part, origin)
-    local okW, res = pcall(function()
-        local ig = { LocalPlayer.Character, part.Parent }
-        local ignored = workspace:FindFirstChild("Ignored")
-        if ignored then ig[#ig + 1] = ignored end
-        _wallParams.FilterDescendantsInstances = ig
-        local hit = workspace:Raycast(origin, part.Position - origin, _wallParams)
-        if not hit then return nil end
-        local adjusted = hit.Position + (origin - hit.Position).Unit * 0.001
-        if (adjusted - part.Position).Magnitude < 25 then return adjusted end
-        return nil
-    end)
-    if okW then return res end
-    return nil
-end
-
 local _strafeTarget = nil
 
 local function _getTarget(fov, forceScan)
@@ -2287,21 +2283,6 @@ if _ok then
     end
 end
 
-state._wbOrigRay = workspace.Raycast
-state._wbIncParams = function(tchar)
-    local p2 = state._wbParams
-    if not p2 then
-        p2 = RaycastParams.new()
-        p2.FilterType = Enum.RaycastFilterType.Include
-        state._wbParams = p2
-    end
-    if state._wbLastChar ~= tchar then
-        p2.FilterDescendantsInstances = { tchar }
-        state._wbLastChar = tchar
-    end
-    return p2
-end
-
 local _namecallOk = false
 task.spawn(CTN_NO_VIRTUALIZE(function()
     local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
@@ -2310,46 +2291,6 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local _unpack = unpack or table.unpack
     local _namecall
     _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if settings.Silent.WallBang and self == workspace and not state._wbBusy then
-            local mth = getnamecallmethod()
-            if (mth == "Raycast" or mth == "FindPartOnRay" or mth == "FindPartOnRayWithIgnoreList" or mth == "FindPartOnRayWithWhitelist") and _silentOn() then
-                local now = os.clock()
-                if now - (state._wbLastTry or 0) >= 0.02 then
-                    state._wbLastTry = now
-                    local args = { ... }
-                    local origin = (mth == "Raycast") and args[1] or (type(args[1]) == "userdata" and args[1].Origin or nil)
-                    if origin then
-                        state._wbBusy = true
-                        local okW, p1, p2r, p3r, p4r = pcall(_namecall, self, _unpack(args))
-                        state._wbBusy = false
-                        if not okW then error(tostring(p1)) end
-                        local isRay = mth == "Raycast"
-                        local hitInst = (isRay and p1) and p1.Instance or p1
-                        local hitPos = (isRay and p1) and p1.Position or p2r
-                        if hitPos and (hitPos - origin).Magnitude <= 400 then
-                            local mdl = hitInst and hitInst:FindFirstAncestorOfClass("Model")
-                            local okC, plrC = pcall(services.Players.GetPlayerFromCharacter, services.Players, mdl)
-                            if not (okC and plrC) then
-                                local okT, _, tpart = pcall(_silentAimData)
-                                if okT and tpart and tpart.Parent then
-                                    state._wbBusy = true
-                                    local ok2, tRes = pcall(state._wbOrigRay or workspace.Raycast, origin, tpart.Position - origin, state._wbIncParams(tpart.Parent))
-                                    state._wbBusy = false
-                                    if ok2 and tRes and tRes.Instance then
-                                        local wallDist = (hitPos - origin).Magnitude
-                                        local tgtDist = (tRes.Position - origin).Magnitude
-                                        if tgtDist > wallDist and (tgtDist - wallDist) <= 25 then
-                                            if isRay then return tRes end
-                                            return tRes.Instance, tRes.Position, tRes.Normal, tRes.Material
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
         if self ~= _mainEvent then return _namecall(self, ...) end
         if getnamecallmethod() ~= "FireServer" then return _namecall(self, ...) end
         local args = { ... }
@@ -4752,7 +4693,7 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ Wall Bang ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Wall Bang", "wallbang_enabled", settings.Silent.WallBang, function(v) settings.Silent.WallBang = v end, true) yOff = yOff + 38
             if settings.Silent.WallBang then
-            _makeText(panel, yOff, "Bullets penetrate walls up to 25 studs", 18) yOff = yOff + 22
+            _makeText(panel, yOff, "Bullets ignore walls along your aim", 18) yOff = yOff + 22
             end
 
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
@@ -7281,6 +7222,66 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state.AutoArmorNext = os.clock() + 1.5
 end)))
 
+-- Wall Bang (v103): hook-free. Walls along the aim ray are made invisible to
+-- raycasts (CanQuery=false, client-side only, not replicated) so the client
+-- gun ray passes through them. Restored when the toggle goes off or unload.
+state._wbQueryOff = setmetatable({}, { __mode = "k" })
+do
+    local _wbNext = 0
+    local _wbCount = 0
+    local _wbRestore = function()
+        for part in pairs(state._wbQueryOff) do
+            pcall(function() part.CanQuery = true end)
+        end
+        state._wbQueryOff = setmetatable({}, { __mode = "k" })
+        _wbCount = 0
+    end
+    state._wbRestore = _wbRestore
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+        if not settings.Silent.WallBang then
+            if _wbCount > 0 then _wbRestore() end
+            return
+        end
+        local now = os.clock()
+        if now < _wbNext then return end
+        _wbNext = now + 0.2
+        local char = LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local aimPos = mouse.Hit and mouse.Hit.Position
+        if not aimPos or aimPos.X ~= aimPos.X then return end
+        local origin = root.Position
+        local dir = aimPos - origin
+        if dir.Magnitude < 1 then return end
+        local probe = state._wbProbeParams
+        if not probe then
+            probe = RaycastParams.new()
+            probe.FilterType = Enum.RaycastFilterType.Exclude
+            probe.RespectCanCollide = false
+            state._wbProbeParams = probe
+        end
+        probe.FilterDescendantsInstances = { char }
+        for _ = 1, 12 do
+            local okH, hit = pcall(function() return workspace:Raycast(origin, dir, probe) end)
+            if not okH or not hit or not hit.Instance then break end
+            local inst = hit.Instance
+            local mdl = inst:FindFirstAncestorOfClass("Model")
+            local isPlr = mdl and services.Players:GetPlayerFromCharacter(mdl) ~= nil
+            if not isPlr and _wbCount < 500 and not state._wbQueryOff[inst] and inst.CanQuery then
+                local okQ = pcall(function() inst.CanQuery = false end)
+                if okQ then
+                    state._wbQueryOff[inst] = true
+                    _wbCount = _wbCount + 1
+                end
+            end
+            if isPlr then break end
+            origin = hit.Position + dir.Unit * 0.05
+            dir = aimPos - origin
+            if dir.Magnitude < 0.1 then break end
+        end
+    end))
+end
+
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.TriggerBot.Enabled or _main.Visible then return end
@@ -7555,6 +7556,7 @@ if type(getgenv) == "function" then
             pcall(function() _uc:Disconnect() end)
         end
         state.Connections = {}
+        if state._wbRestore then pcall(state._wbRestore) end
         for _, _uo in pairs(state.ESPPool) do pcall(_espDestroy, _uo) end
         state.ESPPool = {}
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
