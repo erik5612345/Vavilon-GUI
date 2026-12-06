@@ -217,7 +217,7 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
-    AutoArmor = { Enabled = false, Min = 93 },
+    AutoArmor = { Enabled = false, Min = 1 },
     Shop = { Auto = {} },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
@@ -7352,6 +7352,7 @@ state._shopBuy = function(itemName)
 end
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    state.ShopCooldown = state.ShopCooldown or {}
     local now = os.clock()
     if now < (state.ShopNext or 0) then return end
     state.ShopNext = now + 2
