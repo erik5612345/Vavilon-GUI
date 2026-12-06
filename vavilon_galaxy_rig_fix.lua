@@ -4910,7 +4910,7 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ ESP ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "ESP", "esp_enabled", settings.ESP.Enabled, function(v)
                 settings.ESP.Enabled = v
-                if not v then settings.ESP.Active = false settings.ESP.Box = false settings.ESP.Name = false else settings.ESP.Active = true end
+                settings.ESP.Active = v
             end, true) yOff = yOff + 38
             if settings.ESP.Enabled then
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
@@ -6765,6 +6765,7 @@ local function _espNewLine()
             end)
         end
         state.ESPDrawApi = okL
+        print("[Vavilon] ESP render: " .. (state.ESPDrawApi and "Drawing API" or "frame fallback (Drawing.new unavailable)"))
     end
     if not state.ESPDrawApi then
         return _frameLine()
@@ -6950,7 +6951,7 @@ local function _espText(v, tag, hum, showHp, showArmor, showDist, myRoot, root)
 end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
-    local okESP = pcall(function()
+    local okESP, espErr = pcall(function()
     local espOn = settings.ESP.Enabled and settings.ESP.Active
     if not espOn then
         if _espWasOn then
@@ -7193,6 +7194,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     end)
     if not okESP then
         for _, o in pairs(state.ESPPool) do _espHideDraw(o) end
+        if os.clock() - (state.EspErrLast or 0) >= 5 then
+            state.EspErrLast = os.clock()
+            print("[Vavilon] ESP error: " .. tostring(espErr))
+        end
     end
 end)))
 
@@ -7240,21 +7245,22 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             if lname:find("armor") then
                 local head = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
                 local cd = item:FindFirstChildOfClass("ClickDetector")
-                if not cd then
-                    for _, d in ipairs(item:GetDescendants()) do
-                        if d:IsA("ClickDetector") then cd = d break end
-                    end
+                local prompts = {}
+                for _, d in ipairs(item:GetDescendants()) do
+                    if d:IsA("ProximityPrompt") then prompts[#prompts + 1] = d end
+                    if not cd and d:IsA("ClickDetector") then cd = d end
                 end
-                if head and cd then
+                if head and (cd or #prompts > 0) then
                     found = true
                     print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
                     local old = root.CFrame
                     root.CFrame = head.CFrame
                     task.wait(0.15)
-                    for _ = 1, 6 do
+                    for _ = 1, 8 do
                         if armor.Value >= settings.AutoArmor.Min then break end
-                        fireclickdetector(cd)
-                        task.wait(0.25)
+                        for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
+                        if cd then pcall(fireclickdetector, cd) end
+                        task.wait(0.3)
                     end
                     root.CFrame = old
                     if armor.Value >= settings.AutoArmor.Min then
@@ -7275,7 +7281,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         for _, ch in ipairs(item:GetChildren()) do
                             kids[#kids + 1] = ch.Name .. "(" .. ch.ClassName .. ")"
                         end
-                        print("[Vavilon] Auto Armor: matched '" .. item.Name .. "' but no usable part/detector (head=" .. tostring(head ~= nil) .. " detector=" .. tostring(cd ~= nil) .. "): " .. table.concat(kids, ", "))
+                        print("[Vavilon] Auto Armor: matched '" .. item.Name .. "' but no usable trigger (head=" .. tostring(head ~= nil) .. " detector=" .. tostring(cd ~= nil) .. " prompts=" .. tostring(#prompts) .. "): " .. table.concat(kids, ", "))
                     end
                 end
             end
@@ -7308,26 +7314,35 @@ state._shopBuy = function(itemName)
         if bn and bn:lower():gsub("%s+", "") == lname then
             state._shopBuyFound = true
             local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
-            local cd = item:FindFirstChildOfClass("ClickDetector")
-            if not cd then
-                for _, d in ipairs(item:GetDescendants()) do
-                    if d:IsA("ClickDetector") then cd = d break end
-                end
+            local cds, prompts = {}, {}
+            for _, d in ipairs(item:GetDescendants()) do
+                if d:IsA("ClickDetector") then cds[#cds + 1] = d end
+                if d:IsA("ProximityPrompt") then prompts[#prompts + 1] = d end
             end
-            if part and cd then
+            if (part and #cds > 0) or #prompts > 0 then
                 local old = root.CFrame
                 local tname = "[" .. itemName .. "]"
-                root.CFrame = part.CFrame
-                task.wait(0.15)
-                for _ = 1, 6 do
-                    fireclickdetector(cd)
-                    task.wait(0.25)
+                if part then root.CFrame = part.CFrame end
+                task.wait(0.2)
+                for _ = 1, 8 do
                     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
                     if char:FindFirstChild(tname) or (bp and bp:FindFirstChild(tname)) then break end
+                    for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
+                    for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    task.wait(0.3)
                 end
                 root.CFrame = old
                 local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-                return char:FindFirstChild(tname) ~= nil or (bp and bp:FindFirstChild(tname)) ~= nil
+                local got = char:FindFirstChild(tname) ~= nil or (bp and bp:FindFirstChild(tname)) ~= nil
+                if not got and os.clock() - (state.ShopStructLast or 0) >= 60 then
+                    state.ShopStructLast = os.clock()
+                    local kinds = {}
+                    for _, d in ipairs(item:GetDescendants()) do
+                        kinds[#kinds + 1] = d.ClassName
+                    end
+                    print("[Vavilon] Shop: purchase of [" .. itemName .. "] did not register. Item contains: " .. table.concat(kinds, ", "))
+                end
+                return got
             end
             return false
         end
@@ -7596,7 +7611,6 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
                 settings.ESP.Active = not settings.ESP.Active
-                if not settings.ESP.Active then settings.ESP.Box = false settings.ESP.Name = false end
             end
         end
         if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
