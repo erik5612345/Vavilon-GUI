@@ -7306,6 +7306,21 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state.AutoArmorNext = os.clock() + 1.5
 end)))
 
+state._hasTool = function(itemName)
+    local target = itemName:lower():gsub("%s+", ""):gsub("%[", ""):gsub("%]", "")
+    local function scan(container)
+        if not container then return false end
+        for _, t in ipairs(container:GetChildren()) do
+            if t:IsA("Tool") then
+                local tn = t.Name:lower():gsub("%s+", ""):gsub("%[", ""):gsub("%]", "")
+                if tn == target then return true end
+            end
+        end
+        return false
+    end
+    return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
+end
+
 state._shopBuy = function(itemName)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -7328,19 +7343,16 @@ state._shopBuy = function(itemName)
             end
             if (part and #cds > 0) or #prompts > 0 then
                 local old = root.CFrame
-                local tname = "[" .. itemName .. "]"
-                if part then root.CFrame = part.CFrame end
-                task.wait(0.2)
-                for _ = 1, 8 do
-                    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-                    if char:FindFirstChild(tname) or (bp and bp:FindFirstChild(tname)) then break end
+                if part then root.CFrame = part.CFrame + Vector3.new(0, 3, 0) end
+                task.wait(0.15)
+                for _ = 1, 6 do
+                    if state._hasTool(itemName) then break end
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
-                    task.wait(0.3)
+                    task.wait(0.2)
                 end
                 root.CFrame = old
-                local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-                local got = char:FindFirstChild(tname) ~= nil or (bp and bp:FindFirstChild(tname)) ~= nil
+                local got = state._hasTool(itemName)
                 if not got and os.clock() - (state.ShopStructLast or 0) >= 60 then
                     state.ShopStructLast = os.clock()
                     local kinds = {}
@@ -7386,11 +7398,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not (hum and hum.Health > 0 and char and char:FindFirstChild("HumanoidRootPart")) then return end
-    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
     for itemName, on in pairs(settings.Shop.Auto) do
         if on and now >= (state.ShopCooldown[itemName] or 0) then
-            local tname = "[" .. itemName .. "]"
-            if not (char:FindFirstChild(tname) or (bp and bp:FindFirstChild(tname))) then
+            if not state._hasTool(itemName) then
                 print("[Vavilon] Auto Buy: purchasing [" .. itemName .. "]")
                 if state._shopBuy(itemName) then
                     state.ShopCooldown[itemName] = nil
