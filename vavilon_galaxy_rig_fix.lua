@@ -217,8 +217,8 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
-    AutoArmor = { Enabled = false, Min = 1 },
-    Shop = { Auto = {} },
+    AutoArmor = { Enabled = false },
+    Shop = { Auto = {}, AmmoAmount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
@@ -4696,9 +4696,7 @@ local function _buildPageContent(page, tabName)
                 settings.AutoArmor.Enabled = v
             end, true) yOff = yOff + 38
             if settings.AutoArmor.Enabled then
-            _makeSlider(panel, yOff, "Buy At Armor Below", "autoarmor_min", settings.AutoArmor.Min, 0, 100, 1, function(v)
-                settings.AutoArmor.Min = v
-            end) yOff = yOff + 42
+            _makeText(panel, yOff, "Buys armor when it is fully broken (armor = 0)", 40) yOff = yOff + 46
             end
         elseif tabName == "Shop" then
             _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
@@ -4719,6 +4717,9 @@ local function _buildPageContent(page, tabName)
             yOff = 0
 
             _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 30
+            _makeSlider(panel, yOff, "Ammo Buy Amount", "shop_ammo_amount", settings.Shop.AmmoAmount, 1, 10, 1, function(v)
+                settings.Shop.AmmoAmount = v
+            end) yOff = yOff + 38
             for _, gun in ipairs(state.ShopGuns) do
                 _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
                     if v then settings.Shop.Auto[gun] = true else settings.Shop.Auto[gun] = nil end
@@ -6022,8 +6023,8 @@ _saveConfig = function(name)
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
-            AutoArmor = { Enabled = settings.AutoArmor.Enabled, Min = settings.AutoArmor.Min },
-            Shop = { Auto = settings.Shop.Auto },
+            AutoArmor = { Enabled = settings.AutoArmor.Enabled },
+            Shop = { Auto = settings.Shop.Auto, AmmoAmount = settings.Shop.AmmoAmount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
@@ -6179,12 +6180,14 @@ _loadConfig = function(name)
         end
         if type(data.AutoArmor) == "table" then
             if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
-            if type(data.AutoArmor.Min) == "number" then settings.AutoArmor.Min = data.AutoArmor.Min end
         end
-        if type(data.Shop) == "table" and type(data.Shop.Auto) == "table" then
-            settings.Shop.Auto = {}
-            for _sk, _sv in pairs(data.Shop.Auto) do
-                if _sv then settings.Shop.Auto[_sk] = true end
+        if type(data.Shop) == "table" then
+            if type(data.Shop.AmmoAmount) == "number" then settings.Shop.AmmoAmount = data.Shop.AmmoAmount end
+            if type(data.Shop.Auto) == "table" then
+                settings.Shop.Auto = {}
+                for _sk, _sv in pairs(data.Shop.Auto) do
+                    if _sv then settings.Shop.Auto[_sk] = true end
+                end
             end
         end
         if type(data.RapidFire) == "table" then
@@ -6316,7 +6319,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if _Camlock.Target == plr then _camDisable() end
 end))
 
-state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower" }
+state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower", "Ammo" }
 
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
@@ -7231,7 +7234,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local char = LocalPlayer.Character
     local be = char and char:FindFirstChild("BodyEffects")
     local armor = be and be:FindFirstChild("Armor")
-    if not (armor and armor.Value < settings.AutoArmor.Min) then return end
+    if not (armor and armor.Value <= 0) then return end
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not (hum and root and hum.Health > 0) then return end
@@ -7261,16 +7264,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     found = true
                     print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
                     local old = root.CFrame
-                    root.CFrame = head.CFrame
-                    task.wait(0.15)
-                    for _ = 1, 8 do
-                        if armor.Value >= settings.AutoArmor.Min then break end
+                    root.CFrame = head.CFrame + Vector3.new(0, 3, 0)
+                    task.wait(0.1)
+                    for _ = 1, 5 do
+                        if armor.Value > 0 then break end
                         for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                         if cd then pcall(fireclickdetector, cd) end
-                        task.wait(0.3)
+                        task.wait(0.15)
                     end
                     root.CFrame = old
-                    if armor.Value >= settings.AutoArmor.Min then
+                    if armor.Value > 0 then
                         state.AutoArmorFails = 0
                     else
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
@@ -7321,6 +7324,42 @@ state._hasTool = function(itemName)
     return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
 end
 
+state._shopBuyTimes = function(itemName, count)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not (hum and root and hum.Health > 0) then return false end
+    local shop = workspace:FindFirstChild("Ignored")
+    shop = shop and shop:FindFirstChild("Shop")
+    if not shop then return false end
+    local lname = itemName:lower():gsub("%s+", "")
+    for _, item in ipairs(shop:GetChildren()) do
+        local bn = item.Name:match("^%[(.+)%]")
+        if bn and bn:lower():gsub("%s+", "") == lname then
+            local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
+            local cds, prompts = {}, {}
+            for _, d in ipairs(item:GetDescendants()) do
+                if d:IsA("ClickDetector") then cds[#cds + 1] = d end
+                if d:IsA("ProximityPrompt") then prompts[#prompts + 1] = d end
+            end
+            if (part and #cds > 0) or #prompts > 0 then
+                local old = root.CFrame
+                if part then root.CFrame = part.CFrame + Vector3.new(0, 3, 0) end
+                task.wait(0.1)
+                for _ = 1, count do
+                    for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
+                    for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    task.wait(0.15)
+                end
+                root.CFrame = old
+                return true
+            end
+            return false
+        end
+    end
+    return false
+end
+
 state._shopBuy = function(itemName)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -7344,12 +7383,12 @@ state._shopBuy = function(itemName)
             if (part and #cds > 0) or #prompts > 0 then
                 local old = root.CFrame
                 if part then root.CFrame = part.CFrame + Vector3.new(0, 3, 0) end
-                task.wait(0.15)
+                task.wait(0.1)
                 for _ = 1, 6 do
                     if state._hasTool(itemName) then break end
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
-                    task.wait(0.2)
+                    task.wait(0.15)
                 end
                 root.CFrame = old
                 local got = state._hasTool(itemName)
@@ -7389,7 +7428,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state.ShopCooldown = state.ShopCooldown or {}
     local now = os.clock()
     if now < (state.ShopNext or 0) then return end
-    state.ShopNext = now + 2
+    state.ShopNext = now + 1
     local hasAny = false
     for _, on in pairs(settings.Shop.Auto) do
         if on then hasAny = true break end
@@ -7400,11 +7439,26 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not (hum and hum.Health > 0 and char and char:FindFirstChild("HumanoidRootPart")) then return end
     for itemName, on in pairs(settings.Shop.Auto) do
         if on and now >= (state.ShopCooldown[itemName] or 0) then
-            if not state._hasTool(itemName) then
+            local need = false
+            if itemName == "Ammo" then
+                need = state.ShopAmmoPending == true
+            else
+                need = not state._hasTool(itemName)
+            end
+            if need then
                 print("[Vavilon] Auto Buy: purchasing [" .. itemName .. "]")
-                if state._shopBuy(itemName) then
+                local ok, existed = false, true
+                if itemName == "Ammo" then
+                    state.ShopAmmoPending = false
+                    ok = state._shopBuyTimes("Ammo", math.max(1, settings.Shop.AmmoAmount or 2))
+                    existed = ok
+                else
+                    ok = state._shopBuy(itemName)
+                    existed = state._shopBuyFound
+                end
+                if ok then
                     state.ShopCooldown[itemName] = nil
-                elseif state._shopBuyFound then
+                elseif existed then
                     state.ShopCooldown[itemName] = os.clock() + 5
                     print("[Vavilon] Auto Buy: [" .. itemName .. "] purchase did not register, retrying in 5s")
                 else
@@ -7416,6 +7470,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
     end
 end)))
+
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
+    if settings.Shop.Auto.Ammo then state.ShopAmmoPending = true end
+end))
 
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
