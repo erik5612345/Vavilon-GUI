@@ -2025,6 +2025,10 @@ local function _getPart(char)
 end
 
 local function _silentOn()
+    -- v157: Auto Target forces silent aim live while it hunts a selected player,
+    -- regardless of Hold/Toggle mode or the bind - without this AT fired raw cursor
+    -- shots that missed every orbit pass ("AT does nothing" bug)
+    if state._atAimOn then return true end
     if not settings.Silent.Enabled then return false end
     if settings.Silent.Mode == "Always" then return true end
     return settings.Silent.Active == true
@@ -5405,6 +5409,7 @@ local function _buildPageContent(page, tabName)
                         -- v153: OFF = stop everything immediately, no jumping to another player
                         _strafeTarget = nil
                         state._atStomp = false
+                        state._atAimOn = false
                     end
                     tgtRebuild()
                     atb.Text = settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF"
@@ -6316,7 +6321,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -6392,7 +6397,9 @@ _loadConfig = function(name)
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
             if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
-            if data.Silent.Enabled ~= nil then settings.Silent.Enabled = data.Silent.Enabled settings.Silent.Active = data.Silent.Enabled and settings.Silent.Mode == "Always" or false end
+            if data.Silent.Enabled ~= nil then settings.Silent.Enabled = data.Silent.Enabled end
+            -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
+            if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
@@ -8220,6 +8227,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not settings.AutoTarget.Enabled then return end
     -- v147: pcall-guarded so a runtime error can never leave _atBusy stuck (that killed the feature)
     state._atBusy = true
+    state._atJustEquipped = false
     local okAT, errAT = pcall(function()
         -- targets = ONLY players tagged "Auto Target" in the Whitelist tab (multiple supported);
         -- v151: no fallback - untagged players are never targeted, fired at or stomped
@@ -8239,7 +8247,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
             end
         end
-        if #list == 0 then return end
+        if #list == 0 then state._atAimOn = false return end
         table.sort(list, function(a, b) return a.dist < b.dist end)
         -- v153 pass 1 (Cysense/MoonStand style): finish downed tagged bodies FIRST.
         -- Glue above the real torso every tick and Stomp until the body is finished.
@@ -8277,20 +8285,29 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 -- v150: fly around the target with the orbit engine; silent aim is forced
                 -- onto this player via _strafeTarget, so the cursor position is irrelevant
                 if _strafeTarget ~= e.plr then _strafeTarget = e.plr end
+                state._atAimOn = true
+                -- v157: seated in a vehicle - EquipTool silently fails, stand up first
+                if hum.Sit then pcall(function() hum.Jump = true end) end
                 local tool = char:FindFirstChildOfClass("Tool")
-                if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then
+                -- v157: _gunAmmoOf checks attribute AND value ammo; the old
+                -- FindFirstChild check missed attribute-ammo guns so AT re-equipped
+                -- the same gun every tick and never fired a single shot
+                if not (tool and state._gunAmmoOf(tool)) then
                     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
                     if bp then
                         for _, t in ipairs(bp:GetChildren()) do
                             if t:IsA("Tool") and state._gunAmmoOf(t) then
                                 pcall(function() hum:EquipTool(t) end)
+                                -- v157: never Activate in the same tick as EquipTool -
+                                -- the gun script needs one frame to bind Activated
+                                state._atJustEquipped = true
                                 break
                             end
                         end
                     end
                 end
                 local tool2 = char:FindFirstChildOfClass("Tool")
-                if tool2 and (tool2:FindFirstChild("Ammo") or tool2:FindFirstChild("Magazine")) then
+                if tool2 and state._gunAmmoOf(tool2) and not state._atJustEquipped then
                     pcall(function() tool2:Activate() end)
                 end
                 break
@@ -8299,6 +8316,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end)
     state._atBusy = false
     state._atStomp = false
+    if not settings.AutoTarget.Enabled then state._atAimOn = false end
     if not okAT and os.clock() >= (state._atErrNext or 0) then
         state._atErrNext = os.clock() + 10
         print("[Vavilon] Auto Target error: " .. tostring(errAT))
