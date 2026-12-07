@@ -224,6 +224,8 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false },
+    AutoTarget = { Enabled = false, Range = 1000 },
+    SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
@@ -2954,16 +2956,20 @@ local function _spectateStart(plr)
     _spectateStop()
     if not plr or plr == LocalPlayer then return end
     _spectate.player = plr
-    local function apply()
+    _spectate.apply = function()
         if _spectate.player ~= plr then return end
         local c = plr.Character
         local h = c and c:FindFirstChildOfClass("Humanoid")
         if h and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = h end
     end
-    _spectate.apply = apply
-    apply()
+    _spectate.apply()
     _spectate.conn = plr.CharacterAdded:Connect(function()
-        task.delay(0.4, apply)
+        -- v143: re-apply several times - Da Hood resets the camera on respawn
+        for _ = 1, 8 do
+            task.wait(0.25)
+            if _spectate.player ~= plr then return end
+            _spectate.apply()
+        end
     end)
 end
 
@@ -2975,6 +2981,13 @@ end))
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     if _spectate.player == plr then _spectateStop() end
+end))
+-- v143: keep spectate locked on the player (survives humanoid swaps and camera resets)
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not _spectate.player then return end
+    if os.clock() < (state._specNext or 0) then return end
+    state._specNext = os.clock() + 0.5
+    if _spectate.apply then _spectate.apply() end
 end))
 
 local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
@@ -4785,6 +4798,19 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
                 settings.Misc.ReturnDeath = v
             end, true) yOff = yOff + 38
+            _makeText(panel, yOff, "━━━ Auto Target ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Auto Target", "autotarget_enabled", settings.AutoTarget.Enabled, function(v)
+                settings.AutoTarget.Enabled = v
+            end, true) yOff = yOff + 38
+            if settings.AutoTarget.Enabled then
+            _makeSlider(panel, yOff, "Auto Target Range", "autotarget_range", settings.AutoTarget.Range, 50, 5000, 10, function(v)
+                settings.AutoTarget.Range = v
+            end) yOff = yOff + 38
+            _makeText(panel, yOff, "TPs to the closest enemy, auto-shoots (use Silent Aim), stomps downed bodies, waits out respawn protection", 40) yOff = yOff + 46
+            end
+            _makeToggle(panel, yOff, "Spam Stomp", "spamstomp_enabled", settings.SpamStomp.Enabled, function(v)
+                settings.SpamStomp.Enabled = v
+            end, true) yOff = yOff + 38
         elseif tabName == "Shop" then
             _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
             for _, gun in ipairs(state.ShopGuns) do
@@ -6125,6 +6151,8 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
+            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range },
+            SpamStomp = { Enabled = settings.SpamStomp.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
@@ -6283,6 +6311,13 @@ _loadConfig = function(name)
         end
         if type(data.AutoArmor) == "table" then
             if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
+        end
+        if type(data.AutoTarget) == "table" then
+            if data.AutoTarget.Enabled ~= nil then settings.AutoTarget.Enabled = data.AutoTarget.Enabled end
+            if type(data.AutoTarget.Range) == "number" then settings.AutoTarget.Range = data.AutoTarget.Range end
+        end
+        if type(data.SpamStomp) == "table" then
+            if data.SpamStomp.Enabled ~= nil then settings.SpamStomp.Enabled = data.SpamStomp.Enabled end
         end
         if type(data.Shop) == "table" then
             if type(data.Shop.AmmoAmount) == "number" then settings.Shop.AmmoAmount = data.Shop.AmmoAmount end
@@ -7568,11 +7603,14 @@ state._shopBuyAmmo = function(count)
             task.wait(0.03)
             for _ = 1, n do
                 if state._shopKilled(char) then ok = false break end
-                for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
-                for _, cd in ipairs(cds) do
-                    pcall(fireclickdetector, cd)
-                    pcall(fireclickdetector, cd)
+                -- v143: 0-delay prompts + spaced double-click so BOTH purchases register
+                for _, prompt in ipairs(prompts) do
+                    pcall(function() prompt.HoldDuration = 0 end)
+                    pcall(fireproximityprompt, prompt)
                 end
+                for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                task.wait(0.03)
+                for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                 if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
@@ -7615,7 +7653,10 @@ state._shopBuyTimes = function(itemName, count)
                 end
                 task.wait(0.03)
                 for _ = 1, count do
-                    for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
+                    for _, prompt in ipairs(prompts) do
+                        pcall(function() prompt.HoldDuration = 0 end)
+                        pcall(fireproximityprompt, prompt)
+                    end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
@@ -7678,10 +7719,12 @@ state._shopBuy = function(itemName)
                         if state._hasTool(itemName) then break end
                         for _, cd in ipairs(cds) do
                             pcall(fireclickdetector, cd, 5000)
+                            task.wait(0.02)
                             pcall(fireclickdetector, cd)
+                            task.wait(0.02)
                             pcall(fireclickdetector, cd, 5000)
                         end
-                        task.wait(0.08)
+                        task.wait(0.06)
                     end
                     if state._hasTool(itemName) then
                         state._shopBusy = nil
@@ -7697,11 +7740,13 @@ state._shopBuy = function(itemName)
                 for _ = 1, 10 do
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if state._hasTool(itemName) then break end
-                    for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
-                    for _, cd in ipairs(cds) do
-                        pcall(fireclickdetector, cd)
-                        pcall(fireclickdetector, cd)
+                    for _, prompt in ipairs(prompts) do
+                        pcall(function() prompt.HoldDuration = 0 end)
+                        pcall(fireproximityprompt, prompt)
                     end
+                    for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    task.wait(0.03)
+                    for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
                         root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
@@ -7900,6 +7945,109 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         end
     end
 end)))
+
+-- v143: Auto Target (TP + auto-shoot + stomp + respawn-protection wait) and Spam Stomp
+state._atCooldown = state._atCooldown or {}
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if not (settings.AutoTarget.Enabled or settings.SpamStomp.Enabled) then return end
+    if state._atBusy then return end
+    local nowAT = os.clock()
+    if nowAT < (state._atNext or 0) then return end
+    state._atNext = nowAT + 0.1
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not (hum and root and hum.Health > 0) then return end
+    local beSelf = char:FindFirstChild("BodyEffects")
+    local koSelf = beSelf and beSelf:FindFirstChild("K.O")
+    if koSelf and koSelf.Value then return end
+    if state._shopBusy then return end
+    local main = services.ReplicatedStorage:FindFirstChild("MainEvent")
+    if not main then return end
+    -- Spam Stomp: finish any downed body right next to us (no teleport)
+    if settings.SpamStomp.Enabled then
+        for _, plr in ipairs(services.Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local c = plr.Character
+                local be = c and c:FindFirstChild("BodyEffects")
+                local ko = be and be:FindFirstChild("K.O")
+                if ko and ko.Value then
+                    local tr = c:FindFirstChild("HumanoidRootPart")
+                    if tr and (tr.Position - root.Position).Magnitude <= 12 then
+                        pcall(function() main:FireServer("Stomp") end)
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if not settings.AutoTarget.Enabled then return end
+    state._atBusy = true
+    -- closest valid target: alive, not whitelisted, not immortal (ForceField = respawn/"Save" protection)
+    local best, bestDist, bestKO
+    for _, plr in ipairs(services.Players:GetPlayers()) do
+        if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" then
+            local c = plr.Character
+            if c and not c:FindFirstChildOfClass("ForceField") then
+                local tr = c:FindFirstChild("HumanoidRootPart")
+                local h = c:FindFirstChildOfClass("Humanoid")
+                if tr and h and h.Health > 0 then
+                    local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
+                    if okD and dist <= (settings.AutoTarget.Range or 1000) and (not best or dist < bestDist) then
+                        local be = c:FindFirstChild("BodyEffects")
+                        local ko = be and be:FindFirstChild("K.O")
+                        best, bestDist, bestKO = plr, dist, (ko and ko.Value) == true
+                    end
+                end
+            end
+        end
+    end
+    if best then
+        local tc = best.Character
+        local tr = tc and tc:FindFirstChild("HumanoidRootPart")
+        if tr then
+            if bestKO then
+                -- downed: stand on the body and spam stomp until finished
+                root.CFrame = tr.CFrame + Vector3.new(0, 2, 0)
+                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                for _ = 1, 4 do
+                    if not settings.AutoTarget.Enabled then break end
+                    pcall(function() main:FireServer("Stomp") end)
+                    task.wait(0.05)
+                end
+                -- wait out respawn + "Save"/immortal protection before retargeting this player
+                state._atCooldown[best.UserId] = os.clock() + 6
+            elseif nowAT >= (state._atCooldown[best.UserId] or 0) then
+                -- alive: hover above the target (orbit keeps its own flight) and auto-shoot
+                local orbiting = settings.Strafe.Enabled and _strafeTarget == best
+                if not orbiting then
+                    local okT, curDist = pcall(function() return (root.Position - tr.Position).Magnitude end)
+                    if not okT or curDist > 14 then
+                        root.CFrame = tr.CFrame * CFrame.new(0, 6, 0)
+                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                    end
+                end
+                local tool = char:FindFirstChildOfClass("Tool")
+                if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then
+                    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+                    if bp then
+                        for _, t in ipairs(bp:GetChildren()) do
+                            if t:IsA("Tool") and state._gunAmmoOf(t) then
+                                pcall(function() hum:EquipTool(t) end)
+                                break
+                            end
+                        end
+                    end
+                end
+                local tool2 = char:FindFirstChildOfClass("Tool")
+                if tool2 and (tool2:FindFirstChild("Ammo") or tool2:FindFirstChild("Magazine")) then
+                    pcall(function() tool2:Activate() end)
+                end
+            end
+        end
+    end
+    state._atBusy = false
+end))
 table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     local char = LocalPlayer.Character
     if not char then return end
