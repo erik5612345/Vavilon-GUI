@@ -2385,7 +2385,7 @@ if _spreadLib and type(_spreadLib.roll) == "function" then
         end
         return v
     end
-    _spreadLib.roll = CTN_NO_VIRTUALIZE(function(...)
+    state._spreadHook = CTN_NO_VIRTUALIZE(function(...)
         if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
         local result = _originalRoll(...)
         if typeof(result) == "table" then
@@ -2395,7 +2395,51 @@ if _spreadLib and type(_spreadLib.roll) == "function" then
         end
         return _scaleVec(result)
     end)
+    _spreadLib.roll = state._spreadHook
 end
+-- v144: keep the spread hook alive - if the game reloads the Spread module the hook
+-- silently drops and vanilla spread comes back "momentarily"
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if os.clock() < (state._spreadNext or 0) then return end
+    state._spreadNext = os.clock() + 5
+    if state._spreadHook then
+        if _spreadLib and _spreadLib.roll ~= state._spreadHook then
+            _originalRoll = _spreadLib.roll
+            _spreadLib.roll = state._spreadHook
+        end
+        return
+    end
+    pcall(function()
+        local gs = services.ReplicatedStorage:FindFirstChild("Modules")
+        gs = gs and gs:FindFirstChild("GunHandler")
+        local sl = gs and gs:FindFirstChild("Spread")
+        if sl then
+            local lib = require(sl)
+            if type(lib) == "table" and type(lib.roll) == "function" then
+                _spreadLib = lib
+                _originalRoll = lib.roll
+                local function _scaleVec2(v)
+                    local tv = typeof(v)
+                    if tv == "Vector3" or tv == "number" then
+                        return v * (settings.Silent.Spread / 100)
+                    end
+                    return v
+                end
+                state._spreadHook = CTN_NO_VIRTUALIZE(function(...)
+                    if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
+                    local result = _originalRoll(...)
+                    if typeof(result) == "table" then
+                        local scaled = table.create(#result)
+                        for i = 1, #result do scaled[i] = _scaleVec2(result[i]) end
+                        return scaled
+                    end
+                    return _scaleVec2(result)
+                end)
+                lib.roll = state._spreadHook
+            end
+        end
+    end)
+end))
 
 local function _applyContrast(value)
     local atm = services.Lighting:FindFirstChildOfClass("Atmosphere")
@@ -4754,6 +4798,21 @@ local function _buildPageContent(page, tabName)
             end
 
         elseif tabName == "Rage" then
+            do
+                local bl = Instance.new("TextLabel")
+                bl.Size = UDim2.new(1, -20, 0, 22)
+                bl.Position = UDim2.new(0, 10, 0, yOff)
+                bl.BackgroundTransparency = 1
+                bl.Text = "Bannable"
+                bl.TextColor3 = Color3.fromRGB(255, 70, 70)
+                bl.TextSize = 15
+                bl.Font = Enum.Font.GothamBold
+                bl.TextXAlignment = Enum.TextXAlignment.Center
+                bl.ZIndex = 5
+                bl.Parent = panel
+                table.insert(state.Elements, { type = "text", label = bl })
+            end
+            yOff = yOff + 28
             _makeText(panel, yOff, "━━━ Orbit ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Orbit", "strafe_enabled", settings.Strafe.Enabled, function(v)
                 settings.Strafe.Enabled = v
@@ -4798,19 +4857,10 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
                 settings.Misc.ReturnDeath = v
             end, true) yOff = yOff + 38
-            _makeText(panel, yOff, "━━━ Auto Target ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Auto Target", "autotarget_enabled", settings.AutoTarget.Enabled, function(v)
-                settings.AutoTarget.Enabled = v
-            end, true) yOff = yOff + 38
-            if settings.AutoTarget.Enabled then
-            _makeSlider(panel, yOff, "Auto Target Range", "autotarget_range", settings.AutoTarget.Range, 50, 5000, 10, function(v)
-                settings.AutoTarget.Range = v
-            end) yOff = yOff + 38
-            _makeText(panel, yOff, "TPs to the closest enemy, auto-shoots (use Silent Aim), stomps downed bodies, waits out respawn protection", 40) yOff = yOff + 46
-            end
             _makeToggle(panel, yOff, "Spam Stomp", "spamstomp_enabled", settings.SpamStomp.Enabled, function(v)
                 settings.SpamStomp.Enabled = v
             end, true) yOff = yOff + 38
+            _makeText(panel, yOff, "Auto Target moved to the Whitelist tab: tag players with Auto Target there and arm it in the Targets panel.", 40) yOff = yOff + 46
         elseif tabName == "Shop" then
             _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
             for _, gun in ipairs(state.ShopGuns) do
@@ -5083,15 +5133,16 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
 
         elseif tabName == "Whitelist" then
-            _makeText(panel, yOff, "Click a player: Spectate / Priority / Whitelist / None (click again to close)", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "Click a player: Spectate / Priority / Whitelist / Auto Target / None (click again to close)", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
                 Priority = Color3.fromRGB(255, 200, 90),
+                ["Auto Target"] = Color3.fromRGB(255, 90, 90),
             }
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
-                return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or "None"
+                return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or cur == "autotarget" and "Auto Target" or "None"
             end
             local tgtSearch = Instance.new("TextBox")
             tgtSearch.Size = UDim2.new(1, -20, 0, 30)
@@ -5197,10 +5248,12 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
+                            elseif m == "Auto Target" then
+                                state.PlayerTags[v.UserId] = "autotarget"
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
-                        end, { "Spectate", "Priority", "None", "Whitelist" })
+                        end, { "Spectate", "Priority", "None", "Whitelist", "Auto Target" })
                     end)
                     ry = ry + 50
                 end
@@ -5209,6 +5262,36 @@ local function _buildPageContent(page, tabName)
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
             yOff = yOff + math.max(#services.Players:GetPlayers() * 50, 1) + 6
             _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
+            -- v144: black bottom panel - Auto Target master switch, range, spectate stop
+            do
+                local bt = Instance.new("Frame")
+                bt.Size = UDim2.new(1, -20, 0, 164)
+                bt.Position = UDim2.new(0, 10, 0, yOff)
+                bt.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+                bt.BackgroundTransparency = 0.1
+                bt.BorderSizePixel = 0
+                bt.ZIndex = 4
+                bt.Parent = panel
+                Instance.new("UICorner", bt).CornerRadius = UDim.new(0, 8)
+                local bth = Instance.new("TextLabel")
+                bth.Size = UDim2.new(1, -20, 0, 20)
+                bth.Position = UDim2.new(0, 10, 0, 6)
+                bth.BackgroundTransparency = 1
+                bth.Text = "━━━ Targets ━━━"
+                bth.TextColor3 = Color3.fromRGB(235, 235, 245)
+                bth.TextSize = 14
+                bth.Font = Enum.Font.GothamBold
+                bth.TextXAlignment = Enum.TextXAlignment.Left
+                bth.ZIndex = 5
+                bth.Parent = bt
+            end
+            _makeToggle(panel, yOff + 32, "Auto Target (tag players above)", "autotarget_enabled", settings.AutoTarget.Enabled, function(v)
+                settings.AutoTarget.Enabled = v
+            end, false) yOff = yOff + 74
+            _makeSlider(panel, yOff, "Auto Target Range", "autotarget_range", settings.AutoTarget.Range, 50, 5000, 10, function(v)
+                settings.AutoTarget.Range = v
+            end) yOff = yOff + 42
+            _makeButton(panel, yOff, "Stop Spectate", function() _spectateStop() end) yOff = yOff + 46
 
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
@@ -6725,6 +6808,16 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             end
                             c.ol = ol
                         end
+                    else
+                        -- v144: player died/was downed - restore so no giant neon box
+                        -- remains lying around as a fake "body part"
+                        if c then
+                            state.HitboxCache[root] = nil
+                            root.Size = c.ors or Vector3.new(2, 2, 1)
+                            root.Transparency = 1
+                            root.Material = Enum.Material.Plastic
+                            if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+                        end
                     end
                 elseif c then
                     state.HitboxCache[root] = nil
@@ -7812,7 +7905,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         if on and now >= (state.ShopCooldown[itemName] or 0) then
             local need = not state._hasTool(itemName)
             if need then
-                print("[Vavilon] Auto Buy: purchasing [" .. itemName .. "]")
                 local ok, existed = false, true
                 ok = state._shopBuy(itemName)
                 existed = state._shopBuyFound
@@ -7820,10 +7912,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     state.ShopCooldown[itemName] = nil
                 elseif existed then
                     state.ShopCooldown[itemName] = os.clock() + 5
-                    print("[Vavilon] Auto Buy: [" .. itemName .. "] purchase did not register, retrying in 5s")
                 else
                     state.ShopCooldown[itemName] = os.clock() + 30
-                    print("[Vavilon] Auto Buy: [" .. itemName .. "] not found in Ignored.Shop, paused 30s")
                 end
                 break
             end
@@ -7837,12 +7927,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             end
             if gunsDone then
                 if state._shopBuyAmmo(settings.Shop.AmmoCount) then
-                    print("[Vavilon] Auto Buy: ammo bought x" .. tostring(settings.Shop.AmmoCount))
                     state.ShopAmmoPending = nil
                     state.ShopCooldown.Ammo = nil
                 else
                     state.ShopCooldown.Ammo = os.clock() + 5
-                    print("[Vavilon] Auto Buy: no ammo stands found for owned guns, retrying in 5s")
                 end
             end
         end
@@ -7983,67 +8071,70 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end
     if not settings.AutoTarget.Enabled then return end
     state._atBusy = true
-    -- closest valid target: alive, not whitelisted, not immortal (ForceField = respawn/"Save" protection)
-    local best, bestDist, bestKO
+    -- v144: targets = every player tagged "Auto Target" in the Whitelist tab (multiple supported)
+    local list = {}
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" then
+        if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
             local c = plr.Character
             if c and not c:FindFirstChildOfClass("ForceField") then
                 local tr = c:FindFirstChild("HumanoidRootPart")
                 local h = c:FindFirstChildOfClass("Humanoid")
                 if tr and h and h.Health > 0 then
                     local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
-                    if okD and dist <= (settings.AutoTarget.Range or 1000) and (not best or dist < bestDist) then
-                        local be = c:FindFirstChild("BodyEffects")
-                        local ko = be and be:FindFirstChild("K.O")
-                        best, bestDist, bestKO = plr, dist, (ko and ko.Value) == true
+                    if okD and dist <= (settings.AutoTarget.Range or 1000) then
+                        list[#list + 1] = { plr = plr, tr = tr, dist = dist }
                     end
                 end
             end
         end
     end
-    if best then
-        local tc = best.Character
-        local tr = tc and tc:FindFirstChild("HumanoidRootPart")
-        if tr then
-            if bestKO then
-                -- downed: stand on the body and spam stomp until finished
-                root.CFrame = tr.CFrame + Vector3.new(0, 2, 0)
-                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                for _ = 1, 4 do
-                    if not settings.AutoTarget.Enabled then break end
-                    pcall(function() main:FireServer("Stomp") end)
-                    task.wait(0.05)
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    -- pass 1: finish downed bodies first (nearest) - stand on the torso and spam stomp
+    for _, e in ipairs(list) do
+        local be = e.plr.Character and e.plr.Character:FindFirstChild("BodyEffects")
+        local ko = be and be:FindFirstChild("K.O")
+        if ko and ko.Value then
+            root.CFrame = e.tr.CFrame + Vector3.new(0, 1, 0)
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+            for _ = 1, 4 do
+                if not settings.AutoTarget.Enabled then break end
+                pcall(function() main:FireServer("Stomp") end)
+                task.wait(0.05)
+            end
+            -- wait out respawn + "Save"/immortal protection before retargeting this player
+            state._atCooldown[e.plr.UserId] = os.clock() + 6
+            state._atBusy = false
+            return
+        end
+    end
+    -- pass 2: attack the closest alive tagged target (orbit keeps its own flight)
+    for _, e in ipairs(list) do
+        if nowAT >= (state._atCooldown[e.plr.UserId] or 0) then
+            local orbiting = settings.Strafe.Enabled and _strafeTarget == e.plr
+            if not orbiting then
+                local okT, curDist = pcall(function() return (root.Position - e.tr.Position).Magnitude end)
+                if not okT or curDist > 14 then
+                    root.CFrame = e.tr.CFrame * CFrame.new(0, 6, 0)
+                    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
-                -- wait out respawn + "Save"/immortal protection before retargeting this player
-                state._atCooldown[best.UserId] = os.clock() + 6
-            elseif nowAT >= (state._atCooldown[best.UserId] or 0) then
-                -- alive: hover above the target (orbit keeps its own flight) and auto-shoot
-                local orbiting = settings.Strafe.Enabled and _strafeTarget == best
-                if not orbiting then
-                    local okT, curDist = pcall(function() return (root.Position - tr.Position).Magnitude end)
-                    if not okT or curDist > 14 then
-                        root.CFrame = tr.CFrame * CFrame.new(0, 6, 0)
-                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                    end
-                end
-                local tool = char:FindFirstChildOfClass("Tool")
-                if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then
-                    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-                    if bp then
-                        for _, t in ipairs(bp:GetChildren()) do
-                            if t:IsA("Tool") and state._gunAmmoOf(t) then
-                                pcall(function() hum:EquipTool(t) end)
-                                break
-                            end
+            end
+            local tool = char:FindFirstChildOfClass("Tool")
+            if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then
+                local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+                if bp then
+                    for _, t in ipairs(bp:GetChildren()) do
+                        if t:IsA("Tool") and state._gunAmmoOf(t) then
+                            pcall(function() hum:EquipTool(t) end)
+                            break
                         end
                     end
                 end
-                local tool2 = char:FindFirstChildOfClass("Tool")
-                if tool2 and (tool2:FindFirstChild("Ammo") or tool2:FindFirstChild("Magazine")) then
-                    pcall(function() tool2:Activate() end)
-                end
             end
+            local tool2 = char:FindFirstChildOfClass("Tool")
+            if tool2 and (tool2:FindFirstChild("Ammo") or tool2:FindFirstChild("Magazine")) then
+                pcall(function() tool2:Activate() end)
+            end
+            break
         end
     end
     state._atBusy = false
