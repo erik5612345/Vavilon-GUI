@@ -214,7 +214,7 @@ local function _defaultSettings()
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
     Resolver = { Enabled = false, Forgiveness = 10, Refresh = 1.5 },
-    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false },
+    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false, RandBind = "H", RandSelect = 3000 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
@@ -2162,9 +2162,9 @@ local function _getTarget(fov, forceScan)
     return vBest
 end
 
-local function _strafePick()
+local function _strafePick(selRadius)
     local mpos = Vector2.new(mouse.X, mouse.Y)
-    local best, bestDist = nil, settings.Strafe.SelectRadius
+    local best, bestDist = nil, selRadius or settings.Strafe.SelectRadius
     for _, v in ipairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" and v.Character then
             local ch = v.Character
@@ -4725,11 +4725,12 @@ local function _buildPageContent(page, tabName)
                 if not v then _strafeTarget = nil end
             end, true) yOff = yOff + 38
             _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Orbit Select Radius", "strafe_select", settings.Strafe.SelectRadius, 50, 1000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Orbit Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
             _makeToggle(panel, yOff, "Random Strafe (wild 3D flight)", "strafe_random", settings.Strafe.Random, function(v) settings.Strafe.Random = v end) yOff = yOff + 40
+            _makeKeybind(panel, yOff, "Random Strafe Select Bind", settings.Strafe.RandBind, function(v) settings.Strafe.RandBind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Random Strafe Select Distance", "strafe_randselect", settings.Strafe.RandSelect, 50, 5000, 1, function(v) settings.Strafe.RandSelect = v end) yOff = yOff + 38
 
             _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
@@ -5006,7 +5007,7 @@ local function _buildPageContent(page, tabName)
                 state.ESPDrawApi = nil
                 state.EspForceRebuild = true
             end) yOff = yOff + 42
-            _makeSlider(panel, yOff, "ESP Render Distance", "esp_rendist", settings.ESP.RenderDist, 25, 2000, 5, function(v)
+            _makeSlider(panel, yOff, "ESP Render Distance", "esp_rendist", settings.ESP.RenderDist, 25, 5000, 5, function(v)
                 settings.ESP.RenderDist = v
             end) yOff = yOff + 46
             _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
@@ -6084,7 +6085,7 @@ _saveConfig = function(name)
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
             Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
-            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius, Random = settings.Strafe.Random },
+            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius, Random = settings.Strafe.Random, RandBind = settings.Strafe.RandBind, RandSelect = settings.Strafe.RandSelect },
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
@@ -6301,6 +6302,8 @@ _loadConfig = function(name)
             if type(data.Strafe.SelectRadius) == "number" then settings.Strafe.SelectRadius = data.Strafe.SelectRadius end
             if data.Strafe.Enabled ~= nil then settings.Strafe.Enabled = data.Strafe.Enabled end
             if data.Strafe.Random ~= nil then settings.Strafe.Random = data.Strafe.Random and true or false end
+            if type(data.Strafe.RandBind) == "string" then settings.Strafe.RandBind = data.Strafe.RandBind end
+            if type(data.Strafe.RandSelect) == "number" then settings.Strafe.RandSelect = data.Strafe.RandSelect end
         end
         if type(data.HitSounds) == "table" then
             if data.HitSounds.Enabled ~= nil then settings.HitSounds.Enabled = data.HitSounds.Enabled end
@@ -7878,12 +7881,16 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-    if not settings.Strafe.Enabled then _strafeTarget = nil return end
+    if not settings.Strafe.Enabled then _strafeTarget = nil state._rsTarget = nil return end
     if state._shopBusy then return end
-    if not _strafeTarget then return end
-    local schar = _strafeTarget.Character
+    local tgt = settings.Strafe.Random and state._rsTarget or _strafeTarget
+    if not tgt then return end
+    local schar = tgt.Character
     local shum = schar and schar:FindFirstChildOfClass("Humanoid")
-    if not (schar and shum and shum.Health > 0) then _strafeTarget = nil return end
+    if not (schar and shum and shum.Health > 0) then
+        if settings.Strafe.Random then state._rsTarget = nil else _strafeTarget = nil end
+        return
+    end
     local sroot = schar:FindFirstChild("HumanoidRootPart")
     if not sroot then return end
     local lchar = LocalPlayer.Character
@@ -7894,12 +7901,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- v128: Random Strafe - smooth flight to a new random 3D point around the target (up/down/side, even underground)
         local nowR = os.clock()
         if nowR >= (state._rsNext or 0) then
-            state._rsNext = nowR + 0.35 + math.random() * 0.4
+            state._rsNext = nowR + 0.25 + math.random() * 0.3
             local r = settings.Strafe.Radius
             state._rsPos = sroot.Position + Vector3.new((math.random() * 2 - 1) * r, (math.random() * 2 - 1) * 45, (math.random() * 2 - 1) * r)
         end
         local p = state._rsPos or (sroot.Position + Vector3.new(0, 10, 0))
-        lroot.CFrame = lroot.CFrame:Lerp(CFrame.new(p, sroot.Position), 0.18)
+        lroot.CFrame = lroot.CFrame:Lerp(CFrame.new(p, sroot.Position), 0.28)
     else
         local nowS = tick()
         local angle = nowS * settings.Strafe.Speed
@@ -8067,6 +8074,16 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                     _strafeTarget = nil
                 else
                     _strafeTarget = _strafePick()
+                end
+                task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+            end
+        end
+        if key == settings.Strafe.RandBind then
+            if settings.Strafe.Enabled and settings.Strafe.Random then
+                if state._rsTarget then
+                    state._rsTarget = nil
+                else
+                    state._rsTarget = _strafePick(settings.Strafe.RandSelect)
                 end
                 task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
             end
