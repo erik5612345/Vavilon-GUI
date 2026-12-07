@@ -214,7 +214,7 @@ local function _defaultSettings()
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
     Resolver = { Enabled = false, Forgiveness = 10, Refresh = 1.5 },
-    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400 },
+    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
@@ -4719,16 +4719,17 @@ local function _buildPageContent(page, tabName)
             end
 
         elseif tabName == "Rage" then
-            _makeText(panel, yOff, "━━━ Strafe ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Strafe", "strafe_enabled", settings.Strafe.Enabled, function(v)
+            _makeText(panel, yOff, "━━━ Orbit ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Orbit", "strafe_enabled", settings.Strafe.Enabled, function(v)
                 settings.Strafe.Enabled = v
                 if not v then _strafeTarget = nil end
             end, true) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Strafe Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Strafe Select Radius", "strafe_select", settings.Strafe.SelectRadius, 50, 1000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Strafe Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+            _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Orbit Select Radius", "strafe_select", settings.Strafe.SelectRadius, 50, 1000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Orbit Height", "strafe_height", settings.Strafe.Height, -20, 50, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+            _makeToggle(panel, yOff, "Random Strafe (wild 3D flight)", "strafe_random", settings.Strafe.Random, function(v) settings.Strafe.Random = v end) yOff = yOff + 40
 
             _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
@@ -6083,7 +6084,7 @@ _saveConfig = function(name)
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
             Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
-            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
+            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius, Random = settings.Strafe.Random },
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
@@ -6299,6 +6300,7 @@ _loadConfig = function(name)
             if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
             if type(data.Strafe.SelectRadius) == "number" then settings.Strafe.SelectRadius = data.Strafe.SelectRadius end
             if data.Strafe.Enabled ~= nil then settings.Strafe.Enabled = data.Strafe.Enabled end
+            if data.Strafe.Random ~= nil then settings.Strafe.Random = data.Strafe.Random and true or false end
         end
         if type(data.HitSounds) == "table" then
             if data.HitSounds.Enabled ~= nil then settings.HitSounds.Enabled = data.HitSounds.Enabled end
@@ -6432,7 +6434,7 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
-    Rage = "Strafe, Resolver, Wall Bang, hitbox expander",
+    Rage = "Orbit, Random Strafe, Resolver, Wall Bang, hitbox expander",
     Shop = "Buy guns and auto buy after death",
     Visuals = "Hit sounds, hit effect color, world visuals",
     SkyBox = "Fog, custom sky, contrast",
@@ -7484,6 +7486,17 @@ state._shopBuyAmmo = function(target)
     end
     scan2(char)
     scan2(LocalPlayer:FindFirstChildOfClass("Backpack"))
+    do
+        local nowD = os.clock()
+        if nowD - (state.AmmoDiagLast or 0) >= 10 then
+            state.AmmoDiagLast = nowD
+            local vals = {}
+            for tn, tl in pairs(toolMap) do
+                vals[#vals + 1] = tn .. "=" .. tostring(state._gunAmmoOf(tl))
+            end
+            print("[Vavilon] Ammo check: target=" .. tostring(target) .. " guns{" .. table.concat(vals, ", ") .. "}")
+        end
+    end
     local needAny, readable = false, false
     for _, tool in pairs(toolMap) do
         local a = state._gunAmmoOf(tool)
@@ -7538,6 +7551,7 @@ state._shopBuyAmmo = function(target)
                         print("[Vavilon] Ammo: " .. bn .. " now=" .. tostring(a) .. " target=" .. tostring(target))
                         local clicks = 0
                         local prev = a
+                        local nilClicks = 0
                         while clicks < 8 do
                             for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                             for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
@@ -7549,7 +7563,8 @@ state._shopBuyAmmo = function(target)
                                 if a2 >= target or (prev and a2 <= prev) then break end
                                 prev = a2
                             else
-                                break
+                                nilClicks = nilClicks + 1
+                                if nilClicks >= 3 then break end
                             end
                         end
                     end
@@ -7557,9 +7572,16 @@ state._shopBuyAmmo = function(target)
             end
         end
     end
-    root.CFrame = old
-    state._shopBusy = nil
-    return done > 0
+    do
+        local topped = true
+        for _, tool in pairs(toolMap) do
+            local aF = state._gunAmmoOf(tool)
+            if aF and aF < target then topped = false break end
+        end
+        root.CFrame = old
+        state._shopBusy = nil
+        return done > 0 or topped
+    end
 end
 
 state._shopBuyTimes = function(itemName, count)
@@ -7868,13 +7890,25 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local lroot = lchar and lchar:FindFirstChild("HumanoidRootPart")
     local lhum = lchar and lchar:FindFirstChildOfClass("Humanoid")
     if not (lroot and lhum and lhum.Health > 0) then return end
-    local nowS = tick()
-    local angle = nowS * settings.Strafe.Speed
-    -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
-    local bob = math.sin(nowS * 1.6) * 3
-    local rad = settings.Strafe.Radius * (1 + 0.15 * math.sin(nowS * 0.9))
-    local pos = sroot.Position + Vector3.new(math.cos(angle) * rad, settings.Strafe.Height + bob, math.sin(angle) * rad)
-    lroot.CFrame = CFrame.new(pos, sroot.Position)
+    if settings.Strafe.Random then
+        -- v128: Random Strafe - smooth flight to a new random 3D point around the target (up/down/side, even underground)
+        local nowR = os.clock()
+        if nowR >= (state._rsNext or 0) then
+            state._rsNext = nowR + 0.35 + math.random() * 0.4
+            local r = settings.Strafe.Radius
+            state._rsPos = sroot.Position + Vector3.new((math.random() * 2 - 1) * r, (math.random() * 2 - 1) * 45, (math.random() * 2 - 1) * r)
+        end
+        local p = state._rsPos or (sroot.Position + Vector3.new(0, 10, 0))
+        lroot.CFrame = lroot.CFrame:Lerp(CFrame.new(p, sroot.Position), 0.18)
+    else
+        local nowS = tick()
+        local angle = nowS * settings.Strafe.Speed
+        -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
+        local bob = math.sin(nowS * 1.6) * 3
+        local rad = settings.Strafe.Radius * (1 + 0.15 * math.sin(nowS * 0.9))
+        local pos = sroot.Position + Vector3.new(math.cos(angle) * rad, settings.Strafe.Height + bob, math.sin(angle) * rad)
+        lroot.CFrame = CFrame.new(pos, sroot.Position)
+    end
 end)))
 
 local _rfState = {
