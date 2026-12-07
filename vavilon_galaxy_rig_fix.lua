@@ -2254,7 +2254,7 @@ local function _silentAimData()
             local lead = pred
             if settings.Silent.FastLead then
                 -- v131: adaptive lead - scales continuously with the selected target's speed
-                lead = pred * (1 + math.min(vel.Magnitude, 250) / 200)
+                lead = pred * (1 + math.min(vel.Magnitude, 600) / 200)
             elseif vel.Magnitude > 90 then
                 -- v130: mild built-in lead so plain silent still registers fast movers
                 lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
@@ -2276,7 +2276,7 @@ local function _silentAimData()
             if okR and resolved then
                 local leadR = pred
                 if settings.Silent.FastLead then
-                    leadR = pred * (1 + math.min(vel.Magnitude, 250) / 200)
+                    leadR = pred * (1 + math.min(vel.Magnitude, 600) / 200)
                 elseif vel.Magnitude > 90 then
                     leadR = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
                 end
@@ -4748,7 +4748,7 @@ local function _buildPageContent(page, tabName)
                 _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
                 _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
                 _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 500, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
             end
             _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
