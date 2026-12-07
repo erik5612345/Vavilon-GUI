@@ -4320,10 +4320,19 @@ local function _killAll()
             local face = char:FindFirstChild("Face")
             if head then head.Transparency = 0 end
             if face then face.Transparency = 0 end
-            for _, pn in ipairs({ "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" }) do
+            -- v126: Korblox hides the RIGHT leg, so restore the RIGHT leg (from cache values)
+            for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
                 local part = char:FindFirstChild(pn)
-                if part then part.Transparency = 0 end
+                if part then
+                    local kc = state.KorbloxCache[part]
+                    if kc then
+                        pcall(function() part.Material = kc.mat end)
+                        pcall(function() part.Color = kc.col end)
+                    end
+                    pcall(function() part.Transparency = (kc and kc.tr) or 0 end)
+                end
             end
+            state.KorbloxCache = setmetatable({}, { __mode = "k" })
         end
         if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
