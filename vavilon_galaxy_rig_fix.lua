@@ -7741,8 +7741,20 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             print("[Vavilon] Auto Armor: Ignored.Shop not found (not Da Hood?)")
             return
         end
-        local found = false
+        -- v163: collect ALL armor stands and prefer the exact [Full Armor] stand -
+        -- the first generic "armor" match could be another armor tier whose
+        -- purchase path silently fails while we keep teleporting to it
+        local cands = {}
         for _, item in ipairs(shop:GetChildren()) do
+            if item.Name:lower():find("armor") then cands[#cands + 1] = item end
+        end
+        table.sort(cands, function(a, b)
+            local af = a.Name:lower():find("full armor") and 0 or 1
+            local bf = b.Name:lower():find("full armor") and 0 or 1
+            return af < bf
+        end)
+        local found = false
+        for _, item in ipairs(cands) do
             local lname = item.Name:lower()
             if lname:find("armor") then
                 local head = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
@@ -7754,18 +7766,27 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 end
                 if head and (cd or #prompts > 0) then
                     found = true
-                    print("[Vavilon] Auto Armor: attempting purchase (armor=" .. tostring(armor.Value) .. ")")
+                    print("[Vavilon] Auto Armor: attempting purchase of '" .. item.Name .. "' (armor=" .. tostring(armor.Value) .. ")")
                     local old = root.CFrame
                     state._shopBusy = true
                     pcall(function() hum:UnequipTools() end)
                     root.CFrame = head.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     task.wait(0.03)
-                    for _ = 1, 5 do
+                    for _ = 1, 8 do
                         if armor.Value > 0 or state._shopKilled(char) then break end
-                        for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
-                        if cd then pcall(fireclickdetector, cd) end
-                        task.wait(0.08)
+                        -- v163: 0-delay prompts + distance-override click (web-proven
+                        -- method): firing prompts with their default HoldDuration often
+                        -- did NOT register, and a bare fireclickdetector missed the radius
+                        for _, prompt in ipairs(prompts) do
+                            pcall(function() prompt.HoldDuration = 0 end)
+                            pcall(fireproximityprompt, prompt)
+                        end
+                        if cd then
+                            pcall(fireclickdetector, cd, 5000)
+                            pcall(fireclickdetector, cd)
+                        end
+                        task.wait(0.1)
                     end
                     root.CFrame = old
                     state._shopBusy = nil
@@ -8279,6 +8300,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     local nowAT = os.clock()
     if nowAT < (state._atNext or 0) then return end
     state._atNext = nowAT + 0.1
+    -- v163: 3s pause after a body is finished (stomped) - lets the respawn
+    -- protection frame pass before hunting/attacking the next target
+    if nowAT < (state._atPause or 0) then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -8290,7 +8314,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     local main = services.ReplicatedStorage:FindFirstChild("MainEvent")
     if not main then return end
     -- Spam Stomp: finish any downed body right next to us (no teleport)
-    if settings.SpamStomp.Enabled then
+    if settings.SpamStomp.Enabled or settings.AutoTarget.Enabled then
         for _, plr in ipairs(services.Players:GetPlayers()) do
             if plr ~= LocalPlayer then
                 local c = plr.Character
@@ -8308,8 +8332,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     local slast = state._atLastPos[plr.UserId]
                     if spos and slast and (spos - slast).Magnitude > 40 then spos = slast end
                     if spos and (spos - root.Position).Magnitude <= 12 then
-                        pcall(function() main:FireServer("Stomp") end)
-                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 1
+                        -- v163: 3 stomps per tick - much faster finishing
+                        for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
                         break
                     end
                 end
@@ -8365,6 +8390,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
                 if not ko then state._atStompCount[plr.UserId] = nil end
                 if ko and not ko.Value then
+                    -- v163: body finished (K.O cleared after our stomps) - wait 3s
+                    -- before hunting the next target (respawn protection frame)
+                    if (state._atStompCount[plr.UserId] or 0) > 0 then
+                        state._atPause = nowAT + 3
+                    end
                     state._atStompCount[plr.UserId] = nil
                 end
                 local trP = c:FindFirstChild("HumanoidRootPart")
@@ -8385,8 +8415,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         state._atStomp = true
                         root.CFrame = CFrame.new(tpos + Vector3.new(0, 2.5, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                        pcall(function() main:FireServer("Stomp") end)
-                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 1
+                        -- v163: 3 stomps per tick (was 1) - body finishes ~3x faster
+                        for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
+                        if state._atStompCount[plr.UserId] >= 6 then
+                            state._atPause = nowAT + 3
+                        end
                         return -- stay glued to this body on the next tick until finished or capped
                     end
                 end
