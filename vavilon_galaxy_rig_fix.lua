@@ -8125,74 +8125,98 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         end
     end
     if not settings.AutoTarget.Enabled then return end
+    -- v147: pcall-guarded so a runtime error can never leave _atBusy stuck (that killed the feature)
     state._atBusy = true
-    -- v144: targets = every player tagged "Auto Target" in the Whitelist tab (multiple supported)
-    local list = {}
-    for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
-            local c = plr.Character
-            if c and not c:FindFirstChildOfClass("ForceField") then
-                local tr = c:FindFirstChild("HumanoidRootPart")
-                local h = c:FindFirstChildOfClass("Humanoid")
-                if tr and h and h.Health > 0 then
-                    local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
-                    if okD and dist <= (settings.AutoTarget.Range or 1000) then
-                        list[#list + 1] = { plr = plr, tr = tr, dist = dist }
-                    end
-                end
-            end
-        end
-    end
-    table.sort(list, function(a, b) return a.dist < b.dist end)
-    -- pass 1: finish downed bodies first (nearest) - stand on the torso and spam stomp
-    for _, e in ipairs(list) do
-        local be = e.plr.Character and e.plr.Character:FindFirstChild("BodyEffects")
-        local ko = be and be:FindFirstChild("K.O")
-        if ko and ko.Value then
-            root.CFrame = e.tr.CFrame + Vector3.new(0, 1, 0)
-            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-            for _ = 1, 4 do
-                if not settings.AutoTarget.Enabled then break end
-                pcall(function() main:FireServer("Stomp") end)
-                task.wait(0.05)
-            end
-            -- wait out respawn + "Save"/immortal protection before retargeting this player
-            state._atCooldown[e.plr.UserId] = os.clock() + 6
-            state._atBusy = false
-            return
-        end
-    end
-    -- pass 2: attack the closest alive tagged target (orbit keeps its own flight)
-    for _, e in ipairs(list) do
-        if nowAT >= (state._atCooldown[e.plr.UserId] or 0) then
-            local orbiting = settings.Strafe.Enabled and _strafeTarget == e.plr
-            if not orbiting then
-                local okT, curDist = pcall(function() return (root.Position - e.tr.Position).Magnitude end)
-                if not okT or curDist > 14 then
-                    root.CFrame = e.tr.CFrame * CFrame.new(0, 6, 0)
-                    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                end
-            end
-            local tool = char:FindFirstChildOfClass("Tool")
-            if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then
-                local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-                if bp then
-                    for _, t in ipairs(bp:GetChildren()) do
-                        if t:IsA("Tool") and state._gunAmmoOf(t) then
-                            pcall(function() hum:EquipTool(t) end)
-                            break
+    local okAT, errAT = pcall(function()
+        -- targets = players tagged "Auto Target" in the Whitelist tab (multiple supported);
+        -- if nothing is tagged, fall back to the closest valid enemy so the feature still acts
+        local list = {}
+        for _, plr in ipairs(services.Players:GetPlayers()) do
+            if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
+                local c = plr.Character
+                if c and not c:FindFirstChildOfClass("ForceField") then
+                    local tr = c:FindFirstChild("HumanoidRootPart")
+                    local h = c:FindFirstChildOfClass("Humanoid")
+                    if tr and h and h.Health > 0 then
+                        local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
+                        if okD and dist <= (settings.AutoTarget.Range or 1000) then
+                            list[#list + 1] = { plr = plr, tr = tr, dist = dist }
                         end
                     end
                 end
             end
-            local tool2 = char:FindFirstChildOfClass("Tool")
-            if tool2 and (tool2:FindFirstChild("Ammo") or tool2:FindFirstChild("Magazine")) then
-                pcall(function() tool2:Activate() end)
-            end
-            break
         end
-    end
+        if #list == 0 then
+            for _, plr in ipairs(services.Players:GetPlayers()) do
+                if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" then
+                    local c = plr.Character
+                    if c and not c:FindFirstChildOfClass("ForceField") then
+                        local tr = c:FindFirstChild("HumanoidRootPart")
+                        local h = c:FindFirstChildOfClass("Humanoid")
+                        if tr and h and h.Health > 0 then
+                            local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
+                            if okD and dist <= (settings.AutoTarget.Range or 1000) then
+                                list[#list + 1] = { plr = plr, tr = tr, dist = dist }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(list, function(a, b) return a.dist < b.dist end)
+        -- pass 1: finish downed bodies first (nearest) - stand on the torso and spam stomp
+        for _, e in ipairs(list) do
+            local be = e.plr.Character and e.plr.Character:FindFirstChild("BodyEffects")
+            local ko = be and be:FindFirstChild("K.O")
+            if ko and ko.Value then
+                root.CFrame = e.tr.CFrame + Vector3.new(0, 1, 0)
+                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                for _ = 1, 4 do
+                    if not settings.AutoTarget.Enabled then break end
+                    pcall(function() main:FireServer("Stomp") end)
+                    task.wait(0.05)
+                end
+                -- wait out respawn + "Save"/immortal protection before retargeting this player
+                state._atCooldown[e.plr.UserId] = os.clock() + 6
+                return
+            end
+        end
+        -- pass 2: attack the closest alive target (orbit keeps its own flight)
+        for _, e in ipairs(list) do
+            if nowAT >= (state._atCooldown[e.plr.UserId] or 0) then
+                local orbiting = settings.Strafe.Enabled and _strafeTarget == e.plr
+                if not orbiting then
+                    local okT, curDist = pcall(function() return (root.Position - e.tr.Position).Magnitude end)
+                    if not okT or curDist > 14 then
+                        root.CFrame = e.tr.CFrame * CFrame.new(0, 6, 0)
+                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                    end
+                end
+                local tool = char:FindFirstChildOfClass("Tool")
+                if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then
+                    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+                    if bp then
+                        for _, t in ipairs(bp:GetChildren()) do
+                            if t:IsA("Tool") and state._gunAmmoOf(t) then
+                                pcall(function() hum:EquipTool(t) end)
+                                break
+                            end
+                        end
+                    end
+                end
+                local tool2 = char:FindFirstChildOfClass("Tool")
+                if tool2 and (tool2:FindFirstChild("Ammo") or tool2:FindFirstChild("Magazine")) then
+                    pcall(function() tool2:Activate() end)
+                end
+                break
+            end
+        end
+    end)
     state._atBusy = false
+    if not okAT and os.clock() >= (state._atErrNext or 0) then
+        state._atErrNext = os.clock() + 10
+        print("[Vavilon] Auto Target error: " .. tostring(errAT))
+    end
 end))
 table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     local char = LocalPlayer.Character
