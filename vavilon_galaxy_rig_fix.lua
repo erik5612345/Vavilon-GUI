@@ -1751,6 +1751,38 @@ local function _camIsGrabbed(plr)
     return plr and plr.Character and plr.Character:FindFirstChild("GRABBING_CONSTRAINT") ~= nil
 end
 
+-- v159: properly RELEASE a carried player before restoring anything. While the
+-- grab constraint exists, our client owns the victim's physics - rewriting their
+-- HRP mid-grab collapses the whole assembly and both bodies fall apart as
+-- "plasticine". Fires the game's own drop remote, then removes the constraint.
+state._releaseGrabs = function()
+    local me = LocalPlayer.Character
+    for _, plr in ipairs(services.Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local c = plr.Character
+            local g = c and c:FindFirstChild("GRABBING_CONSTRAINT")
+            if g and me then
+                local mine = false
+                pcall(function()
+                    if g:IsA("Constraint") and g.Attachment1 then
+                        mine = g.Attachment1:IsDescendantOf(me)
+                    elseif g:IsA("Weld") or g:IsA("WeldConstraint") then
+                        local p = g.Part1 or g.Part0
+                        mine = p ~= nil and p:IsDescendantOf(me)
+                    end
+                end)
+                if mine then
+                    pcall(function()
+                        local m = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                        if m then m:FireServer("Grabbing", false) end
+                    end)
+                    pcall(function() g:Destroy() end)
+                end
+            end
+        end
+    end
+end
+
 local _camRayParams = RaycastParams.new()
 _camRayParams.FilterType = Enum.RaycastFilterType.Blacklist
 _camRayParams.IgnoreWater = true
@@ -4423,9 +4455,11 @@ local function _killAll()
             pcall(shared.VavilonSkinReset)
             task.delay(0.25, function() pcall(shared.VavilonSkinReset) end)
         end
-        -- v148: restore ONLY players we actually modified; a carried player's
+        -- v148/v159: restore ONLY players we actually modified; a carried player's
         -- physics lives on our client, rewriting their HRP here made the whole
-        -- grab assembly collapse ("plasticine") - so restore it after release
+        -- grab assembly collapse ("plasticine") - so RELEASE the grab first,
+        -- then restore (carried players get a re-checked delayed restore)
+        pcall(function() state._releaseGrabs() end)
         for _, pl in ipairs(services.Players:GetPlayers()) do
             if pl.Character then
                 pcall(function()
@@ -4444,13 +4478,17 @@ local function _killAll()
                         else
                             local ors, occ = c.ors, c.occ
                             task.delay(2, function()
+                                -- v159: still grabbed (or respawned)? do NOT touch physics
+                                if _camIsGrabbed(pl) then return end
+                                local root2 = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+                                if not root2 then return end
                                 pcall(function()
-                                    root.Size = ors or Vector3.new(2, 2, 1)
-                                    root.Transparency = 1
-                                    root.Material = Enum.Material.Plastic
-                                    root.CanCollide = (occ ~= nil) and occ or true
-                                    root.CanQuery = true
-                                    local ol = root:FindFirstChild("_vavilonOutline")
+                                    root2.Size = ors or Vector3.new(2, 2, 1)
+                                    root2.Transparency = 1
+                                    root2.Material = Enum.Material.Plastic
+                                    root2.CanCollide = (occ ~= nil) and occ or true
+                                    root2.CanQuery = true
+                                    local ol = root2:FindFirstChild("_vavilonOutline")
                                     if ol then ol:Destroy() end
                                 end)
                             end)
@@ -6849,11 +6887,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                 end
             end)
-            pcall(function()
-                for _, v in ipairs(_asc:GetDescendants()) do
-                    if v:IsA("BasePart") then v:Destroy() end
-                end
-            end)
+            -- v159: REMOVED the "destroy all own BaseParts" trick. It deleted
+            -- UpperTorso/HRP from our own model, so Da Hood's Framework errored
+            -- every frame ("UpperTorso is not a valid member of Model ..."),
+            -- which froze ragdoll recovery for OTHER players (permanent
+            -- "plasticine" piles), hid shot tracers and made killers invisible.
+            -- Breaking the grab constraints above is enough anti-stomp.
         end
     end
     if settings.Speed.Enabled and settings.Speed.Active then
@@ -8667,6 +8706,7 @@ if type(getgenv) == "function" then
                 end
             end
             if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
+            pcall(function() state._releaseGrabs() end)
             for _, _pl in ipairs(services.Players:GetPlayers()) do
                 if _pl.Character and not _camIsGrabbed(_pl) then
                     pcall(function()
@@ -8689,12 +8729,16 @@ if type(getgenv) == "function" then
                         if _rt and _c then
                             local _ors, _occ = _c.ors, _c.occ
                             task.delay(2, function()
+                                -- v159: re-check before touching physics
+                                if _camIsGrabbed(_pl) then return end
+                                local _rt2 = _pl.Character and _pl.Character:FindFirstChild("HumanoidRootPart")
+                                if not _rt2 then return end
                                 pcall(function()
-                                    _rt.Size = _ors or Vector3.new(2, 2, 1)
-                                    _rt.Transparency = 1
-                                    _rt.Material = Enum.Material.Plastic
-                                    _rt.CanCollide = (_occ ~= nil) and _occ or true
-                                    local _ol = _rt:FindFirstChild("_vavilonOutline")
+                                    _rt2.Size = _ors or Vector3.new(2, 2, 1)
+                                    _rt2.Transparency = 1
+                                    _rt2.Material = Enum.Material.Plastic
+                                    _rt2.CanCollide = (_occ ~= nil) and _occ or true
+                                    local _ol = _rt2:FindFirstChild("_vavilonOutline")
                                     if _ol then _ol:Destroy() end
                                 end)
                             end)
