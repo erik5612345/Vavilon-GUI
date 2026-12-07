@@ -253,6 +253,7 @@ local function _defaultSettings()
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000 },
     SpamStomp = { Enabled = false },
+    AutoReload = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
@@ -4510,6 +4511,8 @@ local function _killAll()
             end
         end
         print("[Vavilon] Eject: hitbox restored " .. _hbRestored .. ", knocked skipped " .. _hbSkipped)
+        -- v166: one-time eject diagnostics for the plasticine hunt
+        print("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
         if LocalPlayer.Character then
             local char = LocalPlayer.Character
             local head = char:FindFirstChild("Head")
@@ -4968,6 +4971,12 @@ local function _buildPageContent(page, tabName)
             end, true) yOff = yOff + 38
             if settings.AutoArmor.Enabled then
             _makeText(panel, yOff, "Buys armor when it drops to 20%", 40) yOff = yOff + 46
+            end
+            _makeToggle(panel, yOff, "Auto Reload", "autoreload_enabled", settings.AutoReload.Enabled, function(v)
+                settings.AutoReload.Enabled = v
+            end, true) yOff = yOff + 38
+            if settings.AutoReload.Enabled then
+            _makeText(panel, yOff, "Reloads your gun automatically when it runs dry", 40) yOff = yOff + 46
             end
             _makeText(panel, yOff, "━━━ Death ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
@@ -6415,6 +6424,7 @@ _saveConfig = function(name)
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
+            AutoReload = { Enabled = settings.AutoReload.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
@@ -6582,6 +6592,9 @@ _loadConfig = function(name)
         end
         if type(data.SpamStomp) == "table" then
             if data.SpamStomp.Enabled ~= nil then settings.SpamStomp.Enabled = data.SpamStomp.Enabled end
+        end
+        if type(data.AutoReload) == "table" then
+            if data.AutoReload.Enabled ~= nil then settings.AutoReload.Enabled = data.AutoReload.Enabled end
         end
         if type(data.Shop) == "table" then
             if type(data.Shop.AmmoAmount) == "number" then settings.Shop.AmmoAmount = data.Shop.AmmoAmount end
@@ -8185,6 +8198,36 @@ end)))
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     if (settings.Shop.AmmoCount or 0) > 0 then state.ShopAmmoPending = true end
 end))
+
+-- v166: Auto Reload - fires the Reload remote when the equipped gun runs dry;
+-- a dry gun also arms ONE ammo-buy cycle (transition-tracked, never loops:
+-- after a buy the flag stays set until the gun actually holds ammo again)
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    if not settings.AutoReload.Enabled then return end
+    local nowAR = os.clock()
+    if nowAR < (state._aReloadNext or 0) then return end
+    state._aReloadNext = nowAR + 0.3
+    local chAR = LocalPlayer.Character
+    local tAR = chAR and chAR:FindFirstChildOfClass("Tool")
+    local ammoAR = tAR and state._gunAmmoOf(tAR)
+    if tAR ~= state._aReloadTool or (ammoAR ~= nil and ammoAR > 0) then
+        state._aReloadArmed = false
+    end
+    state._aReloadTool = tAR
+    if ammoAR == nil then return end
+    if ammoAR <= 0 then
+        -- v166: one ammo-buy cycle per depletion (only when Auto Buy ammo > 0)
+        if not state._aReloadArmed and (settings.Shop.AmmoCount or 0) > 0 then
+            state._aReloadArmed = true
+            state.ShopAmmoPending = true
+        end
+        if nowAR >= (state._aReloadCd or 0) then
+            state._aReloadCd = nowAR + 2
+            local mainAR = services.ReplicatedStorage:FindFirstChild("MainEvent")
+            if mainAR then pcall(function() mainAR:FireServer("Reload") end) end
+        end
+    end
+end)))
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
