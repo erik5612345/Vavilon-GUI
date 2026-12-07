@@ -224,7 +224,7 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false },
-    Shop = { Auto = {}, AmmoTarget = 100 },
+    Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
@@ -1576,6 +1576,9 @@ local _ok1, _err1 = pcall(function()
             end
             t13.value20 = ""
             RunService.Heartbeat:Connect(function()
+                -- v142: skin watcher does not need per-frame polling
+                if os.clock() < (t13._hbNext or 0) then return end
+                t13._hbNext = os.clock() + 0.25
                 local v454 = t13.value1()
                 local str = tostring(v454.Enabled)
                 local Skins = v454.Skins
@@ -2304,7 +2307,7 @@ end)
 if _ok then
     _gh = _res
     _old = _gh.getAim
-    _gh.getAim = function(origin, maxDist)
+    _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist)
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos = _silentAimPos()
@@ -2323,7 +2326,7 @@ if _ok then
             fdir = _avoidWhitelist(origin, fdir, fdist)
         end
         return fdir, fdist
-    end
+    end)
 end
 
 local _namecallOk = false
@@ -4796,10 +4799,10 @@ local function _buildPageContent(page, tabName)
                 end) yOff = yOff + 40
             end
             do
-                _makeButton(panel, yOff, "Buy [Ammo] until " .. tostring(settings.Shop.AmmoTarget or 100), function()
+                _makeButton(panel, yOff, "Buy [Ammo] x " .. tostring(settings.Shop.AmmoCount or 2), function()
                     task.spawn(function()
-                        if state._shopBuyAmmo and state._shopBuyAmmo(settings.Shop.AmmoTarget) then
-                            print("[Vavilon] Shop: ammo topped up to " .. tostring(settings.Shop.AmmoTarget))
+                        if state._shopBuyAmmo and state._shopBuyAmmo(settings.Shop.AmmoCount) then
+                            print("[Vavilon] Shop: ammo bought x" .. tostring(settings.Shop.AmmoCount or 2))
                         else
                             print("[Vavilon] Shop: no ammo stands found for owned guns")
                         end
@@ -4812,8 +4815,8 @@ local function _buildPageContent(page, tabName)
             yOff = 0
 
             _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 30
-            _makeSlider(panel, yOff, "Buy Ammo Until (0 = off)", "shop_ammo_target", settings.Shop.AmmoTarget, 0, 250, 5, function(v)
-                settings.Shop.AmmoTarget = v
+            _makeSlider(panel, yOff, "Ammo Buy Count (0 = off)", "shop_ammo_count", settings.Shop.AmmoCount, 0, 10, 1, function(v)
+                settings.Shop.AmmoCount = v
             end) yOff = yOff + 38
             for _, gun in ipairs(state.ShopGuns) do
                 _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
@@ -6122,7 +6125,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
-            Shop = { Auto = settings.Shop.Auto, AmmoTarget = settings.Shop.AmmoTarget },
+            Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
@@ -6283,7 +6286,7 @@ _loadConfig = function(name)
         end
         if type(data.Shop) == "table" then
             if type(data.Shop.AmmoAmount) == "number" then settings.Shop.AmmoAmount = data.Shop.AmmoAmount end
-            if type(data.Shop.AmmoTarget) == "number" then settings.Shop.AmmoTarget = data.Shop.AmmoTarget end
+            if type(data.Shop.AmmoCount) == "number" then settings.Shop.AmmoCount = math.clamp(math.floor(data.Shop.AmmoCount), 0, 10) end
             if type(data.Shop.Auto) == "table" then
                 settings.Shop.Auto = {}
                 for _sk, _sv in pairs(data.Shop.Auto) do
@@ -7508,144 +7511,80 @@ state._shopKilled = function(char)
     return (ko and ko.Value) == true
 end
 
-state._shopBuyAmmo = function(target)
+-- v142: count-based ammo buy - click each matching [X Ammo] stand exactly N times.
+-- No ammo-value chasing at all (chasing caused the endless-TP bug: wallet/clipboard/phone
+-- in the tool list never report ammo, so the old needAny check was always true).
+state._shopBuyAmmo = function(count)
+    local n = math.clamp(math.floor(tonumber(count) or 0), 0, 10)
+    if n <= 0 then return true end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not (hum and root and hum.Health > 0) then return false end
-    if (target or 0) <= 0 then return true end
     local shop = workspace:FindFirstChild("Ignored")
     shop = shop and shop:FindFirstChild("Shop")
     if not shop then return false end
-    local toolMap = {}
+    local owned = {}
     local function scan2(container)
         if not container then return end
         for _, t in ipairs(container:GetChildren()) do
             if t:IsA("Tool") then
                 local tn = t.Name:lower():gsub("%s+", ""):gsub("%[", ""):gsub("%]", "")
-                if not toolMap[tn] then toolMap[tn] = t end
+                owned[tn] = true
             end
         end
     end
     scan2(char)
     scan2(LocalPlayer:FindFirstChildOfClass("Backpack"))
-    do
-        local nowD = os.clock()
-        if nowD - (state.AmmoDiagLast or 0) >= 10 then
-            state.AmmoDiagLast = nowD
-            local vals = {}
-            for tn, tl in pairs(toolMap) do
-                vals[#vals + 1] = tn .. "=" .. tostring(state._gunAmmoOf(tl))
-            end
-            print("[Vavilon] Ammo check: target=" .. tostring(target) .. " guns{" .. table.concat(vals, ", ") .. "}")
-        end
-    end
-    local needAny, readable = false, false
-    for _, tool in pairs(toolMap) do
-        local a = state._gunAmmoOf(tool)
-        if a then
-            readable = true
-            if a < target and a < (state.AmmoMaxSeen[tool] or math.huge) then needAny = true end
-        else
-            needAny = true
-        end
-    end
-    if readable and not needAny then return true end
-    local old = root.CFrame
-    local done = 0
-    state._shopBusy = true
-    pcall(function() hum:UnequipTools() end)
-    if state._shopKilled(char) then state._shopBusy = nil return false end
+    -- pass 1: collect [X Ammo] stands for owned guns only - no CFrame touched unless a match exists
+    local stands = {}
     for _, item in ipairs(shop:GetChildren()) do
         local bn = item.Name:match("%[([^%]]+)%]")
         if bn then
             local nb = bn:lower():gsub("%s+", "")
-            local tool = toolMap[nb:sub(1, -5)]
-            if nb:sub(-4) == "ammo" and tool then
-                local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
-                local cds, prompts = {}, {}
-                for _, d in ipairs(item:GetDescendants()) do
-                    if d:IsA("ClickDetector") then cds[#cds + 1] = d end
-                    if d:IsA("ProximityPrompt") then prompts[#prompts + 1] = d end
-                end
-                if (part and #cds > 0) or #prompts > 0 then
-                    local a = state._gunAmmoOf(tool)
-                    -- v127: try range clicks first (no teleport); fall back to TP only if value did not move
-                    if not (a and a >= target) and #cds > 0 then
-                        -- v141: 4 burst rounds from range, zero teleport when they register
-                        for _ = 1, 4 do
-                            if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
-                            for _, cd in ipairs(cds) do
-                                pcall(fireclickdetector, cd, 5000)
-                                pcall(fireclickdetector, cd)
-                                pcall(fireclickdetector, cd, 5000)
-                            end
-                            task.wait(0.08)
-                            local aTry = state._gunAmmoOf(tool)
-                            if aTry then
-                                a = aTry
-                                if a >= target then break end
-                            end
-                        end
-                    end
-                    if not (a and a >= target) then
-                        done = done + 1
-                        if part then
-                            root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
-                            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                        end
-                        task.wait(0.03)
-                        print("[Vavilon] Ammo: " .. bn .. " now=" .. tostring(a) .. " target=" .. tostring(target))
-                        -- v139: click harder + only stop when the value stayed flat across 4 reads
-                        -- (one flat read can just be replication lag, not the gun's max)
-                        -- v141: double-fire per tick; stop after 3 flat reads (gun's own max)
-                        local clicks = 0
-                        local prev = a
-                        local nilClicks = 0
-                        local stable = 0
-                        while clicks < 18 do
-                            if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
-                            for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
-                            for _, cd in ipairs(cds) do
-                                pcall(fireclickdetector, cd)
-                                pcall(fireclickdetector, cd)
-                            end
-                            clicks = clicks + 1
-                            if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
-                                root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
-                                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                            end
-                            task.wait(0.08)
-                            local a2 = state._gunAmmoOf(tool)
-                            if a2 then
-                                if a2 >= target then break end
-                                if prev and a2 <= prev then
-                                    stable = stable + 1
-                                    if stable >= 3 then break end
-                                else
-                                    stable = 0
-                                end
-                                prev = a2
-                            else
-                                nilClicks = nilClicks + 1
-                                if nilClicks >= 8 then break end
-                            end
-                        end
-                    end
-                end
+            if nb:sub(-4) == "ammo" and owned[nb:sub(1, -5)] then
+                stands[#stands + 1] = item
             end
         end
     end
-    do
-        local topped = true
-        for _, tool in pairs(toolMap) do
-            local aF = state._gunAmmoOf(tool)
-            if aF and aF < target and aF < (state.AmmoMaxSeen[tool] or math.huge) then topped = false break end
+    if #stands == 0 then return true end
+    local old = root.CFrame
+    state._shopBusy = true
+    pcall(function() hum:UnequipTools() end)
+    local ok = true
+    for _, item in ipairs(stands) do
+        if state._shopKilled(char) then ok = false break end
+        local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
+        local cds, prompts = {}, {}
+        for _, d in ipairs(item:GetDescendants()) do
+            if d:IsA("ClickDetector") then cds[#cds + 1] = d end
+            if d:IsA("ProximityPrompt") then prompts[#prompts + 1] = d end
         end
-        root.CFrame = old
-        state._shopBusy = nil
-        return done > 0 or topped
+        if #cds > 0 or #prompts > 0 then
+            if part then
+                root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+            end
+            task.wait(0.03)
+            for _ = 1, n do
+                if state._shopKilled(char) then ok = false break end
+                for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
+                for _, cd in ipairs(cds) do
+                    pcall(fireclickdetector, cd)
+                    pcall(fireclickdetector, cd)
+                end
+                if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
+                    root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                end
+                task.wait(0.08)
+            end
+            if not ok then break end
+        end
     end
+    root.CFrame = old
+    state._shopBusy = nil
+    return ok
 end
 
 state._shopBuyTimes = function(itemName, count)
@@ -7805,25 +7744,6 @@ state._shopBuy = function(itemName)
     return false
 end
 
-state._ammoLowAny = function(target)
-    local function scan(container)
-        if not container then return false end
-        for _, t in ipairs(container:GetChildren()) do
-            if t:IsA("Tool") then
-                local a = state._gunAmmoOf(t)
-                if a then
-                    -- v140: never chase a target above the gun's own max (that was the endless-buy bug)
-                    local ms = state.AmmoMaxSeen and state.AmmoMaxSeen[t]
-                    local eff = ms and math.min(target or 0, ms) or (target or 0)
-                    if a < eff then return true end
-                end
-            end
-        end
-        return false
-    end
-    return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
-end
-
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     state.ShopCooldown = state.ShopCooldown or {}
     local now = os.clock()
@@ -7833,7 +7753,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     for _, on in pairs(settings.Shop.Auto) do
         if on then hasAny = true break end
     end
-    if not hasAny and (settings.Shop.AmmoTarget or 0) <= 0 then return end
+    if not hasAny and (settings.Shop.AmmoCount or 0) <= 0 then return end
     if state._shopBusy then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -7863,21 +7783,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 break
             end
         end
-        if (settings.Shop.AmmoTarget or 0) > 0 and now >= (state._ammoLowNext or 0) then
-            state._ammoLowNext = now + 2
-            if not state.ShopAmmoPending and state._ammoLowAny(settings.Shop.AmmoTarget) then
-                state.ShopAmmoPending = true
-                state.ShopCooldown.Ammo = nil
-            end
-        end
-        if (settings.Shop.AmmoTarget or 0) > 0 and state.ShopAmmoPending and now >= (state.ShopCooldown.Ammo or 0) then
+        -- v142: count-based ammo - pending is armed on spawn / button only, so it buys
+        -- exactly once per cycle and can never chase values in a loop
+        if (settings.Shop.AmmoCount or 0) > 0 and state.ShopAmmoPending and now >= (state.ShopCooldown.Ammo or 0) then
             local gunsDone = true
             for gname, on in pairs(settings.Shop.Auto) do
                 if on and not state._hasTool(gname) then gunsDone = false break end
             end
             if gunsDone then
-                if state._shopBuyAmmo(settings.Shop.AmmoTarget) then
-                    print("[Vavilon] Auto Buy: ammo topped up to " .. tostring(settings.Shop.AmmoTarget))
+                if state._shopBuyAmmo(settings.Shop.AmmoCount) then
+                    print("[Vavilon] Auto Buy: ammo bought x" .. tostring(settings.Shop.AmmoCount))
                     state.ShopAmmoPending = nil
                     state.ShopCooldown.Ammo = nil
                 else
@@ -7890,7 +7805,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
 end)))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
-    if (settings.Shop.AmmoTarget or 0) > 0 then state.ShopAmmoPending = true end
+    if (settings.Shop.AmmoCount or 0) > 0 then state.ShopAmmoPending = true end
 end))
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
@@ -7934,7 +7849,7 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
                     if on and not state._hasTool(gname) then busyAB = true break end
                 end
             end
-            if not busyAB and (settings.Shop.AmmoTarget or 0) > 0 and state.ShopAmmoPending then busyAB = true end
+            if not busyAB and (settings.Shop.AmmoCount or 0) > 0 and state.ShopAmmoPending then busyAB = true end
             if not busyAB then break end
         end
         -- TP once, then re-TP only while the game keeps moving us (up to ~6s to beat spawn placement)
