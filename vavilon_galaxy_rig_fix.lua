@@ -5344,16 +5344,20 @@ local function _buildPageContent(page, tabName)
                     end
                     return out
                 end
-                dockBtn(6, 84, "Spectate", function()
-                    local sel = selList()
-                    if #sel > 0 then _spectateStart(sel[1]) end
+                -- v151: Spectate stops on a second press, the Stop button is gone
+                local spb = dockBtn(6, 84, "Spectate", function()
+                    if _spectate.player then
+                        _spectateStop()
+                        spb.Text = "Spectate"
+                    else
+                        local sel = selList()
+                        if #sel > 0 then
+                            _spectateStart(sel[1])
+                            spb.Text = "Spectate: " .. sel[1].Name
+                        end
+                    end
                 end)
-                dockBtn(96, 60, "Stop", function()
-                    _spectateStop()
-                    state._tgtSel = {}
-                    tgtRebuild()
-                end)
-                local atb = dockBtn(162, 160, settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF", function()
+                local atb = dockBtn(96, 160, settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF", function()
                     settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
                     if settings.AutoTarget.Enabled then
                         for _, pl in ipairs(selList()) do
@@ -8169,8 +8173,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     -- v147: pcall-guarded so a runtime error can never leave _atBusy stuck (that killed the feature)
     state._atBusy = true
     local okAT, errAT = pcall(function()
-        -- targets = players tagged "Auto Target" in the Whitelist tab (multiple supported);
-        -- if nothing is tagged, fall back to the closest valid enemy so the feature still acts
+        -- targets = ONLY players tagged "Auto Target" in the Whitelist tab (multiple supported);
+        -- v151: no fallback - untagged players are never targeted, fired at or stomped
         local list = {}
         for _, plr in ipairs(services.Players:GetPlayers()) do
             if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
@@ -8187,23 +8191,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
             end
         end
-        if #list == 0 then
-            for _, plr in ipairs(services.Players:GetPlayers()) do
-                if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" then
-                    local c = plr.Character
-                    if c and not c:FindFirstChildOfClass("ForceField") then
-                        local tr = c:FindFirstChild("HumanoidRootPart")
-                        local h = c:FindFirstChildOfClass("Humanoid")
-                        if tr and h and h.Health > 0 then
-                            local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
-                            if okD and dist <= (settings.AutoTarget.Range or 1000) then
-                                list[#list + 1] = { plr = plr, tr = tr, dist = dist }
-                            end
-                        end
-                    end
-                end
-            end
-        end
+        if #list == 0 then return end
         table.sort(list, function(a, b) return a.dist < b.dist end)
         -- pass 1: finish downed bodies first (nearest) - stand on the torso and spam stomp
         for _, e in ipairs(list) do
