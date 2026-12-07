@@ -7023,23 +7023,32 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     else
                         -- v144: player died/was downed - restore so no giant neon box
                         -- remains lying around as a fake "body part"
+                        -- v164: NEVER write Size on a knocked player's HRP (same rule as
+                        -- the v160 eject path) - a local Size write mangles the ragdoll
+                        -- assembly and is the prime "plasticine" suspect. Drop the cache
+                        -- and outline only; the fresh HRP after respawn needs no restore.
                         if c then
                             state.HitboxCache[root] = nil
-                            root.Size = c.ors or Vector3.new(2, 2, 1)
-                            root.Transparency = 1
-                            root.Material = Enum.Material.Plastic
-                            if c.occ ~= nil then root.CanCollide = c.occ end
                             if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
                         end
                     end
                 elseif c then
-                    state.HitboxCache[root] = nil
-                    root.Size = c.ors or Vector3.new(2, 2, 1)
-                    root.Transparency = 1
-                    root.Material = Enum.Material.Plastic
-                    root.CanCollide = (c.occ ~= nil) and c.occ or true
-                    root.CanQuery = true
-                    if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+                    -- v164: same rule as the knock branch - no Size writes on knocked
+                    -- players' HRPs, they mangle the ragdoll assembly ("plasticine")
+                    local hbe2 = v.Character:FindFirstChild("BodyEffects")
+                    local hko2 = hbe2 and (hbe2:FindFirstChild("K.O") or hbe2:FindFirstChild("KO"))
+                    if hko2 and hko2.Value then
+                        state.HitboxCache[root] = nil
+                        if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+                    else
+                        state.HitboxCache[root] = nil
+                        root.Size = c.ors or Vector3.new(2, 2, 1)
+                        root.Transparency = 1
+                        root.Material = Enum.Material.Plastic
+                        root.CanCollide = (c.occ ~= nil) and c.occ or true
+                        root.CanQuery = true
+                        if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+                    end
                 end
             end
         end
@@ -8325,8 +8334,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     state._atStompCount[plr.UserId] = nil
                 end
                 if ko and ko.Value and (state._atStompCount[plr.UserId] or 0) < 6 then
+                    -- v164: compute the body WITHOUT requiring HumanoidRootPart - the
+                    -- game removes HRP from knocked characters, which made Spam Stomp
+                    -- silently skip almost every downed body
                     local tr = c:FindFirstChild("HumanoidRootPart")
-                    local body = tr and state._atBodyPos(c, tr)
+                    local body = state._atBodyPos(c, tr)
                     -- v160: same sky-park guard as the AT stomp pass
                     local spos = body and body.Position or nil
                     local slast = state._atLastPos[plr.UserId]
@@ -8335,6 +8347,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v163: 3 stomps per tick - much faster finishing
                         for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
+                        -- v164: recycle the budget on cap instead of abandoning the body -
+                        -- 6 stomps at 3/tick fired in 0.2s and then the body was skipped forever
+                        if state._atStompCount[plr.UserId] >= 6 then
+                            state._atStompCount[plr.UserId] = 0
+                        end
                         break
                     end
                 end
@@ -8409,7 +8426,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     local body = state._atBodyPos(c, tr)
                     local tpos = body and body.Position or nil
                     local lastPos = state._atLastPos[plr.UserId]
-                    if tpos and lastPos and (tpos - lastPos).Magnitude > 40 then tpos = lastPos end
+                    -- v164: prefer the REAL torso whenever it is on the ground (Y < 400) -
+                    -- only fall back to the cached ground position when the body is
+                    -- sky-parked. The old >40-studs check abandoned ground torsos that
+                    -- legitimately flew away from the cached spot after the kill,
+                    -- which is exactly why AT stopped gluing to the torso.
+                    if tpos and (tpos.Y >= 400 or tpos.Y < -50) then tpos = lastPos end
                     if not tpos then tpos = lastPos end
                     if tpos then
                         state._atStomp = true
@@ -8419,7 +8441,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
                         if state._atStompCount[plr.UserId] >= 6 then
+                            -- v164: recycle the budget after the 3s pause instead of
+                            -- abandoning the body - the old code fired 6 stomps in 0.2s
+                            -- and then never glued/stomped that body again
                             state._atPause = nowAT + 3
+                            state._atStompCount[plr.UserId] = 0
                         end
                         return -- stay glued to this body on the next tick until finished or capped
                     end
