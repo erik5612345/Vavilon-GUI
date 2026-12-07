@@ -8154,6 +8154,7 @@ end)))
 -- v143: Auto Target (TP + auto-shoot + stomp + respawn-protection wait) and Spam Stomp
 state._atCooldown = state._atCooldown or {}
 state._atStomp = false
+state._atStompCount = {}
 -- v150: downed bodies are ragdolled - their visible parts fly away from HumanoidRootPart,
 -- so stomp TPs must land on the real body (torso), not the stale root/ESP position
 state._atBodyPos = function(c, tr)
@@ -8193,11 +8194,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and be:FindFirstChild("K.O")
-                if ko and ko.Value then
+                if ko and not ko.Value then
+                    state._atStompCount[plr.UserId] = nil
+                end
+                if ko and ko.Value and (state._atStompCount[plr.UserId] or 0) < 6 then
                     local tr = c:FindFirstChild("HumanoidRootPart")
                     local body = tr and state._atBodyPos(c, tr)
                     if body and (body.Position - root.Position).Magnitude <= 12 then
                         pcall(function() main:FireServer("Stomp") end)
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 1
                         break
                     end
                 end
@@ -8229,27 +8234,31 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         if #list == 0 then return end
         table.sort(list, function(a, b) return a.dist < b.dist end)
         -- v153 pass 1 (Cysense/MoonStand style): finish downed tagged bodies FIRST.
-        -- Glue to the real torso every tick and spam Stomp until the body is finished.
+        -- Glue above the real torso every tick and Stomp until the body is finished.
         -- No Health/HRP requirement: the game often removes HumanoidRootPart from knocked
         -- characters, which is exactly why the old version never stomped them.
+        -- v155: hover 2.5 studs ABOVE the body instead of teleporting INSIDE it -
+        -- repeated TPs into an overlapping physics assembly kicked the ragdoll around
+        -- the map, leaving mangled "plasticine" remains. Also capped at 6 stomps per
+        -- body (K.O can stay true on a corpse until respawn).
         for _, plr in ipairs(services.Players:GetPlayers()) do
             if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
-                if ko and ko.Value then
+                if ko and not ko.Value then
+                    state._atStompCount[plr.UserId] = nil
+                end
+                if ko and ko.Value and (state._atStompCount[plr.UserId] or 0) < 6 then
                     local tr = c:FindFirstChild("HumanoidRootPart")
                     local body = state._atBodyPos(c, tr)
                     if body then
                         state._atStomp = true
-                        root.CFrame = body.CFrame + Vector3.new(0, 0.5, 0)
+                        root.CFrame = body.CFrame + Vector3.new(0, 2.5, 0)
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                        for _ = 1, 3 do
-                            if not settings.AutoTarget.Enabled then break end
-                            pcall(function() main:FireServer("Stomp") end)
-                            task.wait(0.05)
-                        end
-                        return -- stay glued to this body on the next tick until it is finished
+                        pcall(function() main:FireServer("Stomp") end)
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 1
+                        return -- stay glued to this body on the next tick until finished or capped
                     end
                 end
             end
