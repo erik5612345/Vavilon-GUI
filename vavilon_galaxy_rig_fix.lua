@@ -4382,19 +4382,40 @@ local function _killAll()
             pcall(shared.VavilonSkinReset)
             task.delay(0.25, function() pcall(shared.VavilonSkinReset) end)
         end
+        -- v148: restore ONLY players we actually modified; a carried player's
+        -- physics lives on our client, rewriting their HRP here made the whole
+        -- grab assembly collapse ("plasticine") - so restore it after release
         for _, pl in ipairs(services.Players:GetPlayers()) do
             if pl.Character then
-                local root = pl.Character:FindFirstChild("HumanoidRootPart")
-                if root then
-                    local c = state.HitboxCache[root]
-                    root.Size = (c and c.ors) or Vector3.new(2, 2, 1)
-                    root.Transparency = 1
-                    root.Material = Enum.Material.Plastic
-                    root.CanCollide = false
-                    root.CanQuery = true
-                    local ol = root:FindFirstChild("_vavilonOutline")
-                    if ol then ol:Destroy() end
-                end
+                pcall(function()
+                    local root = pl.Character:FindFirstChild("HumanoidRootPart")
+                    local c = root and state.HitboxCache[root]
+                    if root and c then
+                        state.HitboxCache[root] = nil
+                        if not _camIsGrabbed(pl) then
+                            root.Size = c.ors or Vector3.new(2, 2, 1)
+                            root.Transparency = 1
+                            root.Material = Enum.Material.Plastic
+                            root.CanCollide = (c.occ ~= nil) and c.occ or true
+                            root.CanQuery = true
+                            local ol = root:FindFirstChild("_vavilonOutline")
+                            if ol then ol:Destroy() end
+                        else
+                            local ors, occ = c.ors, c.occ
+                            task.delay(2, function()
+                                pcall(function()
+                                    root.Size = ors or Vector3.new(2, 2, 1)
+                                    root.Transparency = 1
+                                    root.Material = Enum.Material.Plastic
+                                    root.CanCollide = (occ ~= nil) and occ or true
+                                    root.CanQuery = true
+                                    local ol = root:FindFirstChild("_vavilonOutline")
+                                    if ol then ol:Destroy() end
+                                end)
+                            end)
+                        end
+                    end
+                end)
             end
         end
         if LocalPlayer.Character then
@@ -6826,14 +6847,17 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
             local root = v.Character:FindFirstChild("HumanoidRootPart")
             if root then
                 local c = state.HitboxCache[root]
-                if settings.Hitbox.Enabled then
+                -- v148: never modify a carried player's HRP - while grabbed we own
+                -- their physics, so resizing / CanCollide=false breaks the assembly
+                if settings.Hitbox.Enabled and not _camIsGrabbed(v) then
                     local hum = v.Character:FindFirstChildOfClass("Humanoid")
                     if hum and hum.Health > 0 then
                         if not c then
-                            c = { ors = nil, color = nil, ol = false }
+                            c = { ors = nil, color = nil, ol = false, occ = nil }
                             state.HitboxCache[root] = c
                         end
                         if c.ors == nil then c.ors = root.Size end
+                        if c.occ == nil then c.occ = root.CanCollide end
                         local big = settings.Hitbox.HeadSize
                         if root.Size.X ~= big then
                             root.Size = Vector3.new(big, big, big)
@@ -6869,6 +6893,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             root.Size = c.ors or Vector3.new(2, 2, 1)
                             root.Transparency = 1
                             root.Material = Enum.Material.Plastic
+                            if c.occ ~= nil then root.CanCollide = c.occ end
                             if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
                         end
                     end
@@ -6877,7 +6902,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     root.Size = c.ors or Vector3.new(2, 2, 1)
                     root.Transparency = 1
                     root.Material = Enum.Material.Plastic
-                    root.CanCollide = false
+                    root.CanCollide = (c.occ ~= nil) and c.occ or true
                     root.CanQuery = true
                     if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
                 end
@@ -8543,17 +8568,36 @@ if type(getgenv) == "function" then
             end
             if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
             for _, _pl in ipairs(services.Players:GetPlayers()) do
-                if _pl.Character then
+                if _pl.Character and not _camIsGrabbed(_pl) then
                     pcall(function()
                         local _rt = _pl.Character:FindFirstChild("HumanoidRootPart")
-                        if _rt then
-                            local _c = state.HitboxCache[_rt]
-                            _rt.Size = (_c and _c.ors) or Vector3.new(2, 2, 1)
+                        local _c = _rt and state.HitboxCache[_rt]
+                        if _rt and _c then
+                            state.HitboxCache[_rt] = nil
+                            _rt.Size = _c.ors or Vector3.new(2, 2, 1)
                             _rt.Transparency = 1
                             _rt.Material = Enum.Material.Plastic
-                            _rt.CanCollide = false
+                            _rt.CanCollide = (_c.occ ~= nil) and _c.occ or true
                             local _ol = _rt:FindFirstChild("_vavilonOutline")
                             if _ol then _ol:Destroy() end
+                        end
+                    end)
+                elseif _pl.Character then
+                    pcall(function()
+                        local _rt = _pl.Character:FindFirstChild("HumanoidRootPart")
+                        local _c = _rt and state.HitboxCache[_rt]
+                        if _rt and _c then
+                            local _ors, _occ = _c.ors, _c.occ
+                            task.delay(2, function()
+                                pcall(function()
+                                    _rt.Size = _ors or Vector3.new(2, 2, 1)
+                                    _rt.Transparency = 1
+                                    _rt.Material = Enum.Material.Plastic
+                                    _rt.CanCollide = (_occ ~= nil) and _occ or true
+                                    local _ol = _rt:FindFirstChild("_vavilonOutline")
+                                    if _ol then _ol:Destroy() end
+                                end)
+                            end)
                         end
                     end)
                 end
