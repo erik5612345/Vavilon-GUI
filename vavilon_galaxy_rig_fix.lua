@@ -90,7 +90,32 @@ local state = {
     LastConfig = "",
     PlayerTags = {},
     KorbloxCache = setmetatable({}, { __mode = "k" }),
+    AccT = setmetatable({}, { __mode = "k" }),
 }
+
+-- v152: accessories used to be DESTROYED (irreversible - hair/hats never came back
+-- after Eject). Now they are hidden via transparency with the original value cached,
+-- so toggling off or ejecting fully restores the pre-inject look.
+state._accSetHidden = function(char, hide)
+    if not char then return end
+    pcall(function()
+        for _, acc in ipairs(char:GetChildren()) do
+            if acc:IsA("Accessory") then
+                for _, p in ipairs(acc:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        if hide then
+                            if state.AccT[p] == nil then state.AccT[p] = p.Transparency end
+                            p.Transparency = 1
+                        elseif state.AccT[p] ~= nil then
+                            p.Transparency = state.AccT[p]
+                            state.AccT[p] = nil
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
 
 local themes = {
 
@@ -4339,6 +4364,7 @@ local function _killAll()
         settings.ESP.Enabled = false settings.ESP.Active = false
         settings.Avatar.Headless = false
         settings.Avatar.Korblox = false
+        settings.Avatar.NoAccessories = false
         if LocalPlayer.Character then
             pcall(function()
                 local head = LocalPlayer.Character:FindFirstChild("Head")
@@ -4346,6 +4372,8 @@ local function _killAll()
                 if head then head.Transparency = 0 end
                 if face then face.Transparency = 0 end
             end)
+            -- v152: bring hidden accessories (hair/hats) back on eject
+            state._accSetHidden(LocalPlayer.Character, false)
         end
         _camDisable()
         if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
@@ -4439,6 +4467,8 @@ local function _killAll()
             end
             state.KorbloxCache = setmetatable({}, { __mode = "k" })
         end
+        -- v152: bring hidden accessories back
+        state._accSetHidden(char, false)
         if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
         if _vis and _vis.cleanupAll then pcall(_vis.cleanupAll) end
@@ -5381,12 +5411,9 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 40
             _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
                 settings.Avatar.NoAccessories = v
-                if v and LocalPlayer.Character then
-                    pcall(function()
-                        for _, acc in ipairs(LocalPlayer.Character:GetChildren()) do
-                            if acc:IsA("Accessory") then acc:Destroy() end
-                        end
-                    end)
+                -- v152: reversible hide (transparency), Eject can fully restore it
+                if LocalPlayer.Character then
+                    state._accSetHidden(LocalPlayer.Character, v)
                 end
             end) yOff = yOff + 40
             _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
@@ -6396,9 +6423,9 @@ _loadConfig = function(name)
                     if head then head.Transparency = settings.Avatar.Headless and 1 or 0 end
                     if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
                     if settings.Avatar.NoAccessories then
-                        for _, acc in ipairs(LocalPlayer.Character:GetChildren()) do
-                            if acc:IsA("Accessory") then acc:Destroy() end
-                        end
+                        state._accSetHidden(LocalPlayer.Character, true)
+                    else
+                        state._accSetHidden(LocalPlayer.Character, false)
                     end
                 end)
             end
@@ -8490,21 +8517,11 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
                 local face = char:FindFirstChild("Face")
                 if head and not settings.Hitbox.Enabled then head.Transparency = settings.Avatar.Headless and 1 or 0 end
                 if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
-                if settings.Avatar.NoAccessories then
-                    for _, acc in ipairs(char:GetChildren()) do
-                        if acc:IsA("Accessory") then acc:Destroy() end
-                    end
-                end
+                state._accSetHidden(char, settings.Avatar.NoAccessories)
             end)
         end
     end)
-    if settings.Avatar.NoAccessories then
-        pcall(function()
-            for _, acc in ipairs(char:GetChildren()) do
-                if acc:IsA("Accessory") then acc:Destroy() end
-            end
-        end)
-    end
+    state._accSetHidden(char, settings.Avatar.NoAccessories)
     _camDisable()
 end))
 
@@ -8558,6 +8575,7 @@ if type(getgenv) == "function" then
                     if _h then _h.Transparency = 0 end
                     if _f then _f.Transparency = 0 end
                 end)
+                pcall(function() state._accSetHidden(_lch, false) end)
                 for _, _pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
                     pcall(function()
                         local _p = _lch:FindFirstChild(_pn)
