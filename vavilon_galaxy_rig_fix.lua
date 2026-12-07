@@ -2076,6 +2076,14 @@ end)
 
 local _strafeTarget = nil
 
+local function _voidLike(part)
+    -- v131: adaptive hidden detection - off-screen, behind camera, or far outside the normal Y band
+    local okP, sp = pcall(function() return camera:WorldToScreenPoint(part.Position) end)
+    if not okP or not sp then return true end
+    if not sp.Z or sp.Z <= 0 then return true end
+    return part.Position.Y < -50 or part.Position.Y > 400
+end
+
 local function _getTarget(fov, forceScan)
     local mpos = Vector2.new(mouse.X, mouse.Y)
     if settings.Strafe.Enabled and not forceScan and _strafeTarget then
@@ -2084,7 +2092,7 @@ local function _getTarget(fov, forceScan)
         if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
             and (not settings.Silent.Knock or not _checkKnock(schar)) then
             local spart = _aimPartOf(schar)
-            if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and (spart.Position.Y < -50 or spart.Position.Y > 400))) then
+            if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
                 return spart
             end
         end
@@ -2096,7 +2104,7 @@ local function _getTarget(fov, forceScan)
             if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
                 and (not settings.Silent.Knock or not _checkKnock(cchar)) then
                 local cpart = _aimPartOf(cchar)
-                if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and (cpart.Position.Y < -50 or cpart.Position.Y > 400))) then
+                if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
                     return cpart
                 end
             end
@@ -2140,7 +2148,7 @@ local function _getTarget(fov, forceScan)
                         local pos, on = camera:WorldToScreenPoint(part.Position)
                         local vec = Vector2.new(pos.X, pos.Y)
                         local dist = (vec - mpos).Magnitude
-                        local isVoid = settings.Silent.VoidTarget and (part.Position.Y < -50 or part.Position.Y > 400)
+                        local isVoid = settings.Silent.VoidTarget and _voidLike(part)
                         if on then
                             if dist < lim then
                                 local good = not settings.Silent.Wall or _silentWallClear(part)
@@ -2244,8 +2252,9 @@ local function _silentAimData()
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
             local lead = pred
-            if settings.Silent.FastLead and vel.Magnitude > 60 then
-                lead = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.0)
+            if settings.Silent.FastLead then
+                -- v131: adaptive lead - scales continuously with the selected target's speed
+                lead = pred * (1 + math.min(vel.Magnitude, 250) / 200)
             elseif vel.Magnitude > 90 then
                 -- v130: mild built-in lead so plain silent still registers fast movers
                 lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
@@ -2266,8 +2275,8 @@ local function _silentAimData()
             local okR, resolved = pcall(state._resolvePos, troot, target.Position)
             if okR and resolved then
                 local leadR = pred
-                if settings.Silent.FastLead and vel.Magnitude > 60 then
-                    leadR = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.0)
+                if settings.Silent.FastLead then
+                    leadR = pred * (1 + math.min(vel.Magnitude, 250) / 200)
                 elseif vel.Magnitude > 90 then
                     leadR = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
                 end
@@ -4663,8 +4672,8 @@ local function _buildPageContent(page, tabName)
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Fast Mover Lead (runners/flyers)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Void Targeting (under map/off-screen)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
             do
