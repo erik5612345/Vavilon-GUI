@@ -214,7 +214,7 @@ local function _defaultSettings()
     TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
     Resolver = { Enabled = false, Forgiveness = 10, Refresh = 1.5 },
-    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false, RandBind = "H", RandSelect = 3000, RandRadius = 45 },
+    Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false, RandBind = "H", RandSelect = 3000, RandRadius = 45, RandSpeed = 60 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
@@ -4759,6 +4759,7 @@ local function _buildPageContent(page, tabName)
                 _makeKeybind(panel, yOff, "Random Strafe Select Bind", settings.Strafe.RandBind, function(v) settings.Strafe.RandBind = v end) yOff = yOff + 40
                 _makeSlider(panel, yOff, "Random Strafe Select Distance", "strafe_randselect", settings.Strafe.RandSelect, 50, 5000, 1, function(v) settings.Strafe.RandSelect = v end) yOff = yOff + 38
                 _makeSlider(panel, yOff, "Random Strafe Radius", "strafe_randradius", settings.Strafe.RandRadius, 5, 100, 1, function(v) settings.Strafe.RandRadius = v end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Random Strafe Speed", "strafe_randspeed", settings.Strafe.RandSpeed, 1, 150, 1, function(v) settings.Strafe.RandSpeed = v end) yOff = yOff + 38
             end
 
             _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
@@ -6114,7 +6115,7 @@ _saveConfig = function(name)
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
             Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
-            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius, Random = settings.Strafe.Random, RandBind = settings.Strafe.RandBind, RandSelect = settings.Strafe.RandSelect, RandRadius = settings.Strafe.RandRadius },
+            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius, Random = settings.Strafe.Random, RandBind = settings.Strafe.RandBind, RandSelect = settings.Strafe.RandSelect, RandRadius = settings.Strafe.RandRadius, RandSpeed = settings.Strafe.RandSpeed },
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
@@ -6334,6 +6335,7 @@ _loadConfig = function(name)
             if type(data.Strafe.RandBind) == "string" then settings.Strafe.RandBind = data.Strafe.RandBind end
             if type(data.Strafe.RandSelect) == "number" then settings.Strafe.RandSelect = data.Strafe.RandSelect end
             if type(data.Strafe.RandRadius) == "number" then settings.Strafe.RandRadius = data.Strafe.RandRadius end
+            if type(data.Strafe.RandSpeed) == "number" then settings.Strafe.RandSpeed = data.Strafe.RandSpeed end
         end
         if type(data.HitSounds) == "table" then
             if data.HitSounds.Enabled ~= nil then settings.HitSounds.Enabled = data.HitSounds.Enabled end
@@ -7931,19 +7933,23 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local lhum = lchar and lchar:FindFirstChildOfClass("Humanoid")
     if not (lroot and lhum and lhum.Health > 0) then return end
     if settings.Strafe.Random then
-        -- v132: Random Strafe - frame-rate independent easing + flat facing, no twitch
+        -- v134: fly AROUND the target (points mostly above it) - speed slider drives pacing, void guard below
         local nowR = os.clock()
         local dtR = math.clamp(nowR - (state._rsLast or nowR), 0, 0.1)
         state._rsLast = nowR
+        local spd = settings.Strafe.RandSpeed or 60
         if nowR >= (state._rsNext or 0) then
-            state._rsNext = nowR + 0.3 + math.random() * 0.35
+            state._rsNext = nowR + math.clamp(0.55 - spd * 0.002, 0.2, 0.55)
             local r = settings.Strafe.RandRadius or settings.Strafe.Radius
-            state._rsPos = sroot.Position + Vector3.new((math.random() * 2 - 1) * r, (math.random() * 2 - 1) * 45, (math.random() * 2 - 1) * r)
+            local dy = 2 + math.random() * 25
+            state._rsPos = sroot.Position + Vector3.new((math.random() * 2 - 1) * r, dy, (math.random() * 2 - 1) * r)
         end
         local p = state._rsPos or (sroot.Position + Vector3.new(0, 10, 0))
-        local np = lroot.Position:Lerp(p, 1 - math.exp(-dtR * 9))
+        local ease = 3 + spd * 0.15
+        local np = lroot.Position:Lerp(p, 1 - math.exp(-dtR * ease))
+        if np.Y < sroot.Position.Y - 5 then np = Vector3.new(np.X, sroot.Position.Y + 5, np.Z) end
         local look = Vector3.new(sroot.Position.X, np.Y, sroot.Position.Z)
-        if (look - np).Magnitude < 0.5 then look = np + sroot.Position - np end
+        if (look - np).Magnitude < 0.5 then look = np + (sroot.Position - np) end
         lroot.CFrame = CFrame.new(np, look)
     else
         local nowS = tick()
