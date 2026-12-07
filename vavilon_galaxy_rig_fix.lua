@@ -4332,13 +4332,30 @@ local function _killAll()
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
+    -- v124: full cleanup of Drawing ESP (pool objects and global registry)
+    local function _killDeep(_obj, _depth)
+        local _t = type(_obj)
+        if _t == "userdata" then
+            -- only touch Drawing-like objects (have Remove); never Destroy game instances
+            pcall(function() if _obj.Remove then
+                pcall(function() _obj.Visible = false end)
+                _obj:Remove()
+            end end)
+        elseif _t == "table" and _depth < 2 then
+            for _, _v in pairs(_obj) do _killDeep(_v, _depth + 1) end
+        end
+    end
     for _, o in pairs(state.ESPPool) do
-        pcall(function()
-            if o.box then o.box:Destroy() end
-            if o.bill then o.bill:Destroy() end
-        end)
+        pcall(function() _killDeep(o, 0) end)
     end
     state.ESPPool = {}
+    do
+        local _reg = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
+        if type(_reg) == "table" then
+            for _, _dw in pairs(_reg) do pcall(function() _killDeep(_dw, 0) end) end
+        end
+        if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
+    end
     state.HitboxCache = setmetatable({}, { __mode = "k" })
     if _customSky then pcall(function() _customSky:Destroy() end) end
     if _skyStash then
@@ -4348,6 +4365,12 @@ local function _killAll()
         _skyStash = nil
     end
     ScreenGui:Destroy()
+    do
+        local _uf = type(getgenv) == "function" and getgenv().VAVILON_UNLOAD or nil
+        if type(_uf) == "function" then pcall(_uf) end
+    end
+    state._killed = true
+    print("[Vavilon] Ejected - all visuals removed")
 end
 
 local _hitSoundIds = {
