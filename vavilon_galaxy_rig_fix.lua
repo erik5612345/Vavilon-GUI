@@ -7411,12 +7411,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     pcall(function() hum:UnequipTools() end)
                     root.CFrame = head.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                    task.wait(0.1)
+                    task.wait(0.05)
                     for _ = 1, 5 do
-                        if armor.Value > 0 then break end
+                        if armor.Value > 0 or state._shopKilled(char) then break end
                         for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                         if cd then pcall(fireclickdetector, cd) end
-                        task.wait(0.15)
+                        task.wait(0.08)
                     end
                     root.CFrame = old
                     state._shopBusy = nil
@@ -7485,6 +7485,15 @@ state._gunAmmoOf = function(tool)
     return nil
 end
 
+state._shopKilled = function(char)
+    if not char then return true end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return true end
+    local be = char:FindFirstChild("BodyEffects")
+    local ko = be and be:FindFirstChild("K.O")
+    return (ko and ko.Value) == true
+end
+
 state._shopBuyAmmo = function(target)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -7532,6 +7541,7 @@ state._shopBuyAmmo = function(target)
     local done = 0
     state._shopBusy = true
     pcall(function() hum:UnequipTools() end)
+    if state._shopKilled(char) then state._shopBusy = nil return false end
     for _, item in ipairs(shop:GetChildren()) do
         local bn = item.Name:match("%[([^%]]+)%]")
         if bn then
@@ -7548,12 +7558,13 @@ state._shopBuyAmmo = function(target)
                     local a = state._gunAmmoOf(tool)
                     -- v127: try range clicks first (no teleport); fall back to TP only if value did not move
                     if not (a and a >= target) and #cds > 0 then
-                        for _ = 1, 3 do
+                        for _ = 1, 2 do
+                            if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                             for _, cd in ipairs(cds) do
                                 pcall(fireclickdetector, cd, 5000)
                                 pcall(fireclickdetector, cd)
                             end
-                            task.wait(0.12)
+                            task.wait(0.08)
                             local aTry = state._gunAmmoOf(tool)
                             if aTry then
                                 a = aTry
@@ -7567,16 +7578,21 @@ state._shopBuyAmmo = function(target)
                             root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                             pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         end
-                        task.wait(0.1)
+                        task.wait(0.05)
                         print("[Vavilon] Ammo: " .. bn .. " now=" .. tostring(a) .. " target=" .. tostring(target))
                         local clicks = 0
                         local prev = a
                         local nilClicks = 0
                         while clicks < 8 do
+                            if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                             for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                             for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                             clicks = clicks + 1
-                            task.wait(0.15)
+                            if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
+                                root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                            end
+                            task.wait(0.08)
                             local a2 = state._gunAmmoOf(tool)
                             if a2 then
                                 -- stop at target OR when the gun hit its own max (value no longer grows)
@@ -7630,15 +7646,16 @@ state._shopBuyTimes = function(itemName, count)
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
-                task.wait(0.1)
+                task.wait(0.05)
                 for _ = 1, count do
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
                         root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     end
-                    task.wait(0.15)
+                    task.wait(0.08)
                 end
                 root.CFrame = old
                 state._shopBusy = nil
@@ -7668,6 +7685,8 @@ state._shopBuy = function(itemName)
     local shop = workspace:FindFirstChild("Ignored")
     shop = shop and shop:FindFirstChild("Shop")
     if not shop then return false end
+    -- v137: already own it - do not touch CFrame at all
+    if state._hasTool(itemName) then state._shopBuyFound = true return true end
     local lname = itemName:lower():gsub("%s+", "")
     state._shopBuyFound = false
     for _, item in ipairs(shop:GetChildren()) do
@@ -7686,13 +7705,14 @@ state._shopBuy = function(itemName)
                 pcall(function() hum:UnequipTools() end)
                 -- v127: try buying from range first (click distance override) - zero teleport when it works
                 if #cds > 0 then
-                    for _ = 1, 3 do
+                    for _ = 1, 2 do
+                        if state._shopKilled(char) then state._shopBusy = nil return false end
                         if state._hasTool(itemName) then break end
                         for _, cd in ipairs(cds) do
                             pcall(fireclickdetector, cd, 5000)
                             pcall(fireclickdetector, cd)
                         end
-                        task.wait(0.12)
+                        task.wait(0.08)
                     end
                     if state._hasTool(itemName) then
                         state._shopBusy = nil
@@ -7703,16 +7723,18 @@ state._shopBuy = function(itemName)
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
-                task.wait(0.1)
+                task.wait(0.05)
                 for _ = 1, 6 do
+                    if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if state._hasTool(itemName) then break end
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
                         root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     end
-                    task.wait(0.15)
+                    task.wait(0.08)
                 end
                 root.CFrame = old
                 state._shopBusy = nil
@@ -7753,7 +7775,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state.ShopCooldown = state.ShopCooldown or {}
     local now = os.clock()
     if now < (state.ShopNext or 0) then return end
-    state.ShopNext = now + 1
+    state.ShopNext = now + 0.3
     local hasAny = false
     for _, on in pairs(settings.Shop.Auto) do
         if on then hasAny = true break end
