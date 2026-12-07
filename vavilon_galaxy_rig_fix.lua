@@ -8311,7 +8311,20 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     state._atNext = nowAT + 0.1
     -- v163: 3s pause after a body is finished (stomped) - lets the respawn
     -- protection frame pass before hunting/attacking the next target
-    if nowAT < (state._atPause or 0) then return end
+    -- v165: during the wait we hold a hidden spot UNDER the map near the
+    -- finished body (re-TP every tick so we never fall into the void)
+    if nowAT < (state._atPause or 0) then
+        if settings.AutoTarget.Enabled and state._atUnderPos then
+            local chU = LocalPlayer.Character
+            local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
+            if hrU then
+                hrU.CFrame = CFrame.new(state._atUnderPos)
+                pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
+            end
+        end
+        return
+    end
+    state._atUnderPos = nil
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -8343,7 +8356,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     local spos = body and body.Position or nil
                     local slast = state._atLastPos[plr.UserId]
                     if spos and slast and (spos - slast).Magnitude > 40 then spos = slast end
+                    -- v165: fall back to the cached ground position even when the body
+                    -- has NO usable parts at all - otherwise Spam Stomp silently skipped
+                    if not spos then spos = slast end
                     if spos and (spos - root.Position).Magnitude <= 12 then
+                        -- v165: throttled F9 diagnostic - proves the burst fired and why
+                        if os.clock() - (state._atSpamLog or 0) >= 5 then
+                            state._atSpamLog = os.clock()
+                            print("[Vavilon] Spam Stomp: " .. plr.Name .. " (dist=" .. tostring(math.floor((spos - root.Position).Magnitude + 0.5)) .. ")")
+                        end
                         -- v163: 3 stomps per tick - much faster finishing
                         for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
@@ -8409,8 +8430,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if ko and not ko.Value then
                     -- v163: body finished (K.O cleared after our stomps) - wait 3s
                     -- before hunting the next target (respawn protection frame)
+                    -- v165: the wait happens hidden UNDER the map near the body
                     if (state._atStompCount[plr.UserId] or 0) > 0 then
                         state._atPause = nowAT + 3
+                        local lpU = state._atLastPos[plr.UserId]
+                        if lpU then state._atUnderPos = lpU + Vector3.new(0, -30, 0) end
                     end
                     state._atStompCount[plr.UserId] = nil
                 end
@@ -8440,11 +8464,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v163: 3 stomps per tick (was 1) - body finishes ~3x faster
                         for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
+                        -- v165: recycle the budget INSTANTLY - stomping must never be
+                        -- delayed; the only 3s wait is the post-kill under-map hide
+                        -- (set when K.O clears below)
                         if state._atStompCount[plr.UserId] >= 6 then
-                            -- v164: recycle the budget after the 3s pause instead of
-                            -- abandoning the body - the old code fired 6 stomps in 0.2s
-                            -- and then never glued/stomped that body again
-                            state._atPause = nowAT + 3
                             state._atStompCount[plr.UserId] = 0
                         end
                         return -- stay glued to this body on the next tick until finished or capped
