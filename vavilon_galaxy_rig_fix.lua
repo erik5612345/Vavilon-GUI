@@ -2245,9 +2245,11 @@ local function _silentAimData()
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
             local lead = pred
             if settings.Silent.FastLead and vel.Magnitude > 60 then
-                lead = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.5)
+                lead = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.0)
             end
-            pos = target.Position + vel * lead
+            -- v127: damp vertical lead - gravity makes full-Y prediction overshoot jumps
+            local leadVel = Vector3.new(vel.X, vel.Y * 0.3, vel.Z)
+            pos = target.Position + leadVel * lead
         else
             pos = target.Position
         end
@@ -2261,9 +2263,10 @@ local function _silentAimData()
             if okR and resolved then
                 local leadR = pred
                 if settings.Silent.FastLead and vel.Magnitude > 60 then
-                    leadR = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.5)
+                    leadR = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.0)
                 end
-                pos = resolved + vel * leadR
+                local leadVelR = Vector3.new(vel.X, vel.Y * 0.3, vel.Z)
+                pos = resolved + leadVelR * leadR
             end
         end
     end)
@@ -7510,6 +7513,21 @@ state._shopBuyAmmo = function(target)
                 end
                 if (part and #cds > 0) or #prompts > 0 then
                     local a = state._gunAmmoOf(tool)
+                    -- v127: try range clicks first (no teleport); fall back to TP only if value did not move
+                    if not (a and a >= target) and #cds > 0 then
+                        for _ = 1, 3 do
+                            for _, cd in ipairs(cds) do
+                                pcall(fireclickdetector, cd, 5000)
+                                pcall(fireclickdetector, cd)
+                            end
+                            task.wait(0.12)
+                            local aTry = state._gunAmmoOf(tool)
+                            if aTry then
+                                a = aTry
+                                if a >= target then break end
+                            end
+                        end
+                    end
                     if not (a and a >= target) then
                         done = done + 1
                         if part then
@@ -7624,6 +7642,21 @@ state._shopBuy = function(itemName)
                 local old = root.CFrame
                 state._shopBusy = true
                 pcall(function() hum:UnequipTools() end)
+                -- v127: try buying from range first (click distance override) - zero teleport when it works
+                if #cds > 0 then
+                    for _ = 1, 3 do
+                        if state._hasTool(itemName) then break end
+                        for _, cd in ipairs(cds) do
+                            pcall(fireclickdetector, cd, 5000)
+                            pcall(fireclickdetector, cd)
+                        end
+                        task.wait(0.12)
+                    end
+                    if state._hasTool(itemName) then
+                        state._shopBusy = nil
+                        return true
+                    end
+                end
                 if part then
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
@@ -7835,8 +7868,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local lroot = lchar and lchar:FindFirstChild("HumanoidRootPart")
     local lhum = lchar and lchar:FindFirstChildOfClass("Humanoid")
     if not (lroot and lhum and lhum.Health > 0) then return end
-    local angle = tick() * settings.Strafe.Speed
-    local pos = sroot.Position + Vector3.new(math.cos(angle) * settings.Strafe.Radius, settings.Strafe.Height, math.sin(angle) * settings.Strafe.Radius)
+    local nowS = tick()
+    local angle = nowS * settings.Strafe.Speed
+    -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
+    local bob = math.sin(nowS * 1.6) * 3
+    local rad = settings.Strafe.Radius * (1 + 0.15 * math.sin(nowS * 0.9))
+    local pos = sroot.Position + Vector3.new(math.cos(angle) * rad, settings.Strafe.Height + bob, math.sin(angle) * rad)
     lroot.CFrame = CFrame.new(pos, sroot.Position)
 end)))
 
