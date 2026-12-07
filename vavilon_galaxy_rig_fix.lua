@@ -5155,6 +5155,8 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
 
         elseif tabName == "Whitelist" then
+            -- v149: shrink the list panel so the action dock can sit pinned BELOW it
+            panel.Size = UDim2.new(1, 0, 1, -116)
             _makeText(panel, yOff, "Left click: select player(s). Right click: menu (Spectate / Priority / Whitelist / None). Apply with the buttons under the list.", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
@@ -5311,14 +5313,15 @@ local function _buildPageContent(page, tabName)
             yOff = yOff + math.max(#services.Players:GetPlayers() * 50, 1) + 6
             -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
             do
+                -- v149: dock is fully separate - pinned under the list panel, same color as list rows
                 local dock = Instance.new("Frame")
-                dock.Size = UDim2.new(1, -20, 0, 44)
-                dock.Position = UDim2.new(0, 10, 0, yOff)
-                dock.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
-                dock.BackgroundTransparency = 0.1
+                dock.Size = UDim2.new(1, 0, 0, 44)
+                dock.Position = UDim2.new(0, 0, 1, -54)
+                dock.BackgroundColor3 = _inputColor()
+                dock.BackgroundTransparency = 0.4
                 dock.BorderSizePixel = 0
                 dock.ZIndex = 4
-                dock.Parent = panel
+                dock.Parent = page
                 Instance.new("UICorner", dock).CornerRadius = UDim.new(0, 8)
                 local function dockBtn(x, w, txt, cb)
                     local b = Instance.new("TextButton")
@@ -5365,7 +5368,6 @@ local function _buildPageContent(page, tabName)
                     atb.Text = settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF"
                 end)
             end
-            yOff = yOff + 50
             _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
