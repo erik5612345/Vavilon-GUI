@@ -15,6 +15,8 @@ do
     if type(getgenv) == "function" and type(getgenv().VAVILON_UNLOAD) == "function" then
         pcall(getgenv().VAVILON_UNLOAD)
     end
+    -- v156: fresh injection revives hook layers (every layer self-checks this flag)
+    if type(getgenv) == "function" then getgenv().VAVILON_DEAD = nil end
     local _postD = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
     local function _killDw(_dw)
         pcall(function() _dw.Visible = false end)
@@ -2337,6 +2339,8 @@ if _ok then
     _gh = _res
     _old = _gh.getAim
     _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist)
+        -- v156: pass through untouched after eject - a stale hook layer broke all shooting
+        if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _old(origin, maxDist) end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos = _silentAimPos()
@@ -2366,6 +2370,8 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local _unpack = unpack or table.unpack
     local _namecall
     _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        -- v156: a dead layer (after eject) must pass through instantly
+        if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _namecall(self, ...) end
         if self ~= _mainEvent then return _namecall(self, ...) end
         if getnamecallmethod() ~= "FireServer" then return _namecall(self, ...) end
         local args = { ... }
@@ -2384,6 +2390,8 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local okH = pcall(function()
         local _oldIndex
         _oldIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
+            -- v156: a dead layer (after eject) must pass through instantly
+            if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _oldIndex(t, k) end
             if t == mouse and (k == "Hit" or k == "Target") and settings.Silent.Enabled and _silentOn() then
                 local pos, part = _silentAimData()
                 if part and part.Parent then
@@ -8588,6 +8596,10 @@ end
 if type(getgenv) == "function" then
     getgenv().VAVILON_UNLOAD = function()
         state._killed = true
+        -- v156: kill every v156+ hook layer (namecall/index/getAim all check this flag)
+        if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
+        -- v156: give the game its own getAim back - the stale hook broke all shooting
+        pcall(function() if _gh and _old then _gh.getAim = _old end end)
         -- v139: restore game visuals (executor eject never did - other players stayed glitched)
         do
             local _lch = LocalPlayer.Character
