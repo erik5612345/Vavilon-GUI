@@ -5200,12 +5200,12 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
             panel.Size = UDim2.new(1, 0, 1, -116)
-            _makeText(panel, yOff, "Left click: select player(s). Right click: menu (Priority / Whitelist / None). Apply with the buttons under the list.", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "Left click: toggle Auto Target on a player (click again to remove). Right click: menu (Priority / Whitelist / None).", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
                 Priority = Color3.fromRGB(255, 200, 90),
-                ["Auto Target"] = Color3.fromRGB(255, 90, 90),
+                ["Auto Target"] = Color3.fromRGB(255, 210, 60),
             }
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
@@ -5300,14 +5300,23 @@ local function _buildPageContent(page, tabName)
                     st.TextXAlignment = Enum.TextXAlignment.Right
                     st.ZIndex = 6
                     st.Parent = row
-                    -- v146: red = Auto Target, blue = selected (LMB)
+                    -- v158: Auto Target = yellow row + demonic icon instead of a text tag
                     if tagName == "Auto Target" then
-                        row.BackgroundColor3 = Color3.fromRGB(50, 20, 24)
+                        row.BackgroundColor3 = Color3.fromRGB(52, 44, 12)
                         local stroke = Instance.new("UIStroke")
-                        stroke.Color = Color3.fromRGB(255, 80, 80)
+                        stroke.Color = Color3.fromRGB(255, 210, 60)
                         stroke.Thickness = 1.5
                         stroke.ZIndex = 6
                         stroke.Parent = row
+                        st.Text = ""
+                        local demon = Instance.new("ImageLabel")
+                        demon.Size = UDim2.new(0, 22, 0, 22)
+                        demon.Position = UDim2.new(1, -30, 0.5, -11)
+                        demon.BackgroundTransparency = 1
+                        demon.Image = "rbxassetid://10723396107"
+                        demon.ImageColor3 = Color3.fromRGB(255, 210, 60)
+                        demon.ZIndex = 7
+                        demon.Parent = row
                     end
                     if state._tgtSel and state._tgtSel[v.UserId] then
                         local sel = Instance.new("UIStroke")
@@ -5318,14 +5327,14 @@ local function _buildPageContent(page, tabName)
                     end
                     table.insert(state.Elements, { type = "button", btn = row })
                     row.MouseEnter:Connect(function() _playHover() end)
-                    -- v146: LMB just selects/deselects, actions live in the dock below
+                    -- v158: LMB toggles Auto Target DIRECTLY on this player (no apply
+                    -- step, no dock needed for targeting) - second click removes it
                     row.MouseButton1Click:Connect(function()
                         _playClick()
-                        state._tgtSel = state._tgtSel or {}
-                        if state._tgtSel[v.UserId] then
-                            state._tgtSel[v.UserId] = nil
+                        if state.PlayerTags[v.UserId] == "autotarget" then
+                            state.PlayerTags[v.UserId] = nil
                         else
-                            state._tgtSel[v.UserId] = true
+                            state.PlayerTags[v.UserId] = "autotarget"
                         end
                         tgtRebuild()
                     end)
@@ -5399,7 +5408,7 @@ local function _buildPageContent(page, tabName)
                         end
                     end
                 end)
-                local atb = dockBtn(96, 160, settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF", function()
+                local atb = dockBtn(96, 160, "Auto Target", function()
                     settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
                     if settings.AutoTarget.Enabled then
                         for _, pl in ipairs(selList()) do
@@ -5412,7 +5421,6 @@ local function _buildPageContent(page, tabName)
                         state._atAimOn = false
                     end
                     tgtRebuild()
-                    atb.Text = settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF"
                 end)
             end
             _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
@@ -8209,6 +8217,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and be:FindFirstChild("K.O")
+                if not ko then state._atStompCount[plr.UserId] = nil end
                 if ko and not ko.Value then
                     state._atStompCount[plr.UserId] = nil
                 end
@@ -8236,9 +8245,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
                 local c = plr.Character
                 if c and not c:FindFirstChildOfClass("ForceField") then
+                    -- v158: downed (K.O) bodies are handled ONLY by the stomp pass -
+                    -- AT must never waste bullets (or shoot toward stale positions)
+                    -- on a body that only needs a stomp
+                    local beKO2 = c:FindFirstChild("BodyEffects")
+                    local koT = beKO2 and (beKO2:FindFirstChild("K.O") or beKO2:FindFirstChild("KO"))
                     local tr = c:FindFirstChild("HumanoidRootPart")
                     local h = c:FindFirstChildOfClass("Humanoid")
-                    if tr and h and h.Health > 0 then
+                    if tr and h and h.Health > 0 and not (koT and koT.Value) then
                         local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
                         if okD and dist <= (settings.AutoTarget.Range or 1000) then
                             list[#list + 1] = { plr = plr, tr = tr, dist = dist }
@@ -8247,7 +8261,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
             end
         end
-        if #list == 0 then state._atAimOn = false return end
+        -- v158: no early return here! Knocked targets are excluded from `list`
+        -- (Health 0 / HRP removed by the game), so this early-return used to run
+        -- BEFORE the stomp pass and AT never stomped. Pass 1 below must always run;
+        -- pass 2 iterating an empty list is a harmless no-op.
+        if #list == 0 then state._atAimOn = false end
         table.sort(list, function(a, b) return a.dist < b.dist end)
         -- v153 pass 1 (Cysense/MoonStand style): finish downed tagged bodies FIRST.
         -- Glue above the real torso every tick and Stomp until the body is finished.
@@ -8262,6 +8280,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
+                if not ko then state._atStompCount[plr.UserId] = nil end
                 if ko and not ko.Value then
                     state._atStompCount[plr.UserId] = nil
                 end
@@ -8308,7 +8327,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
                 local tool2 = char:FindFirstChildOfClass("Tool")
                 if tool2 and state._gunAmmoOf(tool2) and not state._atJustEquipped then
-                    pcall(function() tool2:Activate() end)
+                    -- v158: empty gun = reload, not endless dry-fire autoclick
+                    if (state._gunAmmoOf(tool2) or 0) <= 0 then
+                        pcall(function() main:FireServer("Reload") end)
+                    else
+                        pcall(function() tool2:Activate() end)
+                    end
                 end
                 break
             end
