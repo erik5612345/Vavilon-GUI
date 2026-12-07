@@ -1772,11 +1772,13 @@ state._releaseGrabs = function()
                     end
                 end)
                 if mine then
+                    -- v162: remote ONLY. Destroying the server-owned constraint on our
+                    -- client desynced the carried assembly (it split locally and kept
+                    -- fighting replication = "plasticine"). The server must break it.
                     pcall(function()
                         local m = services.ReplicatedStorage:FindFirstChild("MainEvent")
                         if m then m:FireServer("Grabbing", false) end
                     end)
-                    pcall(function() g:Destroy() end)
                 end
             end
         end
@@ -6898,19 +6900,33 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                 end
             end)
-            -- v161: anti-stomp restored, Framework-safe (Legacy X style). Our client
-            -- owns our knocked body's physics, so removing its parts server-side
-            -- breaks the stomp proximity check - attackers can no longer finish us.
-            -- The OLD version destroyed EVERY BasePart including UpperTorso, which
-            -- made Da Hood's Framework error every frame ("UpperTorso is not a valid
-            -- member"), freezing ragdoll recovery for other players (plasticine piles),
-            -- hiding tracers and killers. We now KEEP Torso/UpperTorso/Head alive so
-            -- Framework still reads them, while HRP and limbs are gone.
+            -- v162: anti-stomp done right. The stomp check fails when our client stops
+            -- reporting body part positions (we own our knocked body's physics) - that
+            -- requires ALL real parts destroyed; keeping Torso/Head alive (v161) kept
+            -- the positions replicating, so stomps still landed. But destroying
+            -- UpperTorso made Da Hood's Framework error every frame (the plasticine
+            -- storm). Fix: destroy everything, then instantly parent anchored
+            -- invisible stand-ins named Torso/UpperTorso/Head so Framework still
+            -- reads a valid model without any replicable body positions.
             pcall(function()
+                local _keepCF = {}
+                for _, nm in ipairs({ "Torso", "UpperTorso", "Head" }) do
+                    local p = _asc:FindFirstChild(nm)
+                    if p and p:IsA("BasePart") then _keepCF[nm] = p.CFrame end
+                end
                 for _, v in ipairs(_asc:GetDescendants()) do
-                    if v:IsA("BasePart") and v.Name ~= "Torso" and v.Name ~= "UpperTorso" and v.Name ~= "Head" then
-                        v:Destroy()
-                    end
+                    if v:IsA("BasePart") then v:Destroy() end
+                end
+                for nm, cf in pairs(_keepCF) do
+                    local sp = Instance.new("Part")
+                    sp.Name = nm
+                    sp.Size = Vector3.new(2, 2, 1)
+                    sp.CFrame = cf
+                    sp.Anchored = true
+                    sp.CanCollide = false
+                    sp.CanQuery = false
+                    sp.Transparency = 1
+                    sp.Parent = _asc
                 end
             end)
         end
