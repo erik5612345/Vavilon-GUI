@@ -4460,6 +4460,7 @@ local function _killAll()
         -- grab assembly collapse ("plasticine") - so RELEASE the grab first,
         -- then restore (carried players get a re-checked delayed restore)
         pcall(function() state._releaseGrabs() end)
+        local _hbRestored, _hbSkipped = 0, 0
         for _, pl in ipairs(services.Players:GetPlayers()) do
             if pl.Character then
                 pcall(function()
@@ -4467,7 +4468,14 @@ local function _killAll()
                     local c = root and state.HitboxCache[root]
                     if root and c then
                         state.HitboxCache[root] = nil
-                        if not _camIsGrabbed(pl) then
+                        -- v160: NEVER touch a knocked player's HRP - their physics is
+                        -- server-owned; a local Size write mangles the ragdoll assembly
+                        local _hbeR = pl.Character:FindFirstChild("BodyEffects")
+                        local _hkoR = _hbeR and (_hbeR:FindFirstChild("K.O") or _hbeR:FindFirstChild("KO"))
+                        if _hkoR and _hkoR.Value then
+                            _hbSkipped = _hbSkipped + 1
+                        elseif not _camIsGrabbed(pl) then
+                            _hbRestored = _hbRestored + 1
                             root.Size = c.ors or Vector3.new(2, 2, 1)
                             root.Transparency = 1
                             root.Material = Enum.Material.Plastic
@@ -4478,8 +4486,10 @@ local function _killAll()
                         else
                             local ors, occ = c.ors, c.occ
                             task.delay(2, function()
-                                -- v159: still grabbed (or respawned)? do NOT touch physics
-                                if _camIsGrabbed(pl) then return end
+                                -- v159/v160: still grabbed or knocked? do NOT touch physics
+                                local _hkoD2 = pl.Character and pl.Character:FindFirstChild("BodyEffects")
+                                _hkoD2 = _hkoD2 and (_hkoD2:FindFirstChild("K.O") or _hkoD2:FindFirstChild("KO"))
+                                if _camIsGrabbed(pl) or (_hkoD2 and _hkoD2.Value) then return end
                                 local root2 = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
                                 if not root2 then return end
                                 pcall(function()
@@ -4497,6 +4507,7 @@ local function _killAll()
                 end)
             end
         end
+        print("[Vavilon] Eject: hitbox restored " .. _hbRestored .. ", knocked skipped " .. _hbSkipped)
         if LocalPlayer.Character then
             local char = LocalPlayer.Character
             local head = char:FindFirstChild("Head")
@@ -8217,6 +8228,10 @@ end)))
 state._atCooldown = state._atCooldown or {}
 state._atStomp = false
 state._atStompCount = {}
+-- v160: last REAL ground position per tagged player. Da Hood parks knocked
+-- character models high in the sky; gluing/orbiting their parts teleports us
+-- into the sky and stomps never land near the visible body on the ground.
+state._atLastPos = {}
 -- v150: downed bodies are ragdolled - their visible parts fly away from HumanoidRootPart,
 -- so stomp TPs must land on the real body (torso), not the stale root/ESP position
 state._atBodyPos = function(c, tr)
@@ -8263,7 +8278,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if ko and ko.Value and (state._atStompCount[plr.UserId] or 0) < 6 then
                     local tr = c:FindFirstChild("HumanoidRootPart")
                     local body = tr and state._atBodyPos(c, tr)
-                    if body and (body.Position - root.Position).Magnitude <= 12 then
+                    -- v160: same sky-park guard as the AT stomp pass
+                    local spos = body and body.Position or nil
+                    local slast = state._atLastPos[plr.UserId]
+                    if spos and slast and (spos - slast).Magnitude > 40 then spos = slast end
+                    if spos and (spos - root.Position).Magnitude <= 12 then
                         pcall(function() main:FireServer("Stomp") end)
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 1
                         break
@@ -8323,12 +8342,23 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if ko and not ko.Value then
                     state._atStompCount[plr.UserId] = nil
                 end
+                local trP = c:FindFirstChild("HumanoidRootPart")
+                if (not ko or not ko.Value) and trP and trP.Position.Y < 500 then
+                    state._atLastPos[plr.UserId] = trP.Position
+                end
                 if ko and ko.Value and (state._atStompCount[plr.UserId] or 0) < 6 then
+                    -- v160: glue to the LAST GROUND position - the game parks knocked
+                    -- character models high in the sky, so gluing to their parts
+                    -- teleported us into the sky and stomps never landed on the body
                     local tr = c:FindFirstChild("HumanoidRootPart")
                     local body = state._atBodyPos(c, tr)
-                    if body then
+                    local tpos = body and body.Position or nil
+                    local lastPos = state._atLastPos[plr.UserId]
+                    if tpos and lastPos and (tpos - lastPos).Magnitude > 40 then tpos = lastPos end
+                    if not tpos then tpos = lastPos end
+                    if tpos then
                         state._atStomp = true
-                        root.CFrame = body.CFrame + Vector3.new(0, 2.5, 0)
+                        root.CFrame = CFrame.new(tpos + Vector3.new(0, 2.5, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         pcall(function() main:FireServer("Stomp") end)
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 1
@@ -8413,6 +8443,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not (schar and shum and shum.Health > 0) then
         _strafeTarget = nil
         return
+    end
+    do
+        -- v160: knocked target - the game parks their real model high in the sky;
+        -- orbiting it teleports US into the sky. Drop it; the AT stomp pass
+        -- handles the body from its last ground position.
+        local sbe = schar:FindFirstChild("BodyEffects")
+        local sko = sbe and (sbe:FindFirstChild("K.O") or sbe:FindFirstChild("KO"))
+        if sko and sko.Value then _strafeTarget = nil return end
     end
     local sroot = schar:FindFirstChild("HumanoidRootPart")
     if not sroot then return end
@@ -8708,7 +8746,9 @@ if type(getgenv) == "function" then
             if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
             pcall(function() state._releaseGrabs() end)
             for _, _pl in ipairs(services.Players:GetPlayers()) do
-                if _pl.Character and not _camIsGrabbed(_pl) then
+                local _hbeU = _pl.Character and _pl.Character:FindFirstChild("BodyEffects")
+                local _hkoU = _hbeU and (_hbeU:FindFirstChild("K.O") or _hbeU:FindFirstChild("KO"))
+                if _pl.Character and not _camIsGrabbed(_pl) and not (_hkoU and _hkoU.Value) then
                     pcall(function()
                         local _rt = _pl.Character:FindFirstChild("HumanoidRootPart")
                         local _c = _rt and state.HitboxCache[_rt]
@@ -8729,8 +8769,10 @@ if type(getgenv) == "function" then
                         if _rt and _c then
                             local _ors, _occ = _c.ors, _c.occ
                             task.delay(2, function()
-                                -- v159: re-check before touching physics
-                                if _camIsGrabbed(_pl) then return end
+                                -- v159/v160: re-check before touching physics
+                                local _hkoD = _pl.Character and _pl.Character:FindFirstChild("BodyEffects")
+                                _hkoD = _hkoD and (_hkoD:FindFirstChild("K.O") or _hkoD:FindFirstChild("KO"))
+                                if _camIsGrabbed(_pl) or (_hkoD and _hkoD.Value) then return end
                                 local _rt2 = _pl.Character and _pl.Character:FindFirstChild("HumanoidRootPart")
                                 if not _rt2 then return end
                                 pcall(function()
