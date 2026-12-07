@@ -6884,7 +6884,11 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 -- their physics, so resizing / CanCollide=false breaks the assembly
                 if settings.Hitbox.Enabled and not _camIsGrabbed(v) then
                     local hum = v.Character:FindFirstChildOfClass("Humanoid")
-                    if hum and hum.Health > 0 then
+                    -- v154: knocked (K.O) players are released too - their body must stay
+                    -- vanilla so the game's own scripts can handle and clean it up
+                    local hbe = v.Character:FindFirstChild("BodyEffects")
+                    local hko = hbe and (hbe:FindFirstChild("K.O") or hbe:FindFirstChild("KO"))
+                    if hum and hum.Health > 0 and not (hko and hko.Value) then
                         if not c then
                             c = { ors = nil, color = nil, ol = false, occ = nil }
                             state.HitboxCache[root] = c
