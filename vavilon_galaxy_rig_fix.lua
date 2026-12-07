@@ -2092,7 +2092,8 @@ end
 
 local function _getTarget(fov, forceScan)
     local mpos = Vector2.new(mouse.X, mouse.Y)
-    if settings.Strafe.Enabled and not forceScan and _strafeTarget then
+    -- v150: Auto Target forces silent aim onto its target, cursor position is irrelevant
+    if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget then
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
         if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
@@ -5157,7 +5158,7 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
             panel.Size = UDim2.new(1, 0, 1, -116)
-            _makeText(panel, yOff, "Left click: select player(s). Right click: menu (Spectate / Priority / Whitelist / None). Apply with the buttons under the list.", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "Left click: select player(s). Right click: menu (Priority / Whitelist / None). Apply with the buttons under the list.", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
@@ -5288,14 +5289,9 @@ local function _buildPageContent(page, tabName)
                     end)
                     row.MouseButton2Click:Connect(function()
                         _playClick()
-                        _makeModeMenu(row, _spectate.player == v and "Spectate" or tgtTagName(v), function(m)
-                            if m == "Spectate" then
-                                if _spectate.player == v then
-                                    _spectateStop()
-                                else
-                                    _spectateStart(v)
-                                end
-                            elseif m == "Whitelist" then
+                        -- v150: Spectate removed from the popup - it lives in the dock below the list
+                        _makeModeMenu(row, tgtTagName(v), function(m)
+                            if m == "Whitelist" then
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
@@ -5303,7 +5299,7 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = nil
                             end
                             tgtRebuild()
-                        end, { "Spectate", "Priority", "None", "Whitelist" })
+                        end, { "Priority", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
@@ -8118,6 +8114,23 @@ end)))
 
 -- v143: Auto Target (TP + auto-shoot + stomp + respawn-protection wait) and Spam Stomp
 state._atCooldown = state._atCooldown or {}
+state._atStomp = false
+-- v150: downed bodies are ragdolled - their visible parts fly away from HumanoidRootPart,
+-- so stomp TPs must land on the real body (torso), not the stale root/ESP position
+state._atBodyPos = function(c, tr)
+    local t = c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("LowerTorso")
+    if t and t:IsA("BasePart") then return t end
+    local sum, n = Vector3.zero, 0
+    for _, p in ipairs(c:GetChildren()) do
+        if p:IsA("BasePart") and p ~= tr then
+            sum = sum + p.Position
+            n = n + 1
+            if n >= 5 then break end
+        end
+    end
+    if n > 0 then return CFrame.new(sum / n) end
+    return tr
+end
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not (settings.AutoTarget.Enabled or settings.SpamStomp.Enabled) then return end
     if state._atBusy then return end
@@ -8143,7 +8156,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local ko = be and be:FindFirstChild("K.O")
                 if ko and ko.Value then
                     local tr = c:FindFirstChild("HumanoidRootPart")
-                    if tr and (tr.Position - root.Position).Magnitude <= 12 then
+                    local body = tr and state._atBodyPos(c, tr)
+                    if body and (body.Position - root.Position).Magnitude <= 12 then
                         pcall(function() main:FireServer("Stomp") end)
                         break
                     end
@@ -8196,7 +8210,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             local be = e.plr.Character and e.plr.Character:FindFirstChild("BodyEffects")
             local ko = be and be:FindFirstChild("K.O")
             if ko and ko.Value then
-                root.CFrame = e.tr.CFrame + Vector3.new(0, 1, 0)
+                -- v150: land on the real ragdolled body, not the stale root/ESP spot
+                state._atStomp = true
+                root.CFrame = state._atBodyPos(e.plr.Character, e.tr).CFrame + Vector3.new(0, 1, 0)
                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 for _ = 1, 4 do
                     if not settings.AutoTarget.Enabled then break end
@@ -8205,20 +8221,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
                 -- wait out respawn + "Save"/immortal protection before retargeting this player
                 state._atCooldown[e.plr.UserId] = os.clock() + 6
+                state._atStomp = false
                 return
             end
         end
         -- pass 2: attack the closest alive target (orbit keeps its own flight)
         for _, e in ipairs(list) do
             if nowAT >= (state._atCooldown[e.plr.UserId] or 0) then
-                local orbiting = settings.Strafe.Enabled and _strafeTarget == e.plr
-                if not orbiting then
-                    local okT, curDist = pcall(function() return (root.Position - e.tr.Position).Magnitude end)
-                    if not okT or curDist > 14 then
-                        root.CFrame = e.tr.CFrame * CFrame.new(0, 6, 0)
-                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                    end
-                end
+                -- v150: fly around the target with the orbit engine; silent aim is forced
+                -- onto this player via _strafeTarget, so the cursor position is irrelevant
+                if _strafeTarget ~= e.plr then _strafeTarget = e.plr end
                 local tool = char:FindFirstChildOfClass("Tool")
                 if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then
                     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
@@ -8240,6 +8252,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         end
     end)
     state._atBusy = false
+    state._atStomp = false
     if not okAT and os.clock() >= (state._atErrNext or 0) then
         state._atErrNext = os.clock() + 10
         print("[Vavilon] Auto Target error: " .. tostring(errAT))
@@ -8262,7 +8275,9 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-    if not settings.Strafe.Enabled then _strafeTarget = nil return end
+    -- v150: Auto Target reuses the orbit flight, so keep the loop alive while it is armed
+    if not settings.Strafe.Enabled and not settings.AutoTarget.Enabled then _strafeTarget = nil return end
+    if settings.AutoTarget.Enabled and state._atStomp then return end
     if state._shopBusy then return end
     local tgt = _strafeTarget
     if not tgt then return end
