@@ -17,6 +17,7 @@ do
     local _gd = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS
     if type(_gd) == "table" then
         for _, _dw in pairs(_gd) do
+            pcall(function() _dw.Visible = false end)
             pcall(function() _dw:Remove() end)
         end
     end
@@ -4738,10 +4739,10 @@ local function _buildPageContent(page, tabName)
                 _makeButton(panel, yOff, "Buy [Ammo] x" .. tostring(math.max(1, settings.Shop.AmmoAmount or 2)), function()
                     task.spawn(function()
                         local n = math.max(1, settings.Shop.AmmoAmount or 2)
-                        if state._shopBuyTimes and state._shopBuyTimes("Ammo", n) then
-                            print("[Vavilon] Shop: purchased [Ammo] x" .. n)
+                        if state._shopBuyAmmo and state._shopBuyAmmo(n) then
+                            print("[Vavilon] Shop: ammo purchased for owned guns x" .. n)
                         else
-                            print("[Vavilon] Shop: [Ammo] not found in Ignored.Shop")
+                            print("[Vavilon] Shop: no ammo stands found for owned guns")
                         end
                     end)
                 end) yOff = yOff + 40
@@ -6975,9 +6976,14 @@ end
 local function _espDestroy(o)
     if o.d then
         pcall(function()
-            for i = 1, 8 do o.d.c[i]:Remove() end
-            o.d.hb:Remove() o.d.hf:Remove() o.d.ab:Remove() o.d.af:Remove() o.d.tr:Remove() o.d.ll:Remove()
-            o.d.tx:Remove() o.d.ix:Remove()
+            for i = 1, 8 do
+                o.d.c[i].Visible = false
+                o.d.c[i]:Remove()
+            end
+            for _, k in ipairs({ "hb", "hf", "ab", "af", "tr", "ll", "tx", "ix" }) do
+                o.d[k].Visible = false
+                o.d[k]:Remove()
+            end
         end)
         o.d = nil
     end
@@ -7403,6 +7409,72 @@ state._hasTool = function(itemName)
     return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
 end
 
+state._toolList = function()
+    local out = {}
+    local function scan2(container)
+        if not container then return end
+        for _, t in ipairs(container:GetChildren()) do
+            if t:IsA("Tool") then
+                local tn = t.Name:lower():gsub("%s+", ""):gsub("%[", ""):gsub("%]", "")
+                out[tn] = true
+            end
+        end
+    end
+    scan2(LocalPlayer.Character)
+    scan2(LocalPlayer:FindFirstChildOfClass("Backpack"))
+    return out
+end
+
+state._shopBuyAmmo = function(count)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not (hum and root and hum.Health > 0) then return false end
+    local shop = workspace:FindFirstChild("Ignored")
+    shop = shop and shop:FindFirstChild("Shop")
+    if not shop then return false end
+    count = math.max(1, count or 1)
+    local tools = state._toolList()
+    local old = root.CFrame
+    local done = 0
+    state._shopBusy = true
+    pcall(function() hum:UnequipTools() end)
+    for _, item in ipairs(shop:GetChildren()) do
+        local bn = item.Name:match("%[([^%]]+)%]")
+        if bn then
+            local nb = bn:lower():gsub("%s+", "")
+            if nb:sub(-4) == "ammo" and tools[nb:sub(1, -5)] then
+                local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
+                local cds, prompts = {}, {}
+                for _, d in ipairs(item:GetDescendants()) do
+                    if d:IsA("ClickDetector") then cds[#cds + 1] = d end
+                    if d:IsA("ProximityPrompt") then prompts[#prompts + 1] = d end
+                end
+                if (part and #cds > 0) or #prompts > 0 then
+                    done = done + 1
+                    if part then
+                        root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                    end
+                    task.wait(0.1)
+                    for _ = 1, count do
+                        for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
+                        for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                        if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
+                            root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                            pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                        end
+                        task.wait(0.15)
+                    end
+                end
+            end
+        end
+    end
+    root.CFrame = old
+    state._shopBusy = nil
+    return done > 0
+end
+
 state._shopBuyTimes = function(itemName, count)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -7413,7 +7485,7 @@ state._shopBuyTimes = function(itemName, count)
     if not shop then return false end
     local lname = itemName:lower():gsub("%s+", "")
     for _, item in ipairs(shop:GetChildren()) do
-        local bn = item.Name:match("^%[(.+)%]")
+        local bn = item.Name:match("%[([^%]]+)%]")
         if bn and bn:lower():gsub("%s+", "") == lname then
             local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
             local cds, prompts = {}, {}
@@ -7470,7 +7542,7 @@ state._shopBuy = function(itemName)
     local lname = itemName:lower():gsub("%s+", "")
     state._shopBuyFound = false
     for _, item in ipairs(shop:GetChildren()) do
-        local bn = item.Name:match("^%[(.+)%]")
+        local bn = item.Name:match("%[([^%]]+)%]")
         if bn and bn:lower():gsub("%s+", "") == lname then
             state._shopBuyFound = true
             local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
@@ -7573,13 +7645,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             end
         end
         if (settings.Shop.AmmoAmount or 0) > 0 and state.ShopAmmoPending and now >= (state.ShopCooldown.Ammo or 0) then
-            print("[Vavilon] Auto Buy: purchasing [Ammo] x" .. tostring(settings.Shop.AmmoAmount))
-            if state._shopBuyTimes("Ammo", settings.Shop.AmmoAmount) then
-                state.ShopAmmoPending = nil
-                state.ShopCooldown.Ammo = nil
-            else
-                state.ShopCooldown.Ammo = os.clock() + 30
-                print("[Vavilon] Auto Buy: [Ammo] purchase failed, retrying in 30s")
+            local gunsDone = true
+            for gname, on in pairs(settings.Shop.Auto) do
+                if on and not state._hasTool(gname) then gunsDone = false break end
+            end
+            if gunsDone then
+                if state._shopBuyAmmo(settings.Shop.AmmoAmount) then
+                    print("[Vavilon] Auto Buy: ammo bought for all owned guns x" .. tostring(settings.Shop.AmmoAmount))
+                    state.ShopAmmoPending = nil
+                    state.ShopCooldown.Ammo = nil
+                else
+                    state.ShopCooldown.Ammo = os.clock() + 30
+                    print("[Vavilon] Auto Buy: no ammo stands found for owned guns, retrying in 30s")
+                end
             end
         end
     end
