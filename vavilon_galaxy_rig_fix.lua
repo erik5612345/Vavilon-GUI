@@ -10,16 +10,21 @@ if type(getfenv) == "function" then
     if __okCtn and type(__envCtn) == "table" then __ctnEnv = __envCtn end
 end
 __ctnEnv["CTN_" .. "NO_VIRTUALIZE"] = function(...) return ... end
-if type(getgenv) == "function" and type(getgenv().VAVILON_UNLOAD) == "function" then
-    pcall(getgenv().VAVILON_UNLOAD)
-end
 do
-    local _gd = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS
-    if type(_gd) == "table" then
-        for _, _dw in pairs(_gd) do
-            pcall(function() _dw.Visible = false end)
-            pcall(function() _dw:Remove() end)
-        end
+    local _preD = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
+    if type(getgenv) == "function" and type(getgenv().VAVILON_UNLOAD) == "function" then
+        pcall(getgenv().VAVILON_UNLOAD)
+    end
+    local _postD = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
+    local function _killDw(_dw)
+        pcall(function() _dw.Visible = false end)
+        pcall(function() _dw:Remove() end)
+    end
+    if type(_preD) == "table" then
+        for _, _dw in pairs(_preD) do _killDw(_dw) end
+    end
+    if type(_postD) == "table" and _postD ~= _preD then
+        for _, _dw in pairs(_postD) do _killDw(_dw) end
     end
     if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
     pcall(function()
@@ -219,7 +224,7 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false },
-    Shop = { Auto = {}, AmmoAmount = 2 },
+    Shop = { Auto = {}, AmmoTarget = 100 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
@@ -4736,11 +4741,10 @@ local function _buildPageContent(page, tabName)
                 end) yOff = yOff + 40
             end
             do
-                _makeButton(panel, yOff, "Buy [Ammo] x" .. tostring(math.max(1, settings.Shop.AmmoAmount or 2)), function()
+                _makeButton(panel, yOff, "Buy [Ammo] until " .. tostring(settings.Shop.AmmoTarget or 100), function()
                     task.spawn(function()
-                        local n = math.max(1, settings.Shop.AmmoAmount or 2)
-                        if state._shopBuyAmmo and state._shopBuyAmmo(n) then
-                            print("[Vavilon] Shop: ammo purchased for owned guns x" .. n)
+                        if state._shopBuyAmmo and state._shopBuyAmmo(settings.Shop.AmmoTarget) then
+                            print("[Vavilon] Shop: ammo topped up to " .. tostring(settings.Shop.AmmoTarget))
                         else
                             print("[Vavilon] Shop: no ammo stands found for owned guns")
                         end
@@ -4753,8 +4757,8 @@ local function _buildPageContent(page, tabName)
             yOff = 0
 
             _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 30
-            _makeSlider(panel, yOff, "Ammo Buy Amount (0 = off)", "shop_ammo_amount", settings.Shop.AmmoAmount, 0, 10, 1, function(v)
-                settings.Shop.AmmoAmount = v
+            _makeSlider(panel, yOff, "Buy Ammo Until (0 = off)", "shop_ammo_target", settings.Shop.AmmoTarget, 0, 250, 5, function(v)
+                settings.Shop.AmmoTarget = v
             end) yOff = yOff + 38
             for _, gun in ipairs(state.ShopGuns) do
                 _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
@@ -6063,7 +6067,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
-            Shop = { Auto = settings.Shop.Auto, AmmoAmount = settings.Shop.AmmoAmount },
+            Shop = { Auto = settings.Shop.Auto, AmmoTarget = settings.Shop.AmmoTarget },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
         }
@@ -6224,6 +6228,7 @@ _loadConfig = function(name)
         end
         if type(data.Shop) == "table" then
             if type(data.Shop.AmmoAmount) == "number" then settings.Shop.AmmoAmount = data.Shop.AmmoAmount end
+            if type(data.Shop.AmmoTarget) == "number" then settings.Shop.AmmoTarget = data.Shop.AmmoTarget end
             if type(data.Shop.Auto) == "table" then
                 settings.Shop.Auto = {}
                 for _sk, _sv in pairs(data.Shop.Auto) do
@@ -7409,32 +7414,48 @@ state._hasTool = function(itemName)
     return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
 end
 
-state._toolList = function()
-    local out = {}
+state._gunAmmoOf = function(tool)
+    if not tool then return nil end
+    local v = tool:FindFirstChild("Ammo")
+    if v and (v:IsA("IntValue") or v:IsA("NumberValue")) then return v.Value end
+    for _, c in ipairs(tool:GetChildren()) do
+        if (c:IsA("IntValue") or c:IsA("NumberValue")) and c.Name:lower():find("ammo") then return c.Value end
+    end
+    return nil
+end
+
+state._shopBuyAmmo = function(target)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not (hum and root and hum.Health > 0) then return false end
+    if (target or 0) <= 0 then return true end
+    local shop = workspace:FindFirstChild("Ignored")
+    shop = shop and shop:FindFirstChild("Shop")
+    if not shop then return false end
+    local toolMap = {}
     local function scan2(container)
         if not container then return end
         for _, t in ipairs(container:GetChildren()) do
             if t:IsA("Tool") then
                 local tn = t.Name:lower():gsub("%s+", ""):gsub("%[", ""):gsub("%]", "")
-                out[tn] = true
+                if not toolMap[tn] then toolMap[tn] = t end
             end
         end
     end
-    scan2(LocalPlayer.Character)
+    scan2(char)
     scan2(LocalPlayer:FindFirstChildOfClass("Backpack"))
-    return out
-end
-
-state._shopBuyAmmo = function(count)
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not (hum and root and hum.Health > 0) then return false end
-    local shop = workspace:FindFirstChild("Ignored")
-    shop = shop and shop:FindFirstChild("Shop")
-    if not shop then return false end
-    count = math.max(1, count or 1)
-    local tools = state._toolList()
+    local needAny, readable = false, false
+    for _, tool in pairs(toolMap) do
+        local a = state._gunAmmoOf(tool)
+        if a then
+            readable = true
+            if a < target then needAny = true end
+        else
+            needAny = true
+        end
+    end
+    if readable and not needAny then return true end
     local old = root.CFrame
     local done = 0
     state._shopBusy = true
@@ -7443,7 +7464,8 @@ state._shopBuyAmmo = function(count)
         local bn = item.Name:match("%[([^%]]+)%]")
         if bn then
             local nb = bn:lower():gsub("%s+", "")
-            if nb:sub(-4) == "ammo" and tools[nb:sub(1, -5)] then
+            local tool = toolMap[nb:sub(1, -5)]
+            if nb:sub(-4) == "ammo" and tool then
                 local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
                 local cds, prompts = {}, {}
                 for _, d in ipairs(item:GetDescendants()) do
@@ -7451,20 +7473,27 @@ state._shopBuyAmmo = function(count)
                     if d:IsA("ProximityPrompt") then prompts[#prompts + 1] = d end
                 end
                 if (part and #cds > 0) or #prompts > 0 then
-                    done = done + 1
-                    if part then
-                        root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
-                        pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                    end
-                    task.wait(0.1)
-                    for _ = 1, count do
-                        for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
-                        for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
-                        if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
+                    local a = state._gunAmmoOf(tool)
+                    if not (a and a >= target) then
+                        done = done + 1
+                        if part then
                             root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                             pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         end
-                        task.wait(0.15)
+                        task.wait(0.1)
+                        local clicks = 0
+                        while clicks < 8 do
+                            for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
+                            for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                            clicks = clicks + 1
+                            task.wait(0.15)
+                            local a2 = state._gunAmmoOf(tool)
+                            if a2 then
+                                if a2 >= target then break end
+                            else
+                                break
+                            end
+                        end
                     end
                 end
             end
@@ -7644,14 +7673,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 break
             end
         end
-        if (settings.Shop.AmmoAmount or 0) > 0 and state.ShopAmmoPending and now >= (state.ShopCooldown.Ammo or 0) then
+        if (settings.Shop.AmmoTarget or 0) > 0 and state.ShopAmmoPending and now >= (state.ShopCooldown.Ammo or 0) then
             local gunsDone = true
             for gname, on in pairs(settings.Shop.Auto) do
                 if on and not state._hasTool(gname) then gunsDone = false break end
             end
             if gunsDone then
-                if state._shopBuyAmmo(settings.Shop.AmmoAmount) then
-                    print("[Vavilon] Auto Buy: ammo bought for all owned guns x" .. tostring(settings.Shop.AmmoAmount))
+                if state._shopBuyAmmo(settings.Shop.AmmoTarget) then
+                    print("[Vavilon] Auto Buy: ammo topped up to " .. tostring(settings.Shop.AmmoTarget))
                     state.ShopAmmoPending = nil
                     state.ShopCooldown.Ammo = nil
                 else
@@ -7664,7 +7693,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
 end)))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
-    if (settings.Shop.AmmoAmount or 0) > 0 then state.ShopAmmoPending = true end
+    if (settings.Shop.AmmoTarget or 0) > 0 then state.ShopAmmoPending = true end
 end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c)
@@ -7695,7 +7724,7 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
                     if on and not state._hasTool(gname) then busyAB = true break end
                 end
             end
-            if not busyAB and (settings.Shop.AmmoAmount or 0) > 0 and state.ShopAmmoPending then busyAB = true end
+            if not busyAB and (settings.Shop.AmmoTarget or 0) > 0 and state.ShopAmmoPending then busyAB = true end
             if not busyAB then break end
         end
         local ch = LocalPlayer.Character
