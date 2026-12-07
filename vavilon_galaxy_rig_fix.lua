@@ -7833,6 +7833,17 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     if (settings.Shop.AmmoTarget or 0) > 0 then state.ShopAmmoPending = true end
 end))
 
+-- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    local ch = LocalPlayer.Character
+    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+    local rt = ch and ch:FindFirstChild("HumanoidRootPart")
+    if hum and rt and hum.Health > 0 and os.clock() >= (state._lastAliveNext or 0) then
+        state._lastAliveNext = os.clock() + 0.5
+        state._lastAliveCFrame = rt.CFrame
+    end
+end)))
+
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c)
     task.spawn(function()
         local h = c:WaitForChild("Humanoid", 5)
@@ -7847,8 +7858,10 @@ end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     if not settings.Misc.ReturnDeath then return end
-    local dcf = state.LastDeathCFrame
+    -- v138: prefer the last-alive tracker (Died may never fire in Da Hood)
+    local dcf = state._lastAliveCFrame or state.LastDeathCFrame
     if not dcf then return end
+    state._lastAliveCFrame = nil
     state.LastDeathCFrame = nil
     task.spawn(function()
         task.wait(2)
@@ -7864,16 +7877,25 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
             if not busyAB and (settings.Shop.AmmoTarget or 0) > 0 and state.ShopAmmoPending then busyAB = true end
             if not busyAB then break end
         end
-        local ch = LocalPlayer.Character
-        local hr = ch and ch:FindFirstChild("HumanoidRootPart")
-        local hh = ch and ch:FindFirstChildOfClass("Humanoid")
-        if hr and hh and hh.Health > 0 then
-            for _ = 1, 3 do
-                pcall(function() hr.CFrame = dcf + Vector3.new(0, 3, 0) end)
-                task.wait(0.25)
+        -- TP once, then re-TP only while the game keeps moving us (up to ~6s to beat spawn placement)
+        local placed = false
+        for _ = 1, 12 do
+            local ch = LocalPlayer.Character
+            local hr = ch and ch:FindFirstChild("HumanoidRootPart")
+            local hh = ch and ch:FindFirstChildOfClass("Humanoid")
+            if hr and hh and hh.Health > 0 then
+                local dOk, dist = pcall(function() return (hr.Position - dcf.Position).Magnitude end)
+                if not placed or (dOk and dist > 15) then
+                    pcall(function() hr.CFrame = dcf + Vector3.new(0, 3, 0) end)
+                    pcall(function() hr.AssemblyLinearVelocity = Vector3.zero end)
+                    placed = true
+                else
+                    break
+                end
             end
-            print("[Vavilon] Returned to death location")
+            task.wait(0.5)
         end
+        if placed then print("[Vavilon] Returned to death location") end
     end)
 end))
 
