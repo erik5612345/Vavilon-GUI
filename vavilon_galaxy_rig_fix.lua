@@ -2228,7 +2228,7 @@ end
 local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local function _silentAimData()
     local now = os.clock()
-    if (now - _aimCacheTime) < 0.05 and (not _aimPartCache or _aimPartCache.Parent) then
+    if (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent) then
         return _aimCache, _aimPartCache
     end
     local pos, tgtPart = nil, nil
@@ -2246,9 +2246,13 @@ local function _silentAimData()
             local lead = pred
             if settings.Silent.FastLead and vel.Magnitude > 60 then
                 lead = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.0)
+            elseif vel.Magnitude > 90 then
+                -- v130: mild built-in lead so plain silent still registers fast movers
+                lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
             end
-            -- v127: damp vertical lead - gravity makes full-Y prediction overshoot jumps
-            local leadVel = Vector3.new(vel.X, vel.Y * 0.3, vel.Z)
+            -- v130: adaptive vertical lead - none while grounded, tight while airborne
+            local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
+            local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
             pos = target.Position + leadVel * lead
         else
             pos = target.Position
@@ -2264,8 +2268,11 @@ local function _silentAimData()
                 local leadR = pred
                 if settings.Silent.FastLead and vel.Magnitude > 60 then
                     leadR = pred * math.min(1 + (vel.Magnitude - 60) / 90, 2.0)
+                elseif vel.Magnitude > 90 then
+                    leadR = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
                 end
-                local leadVelR = Vector3.new(vel.X, vel.Y * 0.3, vel.Z)
+                local yDampR = (math.abs(vel.Y) < 5) and 0 or 0.15
+                local leadVelR = Vector3.new(vel.X, vel.Y * yDampR, vel.Z)
                 pos = resolved + leadVelR * leadR
             end
         end
@@ -2358,8 +2365,11 @@ end)
 if _spreadLib and type(_spreadLib.roll) == "function" then
     _originalRoll = _spreadLib.roll
     local function _scaleVec(v)
-        if typeof(v) ~= "Vector3" then return v end
-        return v * (settings.Silent.Spread / 100)
+        local tv = typeof(v)
+        if tv == "Vector3" or tv == "number" then
+            return v * (settings.Silent.Spread / 100)
+        end
+        return v
     end
     _spreadLib.roll = CTN_NO_VIRTUALIZE(function(...)
         if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
@@ -5007,7 +5017,7 @@ local function _buildPageContent(page, tabName)
                 state.ESPDrawApi = nil
                 state.EspForceRebuild = true
             end) yOff = yOff + 42
-            _makeSlider(panel, yOff, "ESP Render Distance", "esp_rendist", settings.ESP.RenderDist, 25, 5000, 5, function(v)
+            _makeSlider(panel, yOff, "ESP Render Distance", "esp_rendist", settings.ESP.RenderDist, 25, 100000, 5, function(v)
                 settings.ESP.RenderDist = v
             end) yOff = yOff + 46
             _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
