@@ -7439,6 +7439,10 @@ end
 
 state._gunAmmoOf = function(tool)
     if not tool then return nil end
+    do
+        local okA, attrA = pcall(function() return tool:GetAttribute("Ammo") end)
+        if okA and type(attrA) == "number" then return attrA end
+    end
     local v = tool:FindFirstChild("Ammo")
     if v and (v:IsA("IntValue") or v:IsA("NumberValue")) then return v.Value end
     for _, c in ipairs(tool:GetChildren()) do
@@ -7504,7 +7508,9 @@ state._shopBuyAmmo = function(target)
                             pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         end
                         task.wait(0.1)
+                        print("[Vavilon] Ammo: " .. bn .. " now=" .. tostring(a) .. " target=" .. tostring(target))
                         local clicks = 0
+                        local prev = a
                         while clicks < 8 do
                             for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                             for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
@@ -7512,7 +7518,9 @@ state._shopBuyAmmo = function(target)
                             task.wait(0.15)
                             local a2 = state._gunAmmoOf(tool)
                             if a2 then
-                                if a2 >= target then break end
+                                -- stop at target OR when the gun hit its own max (value no longer grows)
+                                if a2 >= target or (prev and a2 <= prev) then break end
+                                prev = a2
                             else
                                 break
                             end
