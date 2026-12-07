@@ -7414,7 +7414,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     pcall(function() hum:UnequipTools() end)
                     root.CFrame = head.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                    task.wait(0.05)
+                    task.wait(0.03)
                     for _ = 1, 5 do
                         if armor.Value > 0 or state._shopKilled(char) then break end
                         for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
@@ -7572,13 +7572,15 @@ state._shopBuyAmmo = function(target)
                     local a = state._gunAmmoOf(tool)
                     -- v127: try range clicks first (no teleport); fall back to TP only if value did not move
                     if not (a and a >= target) and #cds > 0 then
-                        for _ = 1, 3 do
+                        -- v141: 4 burst rounds from range, zero teleport when they register
+                        for _ = 1, 4 do
                             if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                             for _, cd in ipairs(cds) do
                                 pcall(fireclickdetector, cd, 5000)
                                 pcall(fireclickdetector, cd)
+                                pcall(fireclickdetector, cd, 5000)
                             end
-                            task.wait(0.1)
+                            task.wait(0.08)
                             local aTry = state._gunAmmoOf(tool)
                             if aTry then
                                 a = aTry
@@ -7592,30 +7594,34 @@ state._shopBuyAmmo = function(target)
                             root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                             pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         end
-                        task.wait(0.05)
+                        task.wait(0.03)
                         print("[Vavilon] Ammo: " .. bn .. " now=" .. tostring(a) .. " target=" .. tostring(target))
                         -- v139: click harder + only stop when the value stayed flat across 4 reads
                         -- (one flat read can just be replication lag, not the gun's max)
+                        -- v141: double-fire per tick; stop after 3 flat reads (gun's own max)
                         local clicks = 0
                         local prev = a
                         local nilClicks = 0
                         local stable = 0
-                        while clicks < 14 do
+                        while clicks < 18 do
                             if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                             for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
-                            for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                            for _, cd in ipairs(cds) do
+                                pcall(fireclickdetector, cd)
+                                pcall(fireclickdetector, cd)
+                            end
                             clicks = clicks + 1
                             if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
                                 root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            task.wait(0.1)
+                            task.wait(0.08)
                             local a2 = state._gunAmmoOf(tool)
                             if a2 then
                                 if a2 >= target then break end
                                 if prev and a2 <= prev then
                                     stable = stable + 1
-                                    if stable >= 4 then break end
+                                    if stable >= 3 then break end
                                 else
                                     stable = 0
                                 end
@@ -7668,7 +7674,7 @@ state._shopBuyTimes = function(itemName, count)
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
-                task.wait(0.05)
+                task.wait(0.03)
                 for _ = 1, count do
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
@@ -7727,12 +7733,14 @@ state._shopBuy = function(itemName)
                 pcall(function() hum:UnequipTools() end)
                 -- v127: try buying from range first (click distance override) - zero teleport when it works
                 if #cds > 0 then
-                    for _ = 1, 2 do
+                    -- v141: 4 burst rounds - most buys register from range, zero teleport
+                    for _ = 1, 4 do
                         if state._shopKilled(char) then state._shopBusy = nil return false end
                         if state._hasTool(itemName) then break end
                         for _, cd in ipairs(cds) do
                             pcall(fireclickdetector, cd, 5000)
                             pcall(fireclickdetector, cd)
+                            pcall(fireclickdetector, cd, 5000)
                         end
                         task.wait(0.08)
                     end
@@ -7745,12 +7753,16 @@ state._shopBuy = function(itemName)
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
-                task.wait(0.05)
-                for _ = 1, 6 do
+                task.wait(0.03)
+                -- v141: double-fire per tick, half the wall time
+                for _ = 1, 10 do
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if state._hasTool(itemName) then break end
                     for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
-                    for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
+                    for _, cd in ipairs(cds) do
+                        pcall(fireclickdetector, cd)
+                        pcall(fireclickdetector, cd)
+                    end
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                     if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
                         root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
@@ -7816,7 +7828,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state.ShopCooldown = state.ShopCooldown or {}
     local now = os.clock()
     if now < (state.ShopNext or 0) then return end
-    state.ShopNext = now + 0.3
+    state.ShopNext = now + 0.1
     local hasAny = false
     for _, on in pairs(settings.Shop.Auto) do
         if on then hasAny = true break end
