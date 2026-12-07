@@ -5134,7 +5134,7 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
 
         elseif tabName == "Whitelist" then
-            _makeText(panel, yOff, "Left click: Auto Target select. Right click: menu (Spectate / Priority / Whitelist / None)", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "Left click: select player(s). Right click: menu (Spectate / Priority / Whitelist / None). Apply with the buttons under the list.", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
@@ -5234,7 +5234,7 @@ local function _buildPageContent(page, tabName)
                     st.TextXAlignment = Enum.TextXAlignment.Right
                     st.ZIndex = 6
                     st.Parent = row
-                    -- v145: clear visual feedback for Auto Target selections
+                    -- v146: red = Auto Target, blue = selected (LMB)
                     if tagName == "Auto Target" then
                         row.BackgroundColor3 = Color3.fromRGB(50, 20, 24)
                         local stroke = Instance.new("UIStroke")
@@ -5243,15 +5243,23 @@ local function _buildPageContent(page, tabName)
                         stroke.ZIndex = 6
                         stroke.Parent = row
                     end
+                    if state._tgtSel and state._tgtSel[v.UserId] then
+                        local sel = Instance.new("UIStroke")
+                        sel.Color = Color3.fromRGB(120, 170, 255)
+                        sel.Thickness = 1.5
+                        sel.ZIndex = 7
+                        sel.Parent = row
+                    end
                     table.insert(state.Elements, { type = "button", btn = row })
                     row.MouseEnter:Connect(function() _playHover() end)
-                    -- v145: LMB toggles Auto Target selection, RMB opens the menu
+                    -- v146: LMB just selects/deselects, actions live in the dock below
                     row.MouseButton1Click:Connect(function()
                         _playClick()
-                        if state.PlayerTags[v.UserId] == "autotarget" then
-                            state.PlayerTags[v.UserId] = nil
+                        state._tgtSel = state._tgtSel or {}
+                        if state._tgtSel[v.UserId] then
+                            state._tgtSel[v.UserId] = nil
                         else
-                            state.PlayerTags[v.UserId] = "autotarget"
+                            state._tgtSel[v.UserId] = true
                         end
                         tgtRebuild()
                     end)
@@ -5280,50 +5288,64 @@ local function _buildPageContent(page, tabName)
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
             yOff = yOff + math.max(#services.Players:GetPlayers() * 50, 1) + 6
-            _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
-            -- v145: bottom dock - self-contained black panel; more controls land here later
+            -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
             do
-                local bt = Instance.new("Frame")
-                bt.Size = UDim2.new(1, -20, 0, 170)
-                bt.Position = UDim2.new(0, 10, 0, yOff)
-                bt.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
-                bt.BackgroundTransparency = 0.1
-                bt.BorderSizePixel = 0
-                bt.ZIndex = 4
-                bt.Parent = panel
-                Instance.new("UICorner", bt).CornerRadius = UDim.new(0, 8)
-                local bth = Instance.new("TextLabel")
-                bth.Size = UDim2.new(1, -20, 0, 20)
-                bth.Position = UDim2.new(0, 10, 0, 6)
-                bth.BackgroundTransparency = 1
-                bth.Text = "━━━ Targets ━━━"
-                bth.TextColor3 = Color3.fromRGB(235, 235, 245)
-                bth.TextSize = 14
-                bth.Font = Enum.Font.GothamBold
-                bth.TextXAlignment = Enum.TextXAlignment.Left
-                bth.ZIndex = 5
-                bth.Parent = bt
-                _makeToggle(bt, 30, "Auto Target", "autotarget_enabled", settings.AutoTarget.Enabled, function(v)
-                    settings.AutoTarget.Enabled = v
-                end, false)
-                _makeSlider(bt, 70, "Auto Target Range", "autotarget_range", settings.AutoTarget.Range, 50, 5000, 10, function(v)
-                    settings.AutoTarget.Range = v
+                local dock = Instance.new("Frame")
+                dock.Size = UDim2.new(1, -20, 0, 44)
+                dock.Position = UDim2.new(0, 10, 0, yOff)
+                dock.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+                dock.BackgroundTransparency = 0.1
+                dock.BorderSizePixel = 0
+                dock.ZIndex = 4
+                dock.Parent = panel
+                Instance.new("UICorner", dock).CornerRadius = UDim.new(0, 8)
+                local function dockBtn(x, w, txt, cb)
+                    local b = Instance.new("TextButton")
+                    b.Size = UDim2.new(0, w, 0, 32)
+                    b.Position = UDim2.new(0, x, 0, 6)
+                    b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+                    b.Text = txt
+                    b.TextColor3 = Color3.fromRGB(235, 235, 245)
+                    b.TextSize = 12
+                    b.Font = Enum.Font.GothamBold
+                    b.ZIndex = 5
+                    b.Parent = dock
+                    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+                    b.MouseButton1Click:Connect(function()
+                        _playClick()
+                        cb()
+                    end)
+                    return b
+                end
+                local function selList()
+                    local out = {}
+                    for _, pl in ipairs(services.Players:GetPlayers()) do
+                        if state._tgtSel and state._tgtSel[pl.UserId] then out[#out + 1] = pl end
+                    end
+                    return out
+                end
+                dockBtn(6, 84, "Spectate", function()
+                    local sel = selList()
+                    if #sel > 0 then _spectateStart(sel[1]) end
                 end)
-                _makeButton(bt, 108, "Stop Spectate", function() _spectateStop() end)
-                local hint = Instance.new("TextLabel")
-                hint.Size = UDim2.new(1, -20, 0, 16)
-                hint.Position = UDim2.new(0, 10, 0, 148)
-                hint.BackgroundTransparency = 1
-                hint.Text = "Left click a player = Auto Target. Right click = Spectate / Priority / Whitelist."
-                hint.TextColor3 = Color3.fromRGB(150, 150, 160)
-                hint.TextSize = 11
-                hint.Font = Enum.Font.Gotham
-                hint.TextXAlignment = Enum.TextXAlignment.Left
-                hint.ZIndex = 5
-                hint.Parent = bt
+                dockBtn(96, 60, "Stop", function()
+                    _spectateStop()
+                    state._tgtSel = {}
+                    tgtRebuild()
+                end)
+                local atb = dockBtn(162, 160, settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF", function()
+                    settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
+                    if settings.AutoTarget.Enabled then
+                        for _, pl in ipairs(selList()) do
+                            state.PlayerTags[pl.UserId] = "autotarget"
+                        end
+                    end
+                    tgtRebuild()
+                    atb.Text = settings.AutoTarget.Enabled and "Auto Target: ON" or "Auto Target: OFF"
+                end)
             end
-            yOff = yOff + 180
-
+            yOff = yOff + 50
+            _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
                 settings.Avatar.Headless = v
