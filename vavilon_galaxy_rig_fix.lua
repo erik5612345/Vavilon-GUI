@@ -394,7 +394,8 @@ FLAT_KNIFE_MOUNT_ROTATIONS = {
 local _tagOf = CTN_NO_VIRTUALIZE(function(plr)
     if not plr then return nil end
     local tag = state.PlayerTags[plr.UserId]
-    if tag == "whitelist" or tag == "priority" then return tag end
+    -- v145: "autotarget" must pass through or the Auto Target engine never sees tagged players
+    if tag == "whitelist" or tag == "priority" or tag == "autotarget" then return tag end
     return nil
 end)
 
@@ -5133,7 +5134,7 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
 
         elseif tabName == "Whitelist" then
-            _makeText(panel, yOff, "Click a player: Spectate / Priority / Whitelist / Auto Target / None (click again to close)", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "Left click: Auto Target select. Right click: menu (Spectate / Priority / Whitelist / None)", 24) yOff = yOff + 30
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
@@ -5233,9 +5234,28 @@ local function _buildPageContent(page, tabName)
                     st.TextXAlignment = Enum.TextXAlignment.Right
                     st.ZIndex = 6
                     st.Parent = row
+                    -- v145: clear visual feedback for Auto Target selections
+                    if tagName == "Auto Target" then
+                        row.BackgroundColor3 = Color3.fromRGB(50, 20, 24)
+                        local stroke = Instance.new("UIStroke")
+                        stroke.Color = Color3.fromRGB(255, 80, 80)
+                        stroke.Thickness = 1.5
+                        stroke.ZIndex = 6
+                        stroke.Parent = row
+                    end
                     table.insert(state.Elements, { type = "button", btn = row })
                     row.MouseEnter:Connect(function() _playHover() end)
+                    -- v145: LMB toggles Auto Target selection, RMB opens the menu
                     row.MouseButton1Click:Connect(function()
+                        _playClick()
+                        if state.PlayerTags[v.UserId] == "autotarget" then
+                            state.PlayerTags[v.UserId] = nil
+                        else
+                            state.PlayerTags[v.UserId] = "autotarget"
+                        end
+                        tgtRebuild()
+                    end)
+                    row.MouseButton2Click:Connect(function()
                         _playClick()
                         _makeModeMenu(row, _spectate.player == v and "Spectate" or tgtTagName(v), function(m)
                             if m == "Spectate" then
@@ -5248,12 +5268,11 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
-                            elseif m == "Auto Target" then
-                                state.PlayerTags[v.UserId] = "autotarget"
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
-                        end, { "Spectate", "Priority", "None", "Whitelist", "Auto Target" })
+                            tgtRebuild()
+                        end, { "Spectate", "Priority", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
@@ -5262,10 +5281,10 @@ local function _buildPageContent(page, tabName)
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
             yOff = yOff + math.max(#services.Players:GetPlayers() * 50, 1) + 6
             _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
-            -- v144: black bottom panel - Auto Target master switch, range, spectate stop
+            -- v145: bottom dock - self-contained black panel; more controls land here later
             do
                 local bt = Instance.new("Frame")
-                bt.Size = UDim2.new(1, -20, 0, 164)
+                bt.Size = UDim2.new(1, -20, 0, 170)
                 bt.Position = UDim2.new(0, 10, 0, yOff)
                 bt.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
                 bt.BackgroundTransparency = 0.1
@@ -5284,14 +5303,26 @@ local function _buildPageContent(page, tabName)
                 bth.TextXAlignment = Enum.TextXAlignment.Left
                 bth.ZIndex = 5
                 bth.Parent = bt
+                _makeToggle(bt, 30, "Auto Target", "autotarget_enabled", settings.AutoTarget.Enabled, function(v)
+                    settings.AutoTarget.Enabled = v
+                end, false)
+                _makeSlider(bt, 70, "Auto Target Range", "autotarget_range", settings.AutoTarget.Range, 50, 5000, 10, function(v)
+                    settings.AutoTarget.Range = v
+                end)
+                _makeButton(bt, 108, "Stop Spectate", function() _spectateStop() end)
+                local hint = Instance.new("TextLabel")
+                hint.Size = UDim2.new(1, -20, 0, 16)
+                hint.Position = UDim2.new(0, 10, 0, 148)
+                hint.BackgroundTransparency = 1
+                hint.Text = "Left click a player = Auto Target. Right click = Spectate / Priority / Whitelist."
+                hint.TextColor3 = Color3.fromRGB(150, 150, 160)
+                hint.TextSize = 11
+                hint.Font = Enum.Font.Gotham
+                hint.TextXAlignment = Enum.TextXAlignment.Left
+                hint.ZIndex = 5
+                hint.Parent = bt
             end
-            _makeToggle(panel, yOff + 32, "Auto Target (tag players above)", "autotarget_enabled", settings.AutoTarget.Enabled, function(v)
-                settings.AutoTarget.Enabled = v
-            end, false) yOff = yOff + 74
-            _makeSlider(panel, yOff, "Auto Target Range", "autotarget_range", settings.AutoTarget.Range, 50, 5000, 10, function(v)
-                settings.AutoTarget.Range = v
-            end) yOff = yOff + 42
-            _makeButton(panel, yOff, "Stop Spectate", function() _spectateStop() end) yOff = yOff + 46
+            yOff = yOff + 180
 
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
@@ -7266,6 +7297,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         espColor = Color3.fromRGB(255, 200, 90)
                     elseif tag == "whitelist" then
                         espColor = Color3.fromRGB(80, 255, 180)
+                    elseif tag == "autotarget" then
+                        espColor = Color3.fromRGB(255, 90, 90)
                     end
                     if not o or o.root ~= root then
                         if o then _espDestroy(o) end
