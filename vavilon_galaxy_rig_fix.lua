@@ -4734,20 +4734,31 @@ local function _buildPageContent(page, tabName)
                     end)
                 end) yOff = yOff + 40
             end
+            do
+                _makeButton(panel, yOff, "Buy [Ammo] x" .. tostring(math.max(1, settings.Shop.AmmoAmount or 2)), function()
+                    task.spawn(function()
+                        local n = math.max(1, settings.Shop.AmmoAmount or 2)
+                        if state._shopBuyTimes and state._shopBuyTimes("Ammo", n) then
+                            print("[Vavilon] Shop: purchased [Ammo] x" .. n)
+                        else
+                            print("[Vavilon] Shop: [Ammo] not found in Ignored.Shop")
+                        end
+                    end)
+                end) yOff = yOff + 40
+            end
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
             _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 30
-            _makeSlider(panel, yOff, "Ammo Buy Amount", "shop_ammo_amount", settings.Shop.AmmoAmount, 1, 10, 1, function(v)
+            _makeSlider(panel, yOff, "Ammo Buy Amount (0 = off)", "shop_ammo_amount", settings.Shop.AmmoAmount, 0, 10, 1, function(v)
                 settings.Shop.AmmoAmount = v
             end) yOff = yOff + 38
             for _, gun in ipairs(state.ShopGuns) do
                 _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
                     if v then
                         settings.Shop.Auto[gun] = true
-                        if gun == "Ammo" then state.ShopAmmoPending = true end
                     else
                         settings.Shop.Auto[gun] = nil
                     end
@@ -6349,7 +6360,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if _Camlock.Target == plr then _camDisable() end
 end))
 
-state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower", "Ammo" }
+state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower" }
 
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
@@ -7435,6 +7446,16 @@ state._shopBuyTimes = function(itemName, count)
             return false
         end
     end
+    do
+        if os.clock() - (state.ShopAmmoDumpLast or 0) >= 60 then
+            state.ShopAmmoDumpLast = os.clock()
+            local names = {}
+            for _, item in ipairs(shop:GetChildren()) do
+                names[#names + 1] = item.Name
+            end
+            print("[Vavilon] Shop: item not found. Shop item names: " .. table.concat(names, " | "))
+        end
+    end
     return false
 end
 
@@ -7533,23 +7554,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     end
     for itemName, on in pairs(settings.Shop.Auto) do
         if on and now >= (state.ShopCooldown[itemName] or 0) then
-            local need = false
-            if itemName == "Ammo" then
-                need = state.ShopAmmoPending == true
-            else
-                need = not state._hasTool(itemName)
-            end
+            local need = not state._hasTool(itemName)
             if need then
                 print("[Vavilon] Auto Buy: purchasing [" .. itemName .. "]")
                 local ok, existed = false, true
-                if itemName == "Ammo" then
-                    ok = state._shopBuyTimes("Ammo", math.max(1, settings.Shop.AmmoAmount or 2))
-                    existed = ok
-                    state.ShopAmmoPending = not ok
-                else
-                    ok = state._shopBuy(itemName)
-                    existed = state._shopBuyFound
-                end
+                ok = state._shopBuy(itemName)
+                existed = state._shopBuyFound
                 if ok then
                     state.ShopCooldown[itemName] = nil
                 elseif existed then
@@ -7562,11 +7572,21 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 break
             end
         end
+        if (settings.Shop.AmmoAmount or 0) > 0 and state.ShopAmmoPending and now >= (state.ShopCooldown.Ammo or 0) then
+            print("[Vavilon] Auto Buy: purchasing [Ammo] x" .. tostring(settings.Shop.AmmoAmount))
+            if state._shopBuyTimes("Ammo", settings.Shop.AmmoAmount) then
+                state.ShopAmmoPending = nil
+                state.ShopCooldown.Ammo = nil
+            else
+                state.ShopCooldown.Ammo = os.clock() + 30
+                print("[Vavilon] Auto Buy: [Ammo] purchase failed, retrying in 30s")
+            end
+        end
     end
 end)))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
-    if settings.Shop.Auto.Ammo then state.ShopAmmoPending = true end
+    if (settings.Shop.AmmoAmount or 0) > 0 then state.ShopAmmoPending = true end
 end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c)
@@ -7586,14 +7606,28 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     local dcf = state.LastDeathCFrame
     if not dcf then return end
     state.LastDeathCFrame = nil
-    task.delay(2, function()
+    task.spawn(function()
+        task.wait(2)
         local t0 = os.clock()
-        while state._shopBusy and os.clock() - t0 < 10 do task.wait(0.25) end
+        while os.clock() - t0 < 20 do
+            task.wait(0.5)
+            local busyAB = state._shopBusy == true
+            if not busyAB and settings.Shop.Auto then
+                for gname, on in pairs(settings.Shop.Auto) do
+                    if on and not state._hasTool(gname) then busyAB = true break end
+                end
+            end
+            if not busyAB and (settings.Shop.AmmoAmount or 0) > 0 and state.ShopAmmoPending then busyAB = true end
+            if not busyAB then break end
+        end
         local ch = LocalPlayer.Character
         local hr = ch and ch:FindFirstChild("HumanoidRootPart")
         local hh = ch and ch:FindFirstChildOfClass("Humanoid")
         if hr and hh and hh.Health > 0 then
-            pcall(function() hr.CFrame = dcf + Vector3.new(0, 3, 0) end)
+            for _ = 1, 3 do
+                pcall(function() hr.CFrame = dcf + Vector3.new(0, 3, 0) end)
+                task.wait(0.25)
+            end
             print("[Vavilon] Returned to death location")
         end
     end)
