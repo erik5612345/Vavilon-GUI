@@ -6755,6 +6755,9 @@ task.spawn(function()
 end)
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
+    local _nowK = os.clock()
+    if _nowK < (state.KorbloxNext or 0) then return end
+    state.KorbloxNext = _nowK + 0.1
     if LocalPlayer.Character then
         local char = LocalPlayer.Character
         for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
@@ -7091,7 +7094,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     end
     do
         local _nowE = os.clock()
-        if _nowE - _espFrame < 0.015 then return end
+        if _nowE - _espFrame < 0.025 then return end
         _espFrame = _nowE
     end
     do
@@ -7558,13 +7561,13 @@ state._shopBuyAmmo = function(target)
                     local a = state._gunAmmoOf(tool)
                     -- v127: try range clicks first (no teleport); fall back to TP only if value did not move
                     if not (a and a >= target) and #cds > 0 then
-                        for _ = 1, 2 do
+                        for _ = 1, 3 do
                             if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                             for _, cd in ipairs(cds) do
                                 pcall(fireclickdetector, cd, 5000)
                                 pcall(fireclickdetector, cd)
                             end
-                            task.wait(0.08)
+                            task.wait(0.1)
                             local aTry = state._gunAmmoOf(tool)
                             if aTry then
                                 a = aTry
@@ -7580,10 +7583,13 @@ state._shopBuyAmmo = function(target)
                         end
                         task.wait(0.05)
                         print("[Vavilon] Ammo: " .. bn .. " now=" .. tostring(a) .. " target=" .. tostring(target))
+                        -- v139: click harder + only stop when the value stayed flat across 4 reads
+                        -- (one flat read can just be replication lag, not the gun's max)
                         local clicks = 0
                         local prev = a
                         local nilClicks = 0
-                        while clicks < 8 do
+                        local stable = 0
+                        while clicks < 14 do
                             if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
                             for _, prompt in ipairs(prompts) do pcall(fireproximityprompt, prompt) end
                             for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
@@ -7592,15 +7598,20 @@ state._shopBuyAmmo = function(target)
                                 root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            task.wait(0.08)
+                            task.wait(0.1)
                             local a2 = state._gunAmmoOf(tool)
                             if a2 then
-                                -- stop at target OR when the gun hit its own max (value no longer grows)
-                                if a2 >= target or (prev and a2 <= prev) then break end
+                                if a2 >= target then break end
+                                if prev and a2 <= prev then
+                                    stable = stable + 1
+                                    if stable >= 4 then break end
+                                else
+                                    stable = 0
+                                end
                                 prev = a2
                             else
                                 nilClicks = nilClicks + 1
-                                if nilClicks >= 6 then break end
+                                if nilClicks >= 8 then break end
                             end
                         end
                     end
@@ -7771,6 +7782,20 @@ state._shopBuy = function(itemName)
     return false
 end
 
+state._ammoLowAny = function(target)
+    local function scan(container)
+        if not container then return false end
+        for _, t in ipairs(container:GetChildren()) do
+            if t:IsA("Tool") then
+                local a = state._gunAmmoOf(t)
+                if a and a < (target or 0) then return true end
+            end
+        end
+        return false
+    end
+    return scan(LocalPlayer.Character) or scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
+end
+
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     state.ShopCooldown = state.ShopCooldown or {}
     local now = os.clock()
@@ -7780,7 +7805,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     for _, on in pairs(settings.Shop.Auto) do
         if on then hasAny = true break end
     end
-    if not hasAny then return end
+    if not hasAny and (settings.Shop.AmmoTarget or 0) <= 0 then return end
     if state._shopBusy then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -7808,6 +7833,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     print("[Vavilon] Auto Buy: [" .. itemName .. "] not found in Ignored.Shop, paused 30s")
                 end
                 break
+            end
+        end
+        if (settings.Shop.AmmoTarget or 0) > 0 and now >= (state._ammoLowNext or 0) then
+            state._ammoLowNext = now + 2
+            if not state.ShopAmmoPending and state._ammoLowAny(settings.Shop.AmmoTarget) then
+                state.ShopAmmoPending = true
+                state.ShopCooldown.Ammo = nil
             end
         end
         if (settings.Shop.AmmoTarget or 0) > 0 and state.ShopAmmoPending and now >= (state.ShopCooldown.Ammo or 0) then
@@ -8225,6 +8257,48 @@ end
 if type(getgenv) == "function" then
     getgenv().VAVILON_UNLOAD = function()
         state._killed = true
+        -- v139: restore game visuals (executor eject never did - other players stayed glitched)
+        do
+            local _lch = LocalPlayer.Character
+            if _lch then
+                pcall(function()
+                    local _h = _lch:FindFirstChild("Head")
+                    local _f = _lch:FindFirstChild("Face")
+                    if _h then _h.Transparency = 0 end
+                    if _f then _f.Transparency = 0 end
+                end)
+                for _, _pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
+                    pcall(function()
+                        local _p = _lch:FindFirstChild(_pn)
+                        local _kc = _p and state.KorbloxCache[_p]
+                        if _p and _kc then
+                            _p.Material = _kc.mat
+                            _p.Color = _kc.col
+                            _p.Transparency = _kc.tr or 0
+                            state.KorbloxCache[_p] = nil
+                        end
+                    end)
+                end
+            end
+            if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
+            for _, _pl in ipairs(services.Players:GetPlayers()) do
+                if _pl.Character then
+                    pcall(function()
+                        local _rt = _pl.Character:FindFirstChild("HumanoidRootPart")
+                        if _rt then
+                            local _c = state.HitboxCache[_rt]
+                            _rt.Size = (_c and _c.ors) or Vector3.new(2, 2, 1)
+                            _rt.Transparency = 1
+                            _rt.Material = Enum.Material.Plastic
+                            _rt.CanCollide = false
+                            local _ol = _rt:FindFirstChild("_vavilonOutline")
+                            if _ol then _ol:Destroy() end
+                        end
+                    end)
+                end
+            end
+            state.HitboxCache = setmetatable({}, { __mode = "k" })
+        end
         for _, _uc in ipairs(state.Connections) do
             pcall(function() _uc:Disconnect() end)
         end
