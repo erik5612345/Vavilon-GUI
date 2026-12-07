@@ -6898,12 +6898,21 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                 end
             end)
-            -- v159: REMOVED the "destroy all own BaseParts" trick. It deleted
-            -- UpperTorso/HRP from our own model, so Da Hood's Framework errored
-            -- every frame ("UpperTorso is not a valid member of Model ..."),
-            -- which froze ragdoll recovery for OTHER players (permanent
-            -- "plasticine" piles), hid shot tracers and made killers invisible.
-            -- Breaking the grab constraints above is enough anti-stomp.
+            -- v161: anti-stomp restored, Framework-safe (Legacy X style). Our client
+            -- owns our knocked body's physics, so removing its parts server-side
+            -- breaks the stomp proximity check - attackers can no longer finish us.
+            -- The OLD version destroyed EVERY BasePart including UpperTorso, which
+            -- made Da Hood's Framework error every frame ("UpperTorso is not a valid
+            -- member"), freezing ragdoll recovery for other players (plasticine piles),
+            -- hiding tracers and killers. We now KEEP Torso/UpperTorso/Head alive so
+            -- Framework still reads them, while HRP and limbs are gone.
+            pcall(function()
+                for _, v in ipairs(_asc:GetDescendants()) do
+                    if v:IsA("BasePart") and v.Name ~= "Torso" and v.Name ~= "UpperTorso" and v.Name ~= "Head" then
+                        v:Destroy()
+                    end
+                end
+            end)
         end
     end
     if settings.Speed.Enabled and settings.Speed.Active then
