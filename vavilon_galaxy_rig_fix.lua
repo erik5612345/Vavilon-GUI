@@ -4743,13 +4743,21 @@ local function _buildPageContent(page, tabName)
                 settings.Strafe.Enabled = v
                 if not v then _strafeTarget = nil end
             end, true) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
-            _makeToggle(panel, yOff, "Random Strafe (wild 3D flight)", "strafe_random", settings.Strafe.Random, function(v) settings.Strafe.Random = v end) yOff = yOff + 40
-            _makeKeybind(panel, yOff, "Random Strafe Select Bind", settings.Strafe.RandBind, function(v) settings.Strafe.RandBind = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Random Strafe Select Distance", "strafe_randselect", settings.Strafe.RandSelect, 50, 5000, 1, function(v) settings.Strafe.RandSelect = v end) yOff = yOff + 38
+            -- v132: section collapses when Orbit is off (toggle refreshes the tab)
+            if settings.Strafe.Enabled then
+                _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
+                _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+                _makeToggle(panel, yOff, "Random Strafe (wild 3D flight)", "strafe_random", settings.Strafe.Random, function(v)
+                    settings.Strafe.Random = v
+                    if not v then state._rsTarget = nil state._rsPos = nil end
+                end, true) yOff = yOff + 40
+                if settings.Strafe.Random then
+                    _makeKeybind(panel, yOff, "Random Strafe Select Bind", settings.Strafe.RandBind, function(v) settings.Strafe.RandBind = v end) yOff = yOff + 40
+                    _makeSlider(panel, yOff, "Random Strafe Select Distance", "strafe_randselect", settings.Strafe.RandSelect, 50, 5000, 1, function(v) settings.Strafe.RandSelect = v end) yOff = yOff + 38
+                end
+            end
 
             _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
@@ -7917,15 +7925,20 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local lhum = lchar and lchar:FindFirstChildOfClass("Humanoid")
     if not (lroot and lhum and lhum.Health > 0) then return end
     if settings.Strafe.Random then
-        -- v128: Random Strafe - smooth flight to a new random 3D point around the target (up/down/side, even underground)
+        -- v132: Random Strafe - frame-rate independent easing + flat facing, no twitch
         local nowR = os.clock()
+        local dtR = math.clamp(nowR - (state._rsLast or nowR), 0, 0.1)
+        state._rsLast = nowR
         if nowR >= (state._rsNext or 0) then
-            state._rsNext = nowR + 0.25 + math.random() * 0.3
+            state._rsNext = nowR + 0.3 + math.random() * 0.35
             local r = settings.Strafe.Radius
             state._rsPos = sroot.Position + Vector3.new((math.random() * 2 - 1) * r, (math.random() * 2 - 1) * 45, (math.random() * 2 - 1) * r)
         end
         local p = state._rsPos or (sroot.Position + Vector3.new(0, 10, 0))
-        lroot.CFrame = lroot.CFrame:Lerp(CFrame.new(p, sroot.Position), 0.28)
+        local np = lroot.Position:Lerp(p, 1 - math.exp(-dtR * 9))
+        local look = Vector3.new(sroot.Position.X, np.Y, sroot.Position.Z)
+        if (look - np).Magnitude < 0.5 then look = np + sroot.Position - np end
+        lroot.CFrame = CFrame.new(np, look)
     else
         local nowS = tick()
         local angle = nowS * settings.Strafe.Speed
