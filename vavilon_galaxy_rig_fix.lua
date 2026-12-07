@@ -2234,7 +2234,7 @@ local function _silentPrediction()
 end
 
 local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
-local function _silentAimData()
+local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = os.clock()
     if (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent) then
         return _aimCache, _aimPartCache
@@ -2291,7 +2291,7 @@ local function _silentAimData()
     _aimPartCache = tgtPart
     _aimCacheTime = now
     return pos, tgtPart
-end
+end)
 local function _silentAimPos()
     local pos = _silentAimData()
     return pos
@@ -7019,7 +7019,7 @@ local function _espNewText()
     })
 end
 
-local function _espHideDraw(o)
+local _espHideDraw; _espHideDraw = CTN_NO_VIRTUALIZE(function(o)
     local d = o.d
     if not d then return end
     local c = d.c
@@ -7034,7 +7034,7 @@ local function _espHideDraw(o)
     if d.ll.Visible then d.ll.Visible = false end
     if d.tx.Visible then d.tx.Visible = false end
     if d.ix.Visible then d.ix.Visible = false end
-end
+end)
 
 local function _espDestroy(o)
     if o.d then
@@ -7052,7 +7052,7 @@ local function _espDestroy(o)
     end
 end
 
-local function _espText(v, tag, hum, showHp, showArmor, showDist, myRoot, root)
+local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showArmor, showDist, myRoot, root)
     local parts = {}
     if showHp and hum then
         parts[#parts + 1] = tostring(math.round(hum.Health)) .. "hp"
@@ -7068,7 +7068,7 @@ local function _espText(v, tag, hum, showHp, showArmor, showDist, myRoot, root)
         parts[#parts + 1] = tostring(math.floor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "st"
     end
     return table.concat(parts, " | ")
-end
+end)
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     local okESP, espErr = pcall(function()
@@ -7476,16 +7476,27 @@ end
 
 state._gunAmmoOf = function(tool)
     if not tool then return nil end
+    state.AmmoMaxSeen = state.AmmoMaxSeen or setmetatable({}, { __mode = "k" })
+    local _vA = nil
     do
         local okA, attrA = pcall(function() return tool:GetAttribute("Ammo") end)
-        if okA and type(attrA) == "number" then return attrA end
+        if okA and type(attrA) == "number" then _vA = attrA end
     end
-    local v = tool:FindFirstChild("Ammo")
-    if v and (v:IsA("IntValue") or v:IsA("NumberValue")) then return v.Value end
-    for _, c in ipairs(tool:GetChildren()) do
-        if (c:IsA("IntValue") or c:IsA("NumberValue")) and c.Name:lower():find("ammo") then return c.Value end
+    if not _vA then
+        local v = tool:FindFirstChild("Ammo")
+        if v and (v:IsA("IntValue") or v:IsA("NumberValue")) then _vA = v.Value end
     end
-    return nil
+    if not _vA then
+        for _, c in ipairs(tool:GetChildren()) do
+            if (c:IsA("IntValue") or c:IsA("NumberValue")) and c.Name:lower():find("ammo") then _vA = c.Value break end
+        end
+    end
+    if _vA then
+        -- v140: remember each gun's own max - the shop must not chase a target above it
+        local ms = state.AmmoMaxSeen[tool]
+        if not ms or _vA > ms then state.AmmoMaxSeen[tool] = _vA end
+    end
+    return _vA
 end
 
 state._shopKilled = function(char)
@@ -7534,7 +7545,7 @@ state._shopBuyAmmo = function(target)
         local a = state._gunAmmoOf(tool)
         if a then
             readable = true
-            if a < target then needAny = true end
+            if a < target and a < (state.AmmoMaxSeen[tool] or math.huge) then needAny = true end
         else
             needAny = true
         end
@@ -7623,7 +7634,7 @@ state._shopBuyAmmo = function(target)
         local topped = true
         for _, tool in pairs(toolMap) do
             local aF = state._gunAmmoOf(tool)
-            if aF and aF < target then topped = false break end
+            if aF and aF < target and aF < (state.AmmoMaxSeen[tool] or math.huge) then topped = false break end
         end
         root.CFrame = old
         state._shopBusy = nil
@@ -7788,7 +7799,12 @@ state._ammoLowAny = function(target)
         for _, t in ipairs(container:GetChildren()) do
             if t:IsA("Tool") then
                 local a = state._gunAmmoOf(t)
-                if a and a < (target or 0) then return true end
+                if a then
+                    -- v140: never chase a target above the gun's own max (that was the endless-buy bug)
+                    local ms = state.AmmoMaxSeen and state.AmmoMaxSeen[t]
+                    local eff = ms and math.min(target or 0, ms) or (target or 0)
+                    if a < eff then return true end
+                end
             end
         end
         return false
