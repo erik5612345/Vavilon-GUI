@@ -4743,25 +4743,13 @@ local function _buildPageContent(page, tabName)
                 settings.Strafe.Enabled = v
                 if not v then _strafeTarget = nil end
             end, true) yOff = yOff + 38
-            -- v132/v133: sections collapse when their toggle is off; Random Strafe is its own section
+            -- v132: sections collapse when their toggle is off
             if settings.Strafe.Enabled then
                 _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
                 _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
                 _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
                 _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 150, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
             end
-            _makeText(panel, yOff, "━━━ Random Strafe ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Random Strafe", "strafe_random", settings.Strafe.Random, function(v)
-                settings.Strafe.Random = v
-                if not v then state._rsTarget = nil state._rsPos = nil end
-            end, true) yOff = yOff + 38
-            if settings.Strafe.Random then
-                _makeKeybind(panel, yOff, "Random Strafe Select Bind", settings.Strafe.RandBind, function(v) settings.Strafe.RandBind = v end) yOff = yOff + 40
-                _makeSlider(panel, yOff, "Random Strafe Select Distance", "strafe_randselect", settings.Strafe.RandSelect, 50, 5000, 1, function(v) settings.Strafe.RandSelect = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Random Strafe Radius", "strafe_randradius", settings.Strafe.RandRadius, 5, 100, 1, function(v) settings.Strafe.RandRadius = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Random Strafe Speed", "strafe_randspeed", settings.Strafe.RandSpeed, 1, 150, 1, function(v) settings.Strafe.RandSpeed = v end) yOff = yOff + 38
-            end
-
             _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
             if settings.Resolver.Enabled then
@@ -4788,7 +4776,7 @@ local function _buildPageContent(page, tabName)
                 settings.AutoArmor.Enabled = v
             end, true) yOff = yOff + 38
             if settings.AutoArmor.Enabled then
-            _makeText(panel, yOff, "Buys armor when it is fully broken (armor = 0)", 40) yOff = yOff + 46
+            _makeText(panel, yOff, "Buys armor when it drops to 20%", 40) yOff = yOff + 46
             end
             _makeText(panel, yOff, "━━━ Death ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
@@ -6115,7 +6103,7 @@ _saveConfig = function(name)
             TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
             Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
-            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius, Random = settings.Strafe.Random, RandBind = settings.Strafe.RandBind, RandSelect = settings.Strafe.RandSelect, RandRadius = settings.Strafe.RandRadius, RandSpeed = settings.Strafe.RandSpeed },
+            Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
@@ -6331,11 +6319,6 @@ _loadConfig = function(name)
             if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
             if type(data.Strafe.SelectRadius) == "number" then settings.Strafe.SelectRadius = data.Strafe.SelectRadius end
             if data.Strafe.Enabled ~= nil then settings.Strafe.Enabled = data.Strafe.Enabled end
-            if data.Strafe.Random ~= nil then settings.Strafe.Random = data.Strafe.Random and true or false end
-            if type(data.Strafe.RandBind) == "string" then settings.Strafe.RandBind = data.Strafe.RandBind end
-            if type(data.Strafe.RandSelect) == "number" then settings.Strafe.RandSelect = data.Strafe.RandSelect end
-            if type(data.Strafe.RandRadius) == "number" then settings.Strafe.RandRadius = data.Strafe.RandRadius end
-            if type(data.Strafe.RandSpeed) == "number" then settings.Strafe.RandSpeed = data.Strafe.RandSpeed end
         end
         if type(data.HitSounds) == "table" then
             if data.HitSounds.Enabled ~= nil then settings.HitSounds.Enabled = data.HitSounds.Enabled end
@@ -6469,7 +6452,7 @@ end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
-    Rage = "Orbit, Random Strafe, Resolver, Wall Bang, hitbox expander",
+    Rage = "Orbit, Resolver, Wall Bang, hitbox expander",
     Shop = "Buy guns and auto buy after death",
     Visuals = "Hit sounds, hit effect color, world visuals",
     SkyBox = "Fog, custom sky, contrast",
@@ -7388,7 +7371,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local char = LocalPlayer.Character
     local be = char and char:FindFirstChild("BodyEffects")
     local armor = be and be:FindFirstChild("Armor")
-    if not (armor and armor.Value <= 0) then return end
+    if not armor then return end
+    if armor.Value > (state.MaxArmorSeen or 200) then state.MaxArmorSeen = armor.Value end
+    if armor.Value > (state.MaxArmorSeen or 200) * 0.2 then return end
     do
         local ko = be and be:FindFirstChild("K.O")
         if ko and ko.Value then return end
@@ -7599,7 +7584,7 @@ state._shopBuyAmmo = function(target)
                                 prev = a2
                             else
                                 nilClicks = nilClicks + 1
-                                if nilClicks >= 3 then break end
+                                if nilClicks >= 6 then break end
                             end
                         end
                     end
@@ -7814,8 +7799,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     state.ShopAmmoPending = nil
                     state.ShopCooldown.Ammo = nil
                 else
-                    state.ShopCooldown.Ammo = os.clock() + 30
-                    print("[Vavilon] Auto Buy: no ammo stands found for owned guns, retrying in 30s")
+                    state.ShopCooldown.Ammo = os.clock() + 5
+                    print("[Vavilon] Auto Buy: no ammo stands found for owned guns, retrying in 5s")
                 end
             end
         end
@@ -7913,17 +7898,14 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
 end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-    if not settings.Strafe.Enabled then _strafeTarget = nil end
-    if not settings.Strafe.Random then state._rsTarget = nil end
-    if not settings.Strafe.Enabled and not settings.Strafe.Random then return end
+    if not settings.Strafe.Enabled then _strafeTarget = nil return end
     if state._shopBusy then return end
-    local tgt
-    if settings.Strafe.Random then tgt = state._rsTarget else tgt = _strafeTarget end
+    local tgt = _strafeTarget
     if not tgt then return end
     local schar = tgt.Character
     local shum = schar and schar:FindFirstChildOfClass("Humanoid")
     if not (schar and shum and shum.Health > 0) then
-        if settings.Strafe.Random then state._rsTarget = nil else _strafeTarget = nil end
+        _strafeTarget = nil
         return
     end
     local sroot = schar:FindFirstChild("HumanoidRootPart")
@@ -7932,26 +7914,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local lroot = lchar and lchar:FindFirstChild("HumanoidRootPart")
     local lhum = lchar and lchar:FindFirstChildOfClass("Humanoid")
     if not (lroot and lhum and lhum.Health > 0) then return end
-    if settings.Strafe.Random then
-        -- v134: fly AROUND the target (points mostly above it) - speed slider drives pacing, void guard below
-        local nowR = os.clock()
-        local dtR = math.clamp(nowR - (state._rsLast or nowR), 0, 0.1)
-        state._rsLast = nowR
-        local spd = settings.Strafe.RandSpeed or 60
-        if nowR >= (state._rsNext or 0) then
-            state._rsNext = nowR + math.clamp(0.55 - spd * 0.002, 0.2, 0.55)
-            local r = settings.Strafe.RandRadius or settings.Strafe.Radius
-            local dy = 2 + math.random() * 25
-            state._rsPos = sroot.Position + Vector3.new((math.random() * 2 - 1) * r, dy, (math.random() * 2 - 1) * r)
-        end
-        local p = state._rsPos or (sroot.Position + Vector3.new(0, 10, 0))
-        local ease = 3 + spd * 0.15
-        local np = lroot.Position:Lerp(p, 1 - math.exp(-dtR * ease))
-        if np.Y < sroot.Position.Y - 5 then np = Vector3.new(np.X, sroot.Position.Y + 5, np.Z) end
-        local look = Vector3.new(sroot.Position.X, np.Y, sroot.Position.Z)
-        if (look - np).Magnitude < 0.5 then look = np + (sroot.Position - np) end
-        lroot.CFrame = CFrame.new(np, look)
-    else
+    do
         local nowS = tick()
         local angle = nowS * settings.Strafe.Speed
         -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
@@ -8122,16 +8085,6 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
             end
         end
-        if key == settings.Strafe.RandBind then
-            if settings.Strafe.Random then
-                if state._rsTarget then
-                    state._rsTarget = nil
-                else
-                    state._rsTarget = _strafePick(settings.Strafe.RandSelect)
-                end
-                task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
-            end
-        end
         if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
                 settings.ESP.Active = not settings.ESP.Active
@@ -8161,8 +8114,10 @@ end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
     task.spawn(function()
+        if state._killed then return end
         for _ = 1, 40 do
             task.wait(0.25)
+            if state._killed then return end
             pcall(function()
                 local head = char:FindFirstChild("Head")
                 local face = char:FindFirstChild("Face")
@@ -8190,8 +8145,42 @@ _applyTheme("Dark")
 pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
 pcall(function() if setfpscap then setfpscap(1000) end end)
 _showPage("Combat")
+-- v135: dead-man's-switch - after eject, surviving connections/threads finish the cleanup themselves
+do
+    local _wdKill
+    _wdKill = function(_obj, _depth)
+        local _t = type(_obj)
+        if _t == "userdata" then
+            pcall(function() if _obj.Remove then
+                pcall(function() _obj.Visible = false end)
+                _obj:Remove()
+            end end)
+        elseif _t == "table" and _depth < 2 then
+            for _, _v in pairs(_obj) do _wdKill(_v, _depth + 1) end
+        end
+    end
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if not state._killed or state._wdDone then return end
+        state._wdDone = true
+        for _, c in ipairs(state.Connections) do pcall(function() c:Disconnect() end) end
+        state.Connections = {}
+        for _, o in pairs(state.ESPPool) do pcall(function() _wdKill(o, 0) end) end
+        state.ESPPool = {}
+        do
+            local reg = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
+            if type(reg) == "table" then
+                for _, dw in pairs(reg) do pcall(function() _wdKill(dw, 0) end) end
+            end
+            if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
+        end
+        pcall(function() ScreenGui:Destroy() end)
+        pcall(function() getgenv().VAVILON_UNLOAD = nil end)
+        print("[Vavilon] Watchdog: cleaned up leftover visuals/threads")
+    end)))
+end
 if type(getgenv) == "function" then
     getgenv().VAVILON_UNLOAD = function()
+        state._killed = true
         for _, _uc in ipairs(state.Connections) do
             pcall(function() _uc:Disconnect() end)
         end
