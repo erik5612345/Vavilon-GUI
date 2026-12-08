@@ -4401,6 +4401,44 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
     end)
 end)
 
+-- v177: eject-time probe. The manual console probe ran MINUTES after the break
+-- and showed healthy structure (every Character present, real local body) -
+-- which means we need the state AT the break moment: model positions
+-- (frozen? sky-parked? transparent?) and the FIRST non-Bike error of the
+-- storm. Runs at eject, +3s, and on unload; ~1 F9 line per player.
+state._diagProbe = function(label)
+    local lines = {}
+    for _, pl in ipairs(services.Players:GetPlayers()) do
+        local ch = pl.Character
+        local rt = ch and ch:FindFirstChild("HumanoidRootPart")
+        local hu = ch and ch:FindFirstChildOfClass("Humanoid")
+        local pos = rt and rt.Position
+        lines[#lines + 1] = pl.Name
+            .. " char=" .. (ch and "1" or "0")
+            .. " hrp=" .. (rt and "1" or "0")
+            .. " pos=" .. (pos and (math.floor(pos.X) .. "," .. math.floor(pos.Y) .. "," .. math.floor(pos.Z)) or "-")
+            .. " tr=" .. (rt and rt.Transparency or "-")
+            .. " hp=" .. (hu and math.floor(hu.Health) or "-")
+    end
+    print("[Vavilon] Probe " .. label .. ": " .. #lines .. " players")
+    for _, l in ipairs(lines) do print("[Vavilon] P " .. l) end
+    pcall(function()
+        local hist = game:GetService("LogService"):GetLogHistory()
+        local shown = 0
+        for i = #hist, 1, -1 do
+            local e = hist[i]
+            if e.messageType == Enum.MessageType.Error
+                and not e.message:find("Bike", 1, true)
+                and not e.message:find("Car", 1, true)
+                and not e.message:find("Vavilon", 1, true) then
+                print("[Vavilon] LogErr: " .. e.message:sub(1, 200))
+                shown = shown + 1
+                if shown >= 10 then break end
+            end
+        end
+    end)
+end
+
 local function _killAll()
     local _okEj, _errEj = pcall(function()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
@@ -4557,6 +4595,9 @@ local function _killAll()
             end
         end
         print("[Vavilon] Eject: hitbox restored " .. _hbRestored .. ", knocked skipped " .. _hbSkipped .. ", deferred " .. _hbDeferred)
+        -- v177: capture the break moment - positions + first storm errors
+        pcall(function() state._diagProbe("eject") end)
+        task.delay(3, function() pcall(function() state._diagProbe("eject+3s") end) end)
 
         -- v166: one-time eject diagnostics for the plasticine hunt
         print("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
@@ -9067,6 +9108,7 @@ if type(getgenv) == "function" then
                 end
             end
             print("[Vavilon] Unload: hitbox restored " .. _unRestored .. ", deferred " .. _unDeferred)
+            pcall(function() state._diagProbe("unload") end)
             state.HitboxCache = setmetatable({}, { __mode = "k" })
         end
         for _, _uc in ipairs(state.Connections) do
