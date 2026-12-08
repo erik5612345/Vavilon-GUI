@@ -95,6 +95,12 @@ local state = {
     AccT = setmetatable({}, { __mode = "k" }),
 }
 
+-- v186: make the running build identifiable in F9 - several "it does not
+-- work" reports were actually stale/cached builds. This line MUST appear
+-- right after injection.
+state.Version = "v186"
+print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: instant reset at K.O")
+
 -- v152: accessories used to be DESTROYED (irreversible - hair/hats never came back
 -- after Eject). Now they are hidden via transparency with the original value cached,
 -- so toggling off or ejecting fully restores the pre-inject look.
@@ -7015,56 +7021,83 @@ do
     table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) task.spawn(_speedHookChar, char) end))
 end
 
+-- v186: dual-path K.O trigger. The Heartbeat poll alone kept missing knocks
+-- with nothing visible in the logs, so the SWAGMODE instant-reset engage now
+-- also runs event-driven: on every respawn we watch BodyEffects["K.O"] and
+-- fire the instant its Value flips true. Both paths share state._asEngage
+-- and the once-per-knock guard, so a double fire is impossible. SWAGMODE
+-- mechanism (leaked source): the stomp check is validated SERVER-side
+-- against the body's replicated position, so the only thing that denies a
+-- stomp is removing the body - the instant K.O fires, our own character
+-- model is destroyed, nothing is left to stomp, and the game respawns us.
+-- Only ever touches the local player's own character.
+state._asEngage = function(char, via)
+    if not (char and settings.AntiStomp.Enabled) then return end
+    if state._asEngaged then return end
+    local _ase = char:FindFirstChild("BodyEffects")
+    local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
+    if not (_ako and _ako.Value == true) then return end
+    state._asEngaged = true
+    print("[Vavilon] Anti Stomp: engaged (instant reset, via " .. tostring(via) .. ")")
+    pcall(function()
+        local _ahum = char:FindFirstChildOfClass("Humanoid")
+        if _ahum then _ahum:UnequipTools() end
+        -- break any grab: fixes being carried around by an invisible player
+        for _, n in ipairs({ "GRABBING_CONSTRAINT", "Grabbing Constraint", "GrabConstraint", "GrabPart" }) do
+            local g = char:FindFirstChild(n)
+            if g then g:Destroy() end
+        end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            for _, c in ipairs(hrp:GetChildren()) do
+                if c:IsA("Constraint") or c:IsA("Weld") or c:IsA("WeldConstraint") or c:IsA("RopeConstraint") then c:Destroy() end
+            end
+        end
+    end)
+    pcall(function()
+        -- SWAGMODE: no body -> no stomp; the game respawns us
+        char:Destroy()
+    end)
+end
+state._asPoll = function(char)
+    if not (char and settings.AntiStomp.Enabled) then return end
+    local _ase = char:FindFirstChild("BodyEffects")
+    local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
+    if _ako and _ako.Value == true then
+        state._asEngage(char, "poll")
+    elseif _ako and _ako.Value == false then
+        state._asEngaged = nil
+    end
+end
+state._asWatch = function(char)
+    task.spawn(function()
+        local be = char:WaitForChild("BodyEffects", 30)
+        local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
+        if not ko then return end
+        ko:GetPropertyChangedSignal("Value"):Connect(function()
+            if ko.Value == true then
+                if settings.AntiStomp.Enabled then
+                    state._asEngage(char, "event")
+                elseif not state._asKoWarned then
+                    state._asKoWarned = true
+                    print("[Vavilon] Anti Stomp: K.O detected but Anti Stomp is disabled")
+                end
+            else
+                state._asEngaged = nil
+            end
+        end)
+    end)
+end
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(_asWatch))
+if LocalPlayer.Character then _asWatch(LocalPlayer.Character) end
+
 local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.AntiStomp.Enabled then
-        -- v183: SWAGMODE anti-stomp (leaked source, the proven public mechanism).
-        -- The v180 live test disproved every client-side part trick: the stomp
-        -- check is validated SERVER-side against the body's replicated position,
-        -- so nothing short of removing the body denies a stomp. SWAGMODE does
-        -- exactly that - the instant K.O fires, destroy our OWN character model
-        -- (their loop: BodyEffects['K.O'].Value == true -> player.Character:
-        -- Destroy()). No body left -> nothing to stomp -> the stomper gets
-        -- nothing, and we respawn normally. No fake parts, no replication games,
-        -- nothing that can break other players. Engages once per knock; a fresh
-        -- K.O=false or a respawn re-arms it.
-        local _asc = LocalPlayer.Character
-        -- v184: the trigger was dead since v172 - Da Hood parents characters to
-        -- the workspace.Players FOLDER (see the Bike/Car errors naming
-        -- Workspace.Players.<name>), so Parent == workspace was never true and
-        -- no version of the engage code ever ran. Accept any live character.
-        if _asc and _asc.Parent and _asc:IsDescendantOf(workspace) then
-            local _ase = _asc:FindFirstChild("BodyEffects")
-            local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
-            if _ako and _ako.Value == true then
-                if not state._asEngaged then
-                    state._asEngaged = true
-                    local _ahum = _asc:FindFirstChildOfClass("Humanoid")
-                    pcall(function()
-                        if _ahum then _ahum:UnequipTools() end
-                        -- break any grab: fixes being carried around by an invisible player
-                        for _, n in ipairs({ "GRABBING_CONSTRAINT", "Grabbing Constraint", "GrabConstraint", "GrabPart" }) do
-                            local g = _asc:FindFirstChild(n)
-                            if g then g:Destroy() end
-                        end
-                        local hrp = _asc:FindFirstChild("HumanoidRootPart")
-                        if hrp then
-                            for _, c in ipairs(hrp:GetChildren()) do
-                                if c:IsA("Constraint") or c:IsA("Weld") or c:IsA("WeldConstraint") or c:IsA("RopeConstraint") then c:Destroy() end
-                            end
-                        end
-                    end)
-                    pcall(function()
-                        -- SWAGMODE: no body -> no stomp; the game respawns us
-                        _asc:Destroy()
-                    end)
-                    print("[Vavilon] Anti Stomp: engaged (instant reset)")
-                end
-            elseif _ako and _ako.Value == false then
-                state._asEngaged = nil
-            end
-        end
+        -- v186: the poll is only a fallback now - the real trigger is the
+        -- event hook below (BodyEffects["K.O"].GetPropertyChangedSignal).
+        state._asPoll(LocalPlayer.Character)
     end
 
     if settings.Speed.Enabled and settings.Speed.Active then
