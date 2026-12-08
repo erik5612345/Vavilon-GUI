@@ -7808,7 +7808,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                             pcall(fireproximityprompt, prompt)
                         end
                         if cd then
-                            pcall(fireclickdetector, cd, 5000)
+                            -- v168: normal click only - no distance override
                             pcall(fireclickdetector, cd)
                         end
                         task.wait(0.1)
@@ -8065,26 +8065,13 @@ state._shopBuy = function(itemName)
                 local old = root.CFrame
                 state._shopBusy = true
                 pcall(function() hum:UnequipTools() end)
-                -- v127: try buying from range first (click distance override) - zero teleport when it works
-                if #cds > 0 then
-                    -- v141: 4 burst rounds - most buys register from range, zero teleport
-                    for _ = 1, 4 do
-                        if state._shopKilled(char) then state._shopBusy = nil return false end
-                        if state._hasTool(itemName) then break end
-                        for _, cd in ipairs(cds) do
-                            pcall(fireclickdetector, cd, 5000)
-                            task.wait(0.02)
-                            pcall(fireclickdetector, cd)
-                            task.wait(0.02)
-                            pcall(fireclickdetector, cd, 5000)
-                        end
-                        task.wait(0.06)
-                    end
-                    if state._hasTool(itemName) then
-                        state._shopBusy = nil
-                        return true
-                    end
-                end
+                -- v168: NO distance-override clicks. The v127/v141 "buy from range"
+                -- bursts fired fireclickdetector with a 5000-stud distance override -
+                -- a prime Da Hood anti-cheat flag candidate. The user's one-feature
+                -- bisect proved Auto Buy is the trigger for the post-eject replication
+                -- break (plasticine + Bike error storm), and this override was the one
+                -- thing Auto Buy did differently from every other purchase path.
+                -- Always teleport to the stand and click normally instead.
                 if part then
                     root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
