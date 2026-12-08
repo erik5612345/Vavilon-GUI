@@ -6985,21 +6985,40 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
 end)))
 
 local _hbFrame = 0
+-- v173: kept on state (not a local) - the main function was already at the 200-local limit
+state._hbRestore = function(root, c, name)
+    state.HitboxCache[root] = nil
+    pcall(function()
+        root.Size = c.ors or Vector3.new(2, 2, 1)
+        root.Transparency = 1
+        root.Material = Enum.Material.Plastic
+        root.CanCollide = (c.occ ~= nil) and c.occ or true
+        root.CanQuery = true
+    end)
+    if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+    if name and os.clock() - (state._hbLastLog or 0) >= 5 then
+        state._hbLastLog = os.clock()
+        print("[Vavilon] Hitbox: restored " .. name)
+    end
+end
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Hitbox.Enabled and not next(state.HitboxCache) then return end
     _hbFrame = _hbFrame + 1
     if _hbFrame % 2 ~= 0 then return end
     for _, v in pairs(services.Players:GetPlayers()) do
-        if v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist" then
+        if v ~= LocalPlayer and v.Character then
             local root = v.Character:FindFirstChild("HumanoidRootPart")
             if root then
                 local c = state.HitboxCache[root]
-                -- v148: never modify a carried player's HRP - while grabbed we own
-                -- their physics, so resizing / CanCollide=false breaks the assembly
-                if settings.Hitbox.Enabled and not _camIsGrabbed(v) then
+                -- v173: the grab check now gates the WHOLE loop body, not just the
+                -- expand branch. The old code protected grabbed players from being
+                -- EXPANDED (v148) but the restore branch below still rewrote their
+                -- HRP mid-grab - the exact grab-assembly collapse documented in v159,
+                -- and the prime remaining "plasticine" trigger when nearby players
+                -- get grabbed and thrown.
+                local grabbed = _camIsGrabbed(v)
+                if not grabbed and settings.Hitbox.Enabled and _tagOf(v) ~= "whitelist" then
                     local hum = v.Character:FindFirstChildOfClass("Humanoid")
-                    -- v154: knocked (K.O) players are released too - their body must stay
-                    -- vanilla so the game's own scripts can handle and clean it up
                     local hbe = v.Character:FindFirstChild("BodyEffects")
                     local hko = hbe and (hbe:FindFirstChild("K.O") or hbe:FindFirstChild("KO"))
                     if hum and hum.Health > 0 and not (hko and hko.Value) then
@@ -7037,33 +7056,22 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             c.ol = ol
                         end
                     else
-                        -- v144: player died/was downed - restore so no giant neon box
-                        -- remains lying around as a fake "body part"
-                        -- v164: NEVER write Size on a knocked player's HRP (same rule as
-                        -- the v160 eject path) - a local Size write mangles the ragdoll
-                        -- assembly and is the prime "plasticine" suspect. Drop the cache
-                        -- and outline only; the fresh HRP after respawn needs no restore.
-                        if c then
-                            state.HitboxCache[root] = nil
-                            if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
-                        end
+                        -- v173: dead/knocked - RESTORE the original HRP immediately
+                        -- instead of the v164 drop-only. Leaving the GIANT expanded
+                        -- HRP inside the ragdoll assembly made every knock ragdoll
+                        -- form around a huge invisible box - the "plasticine" look
+                        -- with parts flying off (v150). Restoring returns our local
+                        -- geometry to the size the server ALWAYS used, which repairs
+                        -- the assembly instead of mangling it; the v164 no-write rule
+                        -- was concluded while the grab-restore bug above and the
+                        -- broken anti-stomp variants were still active (confounded).
+                        if c then state._hbRestore(root, c, v.Name) end
                     end
                 elseif c then
-                    -- v164: same rule as the knock branch - no Size writes on knocked
-                    -- players' HRPs, they mangle the ragdoll assembly ("plasticine")
-                    local hbe2 = v.Character:FindFirstChild("BodyEffects")
-                    local hko2 = hbe2 and (hbe2:FindFirstChild("K.O") or hbe2:FindFirstChild("KO"))
-                    if hko2 and hko2.Value then
-                        state.HitboxCache[root] = nil
-                        if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+                    if grabbed then
+                        -- v173: carried player - keep the cache, restore on release
                     else
-                        state.HitboxCache[root] = nil
-                        root.Size = c.ors or Vector3.new(2, 2, 1)
-                        root.Transparency = 1
-                        root.Material = Enum.Material.Plastic
-                        root.CanCollide = (c.occ ~= nil) and c.occ or true
-                        root.CanQuery = true
-                        if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+                        state._hbRestore(root, c, v.Name)
                     end
                 end
             end
