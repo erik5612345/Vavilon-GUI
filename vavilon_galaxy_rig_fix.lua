@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v186"
-print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: instant reset at K.O")
+state.Version = "v187"
+print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: instant reset at K.O (load-crash fix)")
 
 -- v152: accessories used to be DESTROYED (irreversible - hair/hats never came back
 -- after Eject). Now they are hidden via transparency with the original value cached,
@@ -7088,8 +7088,11 @@ state._asWatch = function(char)
         end)
     end)
 end
-table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(_asWatch))
-if LocalPlayer.Character then _asWatch(LocalPlayer.Character) end
+-- v187: these referenced the bare _asWatch after it became state._asWatch -
+-- the script died at load ("attempt to call a nil value") right after the
+-- GUI was built, so EVERYTHING below (anti-stomp, ESP, hitbox...) never ran
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(state._asWatch))
+if LocalPlayer.Character then state._asWatch(LocalPlayer.Character) end
 
 local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
