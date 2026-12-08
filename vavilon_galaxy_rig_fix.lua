@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v187"
-print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: instant reset at K.O (load-crash fix)")
+state.Version = "v188"
+print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O")
 
 -- v152: accessories used to be DESTROYED (irreversible - hair/hats never came back
 -- after Eject). Now they are hidden via transparency with the original value cached,
@@ -7021,15 +7021,18 @@ do
     table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) task.spawn(_speedHookChar, char) end))
 end
 
--- v186: dual-path K.O trigger. The Heartbeat poll alone kept missing knocks
--- with nothing visible in the logs, so the SWAGMODE instant-reset engage now
--- also runs event-driven: on every respawn we watch BodyEffects["K.O"] and
--- fire the instant its Value flips true. Both paths share state._asEngage
--- and the once-per-knock guard, so a double fire is impossible. SWAGMODE
--- mechanism (leaked source): the stomp check is validated SERVER-side
--- against the body's replicated position, so the only thing that denies a
--- stomp is removing the body - the instant K.O fires, our own character
--- model is destroyed, nothing is left to stomp, and the game respawns us.
+-- v188: dual-path K.O trigger + FORCE RESET engage. The v187 test proved a
+-- client-side char:Destroy() does NOT deny a stomp: F9 showed "engaged"
+-- and the stomp still landed, because the server keeps its own copy of the
+-- body and validates the stomp against it (SWAGMODE's leaked Destroy
+-- approach is client-side only - placebo). The community-proven anti-stomp
+-- is the force reset ("anti stomp (force reset)"): the instant
+-- BodyEffects["K.O"] flips true we kill our own humanoid for real - for
+-- our own character the humanoid state is client-simulated and replicates
+-- (same as the Roblox menu reset), so the server body is dead and there is
+-- nothing left to stomp. No client-side part/constraint destruction: that
+-- only desynced assemblies (invisible carriers) and caused the
+-- Bike/Car "HumanoidRootPart is not a valid member" error spam in F9.
 -- Only ever touches the local player's own character.
 state._asEngage = function(char, via)
     if not (char and settings.AntiStomp.Enabled) then return end
@@ -7038,25 +7041,14 @@ state._asEngage = function(char, via)
     local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
     if not (_ako and _ako.Value == true) then return end
     state._asEngaged = true
-    print("[Vavilon] Anti Stomp: engaged (instant reset, via " .. tostring(via) .. ")")
+    print("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     pcall(function()
         local _ahum = char:FindFirstChildOfClass("Humanoid")
-        if _ahum then _ahum:UnequipTools() end
-        -- break any grab: fixes being carried around by an invisible player
-        for _, n in ipairs({ "GRABBING_CONSTRAINT", "Grabbing Constraint", "GrabConstraint", "GrabPart" }) do
-            local g = char:FindFirstChild(n)
-            if g then g:Destroy() end
+        if _ahum then
+            _ahum:UnequipTools()
+            _ahum.Health = 0
+            _ahum:ChangeState(Enum.HumanoidStateType.Dead)
         end
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            for _, c in ipairs(hrp:GetChildren()) do
-                if c:IsA("Constraint") or c:IsA("Weld") or c:IsA("WeldConstraint") or c:IsA("RopeConstraint") then c:Destroy() end
-            end
-        end
-    end)
-    pcall(function()
-        -- SWAGMODE: no body -> no stomp; the game respawns us
-        char:Destroy()
     end)
 end
 state._asPoll = function(char)
