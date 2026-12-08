@@ -4402,7 +4402,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
 end)
 
 local function _killAll()
-    pcall(function()
+    local _okEj, _errEj = pcall(function()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
         print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0))
@@ -4471,12 +4471,25 @@ local function _killAll()
             pcall(shared.VavilonSkinReset)
             task.delay(0.25, function() pcall(shared.VavilonSkinReset) end)
         end
-        -- v148/v159: restore ONLY players we actually modified; a carried player's
-        -- physics lives on our client, rewriting their HRP here made the whole
-        -- grab assembly collapse ("plasticine") - so RELEASE the grab first,
-        -- then restore (carried players get a re-checked delayed restore)
+        -- v148/v159/v174: restore ONLY players we actually modified, and ONLY when
+        -- the body is STABLE (state._hbStable). The old eject path Size-wrote every
+        -- cached body at once - including ones mid-ragdoll (just thrown/knocked,
+        -- K.O not replicated yet) - which mangled the ragdoll into "plasticine".
+        -- Stable bodies restore immediately; unstable ones get their outline
+        -- removed now and a re-checked delayed restore instead (never writing into
+        -- a moving ragdoll; knocked bodies are skipped - the v173 loop already
+        -- restored them at knock time).
         pcall(function() state._releaseGrabs() end)
-        local _hbRestored, _hbSkipped = 0, 0
+        local _hbRestored, _hbSkipped, _hbDeferred = 0, 0, 0
+        local function _ejRestore(root2, c2)
+            root2.Size = c2.ors or Vector3.new(2, 2, 1)
+            root2.Transparency = 1
+            root2.Material = Enum.Material.Plastic
+            root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
+            root2.CanQuery = true
+            local ol = root2:FindFirstChild("_vavilonOutline")
+            if ol then ol:Destroy() end
+        end
         for _, pl in ipairs(services.Players:GetPlayers()) do
             if pl.Character then
                 pcall(function()
@@ -4484,46 +4497,38 @@ local function _killAll()
                     local c = root and state.HitboxCache[root]
                     if root and c then
                         state.HitboxCache[root] = nil
-                        -- v160: NEVER touch a knocked player's HRP - their physics is
-                        -- server-owned; a local Size write mangles the ragdoll assembly
-                        local _hbeR = pl.Character:FindFirstChild("BodyEffects")
-                        local _hkoR = _hbeR and (_hbeR:FindFirstChild("K.O") or _hbeR:FindFirstChild("KO"))
-                        if _hkoR and _hkoR.Value then
-                            _hbSkipped = _hbSkipped + 1
-                        elseif not _camIsGrabbed(pl) then
+                        if state._hbStable and state._hbStable(pl, root) then
                             _hbRestored = _hbRestored + 1
-                            root.Size = c.ors or Vector3.new(2, 2, 1)
-                            root.Transparency = 1
-                            root.Material = Enum.Material.Plastic
-                            root.CanCollide = (c.occ ~= nil) and c.occ or true
-                            root.CanQuery = true
-                            local ol = root:FindFirstChild("_vavilonOutline")
-                            if ol then ol:Destroy() end
+                            pcall(function() _ejRestore(root, c) end)
                         else
-                            local ors, occ = c.ors, c.occ
-                            task.delay(2, function()
-                                -- v159/v160: still grabbed or knocked? do NOT touch physics
-                                local _hkoD2 = pl.Character and pl.Character:FindFirstChild("BodyEffects")
-                                _hkoD2 = _hkoD2 and (_hkoD2:FindFirstChild("K.O") or _hkoD2:FindFirstChild("KO"))
-                                if _camIsGrabbed(pl) or (_hkoD2 and _hkoD2.Value) then return end
-                                local root2 = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
-                                if not root2 then return end
-                                pcall(function()
-                                    root2.Size = ors or Vector3.new(2, 2, 1)
-                                    root2.Transparency = 1
-                                    root2.Material = Enum.Material.Plastic
-                                    root2.CanCollide = (occ ~= nil) and occ or true
-                                    root2.CanQuery = true
-                                    local ol = root2:FindFirstChild("_vavilonOutline")
-                                    if ol then ol:Destroy() end
-                                end)
+                            _hbDeferred = _hbDeferred + 1
+                            pcall(function()
+                                local ol = root:FindFirstChild("_vavilonOutline")
+                                if ol then ol:Destroy() end
+                            end)
+                            task.spawn(function()
+                                for _i = 1, 6 do
+                                    task.wait(2)
+                                    local ch2 = pl.Character
+                                    local rt2 = ch2 and ch2:FindFirstChild("HumanoidRootPart")
+                                    if not (ch2 and rt2) then return end
+                                    local be2 = ch2:FindFirstChild("BodyEffects")
+                                    local ko2 = be2 and (be2:FindFirstChild("K.O") or be2:FindFirstChild("KO"))
+                                    if ko2 and ko2.Value then _hbSkipped = _hbSkipped + 1 return end
+                                    if state._hbStable and state._hbStable(pl, rt2) then
+                                        _hbRestored = _hbRestored + 1
+                                        pcall(function() _ejRestore(rt2, c) end)
+                                        return
+                                    end
+                                end
                             end)
                         end
                     end
                 end)
             end
         end
-        print("[Vavilon] Eject: hitbox restored " .. _hbRestored .. ", knocked skipped " .. _hbSkipped)
+        print("[Vavilon] Eject: hitbox restored " .. _hbRestored .. ", knocked skipped " .. _hbSkipped .. ", deferred " .. _hbDeferred)
+
         -- v166: one-time eject diagnostics for the plasticine hunt
         print("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
         if LocalPlayer.Character then
@@ -4553,6 +4558,9 @@ local function _killAll()
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
         if _vis and _vis.cleanupAll then pcall(_vis.cleanupAll) end
     end)
+    -- v174: the old silent pcall could swallow an error BEFORE the hitbox
+    -- restore, leaving every body expanded after eject - report it instead
+    if not _okEj then print("[Vavilon] Eject: cleanup error: " .. tostring(_errEj)) end
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
@@ -7001,6 +7009,25 @@ state._hbRestore = function(root, c, name)
         print("[Vavilon] Hitbox: restored " .. name)
     end
 end
+-- v174: a body is only safe to Size-restore when it is STABLE: alive, standing,
+-- not grabbed, not knocked and not mid-ragdoll. Writing HRP Size into an actively
+-- ragdolling assembly (a body that was just thrown or knocked before the K.O flag
+-- replicates) mangles it into "plasticine" - the eject path used to do exactly
+-- that to every cached body at once.
+state._hbStable = function(pl, root)
+    local char = pl and pl.Character
+    if not (char and root and root.Parent == char) then return false end
+    if _camIsGrabbed(pl) then return false end
+    local be = char:FindFirstChild("BodyEffects")
+    local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
+    if ko and ko.Value then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not (hum and hum.Health > 0) then return false end
+    if hum.PlatformStand then return false end
+    local st = hum:GetState()
+    if st == Enum.HumanoidStateType.Ragdoll or st == Enum.HumanoidStateType.FallingDown or st == Enum.HumanoidStateType.Physics or st == Enum.HumanoidStateType.GettingUp then return false end
+    return true
+end
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Hitbox.Enabled and not next(state.HitboxCache) then return end
     _hbFrame = _hbFrame + 1
@@ -8919,49 +8946,60 @@ if type(getgenv) == "function" then
             end
             if shared.VavilonSkinReset then pcall(shared.VavilonSkinReset) end
             pcall(function() state._releaseGrabs() end)
+            -- v174: same stability gate as the eject path - UNLOAD used to
+            -- Size-write any cached body that was not knocked/grabbed, including
+            -- ones mid-ragdoll (just thrown, K.O not replicated yet), mangling
+            -- them into plasticine. Stable bodies restore immediately; unstable
+            -- ones get the outline removed now and a re-checked delayed restore
+            -- (knocked bodies are skipped - the v173 loop already restored them).
+            local _unRestored, _unDeferred = 0, 0
+            local function _unRestore(root2, c2)
+                root2.Size = c2.ors or Vector3.new(2, 2, 1)
+                root2.Transparency = 1
+                root2.Material = Enum.Material.Plastic
+                root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
+                root2.CanQuery = true
+                local ol = root2:FindFirstChild("_vavilonOutline")
+                if ol then ol:Destroy() end
+            end
             for _, _pl in ipairs(services.Players:GetPlayers()) do
-                local _hbeU = _pl.Character and _pl.Character:FindFirstChild("BodyEffects")
-                local _hkoU = _hbeU and (_hbeU:FindFirstChild("K.O") or _hbeU:FindFirstChild("KO"))
-                if _pl.Character and not _camIsGrabbed(_pl) and not (_hkoU and _hkoU.Value) then
+                if _pl.Character then
                     pcall(function()
                         local _rt = _pl.Character:FindFirstChild("HumanoidRootPart")
                         local _c = _rt and state.HitboxCache[_rt]
                         if _rt and _c then
                             state.HitboxCache[_rt] = nil
-                            _rt.Size = _c.ors or Vector3.new(2, 2, 1)
-                            _rt.Transparency = 1
-                            _rt.Material = Enum.Material.Plastic
-                            _rt.CanCollide = (_c.occ ~= nil) and _c.occ or true
-                            local _ol = _rt:FindFirstChild("_vavilonOutline")
-                            if _ol then _ol:Destroy() end
-                        end
-                    end)
-                elseif _pl.Character then
-                    pcall(function()
-                        local _rt = _pl.Character:FindFirstChild("HumanoidRootPart")
-                        local _c = _rt and state.HitboxCache[_rt]
-                        if _rt and _c then
-                            local _ors, _occ = _c.ors, _c.occ
-                            task.delay(2, function()
-                                -- v159/v160: re-check before touching physics
-                                local _hkoD = _pl.Character and _pl.Character:FindFirstChild("BodyEffects")
-                                _hkoD = _hkoD and (_hkoD:FindFirstChild("K.O") or _hkoD:FindFirstChild("KO"))
-                                if _camIsGrabbed(_pl) or (_hkoD and _hkoD.Value) then return end
-                                local _rt2 = _pl.Character and _pl.Character:FindFirstChild("HumanoidRootPart")
-                                if not _rt2 then return end
+                            if state._hbStable and state._hbStable(_pl, _rt) then
+                                _unRestored = _unRestored + 1
+                                pcall(function() _unRestore(_rt, _c) end)
+                            else
+                                _unDeferred = _unDeferred + 1
                                 pcall(function()
-                                    _rt2.Size = _ors or Vector3.new(2, 2, 1)
-                                    _rt2.Transparency = 1
-                                    _rt2.Material = Enum.Material.Plastic
-                                    _rt2.CanCollide = (_occ ~= nil) and _occ or true
-                                    local _ol = _rt2:FindFirstChild("_vavilonOutline")
+                                    local _ol = _rt:FindFirstChild("_vavilonOutline")
                                     if _ol then _ol:Destroy() end
                                 end)
-                            end)
+                                task.spawn(function()
+                                    for _i = 1, 6 do
+                                        task.wait(2)
+                                        local _ch2 = _pl.Character
+                                        local _rt2 = _ch2 and _ch2:FindFirstChild("HumanoidRootPart")
+                                        if not (_ch2 and _rt2) then return end
+                                        local _be2 = _ch2:FindFirstChild("BodyEffects")
+                                        local _ko2 = _be2 and (_be2:FindFirstChild("K.O") or _be2:FindFirstChild("KO"))
+                                        if _ko2 and _ko2.Value then return end
+                                        if state._hbStable and state._hbStable(_pl, _rt2) then
+                                            _unRestored = _unRestored + 1
+                                            pcall(function() _unRestore(_rt2, _c) end)
+                                            return
+                                        end
+                                    end
+                                end)
+                            end
                         end
                     end)
                 end
             end
+            print("[Vavilon] Unload: hitbox restored " .. _unRestored .. ", deferred " .. _unDeferred)
             state.HitboxCache = setmetatable({}, { __mode = "k" })
         end
         for _, _uc in ipairs(state.Connections) do
