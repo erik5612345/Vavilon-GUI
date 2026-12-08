@@ -4406,10 +4406,39 @@ local function _killAll()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
         print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0))
-        pcall(function()
-            local fk = game:GetService("CorePackages"):FindFirstChild("_vavilon_fakechar")
-            if fk then fk:Destroy() end
-        end)
+        -- v175: the old cleanup destroyed the fake char WITHOUT restoring
+        -- LocalPlayer.Character - the pointer stayed on the destroyed model, so
+        -- every script reading LocalPlayer.Character kept erroring after eject
+        -- (the same Framework error-storm chain documented in v162/v169: nearby
+        -- ragdolls mangle into "plasticine" and skins fall back to default blocky
+        -- while fresh joiners load normally). Repoint to the real body first.
+        local _fk = nil
+        pcall(function() _fk = game:GetService("CorePackages"):FindFirstChild("_vavilon_fakechar") end)
+        if _fk then
+            pcall(function()
+                local cur = LocalPlayer.Character
+                if cur == _fk or cur == nil or cur.Parent == nil then
+                    local real = state._asRealChar
+                    if not (real and real.Parent) then
+                        local wp = workspace:FindFirstChild("Players")
+                        real = wp and wp:FindFirstChild(LocalPlayer.Name) or nil
+                        if not (real and real.Parent) then real = workspace:FindFirstChild(LocalPlayer.Name) end
+                    end
+                    if real and real.Parent then
+                        LocalPlayer.Character = real
+                        pcall(function()
+                            local rh = real:FindFirstChildOfClass("Humanoid")
+                            workspace.CurrentCamera.CameraSubject = rh or real
+                        end)
+                        print("[Vavilon] Eject: fake char cleared, character repointed")
+                    else
+                        print("[Vavilon] Eject: fake char cleared, real body not found")
+                    end
+                end
+            end)
+            pcall(function() _fk:Destroy() end)
+        end
+        state._asRealChar = nil
         settings.Silent.Enabled = false settings.Silent.Active = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
@@ -6935,6 +6964,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         if _asc and _ahum and _ahum.Health <= 30 and _ahum.Health > 0 and _asc.Parent == workspace then
             task.spawn(function()
                 pcall(function()
+                    -- v175: remember the real body so eject/unload can repoint
+                    -- LocalPlayer.Character back to it (see the eject cleanup)
+                    state._asRealChar = _asc
                     _ahum:UnequipTools()
                     _ahum:Destroy()
                     workspace.CurrentCamera.CameraSubject = _asc
@@ -8920,6 +8952,38 @@ if type(getgenv) == "function" then
         if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
         -- v156: give the game its own getAim back - the stale hook broke all shooting
         pcall(function() if _gh and _old then _gh.getAim = _old end end)
+        -- v175: same fake-char cleanup as eject - UNLOAD never touched it, so a
+        -- re-inject kept LocalPlayer.Character on the fake/destroyed model and the
+        -- Framework kept error-storming (plasticine + default skins for everyone)
+        do
+            local _fkU = nil
+            pcall(function() _fkU = game:GetService("CorePackages"):FindFirstChild("_vavilon_fakechar") end)
+            if _fkU then
+                pcall(function()
+                    local cur = LocalPlayer.Character
+                    if cur == _fkU or cur == nil or cur.Parent == nil then
+                        local real = state._asRealChar
+                        if not (real and real.Parent) then
+                            local wp = workspace:FindFirstChild("Players")
+                            real = wp and wp:FindFirstChild(LocalPlayer.Name) or nil
+                            if not (real and real.Parent) then real = workspace:FindFirstChild(LocalPlayer.Name) end
+                        end
+                        if real and real.Parent then
+                            LocalPlayer.Character = real
+                            pcall(function()
+                                local rh = real:FindFirstChildOfClass("Humanoid")
+                                workspace.CurrentCamera.CameraSubject = rh or real
+                            end)
+                            print("[Vavilon] Unload: fake char cleared, character repointed")
+                        else
+                            print("[Vavilon] Unload: fake char cleared, real body not found")
+                        end
+                    end
+                end)
+                pcall(function() _fkU:Destroy() end)
+            end
+            state._asRealChar = nil
+        end
         -- v139: restore game visuals (executor eject never did - other players stayed glitched)
         do
             local _lch = LocalPlayer.Character
