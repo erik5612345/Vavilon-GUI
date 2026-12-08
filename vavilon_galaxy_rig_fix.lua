@@ -7018,59 +7018,68 @@ local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.AntiStomp.Enabled then
-        -- v172: the ORIGINAL public Legacy X anti-stomp, faithful to the standalone
-        -- script. It only ever touches the LOCAL player and engages BEFORE the knock
-        -- (Health <= 30) while the body is still a normal standing character. Da Hood
-        -- handles knock/ragdoll client-side, and with no Humanoid no ragdoll ever
-        -- forms - the body stays pristine and the server-side stomp check fails.
-        -- The v170 port engaged AFTER the K.O flag: destroying the Humanoid of an
-        -- already-ragdolled body left a mangled ragdoll in Workspace that made other
-        -- players' ragdolls harden into plasticine. The v171 detour (parking the
-        -- knocked body under the map every tick) fought ragdoll replication and
-        -- caused the same breakage without eject. The original is self-disarming:
-        -- after engagement LocalPlayer.Character is the fake model whose fresh
-        -- Humanoid is at full health, and a real respawn re-arms the check.
+        -- v180: back to the pre-v162 mechanism (the one that never broke anything).
+        -- The fake-char detour (v172-v179) is proven unfixable: an incomplete fake
+        -- made Da Hood client scripts error-storm on the missing HumanoidRootPart
+        -- and killed the per-player handlers for EVERYONE nearby (the plasticine/
+        -- invisible state the v177/v178 probes caught), while a complete fake let
+        -- the knock pipeline finish normally and we got stomped (v179 test). The
+        -- real mechanic: our client OWNS our knocked body's physics, and the stomp
+        -- check validates against the positions our client reports. So at K.O we
+        -- destroy every real BasePart of our OWN body only (positions stop
+        -- replicating -> the stomp check fails) and leave same-name/size/cframe
+        -- anchored invisible stand-ins so the model stays structurally complete
+        -- for the framework (no error storm). Humanoid and BodyEffects are not
+        -- BaseParts and survive intact. Engages once per knock; a fresh K.O=false
+        -- re-arms it. Only ever touches the local player's character.
         local _asc = LocalPlayer.Character
-        local _ahum = _asc and _asc:FindFirstChildOfClass("Humanoid")
-        if _asc and _ahum and _ahum.Health <= 30 and _ahum.Health > 0 and _asc.Parent == workspace then
-            task.spawn(function()
-                pcall(function()
-                    -- v175: remember the real body so eject/unload can repoint
-                    -- LocalPlayer.Character back to it (see the eject cleanup)
-                    state._asRealChar = _asc
-                    _ahum:UnequipTools()
-                    _ahum:Destroy()
-                    workspace.CurrentCamera.CameraSubject = _asc
-                    task.wait()
-                    local prt = Instance.new("Model")
-                    prt.Name = "_vavilon_fakechar"
-                    Instance.new("Part", prt).Name = "Torso"
-                    Instance.new("Part", prt).Name = "Head"
-                    Instance.new("Humanoid", prt).Name = "Humanoid"
-                    -- v179: the fake sat at the world origin with NO HumanoidRootPart.
-                    -- Da Hood client scripts read LocalPlayer.Character.HumanoidRootPart
-                    -- every frame, so engagement error-stormed their per-player
-                    -- character handlers and everyone nearby stopped being maintained
-                    -- (mass HRP+Humanoid loss = the "plasticine"/invisible state the
-                    -- v178 watchdog caught 1s after eject, and "plasticine even without
-                    -- eject"). The replication focus also jumped to the fake's spot.
-                    -- Give the fake an HRP and park it AT the real body's position.
-                    local _fpiv = _asc:GetPivot()
-                    local _fhrp = Instance.new("Part", prt)
-                    _fhrp.Name = "HumanoidRootPart"
-                    _fhrp.CFrame = _fpiv
-                    local _ftr = prt:FindFirstChild("Torso")
-                    if _ftr then _ftr.CFrame = _fpiv end
-                    local _fhd = prt:FindFirstChild("Head")
-                    if _fhd then _fhd.CFrame = _fpiv + Vector3.new(0, 1.5, 0) end
-                    prt.PrimaryPart = _fhrp
-                    prt.Parent = game:GetService("CorePackages")
-                    LocalPlayer.Character = prt
-                end)
-            end)
-            if os.clock() - (state._asLog or 0) >= 5 then
-                state._asLog = os.clock()
-                print("[Vavilon] Anti Stomp: engaged (Legacy X)")
+        if _asc and _asc.Parent == workspace then
+            local _ase = _asc:FindFirstChild("BodyEffects")
+            local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
+            if _ako and _ako.Value == true then
+                if not state._asEngaged then
+                    state._asEngaged = true
+                    local _ahum = _asc:FindFirstChildOfClass("Humanoid")
+                    pcall(function()
+                        if _ahum then _ahum:UnequipTools() end
+                        -- break any grab: fixes being carried around by an invisible player
+                        for _, n in ipairs({ "GRABBING_CONSTRAINT", "Grabbing Constraint", "GrabConstraint", "GrabPart" }) do
+                            local g = _asc:FindFirstChild(n)
+                            if g then g:Destroy() end
+                        end
+                        local hrp = _asc:FindFirstChild("HumanoidRootPart")
+                        if hrp then
+                            for _, c in ipairs(hrp:GetChildren()) do
+                                if c:IsA("Constraint") or c:IsA("Weld") or c:IsA("WeldConstraint") or c:IsA("RopeConstraint") then c:Destroy() end
+                            end
+                        end
+                    end)
+                    pcall(function()
+                        local _keep = {}
+                        for _, v in ipairs(_asc:GetDescendants()) do
+                            if v:IsA("BasePart") then
+                                _keep[#_keep + 1] = { v.Name, v.Size, v.CFrame }
+                            end
+                        end
+                        for _, v in ipairs(_asc:GetDescendants()) do
+                            if v:IsA("BasePart") then v:Destroy() end
+                        end
+                        for _, k in ipairs(_keep) do
+                            local sp = Instance.new("Part")
+                            sp.Name = k[1]
+                            sp.Size = k[2]
+                            sp.CFrame = k[3]
+                            sp.Anchored = true
+                            sp.CanCollide = false
+                            sp.CanQuery = false
+                            sp.Transparency = 1
+                            sp.Parent = _asc
+                        end
+                    end)
+                    print("[Vavilon] Anti Stomp: engaged (body parked)")
+                end
+            elseif _ako and _ako.Value == false then
+                state._asEngaged = nil
             end
         end
     end
