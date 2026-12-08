@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v190"
-print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O (stale-instance guard)")
+state.Version = "v191"
+print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O (Dead-flag)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -7070,15 +7070,30 @@ state._asEngage = function(char, via)
     end
     local _ase = char:FindFirstChild("BodyEffects")
     local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
-    if not (_ako and _ako.Value == true) then return end
+    local _ahum = char:FindFirstChildOfClass("Humanoid")
+    -- v191: trigger widened per the internal-cheat antistomp source - it fires
+    -- on K.O == true OR health == 0 (a plain death must not leave a stompable
+    -- corpse either).
+    if not ((_ako and _ako.Value == true) or (_ahum and _ahum.Health <= 0)) then return end
     state._asEngaged = true
     print("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     pcall(function()
-        local _ahum = char:FindFirstChildOfClass("Humanoid")
         if _ahum then
             _ahum:UnequipTools()
             _ahum.Health = 0
             _ahum:ChangeState(Enum.HumanoidStateType.Dead)
+        end
+        -- v191: Da Hood drives death/respawn from BodyEffects flags. The
+        -- internal-cheat antistomp writes exactly these values client-side
+        -- (Dead=true, SDeath=false, K.O=true, Health=0); the Da Hood Framework
+        -- on our client then performs the real server-side death. Health alone
+        -- was not enough (the stuck no-respawn report).
+        if _ase then
+            local _dead = _ase:FindFirstChild("Dead")
+            if _dead then _dead.Value = true end
+            local _sd = _ase:FindFirstChild("SDeath")
+            if _sd then _sd.Value = false end
+            if _ako then _ako.Value = true end
         end
     end)
 end
@@ -7091,6 +7106,19 @@ state._asPoll = function(char)
         state._asEngage(char, "poll")
     elseif _ako and _ako.Value == false then
         state._asEngaged = nil
+    end
+    -- v191: enforcement, same as the C++ source re-writing every 20ms -
+    -- while the body is in K.O keep the death flags asserted every Heartbeat
+    -- so nothing (regen, Framework races) un-kills it before respawn.
+    if state._asEngaged and _ako and _ako.Value == true and _ase then
+        pcall(function()
+            local _dead = _ase:FindFirstChild("Dead")
+            if _dead and _dead.Value ~= true then _dead.Value = true end
+            local _sd = _ase:FindFirstChild("SDeath")
+            if _sd and _sd.Value ~= false then _sd.Value = false end
+            local _ahum = char:FindFirstChildOfClass("Humanoid")
+            if _ahum and _ahum.Health > 0 then _ahum.Health = 0 end
+        end)
     end
 end
 state._asWatch = function(char)
