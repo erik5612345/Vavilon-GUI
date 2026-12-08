@@ -2424,6 +2424,9 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             local npos = _silentAimPos()
             if npos then args[2] = npos end
         end
+        -- v182: while the anti-stomp has lifted our knocked body, do not let the
+        -- game's own teleport detector report the position change to the server
+        if state._asEngaged and (args[1] == "TeleportDetect" or args[1] == "CHECKER" or args[1] == "OneMoreTime") then return nil end
         return _namecall(self, _unpack(args))
     end))
     _namecallOk = true
@@ -4507,6 +4510,18 @@ local function _killAll()
             pcall(function() _fk:Destroy() end)
         end
         state._asRealChar = nil
+        if state._asEngaged then
+            -- v182: drop a lifted knocked body back down so eject never leaves
+            -- the user anchored in the sky with anti-stomp now off
+            state._asEngaged = nil
+            pcall(function()
+                local c = LocalPlayer.Character or workspace:FindFirstChild(LocalPlayer.Name)
+                local r = c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso"))
+                if r and r.Anchored then r.Anchored = false end
+                local h = c and c:FindFirstChildOfClass("Humanoid")
+                if h then h.PlatformStand = false end
+            end)
+        end
         settings.Silent.Enabled = false settings.Silent.Active = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
@@ -7018,20 +7033,15 @@ local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.AntiStomp.Enabled then
-        -- v180: back to the pre-v162 mechanism (the one that never broke anything).
-        -- The fake-char detour (v172-v179) is proven unfixable: an incomplete fake
-        -- made Da Hood client scripts error-storm on the missing HumanoidRootPart
-        -- and killed the per-player handlers for EVERYONE nearby (the plasticine/
-        -- invisible state the v177/v178 probes caught), while a complete fake let
-        -- the knock pipeline finish normally and we got stomped (v179 test). The
-        -- real mechanic: our client OWNS our knocked body's physics, and the stomp
-        -- check validates against the positions our client reports. So at K.O we
-        -- destroy every real BasePart of our OWN body only (positions stop
-        -- replicating -> the stomp check fails) and leave same-name/size/cframe
-        -- anchored invisible stand-ins so the model stays structurally complete
-        -- for the framework (no error storm). Humanoid and BodyEffects are not
-        -- BaseParts and survive intact. Engages once per knock; a fresh K.O=false
-        -- re-arms it. Only ever touches the local player's character.
+        -- v182: the stand-in trick (v180) is disproven by the live test - the stomp
+        -- check is validated SERVER-side against the body's replicated position,
+        -- so no client-side part trick (destroy, stand-ins, fake char) can deny a
+        -- stomp. What does work (the classic public Da Hood anti-stomp): while
+        -- knocked our client owns the body's physics, so we move OUR OWN body out
+        -- of reach - anchor it and lift it ~400 studs into the sky. No stomper can
+        -- get within stomp range of a body floating at +400. Engages once per knock
+        -- (K.O true); a fresh K.O=false or a respawn re-arms it; eject/unload
+        -- un-anchor the body. Only ever touches the local player's character.
         local _asc = LocalPlayer.Character
         if _asc and _asc.Parent == workspace then
             local _ase = _asc:FindFirstChild("BodyEffects")
@@ -7055,31 +7065,25 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         end
                     end)
                     pcall(function()
-                        local _keep = {}
-                        for _, v in ipairs(_asc:GetDescendants()) do
-                            if v:IsA("BasePart") then
-                                _keep[#_keep + 1] = { v.Name, v.Size, v.CFrame }
-                            end
+                        local _root = _asc:FindFirstChild("HumanoidRootPart")
+                            or _asc:FindFirstChild("Torso") or _asc:FindFirstChild("UpperTorso")
+                        if _root then
+                            _root.CFrame = _root.CFrame + Vector3.new(0, 400, 0)
+                            _root.Anchored = true
                         end
-                        for _, v in ipairs(_asc:GetDescendants()) do
-                            if v:IsA("BasePart") then v:Destroy() end
-                        end
-                        for _, k in ipairs(_keep) do
-                            local sp = Instance.new("Part")
-                            sp.Name = k[1]
-                            sp.Size = k[2]
-                            sp.CFrame = k[3]
-                            sp.Anchored = true
-                            sp.CanCollide = false
-                            sp.CanQuery = false
-                            sp.Transparency = 1
-                            sp.Parent = _asc
-                        end
+                        if _ahum then _ahum.PlatformStand = true end
                     end)
-                    print("[Vavilon] Anti Stomp: engaged (body parked)")
+                    print("[Vavilon] Anti Stomp: engaged (body lifted out of reach)")
                 end
             elseif _ako and _ako.Value == false then
                 state._asEngaged = nil
+                pcall(function()
+                    local _root = _asc:FindFirstChild("HumanoidRootPart")
+                        or _asc:FindFirstChild("Torso") or _asc:FindFirstChild("UpperTorso")
+                    if _root and _root.Anchored then _root.Anchored = false end
+                    local _h2 = _asc:FindFirstChildOfClass("Humanoid")
+                    if _h2 then _h2.PlatformStand = false end
+                end)
             end
         end
     end
