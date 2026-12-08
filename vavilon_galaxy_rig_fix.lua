@@ -7030,7 +7030,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- nothing that can break other players. Engages once per knock; a fresh
         -- K.O=false or a respawn re-arms it.
         local _asc = LocalPlayer.Character
-        if _asc and _asc.Parent == workspace then
+        -- v184: the trigger was dead since v172 - Da Hood parents characters to
+        -- the workspace.Players FOLDER (see the Bike/Car errors naming
+        -- Workspace.Players.<name>), so Parent == workspace was never true and
+        -- no version of the engage code ever ran. Accept any live character.
+        if _asc and _asc.Parent and _asc:IsDescendantOf(workspace) then
             local _ase = _asc:FindFirstChild("BodyEffects")
             local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
             if _ako and _ako.Value == true then
