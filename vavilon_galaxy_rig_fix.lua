@@ -4439,6 +4439,36 @@ state._diagProbe = function(label)
     end)
 end
 
+-- v178: desync watchdog. The position probe proved the break state: OTHER
+-- players keep their Character models but their HumanoidRootPart is GONE
+-- locally (their characters stopped streaming to us), while our own shooting
+-- stops registering server-side. Da Hood only removes HRP for knocked players,
+-- so MANY alive-looking players without HRP at once = the desync state.
+-- Detect it automatically and capture the moment with the v177 probe.
+state._desyncHits = 0
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if os.clock() < (state._desyncNext or 0) then return end
+    state._desyncNext = os.clock() + 1
+    local others, missing = 0, 0
+    for _, pl in ipairs(services.Players:GetPlayers()) do
+        if pl ~= LocalPlayer and pl.Character then
+            others = others + 1
+            if not pl.Character:FindFirstChild("HumanoidRootPart") then
+                missing = missing + 1
+            end
+        end
+    end
+    if others >= 4 and missing >= math.max(4, math.floor(others * 0.6)) then
+        state._desyncHits = state._desyncHits + 1
+        if state._desyncHits == 3 then
+            print("[Vavilon] DESYNC: " .. missing .. "/" .. others .. " players lost their HumanoidRootPart locally - their characters stopped streaming. Shots may not register; only a rejoin restores it.")
+            pcall(function() state._diagProbe("desync") end)
+        end
+    else
+        state._desyncHits = 0
+    end
+end))
+
 local function _killAll()
     local _okEj, _errEj = pcall(function()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
