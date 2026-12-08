@@ -253,7 +253,7 @@ local function _defaultSettings()
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000 },
     SpamStomp = { Enabled = false },
-    AutoReload = { Enabled = false },
+    AutoReload = { Enabled = true },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
@@ -4397,6 +4397,9 @@ end)
 
 local function _killAll()
     pcall(function()
+        -- v167: report the TRUE pre-eject feature state first (the old diag line
+        -- printed AFTER the resets, so silent/speed/esp always showed false)
+        print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0))
         settings.Silent.Enabled = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
@@ -8223,6 +8226,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
         if nowAR >= (state._aReloadCd or 0) then
             state._aReloadCd = nowAR + 2
+            -- v167: proves the reload fired (if you never see this line, the toggle is off)
+            if os.clock() - (state._aReloadLog or 0) >= 5 then
+                state._aReloadLog = os.clock()
+                print("[Vavilon] Auto Reload: " .. tAR.Name .. " (ammo=" .. tostring(ammoAR) .. ")")
+            end
             local mainAR = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if mainAR then pcall(function() mainAR:FireServer("Reload") end) end
         end
@@ -8410,6 +8418,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         end
                         -- v163: 3 stomps per tick - much faster finishing
                         for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
+                        state._stompFires = (state._stompFires or 0) + 3
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
                         -- v164: recycle the budget on cap instead of abandoning the body -
                         -- 6 stomps at 3/tick fired in 0.2s and then the body was skipped forever
@@ -8506,6 +8515,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         -- v163: 3 stomps per tick (was 1) - body finishes ~3x faster
                         for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
+                        state._stompFires = (state._stompFires or 0) + 3
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
                         -- v165: recycle the budget INSTANTLY - stomping must never be
                         -- delayed; the only 3s wait is the post-kill under-map hide
