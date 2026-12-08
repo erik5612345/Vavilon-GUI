@@ -8429,7 +8429,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     -- Spam Stomp: finish any downed body right next to us (no teleport)
     if settings.SpamStomp.Enabled or settings.AutoTarget.Enabled then
         for _, plr in ipairs(services.Players:GetPlayers()) do
-            if plr ~= LocalPlayer then
+            -- v176: stomp ONLY players the user tagged "Auto Target" (LMB in the
+            -- player list) - the old loop finished ANY downed body standing next
+            -- to us, including players we never selected
+            if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and be:FindFirstChild("K.O")
