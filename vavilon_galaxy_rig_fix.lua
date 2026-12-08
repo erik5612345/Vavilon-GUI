@@ -4400,7 +4400,7 @@ local function _killAll()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
         print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0))
-        settings.Silent.Enabled = false
+        settings.Silent.Enabled = false settings.Silent.Active = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
             pcall(function() _spreadLib.roll = _originalRoll end)
@@ -6924,19 +6924,32 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             -- storm). Fix: destroy everything, then instantly parent anchored
             -- invisible stand-ins named Torso/UpperTorso/Head so Framework still
             -- reads a valid model without any replicable body positions.
+            -- v169: stand-in for EVERY destroyed part, not just Torso/UpperTorso/Head.
+            -- Da Hood's Framework reads LowerTorso directly (PlayerGui.Framework line
+            -- 2657: 'LowerTorso is not a valid member of Model ...' every frame while
+            -- the stand-ins were incomplete). That error storm is what hardens other
+            -- players' ragdolls into plasticine after eject.
             pcall(function()
-                local _keepCF = {}
-                for _, nm in ipairs({ "Torso", "UpperTorso", "Head" }) do
-                    local p = _asc:FindFirstChild(nm)
-                    if p and p:IsA("BasePart") then _keepCF[nm] = p.CFrame end
-                end
+                local _keepCF, _keepSize, _seen, _real = {}, {}, {}, false
                 for _, v in ipairs(_asc:GetDescendants()) do
-                    if v:IsA("BasePart") then v:Destroy() end
+                    if v:IsA("BasePart") and not v:GetAttribute("VavilonStandIn") then
+                        _real = true
+                        if not _seen[v.Name] then
+                            _seen[v.Name] = true
+                            _keepCF[v.Name] = v.CFrame
+                            _keepSize[v.Name] = v.Size
+                        end
+                    end
+                end
+                if not _real then return end
+                for _, v in ipairs(_asc:GetDescendants()) do
+                    if v:IsA("BasePart") and not v:GetAttribute("VavilonStandIn") then v:Destroy() end
                 end
                 for nm, cf in pairs(_keepCF) do
                     local sp = Instance.new("Part")
                     sp.Name = nm
-                    sp.Size = Vector3.new(2, 2, 1)
+                    sp:SetAttribute("VavilonStandIn", true)
+                    sp.Size = _keepSize[nm] or Vector3.new(2, 2, 1)
                     sp.CFrame = cf
                     sp.Anchored = true
                     sp.CanCollide = false
@@ -8189,6 +8202,24 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     if (settings.Shop.AmmoCount or 0) > 0 then state.ShopAmmoPending = true end
 end))
 
+-- v169: one shared reload action - a REAL R keypress (VirtualInputManager, Velocity
+-- supports it) plus the legacy Reload remote as fallback. The bare remote never
+-- restores client ammo, which is why Auto Reload looked dead even though the F9
+-- line proved it fired.
+state._pressReload = function()
+    pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        vim:SendKeyEvent(true, Enum.KeyCode.R, false, game)
+        task.delay(0.05, function()
+            pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.R, false, game) end)
+        end)
+    end)
+    pcall(function()
+        local mainAR = services.ReplicatedStorage:FindFirstChild("MainEvent")
+        if mainAR then mainAR:FireServer("Reload") end
+    end)
+end
+
 -- v166: Auto Reload - fires the Reload remote when the equipped gun runs dry;
 -- a dry gun also arms ONE ammo-buy cycle (transition-tracked, never loops:
 -- after a buy the flag stays set until the gun actually holds ammo again)
@@ -8218,8 +8249,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 state._aReloadLog = os.clock()
                 print("[Vavilon] Auto Reload: " .. tAR.Name .. " (ammo=" .. tostring(ammoAR) .. ")")
             end
-            local mainAR = services.ReplicatedStorage:FindFirstChild("MainEvent")
-            if mainAR then pcall(function() mainAR:FireServer("Reload") end) end
+            -- v169: real R keypress + remote fallback (see _pressReload above)
+            state._pressReload()
         end
     end
 end)))
@@ -8546,7 +8577,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if tool2 and state._gunAmmoOf(tool2) and not state._atJustEquipped then
                     -- v158: empty gun = reload, not endless dry-fire autoclick
                     if (state._gunAmmoOf(tool2) or 0) <= 0 then
-                        pcall(function() main:FireServer("Reload") end)
+                        state._pressReload()
                     else
                         pcall(function() tool2:Activate() end)
                     end
