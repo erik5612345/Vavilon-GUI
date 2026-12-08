@@ -6910,54 +6910,43 @@ local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.AntiStomp.Enabled then
+        -- v172: the ORIGINAL public Legacy X anti-stomp, faithful to the standalone
+        -- script. It only ever touches the LOCAL player and engages BEFORE the knock
+        -- (Health <= 30) while the body is still a normal standing character. Da Hood
+        -- handles knock/ragdoll client-side, and with no Humanoid no ragdoll ever
+        -- forms - the body stays pristine and the server-side stomp check fails.
+        -- The v170 port engaged AFTER the K.O flag: destroying the Humanoid of an
+        -- already-ragdolled body left a mangled ragdoll in Workspace that made other
+        -- players' ragdolls harden into plasticine. The v171 detour (parking the
+        -- knocked body under the map every tick) fought ragdoll replication and
+        -- caused the same breakage without eject. The original is self-disarming:
+        -- after engagement LocalPlayer.Character is the fake model whose fresh
+        -- Humanoid is at full health, and a real respawn re-arms the check.
         local _asc = LocalPlayer.Character
-        local _ase = _asc and _asc:FindFirstChild("BodyEffects")
-        local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
-        if _ako and _ako.Value == true then
-            -- v171: body-intact anti-stomp. The old Legacy X destroyed the Humanoid and
-            -- repointed LocalPlayer.Character to a fake model: after eject that left a
-            -- humanoid-less body plus a stale fake Character, Da Hood's client
-            -- ragdoll/replication code choked on them and OTHER players' ragdolls
-            -- hardened into plasticine with broken skins (fresh joins loaded fine).
-            -- It also destroyed the server-owned grab constraints every tick - the
-            -- exact plasticine mechanism documented in the v162 grab fix. Now nothing
-            -- is destroyed or repointed: while knocked our client owns the ragdoll
-            -- physics, so we just park the intact body deep under the map every tick.
-            -- The server-side stomp distance check then fails on its own.
-            state._atLastPos = state._atLastPos or {}
-            pcall(function()
-                if not _asc:FindFirstChild("GRABBING_CONSTRAINT") then
-                    local _anchor = _asc:FindFirstChild("HumanoidRootPart")
-                    if not _anchor then
-                        for _, _p in ipairs(_asc:GetChildren()) do
-                            if _p:IsA("BasePart") and (_p.Name == "UpperTorso" or _p.Name == "Torso") then _anchor = _p break end
-                        end
-                    end
-                    if not _anchor then
-                        for _, _p in ipairs(_asc:GetChildren()) do
-                            if _p:IsA("BasePart") then _anchor = _p break end
-                        end
-                    end
-                    if _anchor then
-                        if not (state._asParkAnchor and state._asParkAnchor.Parent == _asc) then
-                            local _pos = state._atLastPos[LocalPlayer.UserId] or _anchor.Position
-                            state._asParkAnchor = _anchor
-                            state._asParkAt = Vector3.new(_pos.X, -500, _pos.Z)
-                        end
-                        state._asParkAnchor.CFrame = CFrame.new(state._asParkAt) * state._asParkAnchor.CFrame.Rotation
-                        pcall(function() state._asParkAnchor.AssemblyLinearVelocity = Vector3.zero end)
-                    end
-                end
+        local _ahum = _asc and _asc:FindFirstChildOfClass("Humanoid")
+        if _asc and _ahum and _ahum.Health <= 30 and _ahum.Health > 0 and _asc.Parent == workspace then
+            task.spawn(function()
+                pcall(function()
+                    _ahum:UnequipTools()
+                    _ahum:Destroy()
+                    workspace.CurrentCamera.CameraSubject = _asc
+                    task.wait()
+                    local prt = Instance.new("Model")
+                    prt.Name = "_vavilon_fakechar"
+                    Instance.new("Part", prt).Name = "Torso"
+                    Instance.new("Part", prt).Name = "Head"
+                    Instance.new("Humanoid", prt).Name = "Humanoid"
+                    prt.Parent = game:GetService("CorePackages")
+                    LocalPlayer.Character = prt
+                end)
             end)
             if os.clock() - (state._asLog or 0) >= 5 then
                 state._asLog = os.clock()
-                print("[Vavilon] Anti Stomp: body parked under the map (intact)")
+                print("[Vavilon] Anti Stomp: engaged (Legacy X)")
             end
-        else
-            state._asParkAnchor = nil
-            state._asParkAt = nil
         end
     end
+
     if settings.Speed.Enabled and settings.Speed.Active then
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
