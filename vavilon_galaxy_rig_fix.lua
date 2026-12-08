@@ -98,8 +98,16 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v189"
-print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O (probe v2)")
+state.Version = "v190"
+print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O (stale-instance guard)")
+-- v190: instance generation. Every load bumps a shared counter; anti-stomp
+-- actions only run in the freshest instance. A stale instance that survived
+-- eject/re-inject can never fire its engage again - this killed the v189
+-- test: the old v187 instance was still alive and its Destroy engage
+-- mangled the user's own model (Framework "Humanoid is not a valid member"
+-- on our own character = stuck, no heal, no respawn).
+state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
+if type(getgenv) == "function" then getgenv().VAVILON_GEN = state._gen end
 
 -- v152: accessories used to be DESTROYED (irreversible - hair/hats never came back
 -- after Eject). Now they are hidden via transparency with the original value cached,
@@ -4541,6 +4549,7 @@ local function _killAll()
         settings.Jump.Enabled = false settings.Jump.Active = false
         settings.Spider.Enabled = false settings.Spider.Active = false
         settings.Hitbox.Enabled = false
+        settings.AntiStomp.Enabled = false
         settings.RapidFire.Enabled = false
         pcall(function() if _rfRearm then _rfRearm(false) end end)
         settings.ESP.Enabled = false settings.ESP.Active = false
@@ -7055,6 +7064,10 @@ end
 state._asEngage = function(char, via)
     if not (char and settings.AntiStomp.Enabled) then return end
     if state._asEngaged then return end
+    if type(getgenv) == "function" and getgenv().VAVILON_GEN ~= state._gen then
+        print("[Vavilon] Anti Stomp: stale instance blocked (gen " .. tostring(state._gen) .. ")")
+        return
+    end
     local _ase = char:FindFirstChild("BodyEffects")
     local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
     if not (_ako and _ako.Value == true) then return end
@@ -7070,6 +7083,7 @@ state._asEngage = function(char, via)
     end)
 end
 state._asPoll = function(char)
+    if type(getgenv) == "function" and getgenv().VAVILON_GEN ~= state._gen then return end
     if not (char and settings.AntiStomp.Enabled) then return end
     local _ase = char:FindFirstChild("BodyEffects")
     local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
@@ -7084,7 +7098,12 @@ state._asWatch = function(char)
         local be = char:WaitForChild("BodyEffects", 30)
         local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
         if not ko then return end
-        ko:GetPropertyChangedSignal("Value"):Connect(function()
+        local _koConn
+        _koConn = ko:GetPropertyChangedSignal("Value"):Connect(function()
+            if type(getgenv) == "function" and getgenv().VAVILON_GEN ~= state._gen then
+                pcall(function() _koConn:Disconnect() end)
+                return
+            end
             if ko.Value == true then
                 if settings.AntiStomp.Enabled then
                     state._asEngage(char, "event")
@@ -7096,6 +7115,10 @@ state._asWatch = function(char)
                 state._asEngaged = nil
             end
         end)
+        -- v190: this connection was never registered, so it survived UNLOAD
+        -- and re-inject - the stale v187 watch fired its Destroy engage
+        -- alongside the fresh instance (both "engaged" lines in one F9).
+        table.insert(state.Connections, _koConn)
     end)
 end
 -- v187: these referenced the bare _asWatch after it became state._asWatch -
