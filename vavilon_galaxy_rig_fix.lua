@@ -1567,12 +1567,14 @@ local _ok1, _err1 = pcall(function()
             local Backpack = LocalPlayer:WaitForChild("Backpack", 5)
             v54(Character)
             if Backpack then v55(Backpack) end
-            LocalPlayer.CharacterAdded:Connect(function(character)
+            -- v171: tracked in state.Connections - an untracked copy survived eject and
+            -- kept re-arming the dead skin engine on every respawn after a re-inject
+            table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(character)
                 wait(0.5)
                 v54(character)
                 local Backpack2 = LocalPlayer:WaitForChild("Backpack", 5)
                 if Backpack2 then v55(Backpack2) end
-            end)
+            end))
             function t13.value19()
                 local Character3 = LocalPlayer.Character
                 if Character3 then
@@ -1606,7 +1608,10 @@ local _ok1, _err1 = pcall(function()
                 end
             end
             t13.value20 = ""
-            RunService.Heartbeat:Connect(function()
+            -- v171: tracked in state.Connections - an untracked copy survived eject and
+            -- resurrected the dead skin engine whenever a config touched shared.Saved,
+            -- fighting the fresh engine over the same weapon parts
+            table.insert(state.Connections, RunService.Heartbeat:Connect(function()
                 -- v142: skin watcher does not need per-frame polling
                 if os.clock() < (t13._hbNext or 0) then return end
                 t13._hbNext = os.clock() + 0.25
@@ -1627,7 +1632,8 @@ local _ok1, _err1 = pcall(function()
                     t13.value20 = str
                     t13.value19()
                 end
-            end)
+            end))
+
             shared.VavilonSkinReset = function()
                 local _nextR = next
                 local t2, v2 = _nextR(t13.value2)
@@ -4540,8 +4546,9 @@ local function _killAll()
             end
             state.KorbloxCache = setmetatable({}, { __mode = "k" })
         end
-        -- v152: bring hidden accessories back
-        state._accSetHidden(char, false)
+        -- v152: bring hidden accessories back (v171: the old call read an undefined
+        -- global char - always nil - so hidden accessories silently stayed hidden)
+        if LocalPlayer.Character then state._accSetHidden(LocalPlayer.Character, false) end
         if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
         if _vis and _vis.cleanupAll then pcall(_vis.cleanupAll) end
@@ -6906,45 +6913,49 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         local _asc = LocalPlayer.Character
         local _ase = _asc and _asc:FindFirstChild("BodyEffects")
         local _ako = _ase and (_ase:FindFirstChild("K.O") or _ase:FindFirstChild("KO"))
-        local _ahum = _asc and _asc:FindFirstChildOfClass("Humanoid")
-        if _ako and _ako.Value == true and _ahum and _ahum.Health > 0 then
+        if _ako and _ako.Value == true then
+            -- v171: body-intact anti-stomp. The old Legacy X destroyed the Humanoid and
+            -- repointed LocalPlayer.Character to a fake model: after eject that left a
+            -- humanoid-less body plus a stale fake Character, Da Hood's client
+            -- ragdoll/replication code choked on them and OTHER players' ragdolls
+            -- hardened into plasticine with broken skins (fresh joins loaded fine).
+            -- It also destroyed the server-owned grab constraints every tick - the
+            -- exact plasticine mechanism documented in the v162 grab fix. Now nothing
+            -- is destroyed or repointed: while knocked our client owns the ragdoll
+            -- physics, so we just park the intact body deep under the map every tick.
+            -- The server-side stomp distance check then fails on its own.
+            state._atLastPos = state._atLastPos or {}
             pcall(function()
-                for _, n in ipairs({ "GRABBING_CONSTRAINT", "Grabbing Constraint", "GrabConstraint", "GrabPart" }) do
-                    local g = _asc:FindFirstChild(n)
-                    if g then g:Destroy() end
-                end
-                local hrp = _asc:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    for _, c in ipairs(hrp:GetChildren()) do
-                        if c:IsA("Constraint") or c:IsA("Weld") or c:IsA("WeldConstraint") or c:IsA("RopeConstraint") then c:Destroy() end
+                if not _asc:FindFirstChild("GRABBING_CONSTRAINT") then
+                    local _anchor = _asc:FindFirstChild("HumanoidRootPart")
+                    if not _anchor then
+                        for _, _p in ipairs(_asc:GetChildren()) do
+                            if _p:IsA("BasePart") and (_p.Name == "UpperTorso" or _p.Name == "Torso") then _anchor = _p break end
+                        end
+                    end
+                    if not _anchor then
+                        for _, _p in ipairs(_asc:GetChildren()) do
+                            if _p:IsA("BasePart") then _anchor = _p break end
+                        end
+                    end
+                    if _anchor then
+                        if not (state._asParkAnchor and state._asParkAnchor.Parent == _asc) then
+                            local _pos = state._atLastPos[LocalPlayer.UserId] or _anchor.Position
+                            state._asParkAnchor = _anchor
+                            state._asParkAt = Vector3.new(_pos.X, -500, _pos.Z)
+                        end
+                        state._asParkAnchor.CFrame = CFrame.new(state._asParkAt) * state._asParkAnchor.CFrame.Rotation
+                        pcall(function() state._asParkAnchor.AssemblyLinearVelocity = Vector3.zero end)
                     end
                 end
             end)
-            -- v170: Legacy X anti-stomp (proven public method - does NOT touch the
-            -- real body). Destroying body parts - even with full stand-ins (v169) -
-            -- leaves a broken model inside Workspace that Da Hood's client
-            -- ragdoll/replication code chokes on: other players' ragdolls harden into
-            -- plasticine after eject. Legacy X instead destroys the HUMANOID and
-            -- repoints LocalPlayer.Character to a fake model parked in CorePackages:
-            -- the real body stays intact in Workspace (nothing for Framework to trip
-            -- on, zero error storms) while our client stops updating the knocked
-            -- body's physics, which is what makes the server-side stomp check fail.
-            pcall(function()
-                _ahum:UnequipTools()
-                _ahum:Destroy()
-                workspace.CurrentCamera.CameraSubject = _asc
-                local prt = Instance.new("Model")
-                prt.Name = "_vavilon_fakechar"
-                Instance.new("Part", prt).Name = "Torso"
-                Instance.new("Part", prt).Name = "Head"
-                Instance.new("Humanoid", prt).Name = "Humanoid"
-                prt.Parent = game:GetService("CorePackages")
-                LocalPlayer.Character = prt
-                if os.clock() - (state._asLog or 0) >= 5 then
-                    state._asLog = os.clock()
-                    print("[Vavilon] Anti Stomp: engaged (fake character)")
-                end
-            end)
+            if os.clock() - (state._asLog or 0) >= 5 then
+                state._asLog = os.clock()
+                print("[Vavilon] Anti Stomp: body parked under the map (intact)")
+            end
+        else
+            state._asParkAnchor = nil
+            state._asParkAt = nil
         end
     end
     if settings.Speed.Enabled and settings.Speed.Active then
