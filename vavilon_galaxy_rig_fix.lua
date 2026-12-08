@@ -4400,6 +4400,10 @@ local function _killAll()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
         print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0))
+        pcall(function()
+            local fk = game:GetService("CorePackages"):FindFirstChild("_vavilon_fakechar")
+            if fk then fk:Destroy() end
+        end)
         settings.Silent.Enabled = false settings.Silent.Active = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
@@ -6916,46 +6920,29 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                 end
             end)
-            -- v162: anti-stomp done right. The stomp check fails when our client stops
-            -- reporting body part positions (we own our knocked body's physics) - that
-            -- requires ALL real parts destroyed; keeping Torso/Head alive (v161) kept
-            -- the positions replicating, so stomps still landed. But destroying
-            -- UpperTorso made Da Hood's Framework error every frame (the plasticine
-            -- storm). Fix: destroy everything, then instantly parent anchored
-            -- invisible stand-ins named Torso/UpperTorso/Head so Framework still
-            -- reads a valid model without any replicable body positions.
-            -- v169: stand-in for EVERY destroyed part, not just Torso/UpperTorso/Head.
-            -- Da Hood's Framework reads LowerTorso directly (PlayerGui.Framework line
-            -- 2657: 'LowerTorso is not a valid member of Model ...' every frame while
-            -- the stand-ins were incomplete). That error storm is what hardens other
-            -- players' ragdolls into plasticine after eject.
+            -- v170: Legacy X anti-stomp (proven public method - does NOT touch the
+            -- real body). Destroying body parts - even with full stand-ins (v169) -
+            -- leaves a broken model inside Workspace that Da Hood's client
+            -- ragdoll/replication code chokes on: other players' ragdolls harden into
+            -- plasticine after eject. Legacy X instead destroys the HUMANOID and
+            -- repoints LocalPlayer.Character to a fake model parked in CorePackages:
+            -- the real body stays intact in Workspace (nothing for Framework to trip
+            -- on, zero error storms) while our client stops updating the knocked
+            -- body's physics, which is what makes the server-side stomp check fail.
             pcall(function()
-                local _keepCF, _keepSize, _seen, _real = {}, {}, {}, false
-                for _, v in ipairs(_asc:GetDescendants()) do
-                    if v:IsA("BasePart") and not v:GetAttribute("VavilonStandIn") then
-                        _real = true
-                        if not _seen[v.Name] then
-                            _seen[v.Name] = true
-                            _keepCF[v.Name] = v.CFrame
-                            _keepSize[v.Name] = v.Size
-                        end
-                    end
-                end
-                if not _real then return end
-                for _, v in ipairs(_asc:GetDescendants()) do
-                    if v:IsA("BasePart") and not v:GetAttribute("VavilonStandIn") then v:Destroy() end
-                end
-                for nm, cf in pairs(_keepCF) do
-                    local sp = Instance.new("Part")
-                    sp.Name = nm
-                    sp:SetAttribute("VavilonStandIn", true)
-                    sp.Size = _keepSize[nm] or Vector3.new(2, 2, 1)
-                    sp.CFrame = cf
-                    sp.Anchored = true
-                    sp.CanCollide = false
-                    sp.CanQuery = false
-                    sp.Transparency = 1
-                    sp.Parent = _asc
+                _ahum:UnequipTools()
+                _ahum:Destroy()
+                workspace.CurrentCamera.CameraSubject = _asc
+                local prt = Instance.new("Model")
+                prt.Name = "_vavilon_fakechar"
+                Instance.new("Part", prt).Name = "Torso"
+                Instance.new("Part", prt).Name = "Head"
+                Instance.new("Humanoid", prt).Name = "Humanoid"
+                prt.Parent = game:GetService("CorePackages")
+                LocalPlayer.Character = prt
+                if os.clock() - (state._asLog or 0) >= 5 then
+                    state._asLog = os.clock()
+                    print("[Vavilon] Anti Stomp: engaged (fake character)")
                 end
             end)
         end
