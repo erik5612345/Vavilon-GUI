@@ -2424,9 +2424,6 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             local npos = _silentAimPos()
             if npos then args[2] = npos end
         end
-        -- v182: while the anti-stomp has lifted our knocked body, do not let the
-        -- game's own teleport detector report the position change to the server
-        if state._asEngaged and (args[1] == "TeleportDetect" or args[1] == "CHECKER" or args[1] == "OneMoreTime") then return nil end
         return _namecall(self, _unpack(args))
     end))
     _namecallOk = true
@@ -4510,18 +4507,7 @@ local function _killAll()
             pcall(function() _fk:Destroy() end)
         end
         state._asRealChar = nil
-        if state._asEngaged then
-            -- v182: drop a lifted knocked body back down so eject never leaves
-            -- the user anchored in the sky with anti-stomp now off
-            state._asEngaged = nil
-            pcall(function()
-                local c = LocalPlayer.Character or workspace:FindFirstChild(LocalPlayer.Name)
-                local r = c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c:FindFirstChild("UpperTorso"))
-                if r and r.Anchored then r.Anchored = false end
-                local h = c and c:FindFirstChildOfClass("Humanoid")
-                if h then h.PlatformStand = false end
-            end)
-        end
+        state._asEngaged = nil
         settings.Silent.Enabled = false settings.Silent.Active = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
@@ -7033,15 +7019,16 @@ local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.AntiStomp.Enabled then
-        -- v182: the stand-in trick (v180) is disproven by the live test - the stomp
+        -- v183: SWAGMODE anti-stomp (leaked source, the proven public mechanism).
+        -- The v180 live test disproved every client-side part trick: the stomp
         -- check is validated SERVER-side against the body's replicated position,
-        -- so no client-side part trick (destroy, stand-ins, fake char) can deny a
-        -- stomp. What does work (the classic public Da Hood anti-stomp): while
-        -- knocked our client owns the body's physics, so we move OUR OWN body out
-        -- of reach - anchor it and lift it ~400 studs into the sky. No stomper can
-        -- get within stomp range of a body floating at +400. Engages once per knock
-        -- (K.O true); a fresh K.O=false or a respawn re-arms it; eject/unload
-        -- un-anchor the body. Only ever touches the local player's character.
+        -- so nothing short of removing the body denies a stomp. SWAGMODE does
+        -- exactly that - the instant K.O fires, destroy our OWN character model
+        -- (their loop: BodyEffects['K.O'].Value == true -> player.Character:
+        -- Destroy()). No body left -> nothing to stomp -> the stomper gets
+        -- nothing, and we respawn normally. No fake parts, no replication games,
+        -- nothing that can break other players. Engages once per knock; a fresh
+        -- K.O=false or a respawn re-arms it.
         local _asc = LocalPlayer.Character
         if _asc and _asc.Parent == workspace then
             local _ase = _asc:FindFirstChild("BodyEffects")
@@ -7065,25 +7052,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         end
                     end)
                     pcall(function()
-                        local _root = _asc:FindFirstChild("HumanoidRootPart")
-                            or _asc:FindFirstChild("Torso") or _asc:FindFirstChild("UpperTorso")
-                        if _root then
-                            _root.CFrame = _root.CFrame + Vector3.new(0, 400, 0)
-                            _root.Anchored = true
-                        end
-                        if _ahum then _ahum.PlatformStand = true end
+                        -- SWAGMODE: no body -> no stomp; the game respawns us
+                        _asc:Destroy()
                     end)
-                    print("[Vavilon] Anti Stomp: engaged (body lifted out of reach)")
+                    print("[Vavilon] Anti Stomp: engaged (instant reset)")
                 end
             elseif _ako and _ako.Value == false then
                 state._asEngaged = nil
-                pcall(function()
-                    local _root = _asc:FindFirstChild("HumanoidRootPart")
-                        or _asc:FindFirstChild("Torso") or _asc:FindFirstChild("UpperTorso")
-                    if _root and _root.Anchored then _root.Anchored = false end
-                    local _h2 = _asc:FindFirstChildOfClass("Humanoid")
-                    if _h2 then _h2.PlatformStand = false end
-                end)
             end
         end
     end
