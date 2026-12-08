@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v188"
-print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O")
+state.Version = "v189"
+print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O (probe v2)")
 
 -- v152: accessories used to be DESTROYED (irreversible - hair/hats never came back
 -- after Eject). Now they are hidden via transparency with the original value cached,
@@ -4413,20 +4413,38 @@ end)
 -- (frozen? sky-parked? transparent?) and the FIRST non-Bike error of the
 -- storm. Runs at eject, +3s, and on unload; ~1 F9 line per player.
 state._diagProbe = function(label)
+    -- v189: probe v2. hrp=0 alone cannot tell a knocked player (Da Hood removes
+    -- only the HRP server-side while knocked - normal) from the broken/plasticine
+    -- state (model present, HRP AND Humanoid gone). BodyEffects["K.O"] is the
+    -- discriminator, so every line now carries ko= and the header carries a
+    -- summary: alive (HRP present), knocked (no HRP, K.O readable true),
+    -- stripped (no HRP and no K.O readable = broken/desync/dead body).
     local lines = {}
+    local alive, knocked, stripped = 0, 0, 0
     for _, pl in ipairs(services.Players:GetPlayers()) do
         local ch = pl.Character
         local rt = ch and ch:FindFirstChild("HumanoidRootPart")
         local hu = ch and ch:FindFirstChildOfClass("Humanoid")
+        local be = ch and ch:FindFirstChild("BodyEffects")
+        local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
+        local kov = ko and ko.Value or nil
         local pos = rt and rt.Position
+        if rt then
+            alive = alive + 1
+        elseif kov == true then
+            knocked = knocked + 1
+        elseif ch then
+            stripped = stripped + 1
+        end
         lines[#lines + 1] = pl.Name
             .. " char=" .. (ch and "1" or "0")
             .. " hrp=" .. (rt and "1" or "0")
+            .. " ko=" .. (kov == nil and "-" or tostring(kov))
             .. " pos=" .. (pos and (math.floor(pos.X) .. "," .. math.floor(pos.Y) .. "," .. math.floor(pos.Z)) or "-")
             .. " tr=" .. (rt and rt.Transparency or "-")
             .. " hp=" .. (hu and math.floor(hu.Health) or "-")
     end
-    print("[Vavilon] Probe " .. label .. ": " .. #lines .. " players")
+    print("[Vavilon] Probe " .. label .. ": " .. #lines .. " players (alive=" .. alive .. " knocked=" .. knocked .. " stripped=" .. stripped .. ")")
     for _, l in ipairs(lines) do print("[Vavilon] P " .. l) end
     pcall(function()
         local hist = game:GetService("LogService"):GetLogHistory()
