@@ -4507,6 +4507,7 @@ local function _killAll()
             pcall(function() _fk:Destroy() end)
         end
         state._asRealChar = nil
+        state._asEngaged = nil
         settings.Silent.Enabled = false settings.Silent.Active = false
         settings.Silent.FOV = 1000 settings.Silent.Spread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
@@ -7933,6 +7934,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 end
                 if head and (cd or #prompts > 0) then
                     found = true
+                    -- v181: remember the armor value we came in with - the old
+                    -- success check (armor.Value > 0) was always true (armor is
+                    -- 20 here), every attempt "succeeded", the fail counter
+                    -- reset and the loop teleported us to the shop and back
+                    -- every ~2s forever. That nonstop CFrame teleporting is
+                    -- exactly what the v168 bisect flagged as the replication-
+                    -- break trigger, and the 06:15 log shows it firing nonstop.
+                    local _pre = armor.Value
                     print("[Vavilon] Auto Armor: attempting purchase of '" .. item.Name .. "' (armor=" .. tostring(armor.Value) .. ")")
                     local old = root.CFrame
                     state._shopBusy = true
@@ -7957,14 +7966,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                     root.CFrame = old
                     state._shopBusy = nil
-                    if armor.Value > 0 then
+                    if armor.Value > _pre then
                         state.AutoArmorFails = 0
+                        state.AutoArmorBackoff = nil
                     else
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
                         if state.AutoArmorFails >= 4 then
                             state.AutoArmorFails = 0
-                            state.AutoArmorNext = os.clock() + 30
-                            print("[Vavilon] Auto Armor: purchase not registering (need cash?), retrying in 30s")
+                            state.AutoArmorBackoff = math.min((state.AutoArmorBackoff or 30) * 2, 300)
+                            state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
+                            print("[Vavilon] Auto Armor: purchase not registering (need cash?), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
                         end
                     end
                     break
