@@ -7047,6 +7047,23 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     Instance.new("Part", prt).Name = "Torso"
                     Instance.new("Part", prt).Name = "Head"
                     Instance.new("Humanoid", prt).Name = "Humanoid"
+                    -- v179: the fake sat at the world origin with NO HumanoidRootPart.
+                    -- Da Hood client scripts read LocalPlayer.Character.HumanoidRootPart
+                    -- every frame, so engagement error-stormed their per-player
+                    -- character handlers and everyone nearby stopped being maintained
+                    -- (mass HRP+Humanoid loss = the "plasticine"/invisible state the
+                    -- v178 watchdog caught 1s after eject, and "plasticine even without
+                    -- eject"). The replication focus also jumped to the fake's spot.
+                    -- Give the fake an HRP and park it AT the real body's position.
+                    local _fpiv = _asc:GetPivot()
+                    local _fhrp = Instance.new("Part", prt)
+                    _fhrp.Name = "HumanoidRootPart"
+                    _fhrp.CFrame = _fpiv
+                    local _ftr = prt:FindFirstChild("Torso")
+                    if _ftr then _ftr.CFrame = _fpiv end
+                    local _fhd = prt:FindFirstChild("Head")
+                    if _fhd then _fhd.CFrame = _fpiv + Vector3.new(0, 1.5, 0) end
+                    prt.PrimaryPart = _fhrp
                     prt.Parent = game:GetService("CorePackages")
                     LocalPlayer.Character = prt
                 end)
