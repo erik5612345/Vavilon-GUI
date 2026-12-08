@@ -8005,7 +8005,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             print("[Vavilon] Auto Armor: no usable shop item (" .. tostring(#shop:GetChildren()) .. " children): " .. table.concat(names, ", "))
         end
     end)
-    state.AutoArmorNext = os.clock() + 1.5
+    -- v185: this used to unconditionally overwrite the backoff that may have
+    -- just been set inside the pcall (30s..300s) back down to +1.5s, so the
+    -- "retrying in 240s" message was followed by attempts 2 seconds later
+    -- (seen in the 06:27 F9 log). Only bump the cadence if no longer backoff
+    -- is already scheduled.
+    if (state.AutoArmorNext or 0) < os.clock() + 1.5 then
+        state.AutoArmorNext = os.clock() + 1.5
+    end
 end)))
 
 state._hasTool = function(itemName)
