@@ -7018,20 +7018,16 @@ local _spiderParams = RaycastParams.new()
 _spiderParams.FilterType = Enum.RaycastFilterType.Blacklist
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.AntiStomp.Enabled then
-        -- v180: back to the pre-v162 mechanism (the one that never broke anything).
-        -- The fake-char detour (v172-v179) is proven unfixable: an incomplete fake
-        -- made Da Hood client scripts error-storm on the missing HumanoidRootPart
-        -- and killed the per-player handlers for EVERYONE nearby (the plasticine/
-        -- invisible state the v177/v178 probes caught), while a complete fake let
-        -- the knock pipeline finish normally and we got stomped (v179 test). The
-        -- real mechanic: our client OWNS our knocked body's physics, and the stomp
-        -- check validates against the positions our client reports. So at K.O we
-        -- destroy every real BasePart of our OWN body only (positions stop
-        -- replicating -> the stomp check fails) and leave same-name/size/cframe
-        -- anchored invisible stand-ins so the model stays structurally complete
-        -- for the framework (no error storm). Humanoid and BodyEffects are not
-        -- BaseParts and survive intact. Engages once per knock; a fresh K.O=false
-        -- re-arms it. Only ever touches the local player's character.
+        -- v183: SWAGMODE anti-stomp (leaked source, the proven public mechanism).
+        -- The v180 live test disproved every client-side part trick: the stomp
+        -- check is validated SERVER-side against the body's replicated position,
+        -- so nothing short of removing the body denies a stomp. SWAGMODE does
+        -- exactly that - the instant K.O fires, destroy our OWN character model
+        -- (their loop: BodyEffects['K.O'].Value == true -> player.Character:
+        -- Destroy()). No body left -> nothing to stomp -> the stomper gets
+        -- nothing, and we respawn normally. No fake parts, no replication games,
+        -- nothing that can break other players. Engages once per knock; a fresh
+        -- K.O=false or a respawn re-arms it.
         local _asc = LocalPlayer.Character
         if _asc and _asc.Parent == workspace then
             local _ase = _asc:FindFirstChild("BodyEffects")
@@ -7055,28 +7051,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         end
                     end)
                     pcall(function()
-                        local _keep = {}
-                        for _, v in ipairs(_asc:GetDescendants()) do
-                            if v:IsA("BasePart") then
-                                _keep[#_keep + 1] = { v.Name, v.Size, v.CFrame }
-                            end
-                        end
-                        for _, v in ipairs(_asc:GetDescendants()) do
-                            if v:IsA("BasePart") then v:Destroy() end
-                        end
-                        for _, k in ipairs(_keep) do
-                            local sp = Instance.new("Part")
-                            sp.Name = k[1]
-                            sp.Size = k[2]
-                            sp.CFrame = k[3]
-                            sp.Anchored = true
-                            sp.CanCollide = false
-                            sp.CanQuery = false
-                            sp.Transparency = 1
-                            sp.Parent = _asc
-                        end
+                        -- SWAGMODE: no body -> no stomp; the game respawns us
+                        _asc:Destroy()
                     end)
-                    print("[Vavilon] Anti Stomp: engaged (body parked)")
+                    print("[Vavilon] Anti Stomp: engaged (instant reset)")
                 end
             elseif _ako and _ako.Value == false then
                 state._asEngaged = nil
