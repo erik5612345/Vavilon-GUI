@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v191"
-print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset at K.O (Dead-flag)")
+state.Version = "v192"
+print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset + sink at K.O")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -7095,6 +7095,15 @@ state._asEngage = function(char, via)
             if _sd then _sd.Value = false end
             if _ako then _ako.Value = true end
         end
+        -- v192: sink phase, ported from the deobfuscated SwagMode v3.61
+        -- source (fn11 / proto 479): at K.O it MoveTo's the own knocked
+        -- body to y = -487 - far below the map, out of every stomp range
+        -- check - so even a server-side stomp has nothing in reach. The
+        -- respawn puts us back at the spawn point, self-only.
+        local _hrp = char:FindFirstChild("HumanoidRootPart")
+        if _hrp then
+            char:MoveTo(Vector3.new(_hrp.Position.X, -487, _hrp.Position.Z))
+        end
     end)
 end
 state._asPoll = function(char)
@@ -7118,6 +7127,12 @@ state._asPoll = function(char)
             if _sd and _sd.Value ~= false then _sd.Value = false end
             local _ahum = char:FindFirstChildOfClass("Humanoid")
             if _ahum and _ahum.Health > 0 then _ahum.Health = 0 end
+            -- v192: SwagMode second phase - while K.O holds, strip
+            -- CanCollide from the body parts so the corpse falls through
+            -- the floor instead of staying stompable.
+            for _, _p in ipairs(char:GetChildren()) do
+                if _p:IsA("BasePart") and _p.CanCollide then _p.CanCollide = false end
+            end
         end)
     end
 end
