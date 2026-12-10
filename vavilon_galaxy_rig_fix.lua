@@ -128,8 +128,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v198"
-print("[Vavilon] " .. state.Version .. " loaded - hide-only eject drain, C stack overflow storm breaker, eject unhooks metamethods")
+state.Version = "v199"
+print("[Vavilon] " .. state.Version .. " loaded - stomp-verify, instant Auto Target reload (0.4s retry, works during pause), honest Auto Armor logging")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -8206,8 +8206,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     -- v196: click every frame until the armor value actually rises
                     -- (SwagMode pattern), abort the instant cash runs out
+                    local _abortedKo = false
                     for _ = 1, 30 do
-                        if armor.Value > _pre or state._shopKilled(char) then break end
+                        if armor.Value > _pre then break end
+                        if state._shopKilled(char) then _abortedKo = true break end
                         local _c2 = nil
                         pcall(function() _c2 = LocalPlayer.DataFolder.Currency.Value end)
                         if _price and _c2 and _c2 < _price then
@@ -8225,16 +8227,36 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                     root.CFrame = old
                     state._shopBusy = nil
+                    local _cashAfter = nil
+                    pcall(function() _cashAfter = LocalPlayer.DataFolder.Currency.Value end)
                     if armor.Value > _pre then
+                        -- v199: success was silent before - F9 could not tell a
+                        -- real purchase from a silent no-op
                         state.AutoArmorFails = 0
                         state.AutoArmorBackoff = nil
+                        print("[Vavilon] Auto Armor: PURCHASED (armor=" .. tostring(armor.Value) .. (type(_cashAfter) == "number" and (", cash left $" .. tostring(_cashAfter)) or "") .. ")")
+                    elseif _abortedKo then
+                        -- v199: getting knocked mid-purchase is combat, not a
+                        -- broken buyer - do not feed the fail counter, but avoid
+                        -- an instant re-teleport ping-pong under fire
+                        state._armorKoAborts = (state._armorKoAborts or 0) + 1
+                        print("[Vavilon] Auto Armor: aborted - knocked/died mid-purchase (" .. tostring(state._armorKoAborts) .. ")")
+                        if state._armorKoAborts >= 4 then
+                            state._armorKoAborts = 0
+                            state.AutoArmorNext = os.clock() + 10
+                            print("[Vavilon] Auto Armor: too many knock aborts - cooling down 10s")
+                        end
                     else
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
                         if state.AutoArmorFails >= 4 then
                             state.AutoArmorFails = 0
                             state.AutoArmorBackoff = math.min((state.AutoArmorBackoff or 30) * 2, 300)
                             state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
-                            print("[Vavilon] Auto Armor: purchase not registering (need cash?), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
+                            if type(_cashAfter) == "number" and _price and _cashAfter < _price then
+                                print("[Vavilon] Auto Armor: CASH EMPTY (have $" .. tostring(_cashAfter) .. ", need $" .. tostring(_price) .. ") - waiting " .. tostring(state.AutoArmorBackoff) .. "s")
+                            else
+                                print("[Vavilon] Auto Armor: purchase not registering (armor stayed " .. tostring(armor.Value) .. ", cash=" .. tostring(_cashAfter) .. "), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
+                            end
                         end
                     end
                     break
@@ -8317,6 +8339,20 @@ state._shopKilled = function(char)
     local be = char:FindFirstChild("BodyEffects")
     local ko = be and be:FindFirstChild("K.O")
     return (ko and ko.Value) == true
+end
+
+-- v199: is this still an UNFINISHED, stompable body? The old passes fired
+-- a blind 5-stomp burst every tick, so after the killing stomp they kept
+-- unloading 4-5 extra stomps into an already-stomped target. Now every
+-- stomp re-checks: body gone / K.O cleared / humanoid dead -> stop.
+state._stompable = function(c)
+    if not c or not c.Parent then return false end
+    local be = c:FindFirstChild("BodyEffects")
+    local ko = be and be:FindFirstChild("K.O")
+    if not (ko and ko.Value) then return false end
+    local h = c:FindFirstChildOfClass("Humanoid")
+    if h and h.Health <= 0 then return false end
+    return true
 end
 
 -- v142: count-based ammo buy - click each matching [X Ammo] stand exactly N times.
@@ -8832,7 +8868,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if ko and not ko.Value then
                     state._atStompCount[plr.UserId] = nil
                 end
-                if ko and ko.Value and (state._atStompCount[plr.UserId] or 0) < 6 then
+                if ko and ko.Value and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v164: compute the body WITHOUT requiring HumanoidRootPart - the
                     -- game removes HRP from knocked characters, which made Spam Stomp
                     -- silently skip almost every downed body
@@ -8851,10 +8887,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             state._atSpamLog = os.clock()
                             print("[Vavilon] Spam Stomp: " .. plr.Name .. " (dist=" .. tostring(math.floor((spos - root.Position).Magnitude + 0.5)) .. ")")
                         end
-                        -- v163: 3 stomps per tick - much faster finishing
-                        for _ = 1, 5 do pcall(function() main:FireServer("Stomp") end) end
-                        state._stompFires = (state._stompFires or 0) + 5
-                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 5
+                        -- v199: verify before EVERY stomp - stop the instant the
+                        -- body is finished instead of blindly unloading 5
+                        local _firedS = 0
+                        for _ = 1, 5 do
+                            if not state._stompable(c) then break end
+                            pcall(function() main:FireServer("Stomp") end)
+                            _firedS = _firedS + 1
+                        end
+                        state._stompFires = (state._stompFires or 0) + _firedS
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + _firedS
                         -- v164: recycle the budget on cap instead of abandoning the body -
                         -- 6 stomps at 3/tick fired in 0.2s and then the body was skipped forever
                         if state._atStompCount[plr.UserId] >= 6 then
@@ -8929,7 +8971,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if (not ko or not ko.Value) and trP and trP.Position.Y < 500 then
                     state._atLastPos[plr.UserId] = trP.Position
                 end
-                if ko and ko.Value and (state._atStompCount[plr.UserId] or 0) < 6 then
+                if ko and ko.Value and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v160: glue to the LAST GROUND position - the game parks knocked
                     -- character models high in the sky, so gluing to their parts
                     -- teleported us into the sky and stomps never landed on the body
@@ -8948,10 +8990,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         state._atStomp = true
                         root.CFrame = CFrame.new(tpos + Vector3.new(0, 2.5, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                        -- v163: 3 stomps per tick (was 1) - body finishes ~3x faster
-                        for _ = 1, 5 do pcall(function() main:FireServer("Stomp") end) end
-                        state._stompFires = (state._stompFires or 0) + 5
-                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 5
+                        -- v199: verify before EVERY stomp - stop the instant the
+                        -- body is finished instead of blindly unloading 5
+                        local _firedS = 0
+                        for _ = 1, 5 do
+                            if not state._stompable(c) then break end
+                            pcall(function() main:FireServer("Stomp") end)
+                            _firedS = _firedS + 1
+                        end
+                        state._stompFires = (state._stompFires or 0) + _firedS
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + _firedS
                         -- v165: recycle the budget INSTANTLY - stomping must never be
                         -- delayed; the only 3s wait is the post-kill under-map hide
                         -- (set when K.O clears below)
@@ -8961,6 +9009,17 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         return -- stay glued to this body on the next tick until finished or capped
                     end
                 end
+            end
+        end
+        -- v199: reload must not wait for the 3s post-kill pause - an empty gun
+        -- retries every 0.4s even while the attack pass is paused
+        do
+            local chR = LocalPlayer.Character
+            local tR = chR and chR:FindFirstChildOfClass("Tool")
+            local ammoR = tR and state._gunAmmoOf(tR)
+            if ammoR and ammoR <= 0 and os.clock() >= (state._atReloadCd or 0) then
+                state._atReloadCd = os.clock() + 0.4
+                state._pressReload()
             end
         end
         -- v196: the 3s post-kill pause now only blocks the attack pass -
@@ -8995,12 +9054,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
                 local tool2 = char:FindFirstChildOfClass("Tool")
                 if tool2 and state._gunAmmoOf(tool2) and not state._atJustEquipped then
-                    -- v196: empty gun (0/40) = reload inside Auto Target -
-                    -- throttled to one attempt per 2s; Auto Reload as a separate
-                    -- feature is removed in v196 (user request)
+                    -- v196/v199: empty gun (0/40) = reload inside Auto Target -
+                    -- v199 retries every 0.4s (was 2s): a reload attempt that
+                    -- did not register must not leave the gun empty for seconds
                     if (state._gunAmmoOf(tool2) or 0) <= 0 then
                         if os.clock() >= (state._atReloadCd or 0) then
-                            state._atReloadCd = os.clock() + 2
+                            state._atReloadCd = os.clock() + 0.4
                             state._pressReload()
                         end
                     else
