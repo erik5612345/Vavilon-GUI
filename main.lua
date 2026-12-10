@@ -266,9 +266,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v279"
+state.Version = "v280"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - V279: Keybinds HUD fixed - no more full-width stretch, shows ALL selected binds (Silent, Speed, Jump, Spider, NoClip, ClickTP, TriggerBot, Strafe, ESP, Menu), PC clock (HH:MM), FPS and ping - everything else unchanged")
+print("[Vavilon] " .. state.Version .. " loaded - V280: stomp = pure remote spam (E keypress removed), Kill Whoever Shoots Me fires only while Auto Target is actually targeting someone - everything else unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9409,6 +9409,17 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local prevHp = state._retalHp
     state._retalHp = humR.Health
     if not prevHp or humR.Health >= prevHp - 0.5 then return end
+    -- v280: retaliate ONLY while Auto Target is actually targeting someone -
+    -- at least one USER-tagged target must exist; damage while AT is armed but
+    -- idle (nothing tagged) never starts a kill
+    local _hasTagged = false
+    for _, plr in ipairs(services.Players:GetPlayers()) do
+        if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
+            _hasTagged = true
+            break
+        end
+    end
+    if not _hasTagged then return end
     local best, bestD
     for _, plr in ipairs(services.Players:GetPlayers()) do
         local _tg = _tagOf(plr)
@@ -9642,26 +9653,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- v278: real SPAM - unload Stomp remotes as fast as possible
+                            -- v280: E keypress removed by request - pure remote spam only
                             for _sf = 1, 6 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
-                            end
-                            -- v200: real E keypress alongside the remote - the
-                            -- reference autostomp uses the REAL key; bare remotes
-                            -- under-register (same pattern that fixed reload R)
-                            if os.clock() >= (state._stompKeyNext or 0) then
-                                state._stompKeyNext = os.clock() + 0.08
-                                pcall(function()
-                                    local vim = state._vim
-                                    if not vim then
-                                        vim = game:GetService("VirtualInputManager")
-                                        state._vim = vim
-                                    end
-                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                    task.delay(0.04, function()
-                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
-                                    end)
-                                end)
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -9821,26 +9816,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- v278: real SPAM - unload Stomp remotes as fast as possible
+                            -- v280: E keypress removed by request - pure remote spam only
                             for _sf = 1, 6 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
-                            end
-                            -- v200: real E keypress alongside the remote - the
-                            -- reference autostomp uses the REAL key; bare remotes
-                            -- under-register (same pattern that fixed reload R)
-                            if os.clock() >= (state._stompKeyNext or 0) then
-                                state._stompKeyNext = os.clock() + 0.08
-                                pcall(function()
-                                    local vim = state._vim
-                                    if not vim then
-                                        vim = game:GetService("VirtualInputManager")
-                                        state._vim = vim
-                                    end
-                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                    task.delay(0.04, function()
-                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
-                                    end)
-                                end)
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
