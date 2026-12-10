@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v234"
+state.Version = "v236"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - BAKED GAME MOUNT OFFSETS: skin root now mounts EXACTLY like the real game (identity weld at the Default part, proven by the MOUNT SCAN numbers - crooked holds fixed), skin folder resolver accepts Model children (Zombie2026/HERO-style folders no longer path=NONE), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1255,6 +1255,53 @@ shared.VavilonBakedSounds = t13.value98
                         if _sd[_si]:IsA("Script") or _sd[_si]:IsA("LocalScript") then _sd[_si].Disabled = true end
                     end
                 end
+                -- v236: folder entries can be whole Models (a rig with its
+                -- own parts + welds). The game mounts such rigs by putting
+                -- the rig root exactly on the tool part with an identity
+                -- weld - the rig's internal welds then carry the geometry.
+                -- Replicate that: clone the whole model, keep its internal
+                -- welds, weld its root part to the tool part.
+                if clone:IsA("Model") then
+                    local _ancM = clone.PrimaryPart
+                    if not _ancM then
+                        local _md0 = clone:GetDescendants()
+                        for _mi0 = 1, #_md0 do
+                            if _md0[_mi0]:IsA("BasePart") then _ancM = _md0[_mi0] break end
+                        end
+                    end
+                    if not _ancM then return nil end
+                    local _md = clone:GetDescendants()
+                    for _mi = 1, #_md do
+                        local _mp = _md[_mi]
+                        if _mp:IsA("BasePart") then
+                            _mp.Anchored = false
+                            _mp.CanCollide = false
+                            if _mp ~= _ancM and not _mp:FindFirstChildWhichIsA("JointInstance") then
+                                local _wM = Instance.new("Weld")
+                                _wM.Part0 = _mp
+                                _wM.Part1 = _ancM
+                                _wM.C0 = _ancM.CFrame:ToObjectSpace(_mp.CFrame)
+                                _wM.Name = "\000"
+                                _wM.Parent = _mp
+                            end
+                        end
+                    end
+                    clone.Name = "\000"
+                    clone:PivotTo(p25.CFrame * p27)
+                    local _offM = clone:GetPivot():ToObjectSpace(_ancM.CFrame)
+                    local _wld = Instance.new("Weld")
+                    _wld.Part0 = _ancM
+                    _wld.Part1 = p25
+                    _wld.C0 = _offM:Inverse() * p27:Inverse()
+                    _wld.Name = "\000"
+                    _wld.Parent = _ancM
+                    p25.Transparency = 1
+                    clone.Parent = p25
+                    pcall(function()
+                        print("[Vavilon] Apply '" .. tostring(p25:GetAttribute("SkinName") or "?") .. "' on '" .. tostring((p25.Parent and p25.Parent.Name) or "?") .. "' whole-rig mount (v236, identity like the game)")
+                    end)
+                    return clone
+                end
                 clone.Anchored = false
                 clone.CanCollide = false
                 clone.Name = "\000"
@@ -1297,7 +1344,12 @@ shared.VavilonBakedSounds = t13.value98
                         local r2 = clone.CFrame - clone.CFrame.Position
                         local rel = r1:Inverse() * r2
                         local tr = rel.m00 + rel.m11 + rel.m22
-                        return math.deg(math.acos(math.clamp((tr - 1) / 2, -1, 1))), p25.CFrame:ToObjectSpace(clone.CFrame)
+                        -- v236: no math.clamp - some executors do not have it
+                        -- and the whole MountPos report silently skipped
+                        local _ct = (tr - 1) / 2
+                        if _ct > 1 then _ct = 1 end
+                        if _ct < -1 then _ct = -1 end
+                        return math.deg(math.acos(_ct)), p25.CFrame:ToObjectSpace(clone.CFrame)
                     end)
                     local _skA = p25:GetAttribute("SkinName") or "?"
                     local _toolA = (p25.Parent and p25.Parent.Name) or "?"
@@ -1419,7 +1471,7 @@ shared.VavilonBakedSounds = t13.value98
                 if _knivesU then
                     for _, _nm in ipairs(_namesU) do
                         local _kf = _knivesU:FindFirstChild(_nm)
-                        if _kf and _kf:IsA("MeshPart") then
+                        if _kf and _kf:IsA("BasePart") then
                             if not _wl or _wl == "knife" then return true end
                         end
                     end
@@ -1429,11 +1481,11 @@ shared.VavilonBakedSounds = t13.value98
                     for _, _nm in ipairs(_namesU) do
                         local _mf = _meshesU:FindFirstChild(_nm)
                         if _mf then
-                            if _mf:IsA("MeshPart") then
+                            if _mf:IsA("BasePart") then
                                 if _wMatch(_mf.Name) then return true end
-                            elseif _mf:IsA("Folder") then
+                            elseif _mf:IsA("Folder") or _mf:IsA("Model") then
                                 for _, _dU in ipairs(_mf:GetDescendants()) do
-                                    if _dU:IsA("MeshPart") and _wMatch(_dU.Name) then return true end
+                                    if _dU:IsA("BasePart") and _wMatch(_dU.Name) then return true end
                                 end
                             end
                         end
@@ -1666,7 +1718,7 @@ shared.VavilonBakedSounds = t13.value98
                             if not _mk2 then _mk2 = _mkMeshes:FindFirstChild((p37:gsub(" ", "_"))) end
                             if not _mk2 then _mk2 = _mkMeshes:FindFirstChild((p37:gsub("-", " "))) end
                             if not _mk2 then _mk2 = _mkMeshes:FindFirstChild((p37:gsub("-", ""))) end
-                            if _mk2 then if not _mk2:IsA("MeshPart") then v315 = _mk2:GetChildren() else v315 = _mk2 end end
+                            if _mk2 then if _mk2:IsA("BasePart") then v315 = _mk2 else v315 = _mk2:GetChildren() end end
                         end
                     end
                 elseif t13.value6 then
@@ -1684,7 +1736,7 @@ shared.VavilonBakedSounds = t13.value98
                                 end
                             end
                         end
-                        if p37_2 then if not p37_2:IsA("MeshPart") then v315 = p37_2:GetChildren() else v315 = p37_2 end end
+                        if p37_2 then if p37_2:IsA("BasePart") then v315 = p37_2 else v315 = p37_2:GetChildren() end end
                     end
                 end
                 -- v223: the applied clone (if any) - its folder may contain the
@@ -1705,15 +1757,14 @@ shared.VavilonBakedSounds = t13.value98
                                 if not v322 then g324 = true end
                                 if g324 then break end
                                 local v325 = typeof(v323) == "Instance"
-                                if v325 and not v323:IsA("MeshPart") then
-                                    -- v234: some skin folders hold Model/Folder
-                                    -- children (Zombie2026: Shotgun/Doublebarrel
-                                    -- came back path=NONE because only MeshPart
-                                    -- children were accepted) - dig out the
-                                    -- actual MeshPart inside
+                                if v325 and not v323:IsA("BasePart") then
+                                    -- v236: accept ANY BasePart (MeshPart, Part,
+                                    -- UnionOperation) - Parts-only folders like
+                                    -- Zombie2026 were rejected before; Models are
+                                    -- dug into for their first BasePart
                                     v325 = false
                                     pcall(function()
-                                        local _dm = v323:FindFirstChildWhichIsA("MeshPart", true)
+                                        local _dm = v323:FindFirstChildWhichIsA("BasePart", true)
                                         if _dm then v323 = _dm v325 = true end
                                     end)
                                 end
@@ -1813,11 +1864,11 @@ shared.VavilonBakedSounds = t13.value98
                                 v335, v336 = _next9(v315, v335)
                                 if not v335 then break end
                                 local v337 = typeof(v336) == "Instance"
-                                if v337 and not v336:IsA("MeshPart") then
-                                    -- v234: Model children count here too
+                                if v337 and not v336:IsA("BasePart") then
+                                    -- v236: any BasePart inside Models counts
                                     v337 = false
                                     pcall(function()
-                                        local _dm2 = v336:FindFirstChildWhichIsA("MeshPart", true)
+                                        local _dm2 = v336:FindFirstChildWhichIsA("BasePart", true)
                                         if _dm2 then v336 = _dm2 v337 = true end
                                     end)
                                 end
