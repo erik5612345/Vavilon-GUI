@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v214"
+state.Version = "v215"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - Settings skin/sound/FX dump button, section fold relayout fix (Rage doubling), tab switch animation fix")
+print("[Vavilon] " .. state.Version .. " loaded - ALL game skins baked from dump (~560 textures, full built-in table), avatar file list dedupe, instant tab switch (no slide)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -637,98 +637,53 @@ local _ok1, _err1 = pcall(function()
             -- game's SkinModules module is missing, renamed or changed). One
             -- entry per weapon per skin; guns missing here fall through to the
             -- game module as before.
-            t13.value19 = {
-                Galaxy = {
-                    ["[SilencerAR]"] = "rbxassetid://9402007158",
-                    ["[SMG]"] = "rbxassetid://9387614760",
-                    ["[TacticalShotgun]"] = "rbxassetid://9402279010",
-                    ["[AK47]"] = "rbxassetid://9402132929",
-                    ["[AUG]"] = "rbxassetid://9401832956",
-                    ["[AR]"] = "rbxassetid://9402007158",
-                    ["[Glock]"] = "rbxassetid://9401709916",
-                    ["[Shotgun]"] = "rbxassetid://9387933478",
-                    ["[Silencer]"] = "rbxassetid://9401709916",
-                    ["[P90]"] = "rbxassetid://9399887933",
-                    ["[Revolver]"] = "rbxassetid://9370936730",
-                    ["[RPG]"] = "rbxassetid://9399842353",
-                    ["[LMG]"] = "rbxassetid://9400170566",
-                    ["[Flamethrower]"] = "rbxassetid://9400558000",
-                    ["[DrumGun]"] = "rbxassetid://9381577172",
-                    ["[Double-Barrel SG]"] = "rbxassetid://9401441647"
-                },
-                Inferno = {
-                    ["[SilencerAR]"] = "rbxassetid://9401972413",
-                    ["[SMG]"] = "rbxassetid://9387593777",
-                    ["[TacticalShotgun]"] = "rbxassetid://9402244359",
-                    ["[AK47]"] = "rbxassetid://9402094255",
-                    ["[AUG]"] = "rbxassetid://9401802930",
-                    ["[AR]"] = "rbxassetid://9401972413",
-                    ["[Glock]"] = "rbxassetid://9401670081",
-                    ["[Shotgun]"] = "rbxassetid://9387831940",
-                    ["[Silencer]"] = "rbxassetid://9401670081",
-                    ["[P90]"] = "rbxassetid://9399878713",
-                    ["[Revolver]"] = "rbxassetid://9370404463",
-                    ["[RPG]"] = "rbxassetid://9399831924",
-                    ["[LMG]"] = "rbxassetid://9400160302",
-                    ["[Flamethrower]"] = "rbxassetid://9400503673",
-                    ["[DrumGun]"] = "rbxassetid://9381496666",
-                    ["[Double-Barrel SG]"] = "rbxassetid://9401416743"
-                },
-                Matrix = {
-                    ["[SilencerAR]"] = "rbxassetid://9402023983",
-                    ["[SMG]"] = "rbxassetid://9387681455",
-                    ["[TacticalShotgun]"] = "rbxassetid://9402295362",
-                    ["[AK47]"] = "rbxassetid://9402147406",
-                    ["[AUG]"] = "rbxassetid://9401855319",
-                    ["[AR]"] = "rbxassetid://9402023983",
-                    ["[Glock]"] = "rbxassetid://9401727978",
-                    ["[Shotgun]"] = "rbxassetid://9387945198",
-                    ["[Silencer]"] = "rbxassetid://9401727978",
-                    ["[P90]"] = "rbxassetid://9399894480",
-                    ["[Revolver]"] = "rbxassetid://9380928144",
-                    ["[RPG]"] = "rbxassetid://9399850204",
-                    ["[LMG]"] = "rbxassetid://9400178599",
-                    ["[Flamethrower]"] = "rbxassetid://9400582867",
-                    ["[DrumGun]"] = "rbxassetid://9381601709",
-                    ["[Double-Barrel SG]"] = "rbxassetid://9401457713"
-                },
-                RedDeath = {
-                    ["[SilencerAR]"] = "rbxassetid://8213168054",
-                    ["[SMG]"] = "rbxassetid://8199875638",
-                    ["[TacticalShotgun]"] = "rbxassetid://9203641766",
-                    ["[AK47]"] = "rbxassetid://8213572965",
-                    ["[AUG]"] = "rbxassetid://8212802637",
-                    ["[AR]"] = "rbxassetid://8213168054",
-                    ["[Glock]"] = "rbxassetid://8212637463",
-                    ["[Shotgun]"] = "rbxassetid://8200647420",
-                    ["[Silencer]"] = "rbxassetid://8212637463",
-                    ["[P90]"] = "rbxassetid://8205381104",
-                    ["[Revolver]"] = "rbxassetid://8173928665",
-                    ["[RPG]"] = "rbxassetid://8201055935",
-                    ["[LMG]"] = "rbxassetid://8205713344",
-                    ["[Flamethrower]"] = "rbxassetid://8206707126",
-                    ["[DrumGun]"] = "rbxassetid://8186385983",
-                    ["[Double-Barrel SG]"] = "rbxassetid://8212384179"
-                },
-                GoldGlory = {
-                    ["[SilencerAR]"] = "rbxassetid://8213175568",
-                    ["[SMG]"] = "rbxassetid://8199883519",
-                    ["[TacticalShotgun]"] = "rbxassetid://9203647967",
-                    ["[AK47]"] = "rbxassetid://8213606202",
-                    ["[AUG]"] = "rbxassetid://8212809463",
-                    ["[AR]"] = "rbxassetid://8213175568",
-                    ["[Glock]"] = "rbxassetid://8212667115",
-                    ["[Shotgun]"] = "rbxassetid://8200657428",
-                    ["[Silencer]"] = "rbxassetid://8212667115",
-                    ["[P90]"] = "rbxassetid://8205397990",
-                    ["[Revolver]"] = "rbxassetid://8173955378",
-                    ["[RPG]"] = "rbxassetid://8201059812",
-                    ["[LMG]"] = "rbxassetid://8205719479",
-                    ["[Flamethrower]"] = "rbxassetid://8208010648",
-                    ["[DrumGun]"] = "rbxassetid://8186168230",
-                    ["[Double-Barrel SG]"] = "rbxassetid://8212394280"
-                }
-            }
+            -- v215: FULL baked skin texture table from the in-game dump
+-- (584 texture entries across 18 weapons); resolved FIRST by v48,
+-- works even when the game's SkinModules module is missing
+t13.value19 = {
+    ["1984"] = { ["[AK47]"] = "rbxassetid://9402123344", ["[AR]"] = "rbxassetid://9401997867", ["[AUG]"] = "rbxassetid://9401825845", ["[Double-Barrel SG]"] = "rbxassetid://9401429541", ["[Drum-Shotgun]"] = "rbxassetid://16689465255", ["[DrumGun]"] = "rbxassetid://9381540698", ["[Flamethrower]"] = "rbxassetid://9400536953", ["[Glock]"] = "rbxassetid://9401696528", ["[LMG]"] = "rbxassetid://9400165161", ["[P90]"] = "rbxassetid://9399883452", ["[RPG]"] = "rbxassetid://9399837867", ["[Rifle]"] = "rbxassetid://11005598085", ["[SMG]"] = "rbxassetid://9387602769", ["[Shotgun]"] = "rbxassetid://9387838948", ["[SilencerAR]"] = "rbxassetid://9401997867", ["[Silencer]"] = "rbxassetid://9401696528", ["[TacticalShotgun]"] = "rbxassetid://9402269596" },
+    ["Battleworn Blue"] = { ["[AK47]"] = "rbxassetid://8213551140", ["[AR]"] = "rbxassetid://8212972476", ["[Drum-Shotgun]"] = "rbxassetid://16677041651", ["[SilencerAR]"] = "rbxassetid://8212972476" },
+    ["Battleworn Green"] = { ["[AK47]"] = "rbxassetid://8213540594", ["[AR]"] = "rbxassetid://8212952678", ["[AUG]"] = "rbxassetid://8212698585", ["[Double-Barrel SG]"] = "rbxassetid://8212275962", ["[Drum-Shotgun]"] = "rbxassetid://16677029205", ["[DrumGun]"] = "rbxassetid://8185356861", ["[Flamethrower]"] = "rbxassetid://8205935393", ["[Glock]"] = "rbxassetid://8212444417", ["[LMG]"] = "rbxassetid://8205498477", ["[P90]"] = "rbxassetid://8205069485", ["[RPG]"] = "rbxassetid://8200732479", ["[Revolver]"] = "rbxassetid://8174665752", ["[Rifle]"] = "rbxassetid://11005121335", ["[SMG]"] = "rbxassetid://8199419655", ["[Shotgun]"] = "rbxassetid://8200212723", ["[SilencerAR]"] = "rbxassetid://8212952678", ["[Silencer]"] = "rbxassetid://8212444417", ["[TacticalShotgun]"] = "rbxassetid://9202807512" },
+    ["Battleworn Lilac"] = { ["[Glock]"] = "rbxassetid://8212451534", ["[Silencer]"] = "rbxassetid://8212451534" },
+    ["Battleworn Orange"] = { ["[AK47]"] = "rbxassetid://8213558744", ["[AR]"] = "rbxassetid://8212975065", ["[AUG]"] = "rbxassetid://8212708853", ["[Double-Barrel SG]"] = "rbxassetid://8212282697", ["[Drum-Shotgun]"] = "rbxassetid://16677121846", ["[DrumGun]"] = "rbxassetid://8185410368", ["[Flamethrower]"] = "rbxassetid://8205948312", ["[Glock]"] = "rbxassetid://8212455391", ["[LMG]"] = "rbxassetid://8205517033", ["[P90]"] = "rbxassetid://8205123590", ["[RPG]"] = "rbxassetid://8200757388", ["[Rifle]"] = "rbxassetid://11005088938", ["[SMG]"] = "rbxassetid://8199473055", ["[Shotgun]"] = "rbxassetid://8200235920", ["[SilencerAR]"] = "rbxassetid://8212975065", ["[Silencer]"] = "rbxassetid://8212455391", ["[TacticalShotgun]"] = "rbxassetid://9202877794" },
+    ["Battleworn Pink"] = { ["[AK47]"] = "rbxassetid://8213556073", ["[AR]"] = "rbxassetid://8212991595", ["[AUG]"] = "rbxassetid://8212725557", ["[Drum-Shotgun]"] = "rbxassetid://16677013306", ["[DrumGun]"] = "rbxassetid://8200161894", ["[Flamethrower]"] = "rbxassetid://8206047590", ["[Glock]"] = "rbxassetid://8212459430", ["[LMG]"] = "rbxassetid://8205523035", ["[P90]"] = "rbxassetid://8205144857", ["[RPG]"] = "rbxassetid://8200764100", ["[Revolver]"] = "rbxassetid://8174725170", ["[Rifle]"] = "rbxassetid://11005005067", ["[SMG]"] = "rbxassetid://8199477007", ["[Shotgun]"] = "rbxassetid://8200239202", ["[SilencerAR]"] = "rbxassetid://8212991595", ["[Silencer]"] = "rbxassetid://8212459430", ["[TacticalShotgun]"] = "rbxassetid://9202903532" },
+    ["Battleworn Purple"] = { ["[AK47]"] = "rbxassetid://8213553838", ["[AR]"] = "rbxassetid://8212955941", ["[AUG]"] = "rbxassetid://8212740914", ["[Double-Barrel SG]"] = "rbxassetid://8212279414", ["[Drum-Shotgun]"] = "rbxassetid://16677050965", ["[DrumGun]"] = "rbxassetid://8185370548", ["[Flamethrower]"] = "rbxassetid://8205939544", ["[Glock]"] = "rbxassetid://8212448336", ["[LMG]"] = "rbxassetid://8205505332", ["[P90]"] = "rbxassetid://8205076879", ["[RPG]"] = "rbxassetid://8200745198", ["[Revolver]"] = "rbxassetid://8174703251", ["[Rifle]"] = "rbxassetid://11005107116", ["[SMG]"] = "rbxassetid://8199431005", ["[Shotgun]"] = "rbxassetid://8200227785", ["[SilencerAR]"] = "rbxassetid://8212955941", ["[Silencer]"] = "rbxassetid://8212448336", ["[TacticalShotgun]"] = "rbxassetid://9202833643" },
+    ["Battleworn Red"] = { ["[AK47]"] = "rbxassetid://8213544761", ["[AR]"] = "rbxassetid://8212959581", ["[AUG]"] = "rbxassetid://8212702975", ["[Drum-Shotgun]"] = "rbxassetid://16677055685", ["[DrumGun]"] = "rbxassetid://8185380857", ["[LMG]"] = "rbxassetid://8205510598", ["[P90]"] = "rbxassetid://8205089535", ["[RPG]"] = "rbxassetid://8200751938", ["[Revolver]"] = "rbxassetid://8175126370", ["[Rifle]"] = "rbxassetid://11004990352", ["[SMG]"] = "rbxassetid://8199451863", ["[Shotgun]"] = "rbxassetid://8200231458", ["[SilencerAR]"] = "rbxassetid://8212959581", ["[TacticalShotgun]"] = "rbxassetid://9202860371" },
+    ["Battleworn Silver"] = { ["[AUG]"] = "rbxassetid://8212718221", ["[Double-Barrel SG]"] = "rbxassetid://8212286567", ["[Flamethrower]"] = "rbxassetid://8205943484", ["[SMG]"] = "rbxassetid://8199458294" },
+    ["Battleworn Yellowish"] = { ["[Revolver]"] = "rbxassetid://8175111007" },
+    ["Biohazard"] = { ["[AK47]"] = "rbxassetid://8213570295", ["[AR]"] = "rbxassetid://8213165917", ["[AUG]"] = "rbxassetid://8212784351", ["[Double-Barrel SG]"] = "rbxassetid://8212375936", ["[DrumGun]"] = "rbxassetid://8185845811", ["[Flamethrower]"] = "rbxassetid://8206488418", ["[Glock]"] = "rbxassetid://8212630941", ["[LMG]"] = "rbxassetid://8205697183", ["[P90]"] = "rbxassetid://8205367433", ["[RPG]"] = "rbxassetid://8201028034", ["[Revolver]"] = "rbxassetid://8174086219", ["[Rifle]"] = "rbxassetid://11002735610", ["[SMG]"] = "rbxassetid://8199866150", ["[Shotgun]"] = "rbxassetid://8200611946", ["[SilencerAR]"] = "rbxassetid://8213165917", ["[Silencer]"] = "rbxassetid://8212630941", ["[TacticalShotgun]"] = "rbxassetid://9203513612" },
+    ["Black & White"] = { ["[AK47]"] = "rbxassetid://8213564638", ["[AUG]"] = "rbxassetid://8213284596", ["[Double-Barrel SG]"] = "rbxassetid://8213280304", ["[DrumGun]"] = "rbxassetid://8185562852", ["[Flamethrower]"] = "rbxassetid://8213235948", ["[Glock]"] = "rbxassetid://8213282241", ["[LMG]"] = "rbxassetid://8205575208", ["[P90]"] = "rbxassetid://8205257625", ["[RPG]"] = "rbxassetid://8200850424", ["[Revolver]"] = "rbxassetid://8174185468", ["[Rifle]"] = "rbxassetid://11003890838", ["[SMG]"] = "rbxassetid://8199502936", ["[Shotgun]"] = "rbxassetid://8200281207", ["[Silencer]"] = "rbxassetid://8213282241", ["[TacticalShotgun]"] = "rbxassetid://9203220557" },
+    ["Black White"] = { ["[Drum-Shotgun]"] = "rbxassetid://16677918724" },
+    ["Blue Wrap"] = { ["[AK47]"] = "rbxassetid://11698561489", ["[AR]"] = "rbxassetid://11698534667", ["[AUG]"] = "rbxassetid://11698514224", ["[Double-Barrel SG]"] = "rbxassetid://11698398802", ["[DrumGun]"] = "rbxassetid://11698163446", ["[Flamethrower]"] = "rbxassetid://11698368556", ["[Glock]"] = "rbxassetid://11698455542", ["[LMG]"] = "rbxassetid://11698339260", ["[P90]"] = "rbxassetid://11698322674", ["[RPG]"] = "rbxassetid://11698306888", ["[Revolver]"] = "rbxassetid://11691558717", ["[Rifle]"] = "rbxassetid://11698597549", ["[SMG]"] = "rbxassetid://11698185046", ["[Shotgun]"] = "rbxassetid://11698229652", ["[SilencerAR]"] = "rbxassetid://11698534667", ["[Silencer]"] = "rbxassetid://11698455542", ["[TacticalShotgun]"] = "rbxassetid://11698585498" },
+    ["Christmas Wrap"] = { ["[AK47]"] = "rbxassetid://11698558392", ["[AR]"] = "rbxassetid://11698532205", ["[AUG]"] = "rbxassetid://11698511107", ["[Double-Barrel SG]"] = "rbxassetid://11698395299", ["[DrumGun]"] = "rbxassetid://11698156920", ["[Flamethrower]"] = "rbxassetid://11698359790", ["[Glock]"] = "rbxassetid://11698421659", ["[LMG]"] = "rbxassetid://11698336424", ["[P90]"] = "rbxassetid://11698320640", ["[RPG]"] = "rbxassetid://11698303361", ["[Revolver]"] = "rbxassetid://11691406715", ["[Rifle]"] = "rbxassetid://11698595906", ["[SMG]"] = "rbxassetid://11698177379", ["[Shotgun]"] = "rbxassetid://11698222649", ["[SilencerAR]"] = "rbxassetid://11698532205", ["[Silencer]"] = "rbxassetid://11698421659", ["[TacticalShotgun]"] = "rbxassetid://11698582341" },
+    ["DH-Stars"] = { ["[Double-Barrel SG]"] = "rbxassetid://9379871038" },
+    ["Danger"] = { ["[AK47]"] = "rbxassetid://8213561927", ["[AR]"] = "rbxassetid://8213019535", ["[AUG]"] = "rbxassetid://8212747403", ["[Double-Barrel SG]"] = "rbxassetid://8212316849", ["[DrumGun]"] = "rbxassetid://8185515967", ["[Flamethrower]"] = "rbxassetid://8206051335", ["[Glock]"] = "rbxassetid://8212481264", ["[LMG]"] = "rbxassetid://8205558639", ["[P90]"] = "rbxassetid://8205219107", ["[RPG]"] = "rbxassetid://8200822253", ["[Revolver]"] = "rbxassetid://8174602579", ["[Rifle]"] = "rbxassetid://11004865054", ["[SMG]"] = "rbxassetid://8199481436", ["[Shotgun]"] = "rbxassetid://8200263229", ["[SilencerAR]"] = "rbxassetid://8213019535", ["[Silencer]"] = "rbxassetid://8212481264", ["[TacticalShotgun]"] = "rbxassetid://9203188586" },
+    ["Fish"] = { ["[Double-Barrel SG]"] = "rbxassetid://11982219253", ["[Shotgun]"] = "rbxassetid://11990563033" },
+    ["Future"] = { ["[AR]"] = "rbxassetid://8213025576", ["[AUG]"] = "rbxassetid://8212749719", ["[Double-Barrel SG]"] = "rbxassetid://8212323155", ["[DrumGun]"] = "rbxassetid://8185721916", ["[Flamethrower]"] = "rbxassetid://8206268974", ["[Glock]"] = "rbxassetid://8212487510", ["[LMG]"] = "rbxassetid://8205585472", ["[P90]"] = "rbxassetid://8205265666", ["[RPG]"] = "rbxassetid://8200866435", ["[Rifle]"] = "rbxassetid://11003588453", ["[SMG]"] = "rbxassetid://8199514095", ["[Shotgun]"] = "rbxassetid://8200452630", ["[SilencerAR]"] = "rbxassetid://8213025576", ["[Silencer]"] = "rbxassetid://8212487510", ["[TacticalShotgun]"] = "rbxassetid://9203241308" },
+    ["Galaxy"] = { ["[AK47]"] = "rbxassetid://9402132929", ["[AR]"] = "rbxassetid://9402007158", ["[AUG]"] = "rbxassetid://9401832956", ["[Double-Barrel SG]"] = "rbxassetid://9401441647", ["[Drum-Shotgun]"] = "rbxassetid://16677641392", ["[DrumGun]"] = "rbxassetid://9381577172", ["[Flamethrower]"] = "rbxassetid://9400558000", ["[Glock]"] = "rbxassetid://9401709916", ["[LMG]"] = "rbxassetid://9400170566", ["[P90]"] = "rbxassetid://9399887933", ["[RPG]"] = "rbxassetid://9399842353", ["[Revolver]"] = "rbxassetid://9370936730", ["[Rifle]"] = "rbxassetid://11005648299", ["[SMG]"] = "rbxassetid://9387614760", ["[Shotgun]"] = "rbxassetid://9387933478", ["[SilencerAR]"] = "rbxassetid://9402007158", ["[Silencer]"] = "rbxassetid://9401709916", ["[TacticalShotgun]"] = "rbxassetid://9402279010" },
+    ["Glassy"] = { ["[AK47]"] = "rbxassetid://9402177431", ["[AR]"] = "rbxassetid://9402055602", ["[AUG]"] = "rbxassetid://9401880668", ["[Double-Barrel SG]"] = "rbxassetid://9401514811", ["[DrumGun]"] = "rbxassetid://9381654654", ["[Flamethrower]"] = "rbxassetid://9400780662", ["[Glock]"] = "rbxassetid://9401756373", ["[LMG]"] = "rbxassetid://9400188666", ["[P90]"] = "rbxassetid://9399907224", ["[RPG]"] = "rbxassetid://9399859827", ["[Revolver]"] = "rbxassetid://9381241993", ["[Rifle]"] = "rbxassetid://11005857694", ["[SMG]"] = "rbxassetid://9387705178", ["[Shotgun]"] = "rbxassetid://9387975634", ["[SilencerAR]"] = "rbxassetid://9402055602", ["[Silencer]"] = "rbxassetid://9401756373", ["[TacticalShotgun]"] = "rbxassetid://9402335893" },
+    ["Gold Glory"] = { ["[AK47]"] = "rbxassetid://8213606202", ["[AR]"] = "rbxassetid://8213175568", ["[AUG]"] = "rbxassetid://8212809463", ["[Double-Barrel SG]"] = "rbxassetid://8212394280", ["[Drum-Shotgun]"] = "rbxassetid://16677186951", ["[DrumGun]"] = "rbxassetid://8186168230", ["[Flamethrower]"] = "rbxassetid://8208010648", ["[Glock]"] = "rbxassetid://8212667115", ["[LMG]"] = "rbxassetid://8205719479", ["[P90]"] = "rbxassetid://8205397990", ["[RPG]"] = "rbxassetid://8201059812", ["[Revolver]"] = "rbxassetid://8173955378", ["[Rifle]"] = "rbxassetid://11002383233", ["[SMG]"] = "rbxassetid://8199883519", ["[Shotgun]"] = "rbxassetid://8200657428", ["[SilencerAR]"] = "rbxassetid://8213175568", ["[Silencer]"] = "rbxassetid://8212667115", ["[TacticalShotgun]"] = "rbxassetid://9203647967" },
+    ["Halloween"] = { ["[AR]"] = "rbxassetid://11241216355" },
+    ["Icey"] = { ["[AK47]"] = "rbxassetid://8213567693", ["[AR]"] = "rbxassetid://8213028694", ["[AUG]"] = "rbxassetid://8212763285", ["[Double-Barrel SG]"] = "rbxassetid://8212348203", ["[Drum-Shotgun]"] = "rbxassetid://16677229978", ["[DrumGun]"] = "rbxassetid://8185793923", ["[Flamethrower]"] = "rbxassetid://8206347935", ["[Glock]"] = "rbxassetid://8212534706", ["[LMG]"] = "rbxassetid://8205620131", ["[P90]"] = "rbxassetid://8205325456", ["[RPG]"] = "rbxassetid://8200890494", ["[Revolver]"] = "rbxassetid://8174472966", ["[Rifle]"] = "rbxassetid://11003474703", ["[SMG]"] = "rbxassetid://8199653818", ["[Shotgun]"] = "rbxassetid://8200567741", ["[SilencerAR]"] = "rbxassetid://8213028694", ["[Silencer]"] = "rbxassetid://8212534706", ["[TacticalShotgun]"] = "rbxassetid://9203412138" },
+    ["Inferno"] = { ["[AK47]"] = "rbxassetid://9402094255", ["[AR]"] = "rbxassetid://9401972413", ["[AUG]"] = "rbxassetid://9401802930", ["[Double-Barrel SG]"] = "rbxassetid://9401416743", ["[Drum-Shotgun]"] = "rbxassetid://16689348102", ["[DrumGun]"] = "rbxassetid://9381496666", ["[Flamethrower]"] = "rbxassetid://9400503673", ["[Glock]"] = "rbxassetid://9401670081", ["[LMG]"] = "rbxassetid://9400160302", ["[P90]"] = "rbxassetid://9399878713", ["[RPG]"] = "rbxassetid://9399831924", ["[Revolver]"] = "rbxassetid://9370404463", ["[Rifle]"] = "rbxassetid://11005464864", ["[SMG]"] = "rbxassetid://9387593777", ["[Shotgun]"] = "rbxassetid://9387831940", ["[SilencerAR]"] = "rbxassetid://9401972413", ["[Silencer]"] = "rbxassetid://9401670081", ["[TacticalShotgun]"] = "rbxassetid://9402244359" },
+    ["Jungle Blaster"] = { ["[AK47]"] = "rbxassetid://9402075015", ["[AR]"] = "rbxassetid://9401951892", ["[AUG]"] = "rbxassetid://9401790525", ["[Double-Barrel SG]"] = "rbxassetid://9401115062", ["[Drum-Shotgun]"] = "rbxassetid://16689483120", ["[DrumGun]"] = "rbxassetid://9381458764", ["[Flamethrower]"] = "rbxassetid://9400231739", ["[Glock]"] = "rbxassetid://9401623473", ["[LMG]"] = "rbxassetid://9400157516", ["[P90]"] = "rbxassetid://9399869525", ["[RPG]"] = "rbxassetid://9399823174", ["[Revolver]"] = "rbxassetid://9370252940", ["[Rifle]"] = "rbxassetid://11005316501", ["[SMG]"] = "rbxassetid://9383258180", ["[Shotgun]"] = "rbxassetid://9387823994", ["[SilencerAR]"] = "rbxassetid://9401951892", ["[Silencer]"] = "rbxassetid://9401623473", ["[TacticalShotgun]"] = "rbxassetid://9402233425" },
+    ["Light Camo"] = { ["[Drum-Shotgun]"] = "rbxassetid://16689491845" },
+    ["Luck"] = { ["[AK47]"] = "rbxassetid://12806176107", ["[AR]"] = "rbxassetid://12806134043", ["[AUG]"] = "rbxassetid://12806062046", ["[Double-Barrel SG]"] = "rbxassetid://12805836044", ["[Drum-Shotgun]"] = "rbxassetid://16689728694", ["[DrumGun]"] = "rbxassetid://12805073311", ["[Flamethrower]"] = "rbxassetid://12805759408", ["[Glock]"] = "rbxassetid://12805896214", ["[LMG]"] = "rbxassetid://12805709973", ["[P90]"] = "rbxassetid://12805653252", ["[RPG]"] = "rbxassetid://12805600861", ["[Revolver]"] = "rbxassetid://12804964131", ["[Rifle]"] = "rbxassetid://12806251553", ["[SMG]"] = "rbxassetid://12805137874", ["[Shotgun]"] = "rbxassetid://12805506654", ["[SilencerAR]"] = "rbxassetid://12806134043", ["[Silencer]"] = "rbxassetid://12805896214", ["[TacticalShotgun]"] = "rbxassetid://12806214848" },
+    ["Matrix"] = { ["[AK47]"] = "rbxassetid://9402147406", ["[AR]"] = "rbxassetid://9402023983", ["[AUG]"] = "rbxassetid://9401855319", ["[Double-Barrel SG]"] = "rbxassetid://9401457713", ["[DrumGun]"] = "rbxassetid://9381601709", ["[Flamethrower]"] = "rbxassetid://9400582867", ["[Glock]"] = "rbxassetid://9401727978", ["[LMG]"] = "rbxassetid://9400178599", ["[P90]"] = "rbxassetid://9399894480", ["[RPG]"] = "rbxassetid://9399850204", ["[Revolver]"] = "rbxassetid://9380928144", ["[Rifle]"] = "rbxassetid://11005757368", ["[SMG]"] = "rbxassetid://9387681455", ["[Shotgun]"] = "rbxassetid://9387945198", ["[SilencerAR]"] = "rbxassetid://9402023983", ["[Silencer]"] = "rbxassetid://9401727978", ["[TacticalShotgun]"] = "rbxassetid://9402295362" },
+    ["Patriot"] = { ["[AK47]"] = "rbxassetid://9402153356", ["[AR]"] = "rbxassetid://9402025791", ["[AUG]"] = "rbxassetid://9401860175", ["[Double-Barrel SG]"] = "rbxassetid://9401462565", ["[Drum-Shotgun]"] = "rbxassetid://16689431385", ["[DrumGun]"] = "rbxassetid://9381609962", ["[Flamethrower]"] = "rbxassetid://9400735643", ["[Glock]"] = "rbxassetid://9401734730", ["[LMG]"] = "rbxassetid://9400182123", ["[P90]"] = "rbxassetid://9399897656", ["[RPG]"] = "rbxassetid://9399852838", ["[Revolver]"] = "rbxassetid://9381087467", ["[Rifle]"] = "rbxassetid://11005714634", ["[SMG]"] = "rbxassetid://9387686285", ["[Shotgun]"] = "rbxassetid://9387953763", ["[SilencerAR]"] = "rbxassetid://9402025791", ["[Silencer]"] = "rbxassetid://9401734730", ["[TacticalShotgun]"] = "rbxassetid://9402301039" },
+    ["Pink Fuchsia"] = { ["[AK47]"] = "rbxassetid://9402143081", ["[AR]"] = "rbxassetid://9402014215", ["[AUG]"] = "rbxassetid://9401850278", ["[Double-Barrel SG]"] = "rbxassetid://9401454599", ["[Drum-Shotgun]"] = "rbxassetid://16689527835", ["[DrumGun]"] = "rbxassetid://9381588907", ["[Flamethrower]"] = "rbxassetid://9400576948", ["[Glock]"] = "rbxassetid://9401723658", ["[LMG]"] = "rbxassetid://9400176153", ["[P90]"] = "rbxassetid://9399892203", ["[RPG]"] = "rbxassetid://9399847783", ["[Revolver]"] = "rbxassetid://9379588832", ["[Rifle]"] = "rbxassetid://11005735080", ["[SMG]"] = "rbxassetid://9387676494", ["[Shotgun]"] = "rbxassetid://9387941195", ["[SilencerAR]"] = "rbxassetid://9402014215", ["[Silencer]"] = "rbxassetid://9401723658", ["[TacticalShotgun]"] = "rbxassetid://9402291717" },
+    ["Premium Red"] = { ["[AK47]"] = "rbxassetid://9402165796", ["[AR]"] = "rbxassetid://9402044786", ["[AUG]"] = "rbxassetid://9401873003", ["[Double-Barrel SG]"] = "rbxassetid://9401505985", ["[DrumGun]"] = "rbxassetid://9381636386", ["[Flamethrower]"] = "rbxassetid://9400770169", ["[Glock]"] = "rbxassetid://9401747845", ["[LMG]"] = "rbxassetid://9400184078", ["[P90]"] = "rbxassetid://9399899904", ["[RPG]"] = "rbxassetid://9399855314", ["[Revolver]"] = "rbxassetid://9381169424", ["[Rifle]"] = "rbxassetid://11005808616", ["[SMG]"] = "rbxassetid://9387692876", ["[Shotgun]"] = "rbxassetid://9387966449", ["[SilencerAR]"] = "rbxassetid://9402044786", ["[Silencer]"] = "rbxassetid://9401747845", ["[TacticalShotgun]"] = "rbxassetid://9402318974" },
+    ["Premium Yellow"] = { ["[AK47]"] = "rbxassetid://9402168602", ["[AR]"] = "rbxassetid://9402049161", ["[AUG]"] = "rbxassetid://9401877388", ["[Double-Barrel SG]"] = "rbxassetid://9401510373", ["[DrumGun]"] = "rbxassetid://9381646935", ["[Flamethrower]"] = "rbxassetid://9400778632", ["[Glock]"] = "rbxassetid://9401750648", ["[LMG]"] = "rbxassetid://9400186284", ["[P90]"] = "rbxassetid://9399901738", ["[RPG]"] = "rbxassetid://9399857061", ["[Revolver]"] = "rbxassetid://9381205789", ["[Rifle]"] = "rbxassetid://11005835348", ["[SMG]"] = "rbxassetid://9387695275", ["[Shotgun]"] = "rbxassetid://9387971280", ["[SilencerAR]"] = "rbxassetid://9402049161", ["[Silencer]"] = "rbxassetid://9401750648", ["[TacticalShotgun]"] = "rbxassetid://9402324986" },
+    ["Purple Yellow Wrap"] = { ["[AK47]"] = "rbxassetid://11698565005", ["[AR]"] = "rbxassetid://11698536498", ["[AUG]"] = "rbxassetid://11698517061", ["[Double-Barrel SG]"] = "rbxassetid://11698405675", ["[Drum-Shotgun]"] = "rbxassetid://16677910627", ["[DrumGun]"] = "rbxassetid://11698166618", ["[Flamethrower]"] = "rbxassetid://11698374020", ["[Glock]"] = "rbxassetid://11698428136", ["[LMG]"] = "rbxassetid://11698342231", ["[P90]"] = "rbxassetid://11698324470", ["[RPG]"] = "rbxassetid://11698310571", ["[Revolver]"] = "rbxassetid://11691734370", ["[Rifle]"] = "rbxassetid://11698600572", ["[SMG]"] = "rbxassetid://11698181071", ["[Shotgun]"] = "rbxassetid://11698286812", ["[SilencerAR]"] = "rbxassetid://11698536498", ["[Silencer]"] = "rbxassetid://11698428136", ["[TacticalShotgun]"] = "rbxassetid://11698587778" },
+    ["Rainbow"] = { ["[AK47]"] = "rbxassetid://12899655828", ["[AR]"] = "rbxassetid://12899633890", ["[AUG]"] = "rbxassetid://12899730688", ["[Double-Barrel SG]"] = "rbxassetid://12899533307", ["[Drum-Shotgun]"] = "rbxassetid://16677272911", ["[DrumGun]"] = "rbxassetid://12899291391", ["[Flamethrower]"] = "rbxassetid://12899496204", ["[Glock]"] = "rbxassetid://12899580244", ["[LMG]"] = "rbxassetid://12899469894", ["[P90]"] = "rbxassetid://12899451616", ["[RPG]"] = "rbxassetid://12899423289", ["[Revolver]"] = "rbxassetid://12898879990", ["[Rifle]"] = "rbxassetid://12899704735", ["[SMG]"] = "rbxassetid://12899335260", ["[Shotgun]"] = "rbxassetid://12899388473", ["[SilencerAR]"] = "rbxassetid://12899633890", ["[Silencer]"] = "rbxassetid://12899580244", ["[TacticalShotgun]"] = "rbxassetid://12899678631" },
+    ["Red Death"] = { ["[AK47]"] = "rbxassetid://8213572965", ["[AR]"] = "rbxassetid://8213168054", ["[AUG]"] = "rbxassetid://8212802637", ["[Double-Barrel SG]"] = "rbxassetid://8212384179", ["[Drum-Shotgun]"] = "rbxassetid://16677149439", ["[DrumGun]"] = "rbxassetid://8186385983", ["[Flamethrower]"] = "rbxassetid://8206707126", ["[Glock]"] = "rbxassetid://8212637463", ["[LMG]"] = "rbxassetid://8205713344", ["[P90]"] = "rbxassetid://8205381104", ["[RPG]"] = "rbxassetid://8201055935", ["[Revolver]"] = "rbxassetid://8173928665", ["[Rifle]"] = "rbxassetid://11002464706", ["[SMG]"] = "rbxassetid://8199875638", ["[Shotgun]"] = "rbxassetid://8200647420", ["[SilencerAR]"] = "rbxassetid://8213168054", ["[Silencer]"] = "rbxassetid://8212637463", ["[TacticalShotgun]"] = "rbxassetid://9203641766" },
+    ["Red Hot"] = { ["[AK47]"] = "rbxassetid://9368888318", ["[AR]"] = "rbxassetid://9401937265", ["[AUG]"] = "rbxassetid://9401784838", ["[Double-Barrel SG]"] = "rbxassetid://9400904953", ["[DrumGun]"] = "rbxassetid://9381379210", ["[Flamethrower]"] = "rbxassetid://9400200285", ["[Glock]"] = "rbxassetid://9401611034", ["[LMG]"] = "rbxassetid://9399928853", ["[P90]"] = "rbxassetid://9399866877", ["[RPG]"] = "rbxassetid://9399820193", ["[Revolver]"] = "rbxassetid://9367918526", ["[Rifle]"] = "rbxassetid://11005271062", ["[SMG]"] = "rbxassetid://9383235024", ["[Shotgun]"] = "rbxassetid://9387819403", ["[SilencerAR]"] = "rbxassetid://9401937265", ["[Silencer]"] = "rbxassetid://9401611034", ["[TacticalShotgun]"] = "rbxassetid://9402226585" },
+    ["Red Tiger"] = { ["[AK47]"] = "rbxassetid://9402128607", ["[AR]"] = "rbxassetid://9402003717", ["[AUG]"] = "rbxassetid://9401836335", ["[Double-Barrel SG]"] = "rbxassetid://9401436298", ["[DrumGun]"] = "rbxassetid://9381562454", ["[Flamethrower]"] = "rbxassetid://9400550556", ["[Glock]"] = "rbxassetid://9401714006", ["[LMG]"] = "rbxassetid://9400167413", ["[P90]"] = "rbxassetid://9399886010", ["[RPG]"] = "rbxassetid://9399840628", ["[Revolver]"] = "rbxassetid://9370881350", ["[Rifle]"] = "rbxassetid://11005631418", ["[SMG]"] = "rbxassetid://9387607679", ["[Shotgun]"] = "rbxassetid://9387930616", ["[SilencerAR]"] = "rbxassetid://9402003717", ["[Silencer]"] = "rbxassetid://9401714006", ["[TacticalShotgun]"] = "rbxassetid://9402275753" },
+    ["Snow Wrap"] = { ["[AK47]"] = "rbxassetid://11698567925", ["[AR]"] = "rbxassetid://11698542283", ["[AUG]"] = "rbxassetid://11698520432", ["[Double-Barrel SG]"] = "rbxassetid://11698411164", ["[DrumGun]"] = "rbxassetid://11698171250", ["[Flamethrower]"] = "rbxassetid://11698381683", ["[Glock]"] = "rbxassetid://11698450494", ["[LMG]"] = "rbxassetid://11698345931", ["[P90]"] = "rbxassetid://11698328153", ["[RPG]"] = "rbxassetid://11698313175", ["[Revolver]"] = "rbxassetid://11698051393", ["[Rifle]"] = "rbxassetid://11698603515", ["[SMG]"] = "rbxassetid://11698207341", ["[Shotgun]"] = "rbxassetid://11698280015", ["[SilencerAR]"] = "rbxassetid://11698542283", ["[Silencer]"] = "rbxassetid://11698450494", ["[TacticalShotgun]"] = "rbxassetid://11698590246" },
+    ["Valentine"] = { ["[AK47]"] = "rbxassetid://12115438326", ["[AR]"] = "rbxassetid://12115236401", ["[AUG]"] = "rbxassetid://12115122137", ["[Double-Barrel SG]"] = "rbxassetid://12114956009", ["[DrumGun]"] = "rbxassetid://12110731451", ["[Flamethrower]"] = "rbxassetid://12114451976", ["[Glock]"] = "rbxassetid://12115024879", ["[LMG]"] = "rbxassetid://12114906111", ["[P90]"] = "rbxassetid://12114736740", ["[RPG]"] = "rbxassetid://12114648605", ["[Revolver]"] = "rbxassetid://12110413906", ["[Rifle]"] = "rbxassetid://12115564779", ["[SMG]"] = "rbxassetid://12110803753", ["[Shotgun]"] = "rbxassetid://12111111962", ["[SilencerAR]"] = "rbxassetid://12115236401", ["[Silencer]"] = "rbxassetid://12115024879", ["[TacticalShotgun]"] = "rbxassetid://12115525020" },
+    ["Venom"] = { ["[AK47]"] = "rbxassetid://9402109360", ["[AR]"] = "rbxassetid://9401985175", ["[AUG]"] = "rbxassetid://9401812015", ["[Double-Barrel SG]"] = "rbxassetid://9401418244", ["[DrumGun]"] = "rbxassetid://9381523079", ["[Flamethrower]"] = "rbxassetid://9400520290", ["[Glock]"] = "rbxassetid://9401683246", ["[LMG]"] = "rbxassetid://9400162704", ["[P90]"] = "rbxassetid://9399880968", ["[RPG]"] = "rbxassetid://9399835270", ["[Revolver]"] = "rbxassetid://9370655779", ["[Rifle]"] = "rbxassetid://11005542274", ["[SMG]"] = "rbxassetid://9387598203", ["[Shotgun]"] = "rbxassetid://9387835160", ["[SilencerAR]"] = "rbxassetid://9401985175", ["[Silencer]"] = "rbxassetid://9401683246", ["[TacticalShotgun]"] = "rbxassetid://9402258939" },
+    ["White Stripes"] = { ["[AK47]"] = "rbxassetid://9402137566", ["[AR]"] = "rbxassetid://9402011516", ["[AUG]"] = "rbxassetid://9401844534", ["[Double-Barrel SG]"] = "rbxassetid://9401449568", ["[DrumGun]"] = "rbxassetid://9381571514", ["[Flamethrower]"] = "rbxassetid://9400569162", ["[Glock]"] = "rbxassetid://9401719450", ["[LMG]"] = "rbxassetid://9400173576", ["[P90]"] = "rbxassetid://9399890039", ["[RPG]"] = "rbxassetid://9399845630", ["[Revolver]"] = "rbxassetid://9378802766", ["[Rifle]"] = "rbxassetid://11005666467", ["[SMG]"] = "rbxassetid://9387673853", ["[Shotgun]"] = "rbxassetid://9387936870", ["[SilencerAR]"] = "rbxassetid://9402011516", ["[Silencer]"] = "rbxassetid://9401719450", ["[TacticalShotgun]"] = "rbxassetid://9402283247" },
+}
             local function v43(p5)
                 local v77 = p5:lower():gsub(" ", "")
                 local v78 = v77 == "goldenagetanto"
@@ -1027,6 +982,13 @@ local _ok1, _err1 = pcall(function()
                 -- when the game's SkinModules module is missing or changed
                 local _own = t13.value19[p15]
                 if not _own then _own = t13.value19[p15:gsub("-", " ")] end
+                if not _own then
+                    -- v215: normalized match - "RedDeath"/"red death"/"Red Death" all hit
+                    local _nk = p15:lower():gsub("%s", ""):gsub("-", "")
+                    for _sk, _tbl in pairs(t13.value19) do
+                        if _sk:lower():gsub("%s", ""):gsub("-", "") == _nk then _own = _tbl break end
+                    end
+                end
                 if _own then
                     local _t = _own[p14]
                     if not _t then _t = _own["[" .. p14:gsub("%[", ""):gsub("%]", "") .. "]"] end
@@ -5057,6 +5019,20 @@ do
             end
             if #files > 0 then break end
         end
+        -- v215: the same folder is often listed under several path spellings
+        -- ("workspace", "./workspace", ...) - dedupe by folder name so files
+        -- are not scanned (and listed) twice
+        do
+            local seenDir, dirs2 = {}, {}
+            for _, dpath in ipairs(dirs) do
+                local dbase = (dpath:match("[/\\]([^/\\]+)$") or dpath):lower()
+                if not seenDir[dbase] then
+                    seenDir[dbase] = true
+                    table.insert(dirs2, dpath)
+                end
+            end
+            dirs = dirs2
+        end
         statusLbl.Text = "scan: workspace folders..."
         for _, d in ipairs(dirs) do
             if #files >= 300 then break end
@@ -5115,6 +5091,19 @@ do
             hint.ZIndex = 31
             hint.Parent = scroll
             return
+        end
+        -- v215: dedupe by file name - the same image can be reached through
+        -- duplicate base paths, which used to show every file twice
+        do
+            local seenBase, files2 = {}, {}
+            for _, fpath in ipairs(files) do
+                local fbase = (fpath:match("[/\\]([^/\\]+)$") or fpath):lower()
+                if not seenBase[fbase] then
+                    seenBase[fbase] = true
+                    table.insert(files2, fpath)
+                end
+            end
+            files = files2
         end
         statusLbl.Text = "found: " .. #files .. " — click file, then Apply"
         for i, p in ipairs(files) do
@@ -7692,12 +7681,11 @@ local function _showPage(name)
         local _hasBg = (_bgImage and _bgImage.Visible) or (_bgFrame and _bgFrame.Visible)
         if builtPanel then builtPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
         if rightPanel then rightPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
-        -- v201: page slide-in
-        -- v214: Quad/Quint without Back overshoot - the old Back easing swung
-        -- the page caption past the target sideways and the tab looked broken
-        newPage.Position = UDim2.new(0, 8, 0, 0)
+        -- v215: NO slide animation at all - the page appears instantly at its
+        -- final position, so nothing can fly sideways and no tween can leave
+        -- the tab looking empty or offset
+        newPage.Position = UDim2.new(0, 0, 0, 0)
         newPage.Visible = true
-        services.TweenService:Create(newPage, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
     end
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
