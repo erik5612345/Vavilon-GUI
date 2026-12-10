@@ -268,9 +268,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v248"
+state.Version = "v249"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (the learner watches EVERY player in the server - a skin you do not own still gets its real game mount learned when someone else holds it; the whole-rig root is now picked topologically, the part no internal weld points into, instead of the first part - that alone fixes many crooked whole-rig skins; the learned table survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix). UNLOCK SCAN: one-time client scan (8s after load) for where the game stores skin ownership - the case/crate UI screens in PlayerGui and every data value mentioning skin/case/crate or a known skin name; the UnlockScan lines in F9 show the exact paths the next unlock step will patch. VALUE19 WATCHER GUARD: the Heartbeat skin watcher now runs one pass at a time - re-entrant passes during Random-Skin spam used to stack up and blow the C stack (loadstring:2559 - function value19), the pass body is pcall-wrapped, a pass is skipped while storm hooks are off, and a failed pass backs the watcher off 5s instead of escalating the storm to 30s and 90s pauses. SKIN UNLOCK PASS 1: the scan found the ownership storage DataFolder.Skins - the script now writes every skin name it can collect from the shop and case UI into that value client-side so the case UI treats all skins as owned and the game mounts them itself with the real offsets, every server-side reset of the value is printed with its full content and the unlock is re-applied up to 5 times, getgenv dot VAVILON_SKINS_ORIG restores the original value. SKIN UNLOCK PASS 2: the plain array write did not move the case UI - the value is now written immediately at load and rewritten every time the WeaponSkins GUI opens, and beside the plain skin names it now offers composite variants (Weapon colon Skin, bracketed Weapon Skin, glued WeaponSkin) derived from the entry frames, since the UI may expect the weapon and the skin in one id. SKIN UNLOCK PASS 3 RECON: the locks stayed even with the writes accepted and normalized by the game - so the lock state lives elsewhere - this pass dumps the full DataFolder, scans ReplicatedStorage for skin case crate equip remotes, and on the first UI open prints the attributes and child tree of two real skin entries with visibility flags - that is where the lock element or owned flag will show. SKIN UNLOCK PASS 4: the recon found the lock - it is the LockImageLabel plus the Cover overlay on each entry, no Owned attribute exists - so the script now hides both on every entry while the WeaponSkins UI is open, locked entries then look and click like owned ones, click a locked skin and try to equip, and the Inventory folder is dumped too in case ownership lives there")
+print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (the learner watches EVERY player in the server - a skin you do not own still gets its real game mount learned when someone else holds it; the whole-rig root is now picked topologically, the part no internal weld points into, instead of the first part - that alone fixes many crooked whole-rig skins; the learned table survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix). UNLOCK SCAN: one-time client scan (8s after load) for where the game stores skin ownership - the case/crate UI screens in PlayerGui and every data value mentioning skin/case/crate or a known skin name; the UnlockScan lines in F9 show the exact paths the next unlock step will patch. VALUE19 WATCHER GUARD: the Heartbeat skin watcher now runs one pass at a time - re-entrant passes during Random-Skin spam used to stack up and blow the C stack (loadstring:2559 - function value19), the pass body is pcall-wrapped, a pass is skipped while storm hooks are off, and a failed pass backs the watcher off 5s instead of escalating the storm to 30s and 90s pauses. SKIN UNLOCK PASS 1: the scan found the ownership storage DataFolder.Skins - the script now writes every skin name it can collect from the shop and case UI into that value client-side so the case UI treats all skins as owned and the game mounts them itself with the real offsets, every server-side reset of the value is printed with its full content and the unlock is re-applied up to 5 times, getgenv dot VAVILON_SKINS_ORIG restores the original value. SKIN UNLOCK PASS 2: the plain array write did not move the case UI - the value is now written immediately at load and rewritten every time the WeaponSkins GUI opens, and beside the plain skin names it now offers composite variants (Weapon colon Skin, bracketed Weapon Skin, glued WeaponSkin) derived from the entry frames, since the UI may expect the weapon and the skin in one id. SKIN UNLOCK PASS 3 RECON: the locks stayed even with the writes accepted and normalized by the game - so the lock state lives elsewhere - this pass dumps the full DataFolder, scans ReplicatedStorage for skin case crate equip remotes, and on the first UI open prints the attributes and child tree of two real skin entries with visibility flags - that is where the lock element or owned flag will show. SKIN UNLOCK PASS 4: the recon found the lock - it is the LockImageLabel plus the Cover overlay on each entry, no Owned attribute exists - so the script now hides both on every entry while the WeaponSkins UI is open, locked entries then look and click like owned ones, click a locked skin and try to equip, and the Inventory folder is dumped too in case ownership lives there. SKIN UNLOCK PASS 5: clicking a locked skin with the lock hidden still does not equip so the click is validated either by a server remote call or by client-side logic - the script now watches every FireServer and InvokeServer call through the ONE existing hook layer (no second hook layer - storm lesson) and prints the remote path plus the first arguments, rate limited, deduped per remote and hard capped, MainEvent calls are logged too because the equip may ride the MainEvent remote, getgenv dot VAVILON_SKINWATCH true re-arms the watch after the cap, every weapon value in DataFolder Inventory now has a change watcher so an equip that flips a value shows as inv-changed - click a locked skin once, then click an owned skin once for comparison, and send every SkinRemote and inv-changed line from F9")
 
 -- v243: SKIN UNLOCK SCAN - locate the game's skin-ownership storage.
 -- The plan: if we can flip ownership client-side, the game's own SkinScript
@@ -517,6 +517,25 @@ do
                             pcall(print, "[Vavilon] UnlockSkins [inv] Inventory folder not found")
                         end
                     end)
+                    -- v249: arm change watchers on every weapon value - if an
+                    -- equip flips one of these the flip shows up in F9
+                    pcall(function()
+                        local _invW = _dfK:FindFirstChild("Inventory")
+                        if _invW then
+                            local _nW = 0
+                            for _, c in ipairs(_invW:GetChildren()) do
+                                if c:IsA("ValueBase") then
+                                    _nW = _nW + 1
+                                    pcall(function()
+                                        c.Changed:Connect(function(nv)
+                                            pcall(print, "[Vavilon] UnlockSkins [inv-changed] " .. c.Name .. " -> " .. tostring(nv))
+                                        end)
+                                    end)
+                                end
+                            end
+                            pcall(print, "[Vavilon] UnlockSkins [inv] change watchers armed on " .. tostring(_nW) .. " weapon value(s) - equip anything and watch for inv-changed")
+                        end
+                    end)
                     pcall(function()
                         local _seenR = 0
                         local _roots = { game:GetService("ReplicatedStorage"), game:GetService("ReplicatedFirst"), workspace }
@@ -542,13 +561,16 @@ do
                 end)
                 local _wsg3 = _pgK and _pgK:FindFirstChild("MainScreenGui")
                 _wsg3 = _wsg3 and _wsg3:FindFirstChild("WeaponSkinsGUI")
-                local _dumpedE = false
+                local _dumpedE = 0
+                local _dumpAt = 0
                 while true do
                     task.wait(1)
                     if type(getgenv) == "function" and getgenv().VAVILON_DEAD then break end
                     local okV3, vis3 = pcall(function() return _wsg3 and _wsg3.Visible end)
-                    if okV3 and vis3 and not _dumpedE then
-                        _dumpedE = true
+                    -- v249: the first dump can hit an empty Entries list (built lazily) - retry up to 3 times
+                    if okV3 and vis3 and _dumpedE < 3 and os.clock() - _dumpAt >= 4 then
+                        _dumpAt = os.clock()
+                        _dumpedE = _dumpedE + 1
                         task.delay(3, function()
                             pcall(function()
                                 local _e3 = _pgK and _pgK:FindFirstChild("MainScreenGui")
@@ -4233,22 +4255,88 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
         or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
     local _unpack = unpack or table.unpack
+    -- v249: SKIN REMOTE WATCH - clicking a locked skin with the lock hidden
+    -- still does not equip, so the click is validated either by a remote call
+    -- or by client-side logic. This extends the ONE existing namecall hook
+    -- (no second hook layer - the storm lesson) to log every FireServer or
+    -- InvokeServer on remote objects: rate limited, deduped per remote and
+    -- first argument, hard capped; getgenv().VAVILON_SKINWATCH(true) re-arms.
+    local _remOn = true
+    local _remCount = 0
+    local _remLast = 0
+    local _remSeen = {}
+    local function _remDump(args)
+        local s = ""
+        for i = 1, math.min(#args, 4) do
+            local a = args[i]
+            local t = type(a)
+            local piece
+            if t == "string" then piece = string.sub(a, 1, 60)
+            elseif t == "number" or t == "boolean" then piece = tostring(a)
+            else piece = "<" .. t .. ">" end
+            s = s .. (i > 1 and " | " or "") .. piece
+        end
+        if #args > 4 then s = s .. " | +" .. tostring(#args - 4) end
+        return s
+    end
+    local function _remLog(mth, target, args)
+        local now = os.clock()
+        if now - _remLast < 0.1 then return end
+        _remLast = now
+        _remCount = _remCount + 1
+        if _remCount > 200 then
+            _remOn = false
+            pcall(print, "[Vavilon] SkinRemote watch cap reached - watch off, getgenv dot VAVILON_SKINWATCH true re-arms")
+            return
+        end
+        local okN, fp = pcall(function() return target:GetFullName() end)
+        if not okN then fp = tostring(target) end
+        local sig = mth .. "|" .. fp .. "|" .. tostring(args[1])
+        local seen = _remSeen[sig] or 0
+        if seen >= 3 then return end
+        _remSeen[sig] = seen + 1
+        pcall(print, "[Vavilon] SkinRemote [" .. mth .. "] " .. fp .. " args: " .. _remDump(args))
+    end
     local _namecall
     local _ncWrap = newcclosure(function(self, ...)
-        -- v207 (LuaProtect): the common path (any non-MainEvent namecall) is
-        -- a single userdata compare + direct passthrough; the dead-layer and
-        -- getgenv() checks moved inside the MainEvent branch only
-        if self ~= _mainEvent then return _namecall(self, ...) end
-        if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _namecall(self, ...) end
-        if getnamecallmethod() ~= "FireServer" then return _namecall(self, ...) end
-        local args = { ... }
-        if (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
-            local npos = _silentAimPos()
-            if npos then args[2] = npos end
+        local _mth = getnamecallmethod()
+        if self == _mainEvent then
+            -- v207 (LuaProtect): the MainEvent branch keeps its checks; the
+            -- common path (any non-MainEvent namecall) is one method compare
+            -- plus the v249 watch guard below
+            if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) or _mth ~= "FireServer" then return _namecall(self, ...) end
+            local args = { ... }
+            if (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
+                local npos = _silentAimPos()
+                if npos then args[2] = npos end
+            end
+            -- v249: the equip may ride MainEvent - log it too (minus mouse-pos spam)
+            if _remOn and args[1] ~= "UpdateMousePos" and args[1] ~= "UpdateMousePosUnscoped" then
+                _remLog("FireServer", self, args)
+            end
+            return _namecall(self, _unpack(args))
         end
-        return _namecall(self, _unpack(args))
+        -- v249: skin remote watch on every other remote object
+        if _remOn and (_mth == "FireServer" or _mth == "InvokeServer") then
+            local okC, isR = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") or self:IsA("UnreliableRemoteEvent") end)
+            if okC and isR then
+                local args = { ... }
+                if args[1] ~= "UpdateMousePos" and args[1] ~= "UpdateMousePosUnscoped" then
+                    _remLog(_mth, self, args)
+                end
+            end
+        end
+        return _namecall(self, ...)
     end)
     _namecall = hookmetamethod(game, "__namecall", _ncWrap)
+    -- v249: manual watch toggle (also re-arms after the cap)
+    if type(getgenv) == "function" then
+        getgenv().VAVILON_SKINWATCH = function(on)
+            _remOn = (on ~= false)
+            _remCount = 0
+            pcall(print, "[Vavilon] SkinRemote watch " .. (_remOn and "ON" or "OFF"))
+        end
+    end
     state._unhookNamecall = function()
         pcall(function() hookmetamethod(game, "__namecall", _namecall) end)
     end
