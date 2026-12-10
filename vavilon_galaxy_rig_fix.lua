@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v218"
+state.Version = "v219"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns, knife mesh fallback + KnifeSkin F9 diagnostics")
+print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns, knife mesh fallback + KnifeSkin F9 diagnostics, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -986,6 +986,17 @@ shared.VavilonBakedSounds = t13.value98
             t13.value9 = nil
             local function v47()
                 if t13.value7 then return t13.value7 end
+                -- v219: do NOT require the SkinModules module by default. Its
+                -- own embedded engine errors with "loadstring:983: attempt to
+                -- index function with '<skin>'" whenever a skin is applied and
+                -- can freeze the whole game. Everything we need works without
+                -- it: baked textures/sounds are built in and knife/gun meshes
+                -- come from the module's child folders (Meshes/Knives) which
+                -- need no require. Set getgenv().VAVILON_ENABLE_SKIN_MODULE =
+                -- true before injection to restore the original require.
+                if not (type(getgenv) == "function" and getgenv().VAVILON_ENABLE_SKIN_MODULE) then
+                    return nil
+                end
                 local value6 = t13.value6
                 if value6 then value6 = t13.value6:IsA("ModuleScript") end
                 if value6 then
@@ -1018,8 +1029,12 @@ shared.VavilonBakedSounds = t13.value98
                 local v171 = v47()
                 if not v171 then return nil end
                 local v172 = v171[p14] or v171["[" .. p14:gsub("%[", ""):gsub("%]", "") .. "]"]
-                if not v172 then return nil end
-                return v172[p15] or v172[p15:gsub("-", " ")] or v172[p15:gsub("-", "")]
+                -- v219: module entries may be non-tables - never index them
+                if type(v172) ~= "table" then return nil end
+                local _r1 = v172[p15]
+                if not _r1 then _r1 = v172[(p15:gsub("-", " "))] end
+                if not _r1 then _r1 = v172[(p15:gsub("-", ""))] end
+                return _r1
             end
             function t13.value10(p16, _, p18)
                 if not t13.value6 then return nil end
@@ -1124,6 +1139,13 @@ shared.VavilonBakedSounds = t13.value98
             end
             function t13.value13(p25, p26, p27)
                 local clone = p26:Clone()
+                -- v219: never let scripts inside skin meshes run (freeze guard)
+                do
+                    local _sd = clone:GetDescendants()
+                    for _si = 1, #_sd do
+                        if _sd[_si]:IsA("Script") or _sd[_si]:IsA("LocalScript") then _sd[_si].Disabled = true end
+                    end
+                end
                 clone.Anchored = false
                 clone.CanCollide = false
                 clone.Name = "\000"
@@ -1933,7 +1955,13 @@ getgenv().VAVILON_DUMP_SKINS = function()
     -- Part 1: SkinModules module (meshes / texture tables per weapon per skin)
     local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
     if sm then
-        local cloneOk, mod = pcall(function() return require(sm:Clone()) end)
+        local cloneOk, mod
+        if type(getgenv) == "function" and getgenv().VAVILON_ENABLE_SKIN_MODULE then
+            cloneOk, mod = pcall(function() return require(sm:Clone()) end)
+        else
+            -- v219: requiring the module starts its own (crashing) engine
+            cloneOk, mod = false, "skipped - SkinModules module engine is disabled (v219 freeze fix); folder dump (SMFOLDER/SM lines) still works"
+        end
         if cloneOk and type(mod) == "table" then
             for wname, skins in pairs(mod) do
                 if type(skins) == "table" then
