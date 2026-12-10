@@ -128,8 +128,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v200"
-print("[Vavilon] " .. state.Version .. " loaded - orbit ground-adaptive height, faster stomp (live re-pin + real E key), v199 fixes carried")
+state.Version = "v201"
+print("[Vavilon] " .. state.Version .. " loaded - UI refresh (toasts, ripples, animations, stats), shorter stomp glue window (0.9s budget), faster E key gate")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -2654,6 +2654,183 @@ local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
 
+-- =====================================================================
+-- v201 UI FX LAYER - toasts, ripples, window polish, open animation
+-- Additive only: helper signatures, config keys, state.Elements and the
+-- _replaceThemeColors contract are untouched. New instances use theme
+-- colors from the map so automatic retheming keeps working.
+-- =====================================================================
+
+-- soft drop shadow behind the window (child of _main so it follows drags;
+-- created BEFORE the background layers so ZIndex 0 keeps it at the back)
+do
+local _shadow = Instance.new("Frame")
+_shadow.Name = "_vavilonShadow"
+_shadow.Size = UDim2.new(1, 56, 1, 56)
+_shadow.Position = UDim2.new(0, -28, 0, -22)
+_shadow.BackgroundColor3 = Color3.new(0, 0, 0)
+_shadow.BackgroundTransparency = 0.55
+_shadow.BorderSizePixel = 0
+_shadow.ZIndex = 0
+_shadow.Parent = _main
+Instance.new("UICorner", _shadow).CornerRadius = UDim.new(0, 26)
+
+-- crisp outer stroke (UIStroke color = theme Stroke -> auto-retheme)
+local _mainStroke = Instance.new("UIStroke")
+_mainStroke.Color = themes["Dark"].Stroke
+_mainStroke.Thickness = 1
+_mainStroke.Transparency = 0.35
+_mainStroke.Parent = _main
+
+-- thin breathing accent strip along the top edge
+local _accentBar = Instance.new("Frame")
+_accentBar.Name = "_vavilonAccentBar"
+_accentBar.Size = UDim2.new(1, -24, 0, 2)
+_accentBar.Position = UDim2.new(0, 12, 0, 0)
+_accentBar.BackgroundColor3 = themes["Dark"].Accent
+_accentBar.BackgroundTransparency = 0.25
+_accentBar.BorderSizePixel = 0
+_accentBar.ZIndex = 6
+_accentBar.Parent = _main
+Instance.new("UICorner", _accentBar).CornerRadius = UDim.new(1, 0)
+do
+    local _accentGrad = Instance.new("UIGradient")
+    _accentGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, themes["Dark"].Accent),
+        ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+        ColorSequenceKeypoint.new(1, themes["Dark"].Accent),
+    })
+    _accentGrad.Parent = _accentBar
+end
+pcall(function()
+    services.TweenService:Create(_accentBar, TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.6 }):Play()
+end)
+end
+
+-- bottom-right toast stack (toggle feedback, status notes)
+-- (kept on state so the main chunk stays under the 200-local limit)
+do
+    local _toastHolder = Instance.new("Frame")
+    _toastHolder.Name = "_vavilonToasts"
+    _toastHolder.AnchorPoint = Vector2.new(1, 1)
+    _toastHolder.Position = UDim2.new(1, -14, 1, -16)
+    _toastHolder.Size = UDim2.new(0, 250, 0, 420)
+    _toastHolder.BackgroundTransparency = 1
+    _toastHolder.ZIndex = 90
+    _toastHolder.Parent = _main
+    local tl = Instance.new("UIListLayout")
+    tl.FillDirection = Enum.FillDirection.Vertical
+    tl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    tl.VerticalAlignment = Enum.VerticalAlignment.Bottom
+    tl.Padding = UDim.new(0, 6)
+    tl.SortOrder = Enum.SortOrder.LayoutOrder
+    tl.Parent = _toastHolder
+    state._toastHolderRef = _toastHolder
+end
+
+state._toast = function(text, accent)
+    pcall(function()
+        state._toastSeq = (state._toastSeq or 0) + 1
+        accent = accent or themes[state.Current].Accent
+        local holder = state._toastHolderRef
+        if not holder or not holder.Parent then return end
+        local t = Instance.new("Frame")
+        t.Name = "_toast" .. tostring(state._toastSeq)
+        t.LayoutOrder = state._toastSeq
+        t.Size = UDim2.new(1, 0, 0, 30)
+        t.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+        t.BackgroundTransparency = 1
+        t.BorderSizePixel = 0
+        t.ZIndex = 91
+        t.Parent = holder
+        Instance.new("UICorner", t).CornerRadius = UDim.new(0, 8)
+        local st = Instance.new("UIStroke")
+        st.Color = accent
+        st.Thickness = 1
+        st.Transparency = 1
+        st.ZIndex = 92
+        st.Parent = t
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.new(0, 3, 1, -8)
+        bar.Position = UDim2.new(0, 6, 0.5, -4)
+        bar.BackgroundColor3 = accent
+        bar.BackgroundTransparency = 1
+        bar.BorderSizePixel = 0
+        bar.ZIndex = 92
+        bar.Parent = t
+        Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -26, 1, 0)
+        lbl.Position = UDim2.new(0, 16, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = tostring(text)
+        lbl.TextColor3 = themes[state.Current].Text
+        lbl.TextTransparency = 1
+        lbl.TextSize = 12
+        lbl.Font = Enum.Font.GothamBold
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
+        lbl.ZIndex = 92
+        lbl.Parent = t
+        -- keep the stack short: drop the oldest toast past 4
+        local n = 0
+        for _, c in ipairs(holder:GetChildren()) do
+            if c:IsA("Frame") then n = n + 1 end
+        end
+        if n > 4 then
+            for _, c in ipairs(holder:GetChildren()) do
+                if c:IsA("Frame") and c ~= t then c:Destroy() break end
+            end
+        end
+        services.TweenService:Create(t, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.12 }):Play()
+        services.TweenService:Create(st, TweenInfo.new(0.2), { Transparency = 0.45 }):Play()
+        services.TweenService:Create(bar, TweenInfo.new(0.2), { BackgroundTransparency = 0.1 }):Play()
+        services.TweenService:Create(lbl, TweenInfo.new(0.2), { TextTransparency = 0 }):Play()
+        task.delay(2.2, function()
+            pcall(function()
+                services.TweenService:Create(t, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
+                services.TweenService:Create(st, TweenInfo.new(0.25), { Transparency = 1 }):Play()
+                services.TweenService:Create(bar, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
+                services.TweenService:Create(lbl, TweenInfo.new(0.25), { TextTransparency = 1 }):Play()
+            end)
+            task.delay(0.3, function() pcall(function() t:Destroy() end) end)
+        end)
+    end)
+end
+
+-- expanding click ripple (clipped inside the button)
+state._ripple = function(btn)
+    pcall(function()
+        if not btn or not btn.Parent then return end
+        btn.ClipsDescendants = true
+        local sz = btn.AbsoluteSize
+        local m = services.UIS:GetMouseLocation()
+        local bp = btn.AbsolutePosition
+        local r = Instance.new("Frame")
+        r.AnchorPoint = Vector2.new(0.5, 0.5)
+        r.BackgroundColor3 = Color3.new(1, 1, 1)
+        r.BackgroundTransparency = 0.82
+        r.BorderSizePixel = 0
+        r.Size = UDim2.new(0, 6, 0, 6)
+        r.Position = UDim2.new(0, m.X - bp.X, 0, m.Y - bp.Y)
+        r.ZIndex = (btn.ZIndex or 1) + 2
+        r.Parent = btn
+        Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
+        local dd = math.max(sz.X, sz.Y) * 2.4
+        services.TweenService:Create(r, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, dd, 0, dd), BackgroundTransparency = 1 }):Play()
+        task.delay(0.45, function() pcall(function() r:Destroy() end) end)
+    end)
+end
+
+-- window pop animation (open / menu-key show)
+state._uiPop = function()
+    pcall(function()
+        _uiScale.Scale = settings.UIScale * 0.9
+        services.TweenService:Create(_uiScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = settings.UIScale }):Play()
+    end)
+end
+task.delay(0.1, function() state._uiPop() end)
+
 local _BG_PRESETS = {
     None = nil,
     Galaxy = { colors = { Color3.fromRGB(8, 6, 24), Color3.fromRGB(48, 24, 96), Color3.fromRGB(14, 10, 40) }, spin = true },
@@ -2821,6 +2998,13 @@ _logoGlow3.Parent = _main
 Instance.new("UICorner", _logoGlow3).CornerRadius = UDim.new(1, 0)
 table.insert(state.Elements, { type = "glow", btn = _logoGlow, btn2 = _logoGlow2, btn3 = _logoGlow3 })
 
+-- v201: slow breathing pulse on the logo glows (staggered periods)
+pcall(function()
+    services.TweenService:Create(_logoGlow, TweenInfo.new(2.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.9 }):Play()
+    services.TweenService:Create(_logoGlow2, TweenInfo.new(3.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.9 }):Play()
+    services.TweenService:Create(_logoGlow3, TweenInfo.new(4.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.94 }):Play()
+end)
+
 local _title = Instance.new("TextLabel")
 _title.Size = UDim2.new(1, -56, 0, 40)
 _title.Position = UDim2.new(0, 16, 0, 8)
@@ -2935,6 +3119,41 @@ _footerName.TextTruncate = Enum.TextTruncate.AtEnd
 _footerName.ZIndex = 5
 _footerName.Parent = _main
 
+-- v201: live session stats (FPS + ping) under the player name
+do
+local _statsLine = Instance.new("TextLabel")
+_statsLine.Name = "_vavilonStats"
+_statsLine.Size = UDim2.new(0, 220, 0, 12)
+_statsLine.Position = UDim2.new(0, 64, 1, -16)
+_statsLine.BackgroundTransparency = 1
+_statsLine.Text = "FPS --   PING --"
+_statsLine.TextColor3 = Color3.fromRGB(140, 140, 150)
+_statsLine.TextSize = 10
+_statsLine.Font = Enum.Font.Gotham
+_statsLine.TextXAlignment = Enum.TextXAlignment.Left
+_statsLine.ZIndex = 5
+_statsLine.Parent = _main
+table.insert(state.Elements, { type = "text", label = _statsLine })
+do
+    local _stFrames, _stLast = 0, os.clock()
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        _stFrames = _stFrames + 1
+        local nowS = os.clock()
+        if nowS - _stLast >= 0.5 then
+            local fps = math.floor(_stFrames / (nowS - _stLast) + 0.5)
+            _stFrames = 0
+            _stLast = nowS
+            local pingTxt = "--"
+            pcall(function()
+                local ms = LocalPlayer:GetNetworkPing() * 1000
+                pingTxt = tostring(math.floor(ms + 0.5)) .. "ms"
+            end)
+            pcall(function() _statsLine.Text = "FPS " .. tostring(fps) .. "   PING " .. pingTxt end)
+        end
+    end)))
+end
+end
+
 local function _footerHeadshot()
     pcall(function()
         _footerAvatar.Image = services.Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
@@ -3025,6 +3244,12 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
     container.BorderSizePixel = 0
     container.Parent = row
     Instance.new("UICorner", container).CornerRadius = UDim.new(1, 0)
+    -- v201: accent ring around the switch (bright when ON, faint when OFF)
+    local cstroke = Instance.new("UIStroke")
+    cstroke.Color = themes[state.Current].Accent
+    cstroke.Thickness = 1
+    cstroke.Transparency = val and 0.2 or 0.8
+    cstroke.Parent = container
 
     local thumb = Instance.new("Frame")
     thumb.Size = UDim2.new(0, 18, 0, 18)
@@ -3045,6 +3270,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
         services.TweenService:Create(thumb, TweenInfo.new(0.2), {
             Position = t and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
         }):Play()
+        pcall(function() services.TweenService:Create(cstroke, TweenInfo.new(0.2), { Transparency = t and 0.2 or 0.8 }):Play() end)
     end
 
     local function toggle()
@@ -3053,6 +3279,20 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
         state.Values[key] = val
         _playClick()
         anim(val)
+        -- v201: thumb pop + toast feedback
+        pcall(function()
+            services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 21, 0, 21) }):Play()
+            task.delay(0.08, function()
+                pcall(function()
+                    services.TweenService:Create(thumb, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 18, 0, 18) }):Play()
+                end)
+            end)
+        end)
+        pcall(function()
+            if state._toast then
+                state._toast(text .. ":  " .. (val and "ON" or "OFF"), val and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162))
+            end
+        end)
         if cb then cb(val) end
         if refresh and _showPageFn and state.CurrentTab then
             task.defer(function() _showPageFn(state.CurrentTab) end)
@@ -3126,6 +3366,17 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
                 if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end
             end)
         end)
+    end
+    -- v201: menu fades in with a staggered item reveal
+    do
+        local lbls = {}
+        for _, c in ipairs(pop:GetChildren()) do
+            if c:IsA("TextButton") then table.insert(lbls, c) end
+        end
+        for _, b in ipairs(lbls) do b.TextTransparency = 1 end
+        for i, b in ipairs(lbls) do
+            services.TweenService:Create(b, TweenInfo.new(0.14 + i * 0.02, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
+        end
     end
 end
 
@@ -3350,10 +3601,17 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     local thumb = Instance.new("Frame")
     thumb.Size = UDim2.new(0, 16, 0, 16)
     thumb.Position = UDim2.new(p, -8, 0.5, -8)
-    thumb.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+    -- v201: accent knob with a dark ring
+    thumb.BackgroundColor3 = themes[state.Current].Accent
     thumb.BorderSizePixel = 0
     thumb.Parent = trackC
     Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
+    do
+        local tst = Instance.new("UIStroke")
+        tst.Color = Color3.fromRGB(18, 18, 22)
+        tst.Thickness = 2
+        tst.Parent = thumb
+    end
 
     table.insert(state.Elements, {
         type = "slider", label = label, valLabel = valBox, valBox = valBox,
@@ -3367,8 +3625,11 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         value = roundToStep(value)
         local np
         if max == min then np = 0 else np = math.clamp((value - min) / (max - min), 0, 1) end
-        fill.Size = UDim2.new(np, 0, 1, 0)
-        thumb.Position = UDim2.new(np, -8, 0.5, -8)
+        -- v201: smooth fill/knob slide instead of instant snap
+        pcall(function()
+            services.TweenService:Create(fill, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(np, 0, 1, 0) }):Play()
+            services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(np, -8, 0.5, -8) }):Play()
+        end)
         valBox.Text = formatValue(value)
         state.Values[key] = value
         if cb then cb(value) end
@@ -3387,6 +3648,10 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
         _playClick()
         dragging = true
+        -- v201: knob grows while dragging
+        pcall(function()
+            services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 19, 0, 19) }):Play()
+        end)
         update(input)
         if conn then conn:Disconnect() end
         conn = services.UIS.InputChanged:Connect(function(move)
@@ -3402,6 +3667,10 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     services.UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
+            -- v201: knob settles back
+            pcall(function()
+                services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 16, 0, 16) }):Play()
+            end)
             if conn then conn:Disconnect() conn = nil end
         end
     end)
@@ -3491,7 +3760,17 @@ local function _makeDropdown(parent, y, text, items, def, cb)
     table.insert(state.Elements, { type = "dropdown", label = label, main = main, scroll = scroll, items = scrollItems })
     main.MouseButton1Click:Connect(function()
         _playClick()
+        state._ripple(main)
         scroll.Visible = not scroll.Visible
+        -- v201: staggered fade-in of dropdown items
+        if scroll.Visible then
+            pcall(function()
+                for i, b in ipairs(scrollItems) do
+                    b.TextTransparency = 1
+                    services.TweenService:Create(b, TweenInfo.new(0.16 + i * 0.02, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
+                end
+            end)
+        end
     end)
     return row
 end
@@ -6448,9 +6727,10 @@ local function _showPage(name)
         local _hasBg = (_bgImage and _bgImage.Visible) or (_bgFrame and _bgFrame.Visible)
         if builtPanel then builtPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
         if rightPanel then rightPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
-        newPage.Position = UDim2.new(0, 8, 0, 0)
+        -- v201: springy page slide-in
+        newPage.Position = UDim2.new(0, 14, 0, 0)
         newPage.Visible = true
-        services.TweenService:Create(newPage, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
+        services.TweenService:Create(newPage, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
     end
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
@@ -7126,9 +7406,40 @@ for _tabIdx, tabName in ipairs(_tabList) do
 
         local panel = _buildPageContent(page, tabName)
 
-    btn.MouseEnter:Connect(function() _playHover() end)
-    btn.MouseButton1Click:Connect(function() _playClick() _showPage(tabName) end)
+    -- v201: hover glow + click ripple on tab buttons
+    btn.MouseEnter:Connect(function()
+        _playHover()
+        pcall(function()
+            if state.CurrentTab == tabName then return end
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.6, BackgroundColor3 = themes[state.Current].Accent }):Play()
+            services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
+            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
+        end)
+    end)
+    btn.MouseLeave:Connect(function()
+        pcall(function()
+            if state.CurrentTab == tabName then return end
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
+            services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
+            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
+        end)
+    end)
+    btn.MouseButton1Click:Connect(function()
+        _playClick()
+        state._ripple(btn)
+        _showPage(tabName)
+    end)
 end
+
+-- v201: welcome feedback once the whole UI is up
+pcall(function()
+    if state._toast then
+        state._toast("Vavilon " .. tostring(state.Version) .. " loaded", themes[state.Current].Accent)
+        task.delay(0.4, function()
+            pcall(function() if state._toast then state._toast("Menu key: " .. tostring(settings.MenuKey), themes[state.Current].AccentLight) end end)
+        end)
+    end
+end)
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
@@ -8679,7 +8990,11 @@ end))
 -- line proved it fired.
 state._pressReload = function()
     pcall(function()
-        local vim = game:GetService("VirtualInputManager")
+        local vim = state._vim
+        if not vim then
+            vim = game:GetService("VirtualInputManager")
+            state._vim = vim
+        end
         vim:SendKeyEvent(true, Enum.KeyCode.R, false, game)
         task.delay(0.05, function()
             pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.R, false, game) end)
@@ -8864,11 +9179,32 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and be:FindFirstChild("K.O")
-                if not ko then state._atStompCount[plr.UserId] = nil end
+                if not ko then
+                    state._atStompCount[plr.UserId] = nil
+                    -- v201: fresh body - clear the glue budget too
+                    if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                end
                 if ko and not ko.Value then
                     state._atStompCount[plr.UserId] = nil
+                    -- v201: body finished - reset the glue budget for the next knock
+                    if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
                 end
-                if ko and ko.Value and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
+                -- v201: glue-time budget - if the server is slow to clear K.O
+                -- we break away instead of staying pinned over the body 2-3s
+                local _glueOk = true
+                do
+                    local gmap = state._stompGlueUntil
+                    if not gmap then gmap = {} state._stompGlueUntil = gmap end
+                    local gdl = gmap[plr.UserId]
+                    if gdl == false then
+                        _glueOk = false
+                    elseif gdl and os.clock() > gdl then
+                        gmap[plr.UserId] = false
+                        state._atStompCount[plr.UserId] = nil
+                        _glueOk = false
+                    end
+                end
+                if ko and ko.Value and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v164: compute the body WITHOUT requiring HumanoidRootPart - the
                     -- game removes HRP from knocked characters, which made Spam Stomp
                     -- silently skip almost every downed body
@@ -8890,6 +9226,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
                         local _firedS = 0
+                        -- v201: start the glue clock on the FIRST fire of this body
+                        -- session; when the budget runs out the gate above breaks
+                        -- away instead of keeping us pinned over the corpse
+                        do
+                            local gmap = state._stompGlueUntil
+                            if gmap and gmap[plr.UserId] == nil then
+                                gmap[plr.UserId] = os.clock() + 0.9
+                            end
+                        end
                         for _ = 1, 5 do
                             if not state._stompable(c) then break end
                             -- v200: re-pin on the LIVE body position before every
@@ -8907,9 +9252,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             -- reference autostomp uses the REAL key; bare remotes
                             -- under-register (same pattern that fixed reload R)
                             if os.clock() >= (state._stompKeyNext or 0) then
-                                state._stompKeyNext = os.clock() + 0.3
+                                state._stompKeyNext = os.clock() + 0.12
                                 pcall(function()
-                                    local vim = game:GetService("VirtualInputManager")
+                                    local vim = state._vim
+                                    if not vim then
+                                        vim = game:GetService("VirtualInputManager")
+                                        state._vim = vim
+                                    end
                                     vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
                                     task.delay(0.04, function()
                                         pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
@@ -8978,23 +9327,46 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
-                if not ko then state._atStompCount[plr.UserId] = nil end
+                if not ko then
+                    state._atStompCount[plr.UserId] = nil
+                    -- v201: fresh body - clear the glue budget too
+                    if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                end
                 if ko and not ko.Value then
                     -- v163: body finished (K.O cleared after our stomps) - wait 3s
                     -- before hunting the next target (respawn protection frame)
                     -- v165: the wait happens hidden UNDER the map near the body
                     if (state._atStompCount[plr.UserId] or 0) > 0 then
-                        state._atPause = nowAT + 3
+                        -- v201: post-kill hide shortened 3s -> 1.5s - less time
+                        -- stuck under the map while friends can push us
+                        state._atPause = nowAT + 1.5
                         local lpU = state._atLastPos[plr.UserId]
                         if lpU then state._atUnderPos = lpU + Vector3.new(0, -30, 0) end
                     end
                     state._atStompCount[plr.UserId] = nil
+                    -- v201: body finished - reset the glue budget for the next knock
+                    if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
                 end
                 local trP = c:FindFirstChild("HumanoidRootPart")
                 if (not ko or not ko.Value) and trP and trP.Position.Y < 500 then
                     state._atLastPos[plr.UserId] = trP.Position
                 end
-                if ko and ko.Value and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
+                -- v201: glue-time budget - if the server is slow to clear K.O
+                -- we break away instead of staying pinned over the body 2-3s
+                local _glueOk = true
+                do
+                    local gmap = state._stompGlueUntil
+                    if not gmap then gmap = {} state._stompGlueUntil = gmap end
+                    local gdl = gmap[plr.UserId]
+                    if gdl == false then
+                        _glueOk = false
+                    elseif gdl and os.clock() > gdl then
+                        gmap[plr.UserId] = false
+                        state._atStompCount[plr.UserId] = nil
+                        _glueOk = false
+                    end
+                end
+                if ko and ko.Value and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v160: glue to the LAST GROUND position - the game parks knocked
                     -- character models high in the sky, so gluing to their parts
                     -- teleported us into the sky and stomps never landed on the body
@@ -9016,6 +9388,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
                         local _firedS = 0
+                        -- v201: start the glue clock on the FIRST fire of this body
+                        -- session; when the budget runs out the gate above breaks
+                        -- away instead of keeping us pinned over the corpse
+                        do
+                            local gmap = state._stompGlueUntil
+                            if gmap and gmap[plr.UserId] == nil then
+                                gmap[plr.UserId] = os.clock() + 0.9
+                            end
+                        end
                         for _ = 1, 5 do
                             if not state._stompable(c) then break end
                             -- v200: re-pin on the LIVE body position before every
@@ -9033,9 +9414,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             -- reference autostomp uses the REAL key; bare remotes
                             -- under-register (same pattern that fixed reload R)
                             if os.clock() >= (state._stompKeyNext or 0) then
-                                state._stompKeyNext = os.clock() + 0.3
+                                state._stompKeyNext = os.clock() + 0.12
                                 pcall(function()
-                                    local vim = game:GetService("VirtualInputManager")
+                                    local vim = state._vim
+                                    if not vim then
+                                        vim = game:GetService("VirtualInputManager")
+                                        state._vim = vim
+                                    end
                                     vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
                                     task.delay(0.04, function()
                                         pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
@@ -9321,6 +9706,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         local key = input.KeyCode.Name
         if key == settings.MenuKey then
             _main.Visible = not _main.Visible
+            if _main.Visible and state._uiPop then state._uiPop() end
             return
         end
         if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
@@ -9331,9 +9717,19 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             end
             if _updateFovCircle then _updateFovCircle() end
         end
-        if key == settings.Speed.Bind and settings.Speed.Enabled then settings.Speed.Active = not settings.Speed.Active end
-        if key == settings.Jump.Bind and settings.Jump.Enabled then settings.Jump.Active = not settings.Jump.Active end
-        if key == settings.Spider.Bind and settings.Spider.Enabled then settings.Spider.Active = not settings.Spider.Active end
+        -- v201: hotkey presses mirror their state as toasts
+        if key == settings.Speed.Bind and settings.Speed.Enabled then
+            settings.Speed.Active = not settings.Speed.Active
+            pcall(function() if state._toast then state._toast("Speed:  " .. (settings.Speed.Active and "ON" or "OFF"), settings.Speed.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+        end
+        if key == settings.Jump.Bind and settings.Jump.Enabled then
+            settings.Jump.Active = not settings.Jump.Active
+            pcall(function() if state._toast then state._toast("Jump:  " .. (settings.Jump.Active and "ON" or "OFF"), settings.Jump.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+        end
+        if key == settings.Spider.Bind and settings.Spider.Enabled then
+            settings.Spider.Active = not settings.Spider.Active
+            pcall(function() if state._toast then state._toast("Spider:  " .. (settings.Spider.Active and "ON" or "OFF"), settings.Spider.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+        end
         if key == settings.Misc.ClickTPBind and settings.Misc.ClickTP then
             local c = LocalPlayer.Character
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
@@ -9354,6 +9750,8 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         end
         if key == settings.Misc.NoClipBind and settings.Misc.NoClip then
             settings.Misc.NoClipActive = not settings.Misc.NoClipActive
+            -- v201: toast on noclip toggle
+            pcall(function() if state._toast then state._toast("NoClip:  " .. (settings.Misc.NoClipActive and "ON" or "OFF"), settings.Misc.NoClipActive and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
         if key == settings.TriggerBot.Bind then
             settings.TriggerBot.Enabled = not settings.TriggerBot.Enabled
