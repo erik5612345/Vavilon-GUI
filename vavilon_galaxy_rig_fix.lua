@@ -268,9 +268,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v251"
+state.Version = "v252"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (the learner watches EVERY player in the server - a skin you do not own still gets its real game mount learned when someone else holds it; the whole-rig root is now picked topologically, the part no internal weld points into, instead of the first part - that alone fixes many crooked whole-rig skins; the learned table survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix). UNLOCK SCAN: one-time client scan (8s after load) for where the game stores skin ownership - the case/crate UI screens in PlayerGui and every data value mentioning skin/case/crate or a known skin name; the UnlockScan lines in F9 show the exact paths the next unlock step will patch. VALUE19 WATCHER GUARD: the Heartbeat skin watcher now runs one pass at a time - re-entrant passes during Random-Skin spam used to stack up and blow the C stack (loadstring:2559 - function value19), the pass body is pcall-wrapped, a pass is skipped while storm hooks are off, and a failed pass backs the watcher off 5s instead of escalating the storm to 30s and 90s pauses. SKIN UNLOCK PASS 1: the scan found the ownership storage DataFolder.Skins - the script now writes every skin name it can collect from the shop and case UI into that value client-side so the case UI treats all skins as owned and the game mounts them itself with the real offsets, every server-side reset of the value is printed with its full content and the unlock is re-applied up to 5 times, getgenv dot VAVILON_SKINS_ORIG restores the original value. SKIN UNLOCK PASS 2: the plain array write did not move the case UI - the value is now written immediately at load and rewritten every time the WeaponSkins GUI opens, and beside the plain skin names it now offers composite variants (Weapon colon Skin, bracketed Weapon Skin, glued WeaponSkin) derived from the entry frames, since the UI may expect the weapon and the skin in one id. SKIN UNLOCK PASS 3 RECON: the locks stayed even with the writes accepted and normalized by the game - so the lock state lives elsewhere - this pass dumps the full DataFolder, scans ReplicatedStorage for skin case crate equip remotes, and on the first UI open prints the attributes and child tree of two real skin entries with visibility flags - that is where the lock element or owned flag will show. SKIN UNLOCK PASS 4: the recon found the lock - it is the LockImageLabel plus the Cover overlay on each entry, no Owned attribute exists - so the script now hides both on every entry while the WeaponSkins UI is open, locked entries then look and click like owned ones, click a locked skin and try to equip, and the Inventory folder is dumped too in case ownership lives there. SKIN UNLOCK PASS 5: clicking a locked skin with the lock hidden still does not equip so the click is validated either by a server remote call or by client-side logic - the script now watches every FireServer and InvokeServer call through the ONE existing hook layer (no second hook layer - storm lesson) and prints the remote path plus the first arguments, rate limited, deduped per remote and hard capped, MainEvent calls are logged too because the equip may ride the MainEvent remote, getgenv dot VAVILON_SKINWATCH true re-arms the watch after the cap, every weapon value in DataFolder Inventory now has a change watcher so an equip that flips a value shows as inv-changed - click a locked skin once, then click an owned skin once for comparison, and send every SkinRemote and inv-changed line from F9. SKIN UNLOCK PASS 6: the watch caught no remote calls on clicks so the equip is decided purely client-side and the owned set lives in a client table fed at join - this pass dumps every other DataFolder folder including Information and require-scans the ReplicatedStorage ModuleScripts for tables that mention known skin names to locate the skin catalog and the owned flag, also rejoin the game fresh with this version so the join-time remote that delivers the owned skins shows up as a SkinRemote line. SKIN UNLOCK PASS 7: the fresh join proved the owned skins arrive by DataFolder replication with no remote and the UI caches them once at its start - this pass deep-dumps the SkinModules catalog (weapon keys, one full skin entry with every field, and every function inside it in case an equip function can be called directly), requires and walks the ModuleScripts inside PlayerGui where the skin UI logic lives, and arms click loggers on the entry Buttons so every press on a skin prints a click line - also click the Buy or Purchase button on a locked skin once while this runs, the watch will show the exact remote and arguments the purchase path uses")
+print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (the learner watches EVERY player in the server - a skin you do not own still gets its real game mount learned when someone else holds it; the whole-rig root is now picked topologically, the part no internal weld points into, instead of the first part - that alone fixes many crooked whole-rig skins; the learned table survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix). UNLOCK SCAN: one-time client scan (8s after load) for where the game stores skin ownership - the case/crate UI screens in PlayerGui and every data value mentioning skin/case/crate or a known skin name; the UnlockScan lines in F9 show the exact paths the next unlock step will patch. VALUE19 WATCHER GUARD: the Heartbeat skin watcher now runs one pass at a time - re-entrant passes during Random-Skin spam used to stack up and blow the C stack (loadstring:2559 - function value19), the pass body is pcall-wrapped, a pass is skipped while storm hooks are off, and a failed pass backs the watcher off 5s instead of escalating the storm to 30s and 90s pauses. SKIN UNLOCK PASS 1: the scan found the ownership storage DataFolder.Skins - the script now writes every skin name it can collect from the shop and case UI into that value client-side so the case UI treats all skins as owned and the game mounts them itself with the real offsets, every server-side reset of the value is printed with its full content and the unlock is re-applied up to 5 times, getgenv dot VAVILON_SKINS_ORIG restores the original value. SKIN UNLOCK PASS 2: the plain array write did not move the case UI - the value is now written immediately at load and rewritten every time the WeaponSkins GUI opens, and beside the plain skin names it now offers composite variants (Weapon colon Skin, bracketed Weapon Skin, glued WeaponSkin) derived from the entry frames, since the UI may expect the weapon and the skin in one id. SKIN UNLOCK PASS 3 RECON: the locks stayed even with the writes accepted and normalized by the game - so the lock state lives elsewhere - this pass dumps the full DataFolder, scans ReplicatedStorage for skin case crate equip remotes, and on the first UI open prints the attributes and child tree of two real skin entries with visibility flags - that is where the lock element or owned flag will show. SKIN UNLOCK PASS 4: the recon found the lock - it is the LockImageLabel plus the Cover overlay on each entry, no Owned attribute exists - so the script now hides both on every entry while the WeaponSkins UI is open, locked entries then look and click like owned ones, click a locked skin and try to equip, and the Inventory folder is dumped too in case ownership lives there. SKIN UNLOCK PASS 5: clicking a locked skin with the lock hidden still does not equip so the click is validated either by a server remote call or by client-side logic - the script now watches every FireServer and InvokeServer call through the ONE existing hook layer (no second hook layer - storm lesson) and prints the remote path plus the first arguments, rate limited, deduped per remote and hard capped, MainEvent calls are logged too because the equip may ride the MainEvent remote, getgenv dot VAVILON_SKINWATCH true re-arms the watch after the cap, every weapon value in DataFolder Inventory now has a change watcher so an equip that flips a value shows as inv-changed - click a locked skin once, then click an owned skin once for comparison, and send every SkinRemote and inv-changed line from F9. SKIN UNLOCK PASS 6: the watch caught no remote calls on clicks so the equip is decided purely client-side and the owned set lives in a client table fed at join - this pass dumps every other DataFolder folder including Information and require-scans the ReplicatedStorage ModuleScripts for tables that mention known skin names to locate the skin catalog and the owned flag, also rejoin the game fresh with this version so the join-time remote that delivers the owned skins shows up as a SkinRemote line. SKIN UNLOCK PASS 7: the fresh join proved the owned skins arrive by DataFolder replication with no remote and the UI caches them once at its start - this pass deep-dumps the SkinModules catalog (weapon keys, one full skin entry with every field, and every function inside it in case an equip function can be called directly), requires and walks the ModuleScripts inside PlayerGui where the skin UI logic lives, and arms click loggers on the entry Buttons so every press on a skin prints a click line - also click the Buy or Purchase button on a locked skin once while this runs, the watch will show the exact remote and arguments the purchase path uses. SKIN UNLOCK PASS 8: buying a case cracked the format open - the purchase wrote DataFolder Skins as a dictionary keyed by bracketed weapon name with a table of skin names set to 1, like bracket Rifle bracket holding Battleworn Purple at 1, so every plain array write could never match what the UI reads - the writer now builds the full dictionary from the SkinModules catalog (every weapon key, every skin name inside it), merges whatever the server wrote before, and writes that dictionary on load and on every UI open, and the click loggers now print the real skin entry name read from the SkinName label instead of the container name")
 
 -- v243: SKIN UNLOCK SCAN - locate the game's skin-ownership storage.
 -- The plan: if we can flip ownership client-side, the game's own SkinScript
@@ -406,16 +406,89 @@ do
             local _lastW = nil
             local function _writeK(why)
                 if _appliedK >= 25 then return end
-                local list = {}
-                for n in pairs(_namesK) do table.insert(list, n) end
-                table.sort(list)
-                if #list == 0 then return end
-                local payload = '["' .. table.concat(list, '","') .. '"]'
+                -- v252: the case purchase revealed the real ownership
+                -- format - a dictionary keyed by bracketed weapon name,
+                -- values are tables of skin name -> 1; build the full
+                -- dict from the SkinModules catalog and merge whatever
+                -- the server wrote before, fall back to the array only
+                -- when the catalog is unavailable
+                local byW = {}
+                local nSkin = 0
+                local okSM, smT = pcall(function()
+                    local smI = services.ReplicatedStorage:FindFirstChild("SkinModules")
+                    if not smI then return nil end
+                    return require(smI)
+                end)
+                if okSM and type(smT) == "table" then
+                    for wk, wv in pairs(smT) do
+                        if type(wv) == "table" and type(wk) == "string" then
+                            local key = "[" .. wk .. "]"
+                            local dst = byW[key]
+                            if not dst then
+                                dst = {}
+                                byW[key] = dst
+                            end
+                            for sk in pairs(wv) do
+                                if type(sk) == "string" then
+                                    dst[sk] = 1
+                                    nSkin = nSkin + 1
+                                end
+                            end
+                        end
+                    end
+                end
+                local cur = tostring(_svK.Value)
+                if cur:sub(1, 1) == "{" then
+                    local okJ, dec = pcall(function() return services.HttpService:JSONDecode(cur) end)
+                    if okJ and type(dec) == "table" then
+                        for wk, wv in pairs(dec) do
+                            local dst = byW[wk]
+                            if not dst then
+                                dst = {}
+                                byW[wk] = dst
+                            end
+                            if type(wv) == "table" then
+                                for sk in pairs(wv) do
+                                    if type(sk) == "string" then
+                                        dst[sk] = 1
+                                        nSkin = nSkin + 1
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                local nW = 0
+                for _ in pairs(byW) do nW = nW + 1 end
+                local payload
+                if nW > 0 then
+                    local parts = {}
+                    for wk, wv in pairs(byW) do
+                        local inner = {}
+                        for sk in pairs(wv) do
+                            table.insert(inner, '"' .. sk .. '":1')
+                        end
+                        table.sort(inner)
+                        table.insert(parts, '"' .. wk .. '":{' .. table.concat(inner, ",") .. '}')
+                    end
+                    table.sort(parts)
+                    payload = "{" .. table.concat(parts, ",") .. "}"
+                else
+                    local list = {}
+                    for n in pairs(_namesK) do table.insert(list, n) end
+                    table.sort(list)
+                    if #list == 0 then return end
+                    payload = '["' .. table.concat(list, '","') .. '"]'
+                end
                 _appliedK = _appliedK + 1
                 _lastW = payload
                 local okW = pcall(function() _svK.Value = payload end)
                 if okW then
-                    pcall(print, "[Vavilon] UnlockSkins: wrote " .. tostring(#list) .. " name variant(s) into DataFolder.Skins (try " .. tostring(_appliedK) .. "/25, " .. tostring(why or "load") .. ")")
+                    if nW > 0 then
+                        pcall(print, "[Vavilon] UnlockSkins: wrote dict format " .. tostring(nW) .. " weapon(s) / " .. tostring(nSkin) .. " skin(s) into DataFolder.Skins (try " .. tostring(_appliedK) .. "/25, " .. tostring(why or "load") .. ")")
+                    else
+                        pcall(print, "[Vavilon] UnlockSkins: wrote " .. tostring(#_namesK) .. " name variant(s) into DataFolder.Skins (try " .. tostring(_appliedK) .. "/25, " .. tostring(why or "load") .. ")")
+                    end
                 else
                     pcall(print, "[Vavilon] UnlockSkins: write failed (try " .. tostring(_appliedK) .. "/25, " .. tostring(why or "load") .. ") - value is server-locked, format capture still runs")
                 end
@@ -465,7 +538,28 @@ do
                             d.MouseButton1Click:Connect(function()
                                 local nm = "?"
                                 pcall(function()
-                                    nm = (d.Parent and d.Parent.Parent and d.Parent.Parent.Name) or (d.Parent and d.Parent.Name) or d.Name
+                                    local p = d.Parent
+                                    if p then
+                                        local okSN, sn = pcall(function()
+                                            for _, c in ipairs(p:GetDescendants()) do
+                                                if c.Name == "SkinName" and c:IsA("TextLabel") then
+                                                    return tostring(c.Text)
+                                                end
+                                            end
+                                            return nil
+                                        end)
+                                        if okSN and sn and #sn > 0 then
+                                            nm = sn
+                                        elseif p.Name ~= "Entries" and p.Name ~= "Contents" and p.Name ~= "Cases" then
+                                            nm = tostring(p.Name)
+                                        elseif p.Parent then
+                                            nm = tostring(p.Parent.Name)
+                                        else
+                                            nm = tostring(p.Name)
+                                        end
+                                    else
+                                        nm = tostring(d.Name)
+                                    end
                                 end)
                                 pcall(print, "[Vavilon] UnlockSkins [click] " .. tostring(nm))
                             end)
