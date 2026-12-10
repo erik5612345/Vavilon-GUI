@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v196"
-print("[Vavilon] " .. state.Version .. " loaded - Auto Reload removed (reload inside Auto Target), instant stomp, SwagMode-style shop")
+state.Version = "v197"
+print("[Vavilon] " .. state.Version .. " loaded - ESP rebuild churn killed, eject drain probes + deferred sky restore, RF throttle")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -4788,11 +4788,23 @@ local function _killAll()
                 end)
             end
             _ki = _hi + 1
+            -- v197: probe every 10 drain frames - the v196 log moved the husk
+            -- wave from b3->b4 (v194, mass removal) to b5->b6 (v196, drain),
+            -- so now we see exactly WHICH drain frame it hits
+            if (_ki - 1) % 250 == 0 or _ki > #_killList then
+                pcall(function() state._diagProbe("eject+drain" .. tostring(_ki - 1), true) end)
+            end
             if _ki > #_killList then
                 _drainConn:Disconnect()
-                _restoreSky()
                 print("[Vavilon] Eject: drawings removed " .. tostring(#_killList) .. " (staggered)")
+                -- v197: sky restore is deferred 3s BEHIND the drain with its own
+                -- probe - if the wave now hits between b6 and b7, the sky
+                -- reparenting is the trigger, not the Drawing removal
                 pcall(function() state._diagProbe("eject+b6", true) end)
+                task.delay(3, function()
+                    _restoreSky()
+                    pcall(function() state._diagProbe("eject+b7", true) end)
+                end)
             end
         end))
     else
@@ -7786,8 +7798,13 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     end
     do
         local _nowR = os.clock()
-        if _nowR >= (state.EspPoolRebuild or 0) then
-            state.EspPoolRebuild = _nowR + (state.ESPDrawApi == false and 60 or 15)
+        -- v197: the 15s periodic rebuild is GONE for Drawing mode - it
+        -- destroyed and recreated 16*N drawings in one frame every 15s
+        -- mid-session (the ESP 12->11->1 decay in the v196 log) and grew
+        -- the eject drain to 1026 objects. Pool entries are now only
+        -- rebuilt when a player respawns (o.root ~= root) or leaves.
+        if state.ESPDrawApi == false and _nowR >= (state.EspPoolRebuild or 0) then
+            state.EspPoolRebuild = _nowR + 60
             for _, o in pairs(state.ESPPool) do _espDestroy(o) end
             state.ESPPool = {}
         end
@@ -9090,6 +9107,12 @@ end
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.RapidFire.Enabled then return end
     if type(getconnections) ~= "function" then return end
+    -- v197: 10Hz cap - the v196 log hit "C stack overflow" inside this
+    -- Heartbeat; hammering the injector signal internals at 60Hz is the
+    -- prime suspect
+    local nowRF0 = os.clock()
+    if nowRF0 < (state._rfNext or 0) then return end
+    state._rfNext = nowRF0 + 0.1
     local char2 = LocalPlayer.Character
     local tool = char2 and char2:FindFirstChildOfClass("Tool")
     if not (tool and tool:FindFirstChild("GunScript")) then return end
