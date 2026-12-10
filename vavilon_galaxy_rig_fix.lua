@@ -128,8 +128,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v201"
-print("[Vavilon] " .. state.Version .. " loaded - UI refresh (toasts, ripples, animations, stats), shorter stomp glue window (0.9s budget), faster E key gate")
+state.Version = "v202"
+state._bootClock = os.clock()
+print("[Vavilon] " .. state.Version .. " loaded - UI: Session dashboard tab, notification center, settings search; stomp glue budget carried")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -2731,6 +2732,10 @@ end
 state._toast = function(text, accent)
     pcall(function()
         state._toastSeq = (state._toastSeq or 0) + 1
+        -- v202: keep a history for the notification center
+        state._toastLog = state._toastLog or {}
+        table.insert(state._toastLog, { t = os.clock(), text = tostring(text) })
+        if #state._toastLog > 40 then table.remove(state._toastLog, 1) end
         accent = accent or themes[state.Current].Accent
         local holder = state._toastHolderRef
         if not holder or not holder.Parent then return end
@@ -3378,6 +3383,316 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
             services.TweenService:Create(b, TweenInfo.new(0.14 + i * 0.02, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
         end
     end
+end
+
+
+-- =====================================================================
+-- v202 UI: notification center + settings search (sidebar top buttons)
+-- Both are self-contained popups parented to _main; they close on page
+-- switches via state._closeTopPopups and never touch config contracts.
+-- Everything lives in one do-block so the main chunk stays under the
+-- 200-local compiler limit.
+-- =====================================================================
+do
+local function _closeNotifPanel()
+    if state._notifPanel then pcall(function() state._notifPanel:Destroy() end) state._notifPanel = nil end
+end
+local function _closeSearchPanel()
+    if state._searchPanel then pcall(function() state._searchPanel:Destroy() end) state._searchPanel = nil end
+end
+state._closeTopPopups = function()
+    _closeNotifPanel()
+    _closeSearchPanel()
+end
+
+local function _fmtSessionTime()
+    local dt = math.max(0, os.clock() - (state._bootClock or os.clock()))
+    return string.format("%d:%02d", math.floor(dt / 60), math.floor(dt % 60))
+end
+
+-- ---------------------------- notification center
+local function _openNotifPanel()
+    _closeSearchPanel()
+    if state._notifPanel then _closeNotifPanel() return end
+    local bell = state._notifBell
+    if not bell or not bell.Parent then return end
+    local pop = Instance.new("Frame")
+    pop.Name = "_notifPanel"
+    pop.Size = UDim2.new(0, 240, 0, 300)
+    pop.Position = UDim2.new(0, bell.AbsolutePosition.X - _main.AbsolutePosition.X + bell.AbsoluteSize.X - 240, 0, bell.AbsolutePosition.Y - _main.AbsolutePosition.Y + bell.AbsoluteSize.Y + 6)
+    pop.BackgroundColor3 = themes[state.Current].Panel
+    pop.BorderSizePixel = 0
+    pop.ZIndex = 60
+    pop.Parent = _main
+    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 10)
+    local pst = Instance.new("UIStroke")
+    pst.Color = themes[state.Current].Stroke
+    pst.Transparency = 0.5
+    pst.ZIndex = 61
+    pst.Parent = pop
+    local h = Instance.new("TextLabel")
+    h.Size = UDim2.new(1, -70, 0, 26)
+    h.Position = UDim2.new(0, 10, 0, 6)
+    h.BackgroundTransparency = 1
+    h.Text = "Notifications"
+    h.TextColor3 = themes[state.Current].Accent
+    h.TextSize = 13
+    h.Font = Enum.Font.GothamBold
+    h.TextXAlignment = Enum.TextXAlignment.Left
+    h.ZIndex = 61
+    h.Parent = pop
+    local clr = Instance.new("TextButton")
+    clr.Size = UDim2.new(0, 52, 0, 20)
+    clr.Position = UDim2.new(1, -60, 0, 9)
+    clr.BackgroundColor3 = themes[state.Current].AccentLight
+    clr.BackgroundTransparency = 0.55
+    clr.Text = "Clear"
+    clr.TextColor3 = themes[state.Current].Text
+    clr.TextSize = 11
+    clr.Font = Enum.Font.GothamBold
+    clr.ZIndex = 61
+    clr.Parent = pop
+    Instance.new("UICorner", clr).CornerRadius = UDim.new(0, 6)
+    local sf = Instance.new("ScrollingFrame")
+    sf.Size = UDim2.new(1, -12, 1, -40)
+    sf.Position = UDim2.new(0, 6, 0, 34)
+    sf.BackgroundTransparency = 1
+    sf.BorderSizePixel = 0
+    sf.ScrollBarThickness = 2
+    sf.ScrollBarImageColor3 = themes[state.Current].Accent
+    sf.ZIndex = 61
+    sf.Parent = pop
+    local log = state._toastLog or {}
+    local n = 0
+    for i = #log, 1, -1 do
+        local e = log[i]
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, -6, 0, 34)
+        row.Position = UDim2.new(0, 3, 0, n * 36)
+        row.BackgroundColor3 = themes[state.Current].Main
+        row.BackgroundTransparency = 0.4
+        row.BorderSizePixel = 0
+        row.ZIndex = 62
+        row.Parent = sf
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+        local dt = math.max(0, (e.t or 0) - (state._bootClock or 0))
+        local tml = Instance.new("TextLabel")
+        tml.Size = UDim2.new(0, 40, 0, 12)
+        tml.Position = UDim2.new(0, 8, 0, 4)
+        tml.BackgroundTransparency = 1
+        tml.Text = string.format("%d:%02d", math.floor(dt / 60), math.floor(dt % 60))
+        tml.TextColor3 = themes[state.Current].Accent
+        tml.TextSize = 10
+        tml.Font = Enum.Font.GothamBold
+        tml.TextXAlignment = Enum.TextXAlignment.Left
+        tml.ZIndex = 63
+        tml.Parent = row
+        local tx = Instance.new("TextLabel")
+        tx.Size = UDim2.new(1, -16, 0, 16)
+        tx.Position = UDim2.new(0, 8, 0, 16)
+        tx.BackgroundTransparency = 1
+        tx.Text = tostring(e.text)
+        tx.TextColor3 = themes[state.Current].Text
+        tx.TextSize = 11
+        tx.Font = Enum.Font.Gotham
+        tx.TextXAlignment = Enum.TextXAlignment.Left
+        tx.TextTruncate = Enum.TextTruncate.AtEnd
+        tx.ZIndex = 63
+        tx.Parent = row
+        n = n + 1
+    end
+    if n == 0 then
+        local empty = Instance.new("TextLabel")
+        empty.Size = UDim2.new(1, -12, 0, 40)
+        empty.Position = UDim2.new(0, 6, 0, 10)
+        empty.BackgroundTransparency = 1
+        empty.Text = "No notifications yet"
+        empty.TextColor3 = Color3.fromRGB(140, 140, 150)
+        empty.TextSize = 12
+        empty.Font = Enum.Font.Gotham
+        empty.ZIndex = 62
+        empty.Parent = sf
+        n = 1
+    end
+    sf.CanvasSize = UDim2.new(0, 0, 0, n * 36 + 6)
+    state._notifPanel = pop
+    -- v201-style fade-in
+    pcall(function()
+        pop.BackgroundTransparency = 1
+        services.TweenService:Create(pop, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0 }):Play()
+        services.TweenService:Create(pst, TweenInfo.new(0.16), { Transparency = 0.5 }):Play()
+    end)
+    clr.MouseButton1Click:Connect(function()
+        _playClick()
+        state._toastLog = {}
+        _closeNotifPanel()
+        pcall(function() if state._toast then state._toast("Notifications cleared", themes[state.Current].Accent) end end)
+    end)
+end
+
+-- ---------------------------- settings search
+local _SEARCH_INDEX = {
+    { label = "Silent Aim", tab = "Combat", words = "silent aim fov spread prediction knock wall" },
+    { label = "Camlock", tab = "Combat", words = "camlock camera smooth pull prediction hitpart" },
+    { label = "TriggerBot", tab = "Combat", words = "trigger bot auto shoot delay" },
+    { label = "Hitbox", tab = "Combat", words = "hitbox head size transparency color" },
+    { label = "Orbit / Strafe", tab = "Rage", words = "orbit strafe radius height speed random" },
+    { label = "Auto Target", tab = "Rage", words = "auto target stomp kill range" },
+    { label = "Spam Stomp", tab = "Rage", words = "spam stomp finish body" },
+    { label = "Rapid Fire", tab = "Rage", words = "rapid fire fire rate" },
+    { label = "Resolver", tab = "Rage", words = "resolver forgiveness desync" },
+    { label = "Auto Armor", tab = "Shop", words = "auto armor buy shop" },
+    { label = "Auto Buy (after death)", tab = "Shop", words = "auto buy guns ammo shop after death" },
+    { label = "ESP", tab = "Misc", words = "esp box name health armor distance tracer drawing" },
+    { label = "Speed / Jump / Spider", tab = "Misc", words = "speed jump spider walkspeed jumppower" },
+    { label = "Anti Stomp", tab = "Misc", words = "anti stomp protect reset" },
+    { label = "Hit Sounds", tab = "Visuals", words = "hit sound bubble volume" },
+    { label = "Hit Effect", tab = "Visuals", words = "hit effect color time" },
+    { label = "World Visuals", tab = "Visuals", words = "fullbright no shadows ambient saturation" },
+    { label = "Sky / Fog", tab = "SkyBox", words = "sky fog contrast atmosphere" },
+    { label = "Whitelist / Priority", tab = "Whitelist", words = "whitelist priority players ignore" },
+    { label = "Avatar (Headless / Korblox)", tab = "Avatar", words = "headless korblox avatar leg" },
+    { label = "Skin Changer", tab = "Skin Changer", words = "skin changer weapon guns" },
+    { label = "Theme", tab = "Theme", words = "theme accent color interface background" },
+    { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
+    { label = "Configs", tab = "Configs", words = "config save load delete setup" },
+    { label = "Session Dashboard", tab = "Session", words = "session stats fps ping uptime stomps log" },
+}
+
+local function _openSearchPanel()
+    _closeNotifPanel()
+    if state._searchPanel then _closeSearchPanel() return end
+    local sb = state._searchBtn
+    if not sb or not sb.Parent then return end
+    local pop = Instance.new("Frame")
+    pop.Name = "_searchPanel"
+    pop.Size = UDim2.new(0, 250, 0, 330)
+    pop.Position = UDim2.new(0, sb.AbsolutePosition.X - _main.AbsolutePosition.X + sb.AbsoluteSize.X - 250, 0, sb.AbsolutePosition.Y - _main.AbsolutePosition.Y + sb.AbsoluteSize.Y + 6)
+    pop.BackgroundColor3 = themes[state.Current].Panel
+    pop.BorderSizePixel = 0
+    pop.ZIndex = 60
+    pop.Parent = _main
+    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 10)
+    local pst = Instance.new("UIStroke")
+    pst.Color = themes[state.Current].Stroke
+    pst.Transparency = 0.5
+    pst.ZIndex = 61
+    pst.Parent = pop
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, -20, 0, 28)
+    box.Position = UDim2.new(0, 10, 0, 8)
+    box.BackgroundColor3 = themes[state.Current].Main
+    box.BackgroundTransparency = 0.3
+    box.Text = ""
+    box.PlaceholderText = "Search settings..."
+    box.PlaceholderColor3 = Color3.fromRGB(120, 120, 132)
+    box.TextColor3 = themes[state.Current].Text
+    box.TextSize = 12
+    box.Font = Enum.Font.Gotham
+    box.ClearTextOnFocus = false
+    box.ZIndex = 61
+    box.Parent = pop
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+    local sf = Instance.new("ScrollingFrame")
+    sf.Size = UDim2.new(1, -12, 1, -48)
+    sf.Position = UDim2.new(0, 6, 0, 42)
+    sf.BackgroundTransparency = 1
+    sf.BorderSizePixel = 0
+    sf.ScrollBarThickness = 2
+    sf.ScrollBarImageColor3 = themes[state.Current].Accent
+    sf.ZIndex = 61
+    sf.Parent = pop
+    local function _render(q)
+        for _, c in ipairs(sf:GetChildren()) do
+            if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
+        end
+        q = string.lower(tostring(q or ""))
+        local n = 0
+        for _, e in ipairs(_SEARCH_INDEX) do
+            local hay = string.lower(e.label .. " " .. e.tab .. " " .. (e.words or ""))
+            if q == "" or string.find(hay, q, 1, true) then
+                local b = Instance.new("TextButton")
+                b.Size = UDim2.new(1, -6, 0, 30)
+                b.Position = UDim2.new(0, 3, 0, n * 32)
+                b.BackgroundColor3 = themes[state.Current].Main
+                b.BackgroundTransparency = 0.4
+                b.Text = "  " .. e.label .. "   ->  " .. e.tab
+                b.TextColor3 = themes[state.Current].Text
+                b.TextSize = 11
+                b.Font = Enum.Font.Gotham
+                b.TextXAlignment = Enum.TextXAlignment.Left
+                b.ZIndex = 62
+                b.Parent = sf
+                Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+                b.MouseEnter:Connect(function() _playHover() end)
+                b.MouseButton1Click:Connect(function()
+                    _playClick()
+                    _closeSearchPanel()
+                    if _showPageFn then pcall(_showPageFn, e.tab) end
+                    pcall(function() if state._toast then state._toast("Opened: " .. e.label, themes[state.Current].Accent) end end)
+                end)
+                n = n + 1
+                if n >= 14 then break end
+            end
+        end
+        if n == 0 then
+            local nf = Instance.new("TextLabel")
+            nf.Size = UDim2.new(1, -12, 0, 30)
+            nf.Position = UDim2.new(0, 6, 0, 6)
+            nf.BackgroundTransparency = 1
+            nf.Text = "Nothing found"
+            nf.TextColor3 = Color3.fromRGB(140, 140, 150)
+            nf.TextSize = 12
+            nf.Font = Enum.Font.Gotham
+            nf.ZIndex = 62
+            nf.Parent = sf
+            n = 1
+        end
+        sf.CanvasSize = UDim2.new(0, 0, 0, n * 32 + 6)
+    end
+    box:GetPropertyChangedSignal("Text"):Connect(function() pcall(_render, box.Text) end)
+    state._searchPanel = pop
+    pcall(_render, "")
+    -- v201-style fade-in
+    pcall(function()
+        pop.BackgroundTransparency = 1
+        services.TweenService:Create(pop, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0 }):Play()
+        services.TweenService:Create(pst, TweenInfo.new(0.16), { Transparency = 0.5 }):Play()
+    end)
+end
+
+-- ---------------------------- sidebar top buttons
+do
+    local sb = Instance.new("TextButton")
+    sb.Name = "_searchBtn"
+    sb.Size = UDim2.new(0, 26, 0, 26)
+    sb.Position = UDim2.new(1, -66, 0, 12)
+    sb.BackgroundTransparency = 1
+    sb.Text = "\u{1F50D}"
+    sb.TextSize = 14
+    sb.TextColor3 = themes["Dark"].Text
+    sb.Font = Enum.Font.GothamBold
+    sb.ZIndex = 6
+    sb.Parent = _sidebar
+    state._searchBtn = sb
+    sb.MouseEnter:Connect(function() _playHover() end)
+    sb.MouseButton1Click:Connect(function() _playClick() pcall(_openSearchPanel) end)
+
+    local bell = Instance.new("TextButton")
+    bell.Name = "_notifBell"
+    bell.Size = UDim2.new(0, 26, 0, 26)
+    bell.Position = UDim2.new(1, -36, 0, 12)
+    bell.BackgroundTransparency = 1
+    bell.Text = "\u{1F514}"
+    bell.TextSize = 14
+    bell.TextColor3 = themes["Dark"].Text
+    bell.Font = Enum.Font.GothamBold
+    bell.ZIndex = 6
+    bell.Parent = _sidebar
+    state._notifBell = bell
+    bell.MouseEnter:Connect(function() _playHover() end)
+    bell.MouseButton1Click:Connect(function() _playClick() pcall(_openNotifPanel) end)
+end
 end
 
 local _spectate = { player = nil, conn = nil, apply = nil }
@@ -5111,6 +5426,8 @@ local function _killAll()
         end
     end
     if #_killList > 0 then
+        -- v202: remember for the Session dashboard
+        state._lastHiddenDrawings = #_killList
         print("[Vavilon] Eject: drawings hidden " .. tostring(#_killList) .. " (no Remove - replication safe)")
         pcall(function() state._diagProbe("eject+b6", true) end)
         task.delay(3, function()
@@ -6433,6 +6750,158 @@ local function _buildPageContent(page, tabName)
             search:GetPropertyChangedSignal("Text"):Connect(_refreshWeaponFilter)
             _refreshWeaponFilter()
 
+        elseif tabName == "Session" then
+            -- v202: live session dashboard (stats cards + event log)
+            state._sessionCards = {}
+            local function _card(y, title, height)
+                local card = Instance.new("Frame")
+                card.Size = UDim2.new(1, -10, 0, height or 56)
+                card.Position = UDim2.new(0, 5, 0, y)
+                card.BackgroundColor3 = themes["Dark"].Panel
+                card.BackgroundTransparency = 0.35
+                card.BorderSizePixel = 0
+                card.Parent = panel
+                Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+                local cst = Instance.new("UIStroke")
+                cst.Color = themes["Dark"].Stroke
+                cst.Transparency = 0.6
+                cst.Parent = card
+                local ttl = Instance.new("TextLabel")
+                ttl.Size = UDim2.new(1, -20, 0, 12)
+                ttl.Position = UDim2.new(0, 10, 0, 6)
+                ttl.BackgroundTransparency = 1
+                ttl.Text = string.upper(title)
+                ttl.TextColor3 = Color3.fromRGB(140, 140, 150)
+                ttl.TextSize = 10
+                ttl.Font = Enum.Font.GothamBold
+                ttl.TextXAlignment = Enum.TextXAlignment.Left
+                ttl.Parent = card
+                local val = Instance.new("TextLabel")
+                val.Size = UDim2.new(1, -20, 0, 22)
+                val.Position = UDim2.new(0, 10, 0, 18)
+                val.BackgroundTransparency = 1
+                val.Text = "--"
+                val.TextColor3 = themes["Dark"].Text
+                val.TextSize = 18
+                val.Font = Enum.Font.GothamBold
+                val.TextXAlignment = Enum.TextXAlignment.Left
+                val.Parent = card
+                return { card = card, val = val, ttl = ttl, bar = nil }
+            end
+            local function _bar(c, ratioFn)
+                local tr = Instance.new("Frame")
+                tr.Size = UDim2.new(1, -20, 0, 4)
+                tr.Position = UDim2.new(0, 10, 1, -10)
+                tr.BackgroundColor3 = Color3.fromRGB(82, 82, 94)
+                tr.BackgroundTransparency = 0.5
+                tr.BorderSizePixel = 0
+                tr.Parent = c.card
+                Instance.new("UICorner", tr).CornerRadius = UDim.new(1, 0)
+                local fl = Instance.new("Frame")
+                fl.Size = UDim2.new(0, 0, 1, 0)
+                fl.BackgroundColor3 = themes["Dark"].Accent
+                fl.BorderSizePixel = 0
+                fl.Parent = tr
+                Instance.new("UICorner", fl).CornerRadius = UDim.new(1, 0)
+                c.bar = fl
+                c.ratio = ratioFn
+                return fl
+            end
+
+            local upT = _card(0, "Session uptime", 50)
+            local fpsC = _card(58, "FPS", 50)
+            _bar(fpsC, function(fps) return math.clamp((fps or 0) / 120, 0, 1) end)
+            local pingC = _card(116, "Ping", 50)
+            local stmC = _card(174, "Stomps fired", 50)
+            _bar(stmC, function(n) return math.clamp((n or 0) / 60, 0, 1) end)
+            local shpC = _card(232, "Shop teleports", 50)
+            _bar(shpC, function(n) return math.clamp((n or 0) / 20, 0, 1) end)
+            local stwC = _card(290, "Storm breaker hits", 50)
+            local drwC = _card(348, "Drawings hidden (last eject)", 50)
+            local plyC = _card(406, "Players in server", 50)
+
+            state._sessionCards = {
+                uptime = upT, fps = fpsC, ping = pingC, stomps = stmC,
+                shop = shpC, storm = stwC, drawings = drwC, players = plyC,
+            }
+
+            -- session log: last toast events (refresh by reopening the tab)
+            yOff = 464
+            _makeText(panel, yOff, "\u{2501}\u{2501}\u{2501} Session log \u{2501}\u{2501}\u{2501}", 30) yOff = yOff + 34
+            local logE = state._toastLog or {}
+            if #logE == 0 then
+                _makeText(panel, yOff, "No events yet - toasts will appear here", 30) yOff = yOff + 26
+            else
+                local startI = math.max(1, #logE - 7)
+                for i = #logE, startI, -1 do
+                    local e = logE[i]
+                    local dt = math.max(0, (e.t or 0) - (state._bootClock or 0))
+                    _makeText(panel, yOff, string.format("[%d:%02d]  %s", math.floor(dt / 60), math.floor(dt % 60), tostring(e.text)), 30)
+                    yOff = yOff + 24
+                end
+            end
+
+            -- single live updater (created once, survives page rebuilds)
+            if not state._sessionConn or not state._sessionConn.Connected then
+                local _sfFrames, _sfLast = 0, os.clock()
+                state._sessionConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+                    pcall(function()
+                        local sc = state._sessionCards
+                        if not sc then return end
+                        _sfFrames = _sfFrames + 1
+                        local nowS = os.clock()
+                        local dtU = nowS - (state._bootClock or nowS)
+                        if sc.uptime and sc.uptime.val.Parent then
+                            sc.uptime.val.Text = string.format("%d:%02d", math.floor(dtU / 60), math.floor(dtU % 60))
+                        end
+                        if nowS - _sfLast >= 0.5 then
+                            local fps = math.floor(_sfFrames / (nowS - _sfLast) + 0.5)
+                            _sfFrames = 0
+                            _sfLast = nowS
+                            local pingTxt = "--"
+                            pcall(function()
+                                local ms = LocalPlayer:GetNetworkPing() * 1000
+                                pingTxt = tostring(math.floor(ms + 0.5)) .. "ms"
+                            end)
+                            if sc.fps and sc.fps.val.Parent then
+                                sc.fps.val.Text = tostring(fps)
+                                if sc.fps.bar then
+                                    services.TweenService:Create(sc.fps.bar, TweenInfo.new(0.3), { Size = UDim2.new(math.clamp(fps / 120, 0, 1), 0, 1, 0) }):Play()
+                                end
+                            end
+                            if sc.ping and sc.ping.val.Parent then sc.ping.val.Text = pingTxt end
+                            local stm = state._stompFires or 0
+                            if sc.stomps and sc.stomps.val.Parent then
+                                sc.stomps.val.Text = tostring(stm)
+                                if sc.stomps.bar then
+                                    services.TweenService:Create(sc.stomps.bar, TweenInfo.new(0.3), { Size = UDim2.new(math.clamp(stm / 60, 0, 1), 0, 1, 0) }):Play()
+                                end
+                            end
+                            local shp = state._shopTps or 0
+                            if sc.shop and sc.shop.val.Parent then
+                                sc.shop.val.Text = tostring(shp)
+                                if sc.shop.bar then
+                                    services.TweenService:Create(sc.shop.bar, TweenInfo.new(0.3), { Size = UDim2.new(math.clamp(shp / 20, 0, 1), 0, 1, 0) }):Play()
+                                end
+                            end
+                            local stormN = 0
+                            pcall(function()
+                                local senv = getgenv and getgenv().VAVILON_STORM
+                                if senv then stormN = senv.n or 0 end
+                            end)
+                            if sc.storm and sc.storm.val.Parent then sc.storm.val.Text = tostring(stormN) end
+                            if sc.drawings and sc.drawings.val.Parent then
+                                sc.drawings.val.Text = tostring(state._lastHiddenDrawings or 0)
+                            end
+                            pcall(function()
+                                if sc.players and sc.players.val.Parent then
+                                    sc.players.val.Text = tostring(#services.Players:GetPlayers())
+                                end
+                            end)
+                        end
+                    end)
+                end))
+            end
         elseif tabName == "Theme" then
             local title = Instance.new("TextLabel")
             title.Size = UDim2.new(1, 0, 0, 35)
@@ -6703,6 +7172,7 @@ end
 
 local function _showPage(name)
     _closeModePopup()
+    pcall(function() if state._closeTopPopups then state._closeTopPopups() end end)
     for n, page in pairs(state.Pages) do
         if n ~= name then page.Visible = false page.Position = UDim2.new(0, 0, 0, 0) end
     end
@@ -7285,7 +7755,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
     "Avatar", "Skin Changer",
-    "Theme", "Settings", "Configs"
+    "Theme", "Settings", "Configs", "Session"
 }
 
 local _tabIcons = {
@@ -7301,6 +7771,7 @@ local _tabIcons = {
     Theme = "rbxassetid://10734910430",
     Settings = "rbxassetid://10734950309",
     Configs = "rbxassetid://10734941499",
+    Session = "rbxassetid://10723396107",
 }
 
 task.spawn(function()
@@ -7322,6 +7793,7 @@ local _tabDescriptions = {
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
+    Session = "Live stats, protections and event log",
 }
 
 _showPageFn = _showPage
