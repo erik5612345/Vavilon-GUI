@@ -128,8 +128,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v199"
-print("[Vavilon] " .. state.Version .. " loaded - stomp-verify, instant Auto Target reload (0.4s retry, works during pause), honest Auto Armor logging")
+state.Version = "v200"
+print("[Vavilon] " .. state.Version .. " loaded - orbit ground-adaptive height, faster stomp (live re-pin + real E key), v199 fixes carried")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -8892,7 +8892,30 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         local _firedS = 0
                         for _ = 1, 5 do
                             if not state._stompable(c) then break end
+                            -- v200: re-pin on the LIVE body position before every
+                            -- fire (reference autostomp pins the position thousands
+                            -- of times per frame - drifting off the body makes
+                            -- stomps not land)
+                            local tr2 = c:FindFirstChild("HumanoidRootPart")
+                            local body2 = state._atBodyPos(c, tr2)
+                            if body2 and body2.Position then
+                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
+                                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                            end
                             pcall(function() main:FireServer("Stomp") end)
+                            -- v200: real E keypress alongside the remote - the
+                            -- reference autostomp uses the REAL key; bare remotes
+                            -- under-register (same pattern that fixed reload R)
+                            if os.clock() >= (state._stompKeyNext or 0) then
+                                state._stompKeyNext = os.clock() + 0.3
+                                pcall(function()
+                                    local vim = game:GetService("VirtualInputManager")
+                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                    task.delay(0.04, function()
+                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
+                                    end)
+                                end)
+                            end
                             _firedS = _firedS + 1
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -8995,7 +9018,30 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         local _firedS = 0
                         for _ = 1, 5 do
                             if not state._stompable(c) then break end
+                            -- v200: re-pin on the LIVE body position before every
+                            -- fire (reference autostomp pins the position thousands
+                            -- of times per frame - drifting off the body makes
+                            -- stomps not land)
+                            local tr2 = c:FindFirstChild("HumanoidRootPart")
+                            local body2 = state._atBodyPos(c, tr2)
+                            if body2 and body2.Position then
+                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
+                                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                            end
                             pcall(function() main:FireServer("Stomp") end)
+                            -- v200: real E keypress alongside the remote - the
+                            -- reference autostomp uses the REAL key; bare remotes
+                            -- under-register (same pattern that fixed reload R)
+                            if os.clock() >= (state._stompKeyNext or 0) then
+                                state._stompKeyNext = os.clock() + 0.3
+                                pcall(function()
+                                    local vim = game:GetService("VirtualInputManager")
+                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                    task.delay(0.04, function()
+                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
+                                    end)
+                                end)
+                            end
                             _firedS = _firedS + 1
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -9132,7 +9178,27 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
         local bob = math.sin(nowS * 1.6) * 3
         local rad = settings.Strafe.Radius * (1 + 0.15 * math.sin(nowS * 0.9))
-        local pos = sroot.Position + Vector3.new(math.cos(angle) * rad, settings.Strafe.Height + bob, math.sin(angle) * rad)
+        -- v200: ground-adaptive height - Da Hood sky-parks damaged/knocked models,
+        -- the old formula blindly added Height to the target's (possibly airborne)
+        -- Y and flew straight up / drifted randomly. Raycast down from the target
+        -- and clamp the orbit base to the ground under them.
+        local baseY = sroot.Position.Y
+        do
+            local rp = state._orbitParams
+            if not rp then
+                rp = RaycastParams.new()
+                rp.FilterType = Enum.RaycastFilterType.Blacklist
+                state._orbitParams = rp
+            end
+            rp.FilterDescendantsInstances = { lroot, sroot, lchar, schar }
+            local okH, hit = pcall(function()
+                return workspace:Raycast(Vector3.new(sroot.Position.X, sroot.Position.Y + 50, sroot.Position.Z), Vector3.new(0, -1200, 0), rp)
+            end)
+            if okH and hit and hit.Position then
+                baseY = math.min(baseY, hit.Position.Y)
+            end
+        end
+        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob, sroot.Position.Z + math.sin(angle) * rad)
         lroot.CFrame = CFrame.new(pos, sroot.Position)
     end
 end)))
