@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v232"
+state.Version = "v233"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - MOUNT SCAN now reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1288,20 +1288,14 @@ shared.VavilonBakedSounds = t13.value98
                     -- apply (same rel= format as MOUNTPART in the SKIN DUMP) so
                     -- our applied position can be compared line-by-line with
                     -- real game skins; crooked ones get the angle appended
-                    if _okA and type(_relFull) == "userdata" then
-                        local _fm = {}
-                        for _fi, _fv in ipairs({ _relFull:GetComponents() }) do
-                            _fm[_fi] = string.format("%.4f", _fv)
-                        end
+                    if _okA and typeof(_relFull) == "CFrame" then
+                        -- v233: GetComponents silently fails in some executors -
+                        -- tostring prints the same 12 numbers and never errors
+                        local _fmS = "CFrame.new(" .. tostring(_relFull) .. ")"
                         -- v232: also report the final weld C0 we set, so our
                         -- apply can be compared c0-vs-c0 with the game's own mounts
-                        local _fc = {}
-                        if typeof(finalC0) == "CFrame" then
-                            for _fi, _fv in ipairs({ finalC0:GetComponents() }) do
-                                _fc[_fi] = string.format("%.4f", _fv)
-                            end
-                        end
-                        local _mpLine = "[MountPos] '" .. _skA .. "' on '" .. _toolA .. "' rel=CFrame.new(" .. table.concat(_fm, ", ") .. ") c0=CFrame.new(" .. table.concat(_fc, ", ") .. ")" .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or "")
+                        local _fcS = (typeof(finalC0) == "CFrame") and ("CFrame.new(" .. tostring(finalC0) .. ")") or "CFrame.new()"
+                        local _mpLine = "[MountPos] '" .. _skA .. "' on '" .. _toolA .. "' rel=" .. _fmS .. " c0=" .. _fcS .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or "")
                         print("[Vavilon] " .. _mpLine)
                         -- v231: buffer for the dump delivery (print may be
                         -- swallowed by the executor)
@@ -2430,10 +2424,12 @@ getgenv().VAVILON_DUMP_SKINS = function()
     do
         print("[Vavilon] SKINASSET MAP START - one SKIN block per skin, send it all back")
         -- v229: original-position formatter (same rel= layout as MOUNTPART)
-        local _unpackD = unpack or table.unpack
+        -- v233: GetComponents + string.format silently fails in some executors
+        -- (v232 dump: every POS line came back as the empty fallback). tostring
+        -- on a CFrame never fails and prints the same 12 numbers.
         local function _cfstrD(_cf)
             local _okC, _sC = pcall(function()
-                return string.format("CFrame.new(%.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f)", _unpackD(_cf:GetComponents()))
+                return "CFrame.new(" .. tostring(_cf) .. ")"
             end)
             if _okC and _sC then return _sC end
             return "CFrame.new()"
@@ -2570,16 +2566,17 @@ getgenv().VAVILON_DUMP_SKINS = function()
     -- copy and are skipped everywhere now.
     do
         print("[Vavilon] MOUNT SCAN START - v232 reads weld C0/C1 now; equip game skins (Icey/Future/Biohazard/Hoodmas/Shadow/SteamPunk...), hold the weapon, then send these lines back")
-        local _unpackM = unpack or table.unpack
-        local _plrM = game:GetService("Players").LocalPlayer
+        -- v233: tostring-based formatter (GetComponents silently fails in
+        -- some executors - the v232 dump showed rel/c0/c1 all empty)
         local function _cfstrM(_cf)
             local _okC, _sC = pcall(function()
-                return string.format("CFrame.new(%.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f)", _unpackM(_cf:GetComponents()))
+                return "CFrame.new(" .. tostring(_cf) .. ")"
             end)
             if _okC and _sC then return _sC end
             return "CFrame.new()"
         end
-        local _IDENTM = "CFrame.new(0.0000, 0.0000, 0.0000, 1.0000, 0.0000, 0.0000, 0.0000, 1.0000, 0.0000, 0.0000, 0.0000, 1.0000)"
+        local _plrM = game:GetService("Players").LocalPlayer
+        local _IDENTM = "CFrame.new(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)"
         local function _scanToolM(_tool)
             local _handleM = _tool:FindFirstChild("Handle")
             if not _handleM or not _handleM:IsA("BasePart") then return end
