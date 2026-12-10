@@ -9724,7 +9724,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 1.3
+                                gmap[plr.UserId] = os.clock() + 0.6
                             end
                         end
                         for _ = 1, 8 do
@@ -9900,7 +9900,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 1.3
+                                gmap[plr.UserId] = os.clock() + 0.6
                             end
                         end
                         for _ = 1, 8 do
