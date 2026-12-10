@@ -34,7 +34,12 @@ do
                     if os.clock() > (_stormEnv.calm or 0) then _stormEnv.n = 0 end
                     _stormEnv.n = _stormEnv.n + 1
                     _stormEnv.calm = os.clock() + 60
+                    -- v227: deeper backoff - the short 5/10/20s windows kept
+                    -- re-arming the storm every time they expired (waves of
+                    -- overflow errors every ~5s froze the client)
                     local _pause = 5 * (2 ^ math.min(_stormEnv.n - 1, 3))
+                    if _stormEnv.n >= 2 then _pause = math.max(_pause, 30) end
+                    if _stormEnv.n >= 3 then _pause = math.max(_pause, 90) end
                     _stormEnv.t = os.clock() + _pause
                     if _stormEnv.n <= 5 then
                         pcall(print, "[Vavilon] C stack overflow storm - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stormEnv.n) .. ")")
@@ -43,7 +48,10 @@ do
                     -- pause window - a saturated hook pass-through chain keeps
                     -- re-saturating the C stack on every new callback entry,
                     -- so backoff alone cannot stop the F9 flood
-                    if _stormEnv.n == 1 and not _stormEnv.hooksOff then
+                    -- v227: re-drop hooks on EVERY hit while they are back in -
+                    -- the old first-hit-only rule left them installed after the
+                    -- first restore, so hit 2+ kept running on a saturated chain
+                    if not _stormEnv.hooksOff then
                         _stormEnv.hooksOff = true
                         pcall(function()
                             local _hk = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
@@ -54,7 +62,11 @@ do
                             end
                         end)
                         pcall(print, "[Vavilon] storm: hooks temporarily removed (index/namecall/spread)")
+                        -- v227: re-arm hooks only if no NEW storm hit moved the
+                        -- pause forward while they were out (token check)
+                        local _expectT = _stormEnv.t
                         task.delay(_pause + 5, function()
+                            if _stormEnv.t ~= _expectT then return end
                             pcall(function()
                                 local _hk2 = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
                                 if _hk2 then
@@ -174,12 +186,16 @@ do
         if os.clock() > (_stE.calm or 0) then _stE.n = 0 end
         _stE.n = (_stE.n or 0) + 1
         _stE.calm = os.clock() + 60
+        -- v227: same escalation as the CTN gate (see above)
         local _pause = 5 * (2 ^ math.min(_stE.n - 1, 3))
+        if _stE.n >= 2 then _pause = math.max(_pause, 30) end
+        if _stE.n >= 3 then _pause = math.max(_pause, 90) end
         _stE.t = os.clock() + _pause
         if _stE.n <= 5 then
             pcall(print, "[Vavilon] C stack overflow storm (UI/event callback) - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stE.n) .. ")")
         end
-        if _stE.n == 1 and not _stE.hooksOff then
+        -- v227: drop hooks on every hit while installed (see CTN note)
+        if not _stE.hooksOff then
             _stE.hooksOff = true
             pcall(function()
                 local _hk = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
@@ -194,8 +210,10 @@ do
     function state._sfyStorm(errMsg)
         if type(errMsg) == "string" and errMsg:find("stack overflow", 1, true) then _stormHit() end
     end
+    local _sfyWarnAt = 0
     function state._sfy(fn)
         return function(a, b, c, d)
+            -- v227: pure-Lua early return during an active storm pause
             local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
             if _stE and os.clock() < (_stE.t or 0) then return end
             local _okS, _e1 = pcall(fn, a, b, c, d)
@@ -205,7 +223,12 @@ do
                 _stormHit()
                 return
             end
-            warn("[Vavilon] callback error:", _scMsg)
+            -- v227: warn anti-spam - one bad callback used to print a line per
+            -- event and helped freeze the client together with the storm
+            if os.clock() > _sfyWarnAt then
+                _sfyWarnAt = os.clock() + 2
+                warn("[Vavilon] callback error:", _scMsg)
+            end
         end
     end
 end
@@ -213,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v226"
+state.Version = "v227"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - MountCheck reports crooked weapon/knife skin holds in F9, mesh-less skins hidden from every list, dump: mesh skins only + MOUNT position copy (vskin), C stack overflow storm guard on UI/event callbacks, gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s) so waves stop re-arming, UI sounds + drag gated, warn anti-spam; MountCheck crooked-hold reports, mesh-less skins hidden, dump: mesh skins only + MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -319,10 +342,19 @@ end)
 
 local function _play(sound, dur)
     if not sound then return end
+    -- v227: UI sounds are storm-gated - hover fires on every mouse move and
+    -- PlayLocalSound goes through the hooked namecall, so during a C stack
+    -- storm every hover meant one more overflow + one more F9 line
+    local _stP = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    if _stP and os.clock() < (_stP.t or 0) then return end
     sound:Stop()
     sound.TimePosition = 0
     services.SoundService:PlayLocalSound(sound)
-    if dur then task.delay(dur, function() if sound.IsPlaying then sound:Stop() end end) end
+    if dur then task.delay(dur, function()
+        local _stD = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stD and os.clock() < (_stD.t or 0) then return end
+        if sound.IsPlaying then sound:Stop() end
+    end) end
 end
 local settings
 
@@ -616,17 +648,27 @@ local _ok1, _err1 = pcall(function()
     local new2 = Vector3.new
     local _pcall = pcall
     local _xpcall = xpcall
+    local _v16WarnAt = 0
     local wait = task.wait
     local function v16(p1)
         local _scMsg = tostring(p1)
         _pcall(function()
             local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
             if _stE and _scMsg:find("stack overflow", 1, true) then
-                _stE.t = os.clock() + 5
-                _stE.n = (_stE.n or 0) + 1
+                -- v227: use the shared backoff instead of a flat 5s pause
+                if state._sfyStorm then
+                    state._sfyStorm(_scMsg)
+                else
+                    _stE.t = os.clock() + 5
+                    _stE.n = (_stE.n or 0) + 1
+                end
             end
         end)
-        warn("[SkinChanger Error]:", _scMsg)
+        -- v227: warn anti-spam (see state._sfy)
+        if os.clock() > (_v16WarnAt or 0) then
+            _v16WarnAt = os.clock() + 2
+            warn("[SkinChanger Error]:", _scMsg)
+        end
         return p1
     end
     local SkinAssets = ReplicatedStorage:FindFirstChild("SkinAssets")
@@ -3764,20 +3806,20 @@ _dragBar.ZIndex = 100
 _dragBar.Parent = _main
 
 local _dragging, _dragStart, _startPos, _dragConn
-table.insert(state.Connections, _dragBar.InputBegan:Connect(function(input)
+table.insert(state.Connections, _dragBar.InputBegan:Connect(state._sfy(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _dragging = true
         _dragStart = input.Position
         _startPos = _main.Position
         if _dragConn then _dragConn:Disconnect() end
-        _dragConn = services.UIS.InputChanged:Connect(function(move)
+        _dragConn = services.UIS.InputChanged:Connect(state._sfy(function(move)
             if not _dragging then return end
             if move.UserInputType ~= Enum.UserInputType.MouseMovement and move.UserInputType ~= Enum.UserInputType.Touch then return end
             local delta = move.Position - _dragStart
             _main.Position = UDim2.new(_startPos.X.Scale, _startPos.X.Offset + delta.X, _startPos.Y.Scale, _startPos.Y.Offset + delta.Y)
-        end)
+        end))
     end
-end))
+end)))
 table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _dragging = false
@@ -4449,7 +4491,7 @@ do
     -- v207: HUD is draggable - hold anywhere on it and move
     do
         local _hDrag, _hStart, _hPos, _hConn
-        hud.InputBegan:Connect(function(input)
+        hud.InputBegan:Connect(state._sfy(function(input)
             if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
             _hDrag = true
             _hStart = input.Position
@@ -4461,7 +4503,7 @@ do
                 local delta = move.Position - _hStart
                 hud.Position = UDim2.new(_hPos.X.Scale, _hPos.X.Offset + delta.X, _hPos.Y.Scale, _hPos.Y.Offset + delta.Y)
             end)
-        end)
+        end))
         table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 _hDrag = false
