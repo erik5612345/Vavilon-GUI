@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v206"
+state.Version = "v207"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - storm: hooks auto-drop/restore + page rebuild freeze + popup gates; UI carried")
+print("[Vavilon] " .. state.Version .. " loaded - draggable keybinds HUD (active-only + transparency), tabs Side/Top layout, LuaProtect fast-path hooks")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -337,7 +337,7 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -2502,9 +2502,11 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local _unpack = unpack or table.unpack
     local _namecall
     local _ncWrap = newcclosure(function(self, ...)
-        -- v156: a dead layer (after eject) must pass through instantly
-        if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _namecall(self, ...) end
+        -- v207 (LuaProtect): the common path (any non-MainEvent namecall) is
+        -- a single userdata compare + direct passthrough; the dead-layer and
+        -- getgenv() checks moved inside the MainEvent branch only
         if self ~= _mainEvent then return _namecall(self, ...) end
+        if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _namecall(self, ...) end
         if getnamecallmethod() ~= "FireServer" then return _namecall(self, ...) end
         local args = { ... }
         if (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
@@ -2537,13 +2539,19 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
         local _oldIndex
         local _idxWrap
         _idxWrap = newcclosure(function(t, k)
-            -- v156: a dead layer (after eject) must pass through instantly
-            if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _oldIndex(t, k) end
-            if t == mouse and (k == "Hit" or k == "Target") and settings.Silent.Enabled and _silentOn() then
-                local pos, part = _silentAimData()
-                if part and part.Parent then
-                    if k == "Target" then return part end
-                    if pos and pos.X == pos.X then return CFrame.new(pos) end
+            -- v207 (LuaProtect): the overwhelming majority of property reads
+            -- never touch the silent-aim path - compare the cheap userdata
+            -- identity FIRST so the common path is one comparison + direct
+            -- passthrough (no getgenv() call per property read)
+            if t == mouse and (k == "Hit" or k == "Target") then
+                -- v156: a dead layer (after eject) must pass through instantly
+                if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _oldIndex(t, k) end
+                if settings.Silent.Enabled and _silentOn() then
+                    local pos, part = _silentAimData()
+                    if part and part.Parent then
+                        if k == "Target" then return part end
+                        if pos and pos.X == pos.X then return CFrame.new(pos) end
+                    end
                 end
             end
             return _oldIndex(t, k)
@@ -3827,8 +3835,32 @@ do
     hudTitle.LayoutOrder = 0
     hudTitle.Parent = hud
 
+    -- v207: HUD is draggable - hold anywhere on it and move
+    do
+        local _hDrag, _hStart, _hPos, _hConn
+        hud.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            _hDrag = true
+            _hStart = input.Position
+            _hPos = hud.Position
+            if _hConn then _hConn:Disconnect() end
+            _hConn = services.UIS.InputChanged:Connect(function(move)
+                if not _hDrag then return end
+                if move.UserInputType ~= Enum.UserInputType.MouseMovement and move.UserInputType ~= Enum.UserInputType.Touch then return end
+                local delta = move.Position - _hStart
+                hud.Position = UDim2.new(_hPos.X.Scale, _hPos.X.Offset + delta.X, _hPos.Y.Scale, _hPos.Y.Offset + delta.Y)
+            end)
+        end)
+        table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                _hDrag = false
+                if _hConn then _hConn:Disconnect() _hConn = nil end
+            end
+        end))
+    end
+
     local hudRows = {}
-    local function _hudRow(order, label, bindFn, activeFn)
+    local function _hudRow(order, label, bindFn, activeFn, always)
         local r = Instance.new("TextLabel")
         r.Size = UDim2.new(1, 0, 0, 15)
         r.BackgroundTransparency = 1
@@ -3847,6 +3879,11 @@ do
                 local okA, a = pcall(activeFn)
                 act = okA and a == true
             end
+            -- v207: "only active binds" mode hides rows whose feature is off
+            if not always then
+                r.Visible = (settings.Misc.KeybindsHUDActive == false) or act
+            end
+            if not r.Visible then return end
             r.Text = label .. "  [" .. tostring(btxt) .. "]"
             r.TextColor3 = act and themes[state.Current].Accent or Color3.fromRGB(158, 158, 168)
         end
@@ -3856,7 +3893,7 @@ do
     _hudRow(3, "Jump", function() return settings.Jump.Bind end, function() return settings.Jump.Enabled and settings.Jump.Active end)
     _hudRow(4, "Spider", function() return settings.Spider.Bind end, function() return settings.Spider.Enabled and settings.Spider.Active end)
     _hudRow(5, "NoClip", function() return settings.Misc.NoClipBind end, function() return settings.Misc.NoClip and settings.Misc.NoClipActive end)
-    _hudRow(6, "Menu", function() return settings.MenuKey end, nil)
+    _hudRow(6, "Menu", function() return settings.MenuKey end, nil, true)
 
     -- v205: sidebar quick-bar chips removed by request (toggle via tabs / keybinds only)
 
@@ -3869,6 +3906,13 @@ do
         pcall(function()
             hud.Visible = settings.Misc.KeybindsHUD ~= false
             if hud.Visible then
+                -- v207: configurable panel opacity (0 = solid, 0.9 = almost invisible)
+                local _tr = tonumber(settings.Misc.KeybindsHUDTransparency)
+                if _tr then
+                    _tr = math.clamp(_tr, 0, 0.9)
+                    hud.BackgroundTransparency = _tr
+                    pcall(function() hudSt.Transparency = math.clamp(0.5 + _tr, 0, 1) end)
+                end
                 for _, fn in ipairs(hudRows) do pcall(fn) end
             end
         end)
@@ -7355,6 +7399,19 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
+            -- v207: keybinds HUD controls (previously Misc-only toggle)
+            _makeText(panel, yOff, "━━━ Keybinds HUD ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Show Keybinds HUD", "set_kbhud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Only Active Binds", "set_kbhudactive", settings.Misc.KeybindsHUDActive ~= false, function(v) settings.Misc.KeybindsHUDActive = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "HUD Transparency", "set_kbhudtr", settings.Misc.KeybindsHUDTransparency or 0.25, 0, 0.9, 0.05, function(v) settings.Misc.KeybindsHUDTransparency = v end) yOff = yOff + 46
+
+            -- v207: where the tab bar lives
+            _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
+            _makeDropdown(panel, yOff, "Tab Bar Position", { "Side", "Top" }, (settings.Misc.TabsLayout == "Top") and 2 or 1, function(i, v)
+                settings.Misc.TabsLayout = v
+                pcall(function() if state._applyTabLayout then state._applyTabLayout(v) end end)
+            end) yOff = yOff + 42
+
             _makeText(panel, yOff, "━━━ UI Click Sounds ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Click Sounds", "uisound_enabled", settings.UISound.Enabled, function(v)
                 settings.UISound.Enabled = v
@@ -7733,7 +7790,7 @@ _saveConfig = function(name)
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, TabsLayout = settings.Misc.TabsLayout },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -7943,6 +8000,12 @@ _loadConfig = function(name)
             if data.Misc.ClickTP ~= nil then settings.Misc.ClickTP = data.Misc.ClickTP end
             -- v203: keybinds HUD visibility
             if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
+            if data.Misc.KeybindsHUDActive ~= nil then settings.Misc.KeybindsHUDActive = data.Misc.KeybindsHUDActive end
+            if data.Misc.KeybindsHUDTransparency ~= nil then settings.Misc.KeybindsHUDTransparency = data.Misc.KeybindsHUDTransparency end
+            if data.Misc.TabsLayout ~= nil then
+                settings.Misc.TabsLayout = data.Misc.TabsLayout
+                pcall(function() if state._applyTabLayout then state._applyTabLayout(settings.Misc.TabsLayout) end end)
+            end
             if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
@@ -8209,6 +8272,50 @@ for _tabIdx, tabName in ipairs(_tabList) do
         _showPage(tabName)
     end)
 end
+
+-- v207: tabs layout switcher - Side (classic left sidebar) or Top (horizontal bar)
+state._applyTabLayout = function(mode)
+    local top = (mode == "Top")
+    if top then
+        _sidebar.Size = UDim2.new(1, 0, 0, 52)
+        _sidebarLine.Visible = false
+        _tabRow.Position = UDim2.new(0, 200, 0, 8)
+        _tabRow.Size = UDim2.new(1, -260, 0, 38)
+        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
+        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
+        _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
+        _tabLayout.FillDirection = Enum.FillDirection.Horizontal
+        _tabRowPad.PaddingBottom = UDim.new(0, 0)
+        _content.Size = UDim2.new(1, -30, 1, -78)
+        _content.Position = UDim2.new(0, 15, 0, 64)
+    else
+        _sidebar.Size = UDim2.new(0, 205, 1, 0)
+        _sidebarLine.Visible = true
+        _tabRow.Position = UDim2.new(0, 8, 0, 78)
+        _tabRow.Size = UDim2.new(1, -16, 1, -148)
+        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
+        _tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
+        _tabLayout.FillDirection = Enum.FillDirection.Vertical
+        _tabRowPad.PaddingBottom = UDim.new(0, 6)
+        _content.Size = UDim2.new(1, -229, 1, -60)
+        _content.Position = UDim2.new(0, 217, 0, 12)
+    end
+    for _atli, _atlName in ipairs(_tabList) do
+        local btn = state.Buttons[_atlName]
+        if btn then
+            if top then
+                btn.AutomaticSize = Enum.AutomaticSize.X
+                btn.Size = UDim2.new(0, 0, 0, 36)
+            else
+                btn.AutomaticSize = Enum.AutomaticSize.None
+                btn.Size = UDim2.new(1, 0, 0, 34)
+            end
+        end
+    end
+    if state.CurrentTab then pcall(_showPage, state.CurrentTab) end
+end
+pcall(function() if settings.Misc.TabsLayout == "Top" then state._applyTabLayout("Top") end end)
 
 -- v201: welcome feedback once the whole UI is up
 pcall(function()
