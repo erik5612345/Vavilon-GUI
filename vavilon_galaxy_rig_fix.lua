@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v229"
+state.Version = "v230"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply (compare with MOUNTPART lines), storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - skin engine now retries init after a load-time storm (was silently skipped forever), dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply (compare with MOUNTPART lines), storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -631,7 +631,22 @@ end
 
 local skinLoaderLoaded = false
 local _skinOk, _skinErr = false, "loading..."
-task.delay(3, CTN_NO_VIRTUALIZE(function()
+task.delay(3, function()
+    -- v230: if a C stack storm is active at init time the CTN gate used to
+    -- swallow the whole skin engine startup (early return, no retry, no
+    -- message) - skins never applied and nothing ever printed. Wait out the
+    -- pause window, then start the engine anyway.
+    local _initTries = 0
+    while _initTries < 60 do
+        local _stI = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if not (_stI and os.clock() < (_stI.t or 0)) then break end
+        if _initTries == 0 then
+            pcall(print, "[Vavilon] storm active at skin engine init - waiting it out")
+        end
+        task.wait(3)
+        _initTries = _initTries + 1
+    end
+    CTN_NO_VIRTUALIZE(function()
 local _ok1, _err1 = pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
@@ -2259,7 +2274,8 @@ if _skinOk then
 else
     warn("[Vavilon] SkinChanger init failed:", _skinErr)
 end
-end))
+end)()
+end)
 
 -- v213: skin dump - type "vskin" in the game chat (or run
 -- getgenv().VAVILON_DUMP_SKINS()) and every weapon/skin entry the game's
