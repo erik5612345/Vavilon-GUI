@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v222"
+state.Version = "v223"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - AT now fires with EVERY armed gun (not just the first one), correct knife equip animations baked from dump, GunSkin F9 diagnostics (TacticalShotgun hunt), baked textures FORCED, baked sounds, knife mesh fallback, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - eject now FULLY strips skins (skin watchers killed), skin shoot sound from cloned folder, special-knife equip animations (GPO/Tanto/Heaven/daggers), KnifeSkin grip diagnostics (crooked hold hunt), AT fires with every armed gun, baked textures FORCED, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1449,6 +1449,9 @@ shared.VavilonBakedSounds = t13.value98
                         if p37_2 then if not p37_2:IsA("MeshPart") then v315 = p37_2:GetChildren() else v315 = p37_2 end end
                     end
                 end
+                -- v223: the applied clone (if any) - its folder may contain the
+                -- skin's own shoot Sound, used below as a sound fallback
+                local _appliedClone = nil
                 if not v316 and v315 then
                     local v320 = typeof(v315) == "Instance"
                     if v320 then v320 = v315:IsA("MeshPart") end
@@ -1587,14 +1590,29 @@ shared.VavilonBakedSounds = t13.value98
                     end
                     local _meshF = "no"
                     if v315 ~= nil then _meshF = "yes" end
-                    print("[Vavilon] GunSkin '" .. tostring(p37) .. "' on " .. tostring(p36.Name) .. ": baked=" .. tostring(v314 ~= nil) .. ", meshFolder=" .. _meshF .. ", path=" .. _path .. " - if the skin does not show, send this line to the dev")
+                    local _pc = 0
+                    do
+                        local _pd = p36:GetDescendants()
+                        for _pi = 1, #_pd do
+                            if _pd[_pi]:IsA("BasePart") then _pc = _pc + 1 end
+                        end
+                    end
+                    print("[Vavilon] GunSkin '" .. tostring(p37) .. "' on " .. tostring(p36.Name) .. ": baked=" .. tostring(v314 ~= nil) .. ", meshFolder=" .. _meshF .. ", path=" .. _path .. ", parts=" .. _pc .. " - if the skin does not show, send this line to the dev")
                 end
                 if v316 then
                     local v339 = t13.value12(p36, p37, v314)
                     if v312 and v339 == CFrame.new() then
                         v339 = FLAT_KNIFE_MOUNT_ROTATIONS[p37:lower():gsub(" ", "")] or FLAT_KNIFE_MOUNT_ROTATIONS[v316.Name:lower():gsub(" ", "")] or v339
                     end
+                    -- v223: one-time diag - a knife clone mounted with identity
+                    -- rotation may hold crooked; these lines tell us WHICH skins
+                    -- need a mount-rotation entry
+                    if v312 and v339 == CFrame.new() and not _knifeDiagSeen[p37 .. "|grip"] then
+                        _knifeDiagSeen[p37 .. "|grip"] = true
+                        print("[Vavilon] KnifeSkin '" .. tostring(p37) .. "': no mount rotation (identity grip) - if it holds crooked, send this line to the dev")
+                    end
                     local v340 = t13.value13(Default, v316, v339)
+                    _appliedClone = v340
                     t13.value2[p36].HiddenParts = v51(p36, Default, v340)
                     table.insert(t13.value2[p36].ClonedChildren, v340)
                 else
@@ -1648,6 +1666,19 @@ shared.VavilonBakedSounds = t13.value98
                             for _ssk, _sid in pairs(_snd) do
                                 if _ssk:lower():gsub("%s", ""):gsub("-", "") == _snk then v405 = _sid break end
                             end
+                        end
+                    end
+                end
+                -- v223: the cloned skin folder often carries the skin's OWN
+                -- shoot sound - use it when neither the module nor the baked
+                -- table has an entry ("some skins do not have their own sound")
+                if not v405 and _appliedClone then
+                    local _csd = _appliedClone:GetDescendants()
+                    for _ci = 1, #_csd do
+                        local _cs = _csd[_ci]
+                        if _cs:IsA("Sound") and (_cs.Name == "Shoot" or _cs.Name == "ShootSound") and _cs.SoundId ~= "" then
+                            v405 = _cs.SoundId
+                            break
                         end
                     end
                 end
@@ -1808,9 +1839,16 @@ shared.VavilonBakedSounds = t13.value98
                         if not t13.value2[p39] then return end
                         if p39.Parent ~= LocalPlayer.Character then return end
                         t13.value8(p39.Parent, p39, v413)
+                        -- v223: equip animation for special knives too
+                        playSkinEquip(LocalPlayer.Character, v413, p39)
                     end)
                     table.insert(t13.value2[p39].Connections, connection3)
-                    if p39.Parent == LocalPlayer.Character then t13.value8(LocalPlayer.Character, p39, v413) end
+                    if p39.Parent == LocalPlayer.Character then
+                        t13.value8(LocalPlayer.Character, p39, v413)
+                        -- v223: special knives (GPO/Tanto/Heaven/daggers/...) never
+                        -- played the equip animation - the v43 branch skipped it
+                        playSkinEquip(LocalPlayer.Character, v413, p39)
+                    end
                 else
                     t13.value17(p39, v413)
                     if not t13.value2[p39] then return end
@@ -1826,6 +1864,10 @@ shared.VavilonBakedSounds = t13.value98
                 end
             end
             function t13.value18p(p39)
+                -- v223: eject kills the skin engine - after eject the surviving
+                -- watchers must NEVER re-apply a skin (that was the "eject does
+                -- not remove skins fully" bug: watchers re-skinned fresh tools)
+                if state._skinKilled then return end
                 local _sok, _serr = _pcall(t13.value18, p39)
                 if not _sok then v16(_serr) end
             end
@@ -1840,9 +1882,12 @@ shared.VavilonBakedSounds = t13.value98
                     if not v431 then break end
                     if v432:IsA("Tool") then t13.value18p(v432) end
                 end
-                p40.ChildAdded:Connect(function(child)
+                -- v223: tracked in state.Connections - an untracked watcher
+                -- survived eject and re-applied skins after it
+                local _ca = p40.ChildAdded:Connect(function(child)
                     if child:IsA("Tool") then wait(0.1) t13.value18p(child) end
                 end)
+                table.insert(state.Connections, _ca)
             end
             local function v55(p41)
                 if not p41 then return end
@@ -1854,9 +1899,11 @@ shared.VavilonBakedSounds = t13.value98
                     if not v436 then break end
                     if v437:IsA("Tool") then t13.value18p(v437) end
                 end
-                p41.ChildAdded:Connect(function(child)
+                -- v223: tracked in state.Connections (eject kills it)
+                local _cb = p41.ChildAdded:Connect(function(child)
                     if child:IsA("Tool") then wait(0.1) t13.value18p(child) end
                 end)
+                table.insert(state.Connections, _cb)
             end
             v47()
             local Character = LocalPlayer.Character
@@ -1932,17 +1979,26 @@ shared.VavilonBakedSounds = t13.value98
             end))
 
             shared.VavilonSkinReset = function()
+                local _n2, _n3 = 0, 0
                 local _nextR = next
                 local t2, v2 = _nextR(t13.value2)
                 while t2 do
                     _pcall(t13.value16, t2)
+                    _n2 = _n2 + 1
                     t2, v2 = _nextR(t13.value2, t2)
                 end
                 local t3, v3 = _nextR(t13.value3)
                 while t3 do
                     _pcall(v46, t3, false)
+                    _n3 = _n3 + 1
                     t3, v3 = _nextR(t13.value3, t3)
                 end
+                t13.value2 = {}
+                t13.value3 = {}
+                t13.value4 = {}
+                -- v223: report the reset so "eject left skins on" can be
+                -- diagnosed from F9 (reset 0 = the skin came from elsewhere)
+                print("[Vavilon] SkinChanger: reset " .. _n2 .. " tool skin(s), " .. _n3 .. " special knife(s)")
             end
         end)()
     end
@@ -5722,6 +5778,9 @@ local function _killAll()
                 for k in pairs(_sc.Skins) do _sc.Skins[k] = "Default" end
             end
         end
+        -- v223: kill the skin engine FIRST - after eject nothing may re-apply
+        -- a skin (untracked ChildAdded watchers used to re-skin fresh tools)
+        state._skinKilled = true
         if shared.VavilonSkinReset then
             pcall(shared.VavilonSkinReset)
             task.delay(0.25, function() pcall(shared.VavilonSkinReset) end)
