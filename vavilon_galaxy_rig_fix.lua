@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v195"
-print("[Vavilon] " .. state.Version .. " loaded - eject: staggered drawing cleanup + no shop teleport when broke")
+state.Version = "v196"
+print("[Vavilon] " .. state.Version .. " loaded - Auto Reload removed (reload inside Auto Target), instant stomp, SwagMode-style shop")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -267,7 +267,6 @@ local function _defaultSettings()
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000 },
     SpamStomp = { Enabled = false },
-    AutoReload = { Enabled = true },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
@@ -5198,12 +5197,6 @@ local function _buildPageContent(page, tabName)
             if settings.AutoArmor.Enabled then
             _makeText(panel, yOff, "Buys armor when it drops to 20%", 40) yOff = yOff + 46
             end
-            _makeToggle(panel, yOff, "Auto Reload", "autoreload_enabled", settings.AutoReload.Enabled, function(v)
-                settings.AutoReload.Enabled = v
-            end, true) yOff = yOff + 38
-            if settings.AutoReload.Enabled then
-            _makeText(panel, yOff, "Reloads your gun automatically when it runs dry", 40) yOff = yOff + 46
-            end
             _makeText(panel, yOff, "━━━ Death ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
                 settings.Misc.ReturnDeath = v
@@ -6650,7 +6643,6 @@ _saveConfig = function(name)
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
-            AutoReload = { Enabled = settings.AutoReload.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
             Skins = (shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger and shared.Saved.GunModifiers.SkinChanger.Skins) or {},
@@ -6818,9 +6810,6 @@ _loadConfig = function(name)
         end
         if type(data.SpamStomp) == "table" then
             if data.SpamStomp.Enabled ~= nil then settings.SpamStomp.Enabled = data.SpamStomp.Enabled end
-        end
-        if type(data.AutoReload) == "table" then
-            if data.AutoReload.Enabled ~= nil then settings.AutoReload.Enabled = data.AutoReload.Enabled end
         end
         if type(data.Shop) == "table" then
             if type(data.Shop.AmmoAmount) == "number" then settings.Shop.AmmoAmount = data.Shop.AmmoAmount end
@@ -8156,23 +8145,29 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     local old = root.CFrame
                     state._shopBusy = true
                     pcall(function() hum:UnequipTools() end)
-                    root.CFrame = head.CFrame + Vector3.new(0, 3, 0)
+                    -- v196 SwagMode port: stand ClickDetectors only activate when
+                    -- we stand BELOW the stand head (-5), not hovering above it -
+                    -- the +3 offset is why clicks silently never registered
+                    root.CFrame = CFrame.new(head.Position - Vector3.new(0, 5, 0))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
-                    task.wait(0.03)
-                    for _ = 1, 8 do
-                        if armor.Value > 0 or state._shopKilled(char) then break end
-                        -- v163: 0-delay prompts + distance-override click (web-proven
-                        -- method): firing prompts with their default HoldDuration often
-                        -- did NOT register, and a bare fireclickdetector missed the radius
+                    -- v196: click every frame until the armor value actually rises
+                    -- (SwagMode pattern), abort the instant cash runs out
+                    for _ = 1, 30 do
+                        if armor.Value > _pre or state._shopKilled(char) then break end
+                        local _c2 = nil
+                        pcall(function() _c2 = LocalPlayer.DataFolder.Currency.Value end)
+                        if _price and _c2 and _c2 < _price then
+                            print("[Vavilon] Auto Armor: cash ran out mid-purchase - aborting (replication safety)")
+                            break
+                        end
                         for _, prompt in ipairs(prompts) do
                             pcall(function() prompt.HoldDuration = 0 end)
                             pcall(fireproximityprompt, prompt)
                         end
                         if cd then
-                            -- v168: normal click only - no distance override
                             pcall(fireclickdetector, cd)
                         end
-                        task.wait(0.1)
+                        task.wait()
                     end
                     root.CFrame = old
                     state._shopBusy = nil
@@ -8334,12 +8329,19 @@ state._shopBuyAmmo = function(count)
         end
         if #cds > 0 or #prompts > 0 then
             if part then
-                root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
             end
             task.wait(0.03)
             for _ = 1, n do
                 if state._shopKilled(char) then ok = false break end
+                local _cAA = nil
+                pcall(function() _cAA = LocalPlayer.DataFolder.Currency.Value end)
+                if _priceAA and _cAA and _cAA < _priceAA then
+                    print("[Vavilon] Shop: cash ran out mid ammo-buy - aborting (replication safety)")
+                    ok = false
+                    break
+                end
                 -- v143: 0-delay prompts + spaced double-click so BOTH purchases register
                 for _, prompt in ipairs(prompts) do
                     pcall(function() prompt.HoldDuration = 0 end)
@@ -8348,8 +8350,8 @@ state._shopBuyAmmo = function(count)
                 for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                 task.wait(0.03)
                 for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
-                if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
-                    root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                if part and (root.CFrame.Position - (part.Position - Vector3.new(0, 3, 0))).Magnitude > 8 then
+                    root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
                 task.wait(0.08)
@@ -8385,7 +8387,7 @@ state._shopBuyTimes = function(itemName, count)
                 state._shopBusy = true
                 pcall(function() hum:UnequipTools() end)
                 if part then
-                    root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
                 task.wait(0.03)
@@ -8396,8 +8398,8 @@ state._shopBuyTimes = function(itemName, count)
                     end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
-                    if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
-                        root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    if part and (root.CFrame.Position - (part.Position - Vector3.new(0, 3, 0))).Magnitude > 8 then
+                        root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     end
                     task.wait(0.08)
@@ -8438,6 +8440,7 @@ state._shopBuy = function(itemName)
         local bn = item.Name:match("%[([^%]]+)%]")
         if bn and bn:lower():gsub("%s+", "") == lname then
             state._shopBuyFound = true
+            local _priceB = tonumber(item.Name:match("%$(%d+)"))
             local part = item:FindFirstChild("Head") or item:FindFirstChildWhichIsA("BasePart")
             local cds, prompts = {}, {}
             for _, d in ipairs(item:GetDescendants()) do
@@ -8456,13 +8459,21 @@ state._shopBuy = function(itemName)
                 -- thing Auto Buy did differently from every other purchase path.
                 -- Always teleport to the stand and click normally instead.
                 if part then
-                    root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
                 task.wait(0.03)
                 -- v141: double-fire per tick, half the wall time
                 for _ = 1, 10 do
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
+                    local _cB = nil
+                    pcall(function() _cB = LocalPlayer.DataFolder.Currency.Value end)
+                    if _priceB and _cB and _cB < _priceB then
+                        print("[Vavilon] Shop: cash ran out mid-buy - aborting (replication safety)")
+                        root.CFrame = old
+                        state._shopBusy = nil
+                        return false
+                    end
                     if state._hasTool(itemName) then break end
                     for _, prompt in ipairs(prompts) do
                         pcall(function() prompt.HoldDuration = 0 end)
@@ -8472,8 +8483,8 @@ state._shopBuy = function(itemName)
                     task.wait(0.03)
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                     if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
-                    if part and (root.CFrame.Position - (part.Position + Vector3.new(0, 3, 0))).Magnitude > 8 then
-                        root.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+                    if part and (root.CFrame.Position - (part.Position - Vector3.new(0, 3, 0))).Magnitude > 8 then
+                        root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     end
                     task.wait(0.08)
@@ -8589,37 +8600,6 @@ state._pressReload = function()
         if mainAR then mainAR:FireServer("Reload") end
     end)
 end
-
--- v166: Auto Reload - fires the Reload remote when the equipped gun runs dry;
--- a dry gun also arms ONE ammo-buy cycle (transition-tracked, never loops:
--- after a buy the flag stays set until the gun actually holds ammo again)
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-    if not settings.AutoReload.Enabled then return end
-    local nowAR = os.clock()
-    if nowAR < (state._aReloadNext or 0) then return end
-    state._aReloadNext = nowAR + 0.3
-    local chAR = LocalPlayer.Character
-    local tAR = chAR and chAR:FindFirstChildOfClass("Tool")
-    local ammoAR = tAR and state._gunAmmoOf(tAR)
-    if ammoAR == nil then return end
-    if ammoAR <= 0 then
-        -- v195: no ammo-buy arming from here - reload must ONLY reload. The old
-        -- chain armed ShopAmmoPending, which teleported us to the ammo stand
-        -- mid-fight (user report: reload teleported to ammo and reloaded at
-        -- the same time). Ammo still auto-buys once per spawn via
-        -- ShopAmmoPending (CharacterAdded) or the manual Buy [Ammo] button.
-        if nowAR >= (state._aReloadCd or 0) then
-            state._aReloadCd = nowAR + 2
-            -- v167: proves the reload fired (if you never see this line, the toggle is off)
-            if os.clock() - (state._aReloadLog or 0) >= 5 then
-                state._aReloadLog = os.clock()
-                print("[Vavilon] Auto Reload: " .. tAR.Name .. " (ammo=" .. tostring(ammoAR) .. ")")
-            end
-            -- v169: real R keypress + remote fallback (see _pressReload above)
-            state._pressReload()
-        end
-    end
-end)))
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
@@ -8743,21 +8723,35 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if state._atBusy then return end
     local nowAT = os.clock()
     if nowAT < (state._atNext or 0) then return end
-    state._atNext = nowAT + 0.1
+    state._atNext = nowAT + 0.05
     -- v163: 3s pause after a body is finished (stomped) - lets the respawn
     -- protection frame pass before hunting/attacking the next target
     -- v165: during the wait we hold a hidden spot UNDER the map near the
     -- finished body (re-TP every tick so we never fall into the void)
+    -- v196: the post-kill pause must never delay a NEW downed target - hold
+    -- under the map only while no tagged body is knocked; otherwise fall
+    -- through so the stomp passes run immediately (instant stomp request)
     if nowAT < (state._atPause or 0) then
-        if settings.AutoTarget.Enabled and state._atUnderPos then
-            local chU = LocalPlayer.Character
-            local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
-            if hrU then
-                hrU.CFrame = CFrame.new(state._atUnderPos)
-                pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
+        local _koNow = false
+        for _, plr in ipairs(services.Players:GetPlayers()) do
+            if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
+                local c = plr.Character
+                local be = c and c:FindFirstChild("BodyEffects")
+                local ko = be and be:FindFirstChild("K.O")
+                if ko and ko.Value then _koNow = true break end
             end
         end
-        return
+        if not _koNow then
+            if settings.AutoTarget.Enabled and state._atUnderPos then
+                local chU = LocalPlayer.Character
+                local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
+                if hrU then
+                    hrU.CFrame = CFrame.new(state._atUnderPos)
+                    pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
+                end
+            end
+            return
+        end
     end
     state._atUnderPos = nil
     local char = LocalPlayer.Character
@@ -8804,9 +8798,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             print("[Vavilon] Spam Stomp: " .. plr.Name .. " (dist=" .. tostring(math.floor((spos - root.Position).Magnitude + 0.5)) .. ")")
                         end
                         -- v163: 3 stomps per tick - much faster finishing
-                        for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
-                        state._stompFires = (state._stompFires or 0) + 3
-                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
+                        for _ = 1, 5 do pcall(function() main:FireServer("Stomp") end) end
+                        state._stompFires = (state._stompFires or 0) + 5
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 5
                         -- v164: recycle the budget on cap instead of abandoning the body -
                         -- 6 stomps at 3/tick fired in 0.2s and then the body was skipped forever
                         if state._atStompCount[plr.UserId] >= 6 then
@@ -8901,9 +8895,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         root.CFrame = CFrame.new(tpos + Vector3.new(0, 2.5, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         -- v163: 3 stomps per tick (was 1) - body finishes ~3x faster
-                        for _ = 1, 3 do pcall(function() main:FireServer("Stomp") end) end
-                        state._stompFires = (state._stompFires or 0) + 3
-                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 3
+                        for _ = 1, 5 do pcall(function() main:FireServer("Stomp") end) end
+                        state._stompFires = (state._stompFires or 0) + 5
+                        state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + 5
                         -- v165: recycle the budget INSTANTLY - stomping must never be
                         -- delayed; the only 3s wait is the post-kill under-map hide
                         -- (set when K.O clears below)
@@ -8915,6 +8909,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
             end
         end
+        -- v196: the 3s post-kill pause now only blocks the attack pass -
+        -- stomping a freshly downed target must never wait for it
+        if nowAT < (state._atPause or 0) then return end
         -- pass 2: attack the closest alive tagged target (orbit keeps its own flight)
         for _, e in ipairs(list) do
             do
@@ -8944,9 +8941,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 end
                 local tool2 = char:FindFirstChildOfClass("Tool")
                 if tool2 and state._gunAmmoOf(tool2) and not state._atJustEquipped then
-                    -- v158: empty gun = reload, not endless dry-fire autoclick
+                    -- v196: empty gun (0/40) = reload inside Auto Target -
+                    -- throttled to one attempt per 2s; Auto Reload as a separate
+                    -- feature is removed in v196 (user request)
                     if (state._gunAmmoOf(tool2) or 0) <= 0 then
-                        state._pressReload()
+                        if os.clock() >= (state._atReloadCd or 0) then
+                            state._atReloadCd = os.clock() + 2
+                            state._pressReload()
+                        end
                     else
                         pcall(function() tool2:Activate() end)
                     end
