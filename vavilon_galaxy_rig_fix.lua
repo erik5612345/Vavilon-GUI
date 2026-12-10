@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v227"
+state.Version = "v228"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s) so waves stop re-arming, UI sounds + drag gated, warn anti-spam; MountCheck crooked-hold reports, mesh-less skins hidden, dump: mesh skins only + MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - MountPos position report on every skin apply (compare with MOUNTPART lines from the dump), storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, dump: mesh skins only + MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1260,16 +1260,27 @@ shared.VavilonBakedSounds = t13.value98
                 -- authored orientation deviates from the weapon's own rotation
                 -- (ExtentsCFrame centering fixes position, never rotation)
                 do
-                    local _okA, _angDeg = _pcall(function()
+                    local _okA, _angDeg, _relFull = _pcall(function()
                         local r1 = p25.CFrame - p25.CFrame.Position
                         local r2 = clone.CFrame - clone.CFrame.Position
                         local rel = r1:Inverse() * r2
                         local tr = rel.m00 + rel.m11 + rel.m22
-                        return math.deg(math.acos(math.clamp((tr - 1) / 2, -1, 1)))
+                        return math.deg(math.acos(math.clamp((tr - 1) / 2, -1, 1))), p25.CFrame:ToObjectSpace(clone.CFrame)
                     end)
+                    local _skA = p25:GetAttribute("SkinName") or "?"
+                    local _toolA = (p25.Parent and p25.Parent.Name) or "?"
+                    -- v228: MountPos - print the FULL mount transform on EVERY
+                    -- apply (same rel= format as MOUNTPART in the SKIN DUMP) so
+                    -- our applied position can be compared line-by-line with
+                    -- real game skins; crooked ones get the angle appended
+                    if _okA and type(_relFull) == "userdata" then
+                        local _fm = {}
+                        for _fi, _fv in ipairs({ _relFull:GetComponents() }) do
+                            _fm[_fi] = string.format("%.4f", _fv)
+                        end
+                        print("[Vavilon] MountPos: '" .. _skA .. "' on '" .. _toolA .. "' rel=CFrame.new(" .. table.concat(_fm, ", ") .. ")" .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or ""))
+                    end
                     if _okA and type(_angDeg) == "number" and _angDeg > 15 then
-                        local _skA = p25:GetAttribute("SkinName") or "?"
-                        local _toolA = (p25.Parent and p25.Parent.Name) or "?"
                         local _keyA = _toolA .. "|" .. _skA
                         if not _mountDiagSeen[_keyA] then
                             _mountDiagSeen[_keyA] = true
