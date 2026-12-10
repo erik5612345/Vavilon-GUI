@@ -160,12 +160,62 @@ local state = {
     AccT = setmetatable({}, { __mode = "k" }),
 }
 
+-- v225: C stack overflow storm guard for UI/event callbacks. The v205/v206
+-- storm gate covered the game-loop features only - the raw "C stack overflow"
+-- flood in F9 (traces at the resize/drag InputEnded, spectate CharacterAdded,
+-- checkbox/slider factories) came from callbacks that sat OUTSIDE the gate.
+-- state._sfy routes any callback through the same backoff: pause, drop the
+-- metamethod hooks on the first hit, count hits. state._sfyStorm applies the
+-- backoff for an already-caught error message.
+do
+    local function _stormHit()
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if not _stE then return end
+        if os.clock() > (_stE.calm or 0) then _stE.n = 0 end
+        _stE.n = (_stE.n or 0) + 1
+        _stE.calm = os.clock() + 60
+        local _pause = 5 * (2 ^ math.min(_stE.n - 1, 3))
+        _stE.t = os.clock() + _pause
+        if _stE.n <= 5 then
+            pcall(print, "[Vavilon] C stack overflow storm (UI/event callback) - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stE.n) .. ")")
+        end
+        if _stE.n == 1 and not _stE.hooksOff then
+            _stE.hooksOff = true
+            pcall(function()
+                local _hk = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+                if _hk then
+                    if _hk.unhookIndex then pcall(_hk.unhookIndex) end
+                    if _hk.unhookNamecall then pcall(_hk.unhookNamecall) end
+                    if _hk.unhookSpread then pcall(_hk.unhookSpread) end
+                end
+            end)
+        end
+    end
+    function state._sfyStorm(errMsg)
+        if type(errMsg) == "string" and errMsg:find("stack overflow", 1, true) then _stormHit() end
+    end
+    function state._sfy(fn)
+        return function(a, b, c, d)
+            local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+            if _stE and os.clock() < (_stE.t or 0) then return end
+            local _okS, _e1 = pcall(fn, a, b, c, d)
+            if _okS then return end
+            local _scMsg = tostring(_e1)
+            if _scMsg:find("stack overflow", 1, true) then
+                _stormHit()
+                return
+            end
+            warn("[Vavilon] callback error:", _scMsg)
+        end
+    end
+end
+
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v224"
+state.Version = "v225"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - skins RE-APPLY after death, txt-style per-skin asset dump (vskin -> SKIN blocks), GunSkin diag prints folder part names + grip, eject fully strips skins, skin sound from cloned folder, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - C stack overflow storm guard on UI/event callbacks, gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, skins RE-APPLY after death, txt-style per-skin asset dump (vskin -> SKIN blocks), GunSkin diag folder parts + grip, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1480,6 +1530,8 @@ shared.VavilonBakedSounds = t13.value98
                             if v326:find("tac") and v313 == "tacticalshotgun" then v316 = v323 g324 = true end
                             -- v224: [Shotgun] skins whose part is named "Shotgun"
                             if v326:find("shotgun") and v313 == "shotgun" then v316 = v323 g324 = true end
+                            -- v225: XMAS 'Sg' / Halloween 'SG' parts for [Shotgun]
+                            if (v326 == "sg" or v326:find("^sg")) and v313 == "shotgun" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("rev") and v313 == "revolver" then v316 = v323 g324 = true end
                             if g324 then break end
@@ -1492,9 +1544,11 @@ shared.VavilonBakedSounds = t13.value98
                             if g324 then break end
                             if v326:find("rifle") and v313 == "rifle" then v316 = v323 g324 = true end
                             if g324 then break end
-                            if v326:find("flame") and v313 == "flamethrower" then v316 = v323 g324 = true end
+                            -- v225: 'FT'/'ft'/'FTWater'/'FTPixel'/'ElectricFT' parts carry no "flame" substring
+                            if (v326:find("flame") or v326:find("ft")) and v313 == "flamethrower" then v316 = v323 g324 = true end
                             if g324 then break end
-                            if v326:find("drum") and v313 == "drumgun" then v316 = v323 g324 = true end
+                            -- v225: [Drum-Shotgun] skins reuse the 'Drum'/'ElectricDrum' parts
+                            if v326:find("drum") and (v313 == "drumgun" or v313 == "drum-shotgun") then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("ak") and v313 == "ak47" then v316 = v323 g324 = true end
                             if g324 then break end
@@ -1503,6 +1557,12 @@ shared.VavilonBakedSounds = t13.value98
                             if v326:find("lmg") and v313 == "lmg" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("p90") and v313 == "p90" then v316 = v323 g324 = true end
+                            if g324 then break end
+                            -- v225: ETERNAL 'Flint'/'Flintlock' parts
+                            if v326:find("flint") and v313 == "flintlock" then v316 = v323 g324 = true end
+                            if g324 then break end
+                            -- v225: 'Uzi' parts are the [SMG] model
+                            if v326:find("uzi") and v313 == "smg" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326 == "ar" and v313 == "ar" then v316 = v323 g324 = true end
                             if g324 then break end
@@ -1530,9 +1590,15 @@ shared.VavilonBakedSounds = t13.value98
                             if g324 then break end
                             if v326:find("glock") and v313 == "glock" then v316 = v323 g324 = true end
                             if g324 then break end
+                            -- v225: 'Launcher'/'launcher' part is the RPG launcher - remember it
+                            -- as a soft candidate (real RPG part still wins when present)
+                            if v326:find("launcher") and v313 == "rpg" and not g303 then g303 = v323 end
                         until v326:find("deagle") and v313 == "deagle"
                         if not g324 then v316 = v323 end
                         g324 = false
+                        -- v225: skins that only ship the launcher mesh (Skull/Unicorn
+                        -- part-only sets) still resolve on [RPG]
+                        if not v316 and g303 then v316 = g303 end
                         if not v316 then
                             v316 = t13.value10(p37, p36.Name, false)
                             if not v316 then v316 = t13.value10(p37, v313, false) end
@@ -3537,11 +3603,11 @@ table.insert(state.Connections, services.UIS.InputChanged:Connect(function(input
         _main.Size = UDim2.new(_startSize.X.Scale, _startSize.X.Offset, 0, h)
     end
 end))
-table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _resizeMode = nil
     end
-end))
+end)))
 
 local _dragBar = Instance.new("Frame")
 _dragBar.Size = UDim2.new(1, 0, 0, 46)
@@ -3564,12 +3630,12 @@ table.insert(state.Connections, _dragBar.InputBegan:Connect(function(input)
         end)
     end
 end))
-table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _dragging = false
         if _dragConn then _dragConn:Disconnect() _dragConn = nil end
     end
-end))
+end)))
 
 local _sidebar = Instance.new("Frame")
 _sidebar.Name = "_sidebar"
@@ -3983,14 +4049,14 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
         b.ZIndex = 61
         b.Parent = pop
         Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-        b.MouseButton1Click:Connect(function()
+        b.MouseButton1Click:Connect(state._sfy(function()
             _playClick()
             onPick(m)
             _closeModePopup()
             task.defer(function()
                 if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end
             end)
-        end)
+        end))
     end
     -- v201: menu fades in with a staggered item reveal
     -- v206: skipped while a C-stack storm is active (tweens = C calls)
@@ -4248,12 +4314,12 @@ do
                 hud.Position = UDim2.new(_hPos.X.Scale, _hPos.X.Offset + delta.X, _hPos.Y.Scale, _hPos.Y.Offset + delta.Y)
             end)
         end)
-        table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+        table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 _hDrag = false
                 if _hConn then _hConn:Disconnect() _hConn = nil end
             end
-        end))
+        end)))
     end
 
     local hudRows = {}
@@ -4340,32 +4406,32 @@ local function _spectateStart(plr)
     end
     _spectate.apply()
     pcall(function() if state._spectateBtn then state._spectateBtn.Text = "Spectate: " .. tostring(plr.Name) end end)
-    _spectate.conn = plr.CharacterAdded:Connect(function()
+    _spectate.conn = plr.CharacterAdded:Connect(state._sfy(function()
         -- v143: re-apply several times - Da Hood resets the camera on respawn
         for _ = 1, 8 do
             task.wait(0.25)
             if _spectate.player ~= plr then return end
             _spectate.apply()
         end
-    end)
+    end))
 end
 
-table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(state._sfy(function()
     task.delay(0.5, function()
         if _spectate.player and _spectate.apply then _spectate.apply() end
     end)
-end))
+end)))
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     if _spectate.player == plr then _spectateStop() end
 end))
 -- v143: keep spectate locked on the player (survives humanoid swaps and camera resets)
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(state._sfy(function()
     if not _spectate.player then return end
     if os.clock() < (state._specNext or 0) then return end
     state._specNext = os.clock() + 0.5
     if _spectate.apply then _spectate.apply() end
-end))
+end)))
 
 local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
     state.Values[key] = val
@@ -4427,7 +4493,7 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
         mark.Visible = element.isOn
     end
 
-    row.MouseButton1Click:Connect(function()
+    row.MouseButton1Click:Connect(state._sfy(function()
         _playClick()
         element.isOn = not element.isOn
         state.Values[key] = element.isOn
@@ -4436,14 +4502,14 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
         if refresh and _showPageFn and state.CurrentTab then
             task.defer(function() _showPageFn(state.CurrentTab) end)
         end
-    end)
-    row.MouseButton2Click:Connect(function()
+    end))
+    row.MouseButton2Click:Connect(state._sfy(function()
         _playClick()
         _makeModeMenu(row, element.mode or "Always", function(m)
             element.mode = m
             if cb then cb(element.isOn, m) end
         end)
-    end)
+    end))
     return row
 end
 
@@ -4592,17 +4658,17 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         end)
         update(input)
         if conn then conn:Disconnect() end
-        conn = services.UIS.InputChanged:Connect(function(move)
+        conn = services.UIS.InputChanged:Connect(state._sfy(function(move)
             if not dragging then return end
             if move.UserInputType == Enum.UserInputType.MouseMovement or move.UserInputType == Enum.UserInputType.Touch then
                 update(move)
             end
-        end)
+        end))
     end
 
-    track.InputBegan:Connect(startDragging)
-    thumb.InputBegan:Connect(startDragging)
-    services.UIS.InputEnded:Connect(function(input)
+    track.InputBegan:Connect(state._sfy(startDragging))
+    thumb.InputBegan:Connect(state._sfy(startDragging))
+    services.UIS.InputEnded:Connect(state._sfy(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
             -- v201: knob settles back
@@ -4611,9 +4677,9 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
             end)
             if conn then conn:Disconnect() conn = nil end
         end
-    end)
+    end))
 
-    valBox.FocusLost:Connect(function()
+    valBox.FocusLost:Connect(state._sfy(function()
         local typed = valBox.Text
         local negative = typed:sub(1, 1) == "-"
         local cleaned = typed:gsub("[^%d%.]", "")
@@ -4624,7 +4690,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         if negative then cleaned = "-" .. cleaned end
         local entered = tonumber(cleaned)
         if entered ~= nil then setValue(entered) else valBox.Text = formatValue(state.Values[key]) end
-    end)
+    end))
     return row
 end
 
@@ -8706,7 +8772,25 @@ local _tabDescriptions = {
     Session = "Live stats, protections and event log",
 }
 
-_showPageFn = _showPage
+-- v225: page render goes through the storm guard too - the checkbox/slider
+-- factories showed up in the C stack overflow traces while a render was
+-- running under a saturated C stack
+do
+    local _showPageImpl = _showPage
+    _showPageFn = function(tab)
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stE and os.clock() < (_stE.t or 0) then return end
+        local _okP, _errP = pcall(_showPageImpl, tab)
+        if not _okP then
+            local _scMsg = tostring(_errP)
+            if _scMsg:find("stack overflow", 1, true) then
+                state._sfyStorm(_scMsg)
+            else
+                warn("[Vavilon] page render error:", _scMsg)
+            end
+        end
+    end
+end
 
 for _tabIdx, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
