@@ -22,6 +22,18 @@ do
     if type(getgenv) == "function" then
         local _prevS = getgenv().VAVILON_STORM
         if type(_prevS) == "table" then _stormEnv = _prevS else getgenv().VAVILON_STORM = _stormEnv end
+        -- v239: fresh load resets the SHARED storm state. The env lives in
+        -- getgenv() and is inherited by the next instance, so a re-inject used
+        -- to start with the old session's hit counter (immediate 30-90s
+        -- pauses) and a possibly stuck hooksOff flag. A new injection starts
+        -- calm; if the stack is genuinely saturated the first new overflow
+        -- hit re-arms the backoff from 5s. A pending old restore task is
+        -- neutralized automatically: its token check compares against the old
+        -- t value, which no longer matches t=0.
+        _stormEnv.n = 0
+        _stormEnv.calm = 0
+        _stormEnv.t = 0
+        _stormEnv.hooksOff = false
     end
     __ctnEnv["CTN_" .. "NO_VIRTUALIZE"] = function(_fn)
         return function(...)
@@ -88,6 +100,26 @@ do
     end
 end
 do
+    -- v239: remove the PREVIOUS session's metamethod hook layer BEFORE
+    -- re-hooking. VAVILON_UNLOAD never unhooked index/namecall/spread (only
+    -- eject did), and this shared VAVILON_HOOKS registry then got overwritten
+    -- by the new instance, so the old dead layer was stuck in the hook chain
+    -- forever. After one eject + re-inject every game call traversed two
+    -- pcall-wrapped closure layers instead of one, and the executor's C stack
+    -- overflowed in storms exactly in the eject -> re-inject scenario.
+    -- Unhooking through the old registry restores the original metamethod, so
+    -- the new session hooks a clean single-layer chain.
+    pcall(function()
+        local _oldHk = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+        if _oldHk then
+            local _didU = false
+            if _oldHk.unhookIndex then pcall(_oldHk.unhookIndex); _didU = true end
+            if _oldHk.unhookNamecall then pcall(_oldHk.unhookNamecall); _didU = true end
+            if _oldHk.unhookSpread then pcall(_oldHk.unhookSpread); _didU = true end
+            if _didU then pcall(print, "[Vavilon] Re-inject: previous hook layer removed before re-hook (anti-stack)") end
+        end
+        if type(getgenv) == "function" then getgenv().VAVILON_HOOKS = {} end
+    end)
     local _preD = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
     if type(getgenv) == "function" and type(getgenv().VAVILON_UNLOAD) == "function" then
         pcall(getgenv().VAVILON_UNLOAD)
@@ -236,9 +268,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v238"
+state.Version = "v239"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -632,6 +664,19 @@ end
 local skinLoaderLoaded = false
 local _skinOk, _skinErr = false, "loading..."
 task.delay(3, function()
+    -- v239: a re-inject seconds after eject starts the skin engine while the
+    -- executor is still settling - that window produced the load-time storms.
+    -- If eject happened less than 15s ago, wait out the remainder first.
+    do
+        local _ejT = type(getgenv) == "function" and getgenv().VAVILON_EJECT_T or nil
+        if type(_ejT) == "number" then
+            local _since = os.time() - _ejT
+            if _since >= 0 and _since < 15 then
+                pcall(print, "[Vavilon] fresh re-inject after eject - skin engine start delayed " .. tostring(15 - _since) .. "s")
+                task.wait(15 - _since)
+            end
+        end
+    end
     -- v230: if a C stack storm is active at init time the CTN gate used to
     -- swallow the whole skin engine startup (early return, no retry, no
     -- message) - skins never applied and nothing ever printed. Wait out the
@@ -4217,6 +4262,11 @@ _title.ZIndex = 5
 _title.Parent = _sidebar
 
 task.spawn(function()
+    -- v239: this cosmetic loop is not CTN-wrapped, so while the C stack was
+    -- saturated it died loudly with "loadstring:4221: C stack overflow" in F9.
+    -- It was only the messenger, not the cause - pcall keeps it silent and
+    -- stops it from adding an error line to every storm report.
+    pcall(function()
     local info = TweenInfo.new(3.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
     while _logoGlow.Parent do
         services.TweenService:Create(_logoGlow, info, { Size = UDim2.new(0, 240, 0, 240), Position = UDim2.new(1, -240, 0, 20), BackgroundTransparency = 0.96 }):Play()
@@ -4229,6 +4279,7 @@ task.spawn(function()
         services.TweenService:Create(_logoGlow3, info, { Size = UDim2.new(0, 120, 0, 120), Position = UDim2.new(0.55, 0, 0.45, 0), BackgroundTransparency = 0.965 }):Play()
         task.wait(3.2)
     end
+    end)
 end)
 local _brandTag = Instance.new("TextLabel")
 _brandTag.Size = UDim2.new(1, -24, 0, 14)
@@ -6691,6 +6742,9 @@ local function _killAll()
     pcall(function() if state._unhookSpread then state._unhookSpread() end end)
     print("[Vavilon] Eject: metamethod hooks restore attempted (index/namecall/spread)")
     state._killed = true
+    -- v239: stamp the eject time - a fresh re-inject on the same client gives
+    -- the skin engine a short grace period (see the init gate below)
+    pcall(function() getgenv().VAVILON_EJECT_T = os.time() end)
     print("[Vavilon] Ejected - all visuals removed")
 end
 
@@ -12045,6 +12099,12 @@ if type(getgenv) == "function" then
         state._killed = true
         -- v156: kill every v156+ hook layer (namecall/index/getAim all check this flag)
         if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
+        -- v239: UNLOAD never removed the metamethod hooks (only eject did),
+        -- so a re-inject stacked a second dead layer on top of them. Remove
+        -- them here as well; the fresh instance re-hooks a clean chain.
+        pcall(function() if state._unhookIndex then state._unhookIndex() end end)
+        pcall(function() if state._unhookNamecall then state._unhookNamecall() end end)
+        pcall(function() if state._unhookSpread then state._unhookSpread() end end)
         -- v156: give the game its own getAim back - the stale hook broke all shooting
         pcall(function() if _gh and _old then _gh.getAim = _old end end)
         -- v175: same fake-char cleanup as eject - UNLOAD never touched it, so a
