@@ -268,9 +268,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v241"
+state.Version = "v242"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (equip a game skin on a weapon once and it is learned for the whole session, survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (the learner watches EVERY player in the server - a skin you do not own still gets its real game mount learned when someone else holds it; the whole-rig root is now picked topologically, the part no internal weld points into, instead of the first part - that alone fixes many crooked whole-rig skins; the learned table survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1380,10 +1380,17 @@ shared.VavilonBakedSounds = t13.value98
             task.spawn(function()
                 while not state._killed do
                     pcall(function()
-                        local _chM2 = LocalPlayer.Character
-                        if _chM2 then
-                            for _, _tlM in ipairs(_chM2:GetChildren()) do
-                                if _tlM:IsA("Tool") then _learnToolM(_tlM, true) end
+                        -- v242: learn from EVERY player in the server, not only
+                        -- LocalPlayer - a skin the user does not own gets
+                        -- learned when another player holds it (their equipped
+                        -- tool replicates with the real game welds)
+                        local _plS = Players:GetPlayers()
+                        for _psi = 1, #_plS do
+                            local _chM2 = _plS[_psi].Character
+                            if _chM2 then
+                                for _, _tlM in ipairs(_chM2:GetChildren()) do
+                                    if _tlM:IsA("Tool") then _learnToolM(_tlM, true) end
+                                end
                             end
                         end
                         local _bpM2 = LocalPlayer:FindFirstChild("Backpack")
@@ -1430,11 +1437,38 @@ shared.VavilonBakedSounds = t13.value98
                 -- Replicate that: clone the whole model, keep its internal
                 -- welds, weld its root part to the tool part.
                 if clone:IsA("Model") then
-                    local _ancM = clone.PrimaryPart
-                    if not _ancM then
+                    -- v242: topological rig root - the true mount root is the
+                    -- part that NO internal weld points into (never a Part1).
+                    -- The PrimaryPart / first-BasePart guesses were wrong for
+                    -- many authored rigs and offset the whole mesh -> crooked
+                    -- holds even with an identity weld.
+                    local _ancM = nil
+                    do
+                        local _partsM = {}
+                        local _isRootM = {}
                         local _md0 = clone:GetDescendants()
                         for _mi0 = 1, #_md0 do
-                            if _md0[_mi0]:IsA("BasePart") then _ancM = _md0[_mi0] break end
+                            local _d0 = _md0[_mi0]
+                            if _d0:IsA("BasePart") then
+                                _partsM[#_partsM + 1] = _d0
+                                _isRootM[_d0] = true
+                            end
+                        end
+                        for _mi1 = 1, #_md0 do
+                            local _d1 = _md0[_mi1]
+                            if _d1:IsA("JointInstance") then
+                                local _p1M = _d1.Part1
+                                if _p1M and _isRootM[_p1M] then _isRootM[_p1M] = false end
+                            end
+                        end
+                        for _pi0 = 1, #_partsM do
+                            if _isRootM[_partsM[_pi0]] then _ancM = _partsM[_pi0] break end
+                        end
+                        if not _ancM then _ancM = clone.PrimaryPart end
+                        if not _ancM then
+                            for _mi2 = 1, #_md0 do
+                                if _md0[_mi2]:IsA("BasePart") then _ancM = _md0[_mi2] break end
+                            end
                         end
                     end
                     if not _ancM then return nil end
@@ -1500,7 +1534,7 @@ shared.VavilonBakedSounds = t13.value98
                     p25.Transparency = 1
                     clone.Parent = p25
                     pcall(function()
-                        print("[Vavilon] Apply '" .. tostring(p25:GetAttribute("SkinName") or "?") .. "' on '" .. tostring((p25.Parent and p25.Parent.Name) or "?") .. "' whole-rig mount (v236, identity like the game)")
+                        print("[Vavilon] Apply '" .. tostring(p25:GetAttribute("SkinName") or "?") .. "' on '" .. tostring((p25.Parent and p25.Parent.Name) or "?") .. "' whole-rig mount (v236 game-style, anchor=" .. tostring(_ancM.Name) .. ")")
                     end)
                     return clone
                 end
