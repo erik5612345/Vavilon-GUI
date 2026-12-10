@@ -266,9 +266,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v274"
+state.Version = "v275"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - V274: skin changer, skin unlock, skin engine and all skin assets REMOVED - combat, visuals, movement, shop, avatar and UI are unchanged")
+print("[Vavilon] " .. state.Version .. " loaded - V275: rebuilt Skin Changer tab with 5 proven texture-only skins (Galaxy, Inferno, Matrix, RedDeath, GoldGlory) - everything else unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -455,6 +455,7 @@ local function _defaultSettings()
     UIScale = 1,
     UISound = { Enabled = true, Preset = "Default", Volume = 0.35 },
     CustomAvatar = { Enabled = false, Image = "", Name = "" },
+    SkinChanger = { Enabled = false, Skin = "Galaxy" },
     }
 end
 
@@ -2249,6 +2250,7 @@ local _SEARCH_INDEX = {
     { label = "Sky / Fog", tab = "SkyBox", words = "sky fog contrast atmosphere" },
     { label = "Whitelist / Priority", tab = "Whitelist", words = "whitelist priority players ignore" },
     { label = "Avatar (Headless / Korblox)", tab = "Avatar", words = "headless korblox avatar leg" },
+    { label = "Skin Changer", tab = "Skin Changer", words = "skin changer texture weapon skins galaxy inferno matrix reddeath goldglory" },
     { label = "Theme", tab = "Theme", words = "theme accent color interface background" },
     { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
     { label = "Configs", tab = "Configs", words = "config save load delete setup" },
@@ -4614,6 +4616,144 @@ state._applyCollapse = function(panel)
     _relayout()
 end
 
+-- v275: Skin Changer - texture-only, rebuilt on the proven changer route.
+-- Weapon tools carry a "Default" part; ONLY its texture is replaced. Nothing
+-- is cloned, mounted or re-parented, so the weapon hold/positioning is
+-- untouched by design.
+state.SkinSets = {
+    Galaxy = {
+        ["[SilencerAR]"] = "rbxassetid://9402007158", ["[AR]"] = "rbxassetid://9402007158",
+        ["[SMG]"] = "rbxassetid://9387614760",
+        ["[TacticalShotgun]"] = "rbxassetid://9402279010",
+        ["[AK47]"] = "rbxassetid://9402132929",
+        ["[AUG]"] = "rbxassetid://9401832956",
+        ["[Glock]"] = "rbxassetid://9401709916", ["[Silencer]"] = "rbxassetid://9401709916",
+        ["[Shotgun]"] = "rbxassetid://9387933478",
+        ["[P90]"] = "rbxassetid://9399887933",
+        ["[Revolver]"] = "rbxassetid://9370936730",
+        ["[RPG]"] = "rbxassetid://9399842353",
+        ["[LMG]"] = "rbxassetid://9400170566",
+        ["[Flamethrower]"] = "rbxassetid://9400558000",
+        ["[DrumGun]"] = "rbxassetid://9381577172",
+        ["[Double-Barrel SG]"] = "rbxassetid://9401441647",
+    },
+    Inferno = {
+        ["[SilencerAR]"] = "rbxassetid://9401972413", ["[AR]"] = "rbxassetid://9401972413",
+        ["[SMG]"] = "rbxassetid://9387593777",
+        ["[TacticalShotgun]"] = "rbxassetid://9402244359",
+        ["[AK47]"] = "rbxassetid://9402094255",
+        ["[AUG]"] = "rbxassetid://9401802930",
+        ["[Glock]"] = "rbxassetid://9401670081", ["[Silencer]"] = "rbxassetid://9401670081",
+        ["[Shotgun]"] = "rbxassetid://9387831940",
+        ["[P90]"] = "rbxassetid://9399878713",
+        ["[Revolver]"] = "rbxassetid://9370404463",
+        ["[RPG]"] = "rbxassetid://9399831924",
+        ["[LMG]"] = "rbxassetid://9400160302",
+        ["[Flamethrower]"] = "rbxassetid://9400503673",
+        ["[DrumGun]"] = "rbxassetid://9381496666",
+        ["[Double-Barrel SG]"] = "rbxassetid://9401416743",
+    },
+    Matrix = {
+        ["[SilencerAR]"] = "rbxassetid://9402023983", ["[AR]"] = "rbxassetid://9402023983",
+        ["[SMG]"] = "rbxassetid://9387681455",
+        ["[TacticalShotgun]"] = "rbxassetid://9402295362",
+        ["[AK47]"] = "rbxassetid://9402147406",
+        ["[AUG]"] = "rbxassetid://9401855319",
+        ["[Glock]"] = "rbxassetid://9401727978", ["[Silencer]"] = "rbxassetid://9401727978",
+        ["[Shotgun]"] = "rbxassetid://9387945198",
+        ["[P90]"] = "rbxassetid://9399894480",
+        ["[Revolver]"] = "rbxassetid://9380928144",
+        ["[RPG]"] = "rbxassetid://9399850204",
+        ["[LMG]"] = "rbxassetid://9400178599",
+        ["[Flamethrower]"] = "rbxassetid://9400582867",
+        ["[DrumGun]"] = "rbxassetid://9381601709",
+        ["[Double-Barrel SG]"] = "rbxassetid://9401457713",
+    },
+    RedDeath = {
+        ["[SilencerAR]"] = "rbxassetid://8213168054", ["[AR]"] = "rbxassetid://8213168054",
+        ["[SMG]"] = "rbxassetid://8199875638",
+        ["[TacticalShotgun]"] = "rbxassetid://9203641766",
+        ["[AK47]"] = "rbxassetid://8213572965",
+        ["[AUG]"] = "rbxassetid://8212802637",
+        ["[Glock]"] = "rbxassetid://8212637463", ["[Silencer]"] = "rbxassetid://8212637463",
+        ["[Shotgun]"] = "rbxassetid://8200647420",
+        ["[P90]"] = "rbxassetid://8205381104",
+        ["[Revolver]"] = "rbxassetid://8173928665",
+        ["[RPG]"] = "rbxassetid://8201055935",
+        ["[LMG]"] = "rbxassetid://8205713344",
+        ["[Flamethrower]"] = "rbxassetid://8206707126",
+        ["[DrumGun]"] = "rbxassetid://8186385983",
+        ["[Double-Barrel SG]"] = "rbxassetid://8212384179",
+    },
+    GoldGlory = {
+        ["[SilencerAR]"] = "rbxassetid://8213175568", ["[AR]"] = "rbxassetid://8213175568",
+        ["[SMG]"] = "rbxassetid://8199883519",
+        ["[TacticalShotgun]"] = "rbxassetid://9203647967",
+        ["[AK47]"] = "rbxassetid://8213606202",
+        ["[AUG]"] = "rbxassetid://8212809463",
+        ["[Glock]"] = "rbxassetid://8212667115", ["[Silencer]"] = "rbxassetid://8212667115",
+        ["[Shotgun]"] = "rbxassetid://8200657428",
+        ["[P90]"] = "rbxassetid://8205397990",
+        ["[Revolver]"] = "rbxassetid://8173955378",
+        ["[RPG]"] = "rbxassetid://8201059812",
+        ["[LMG]"] = "rbxassetid://8205719479",
+        ["[Flamethrower]"] = "rbxassetid://8208010648",
+        ["[DrumGun]"] = "rbxassetid://8186168230",
+        ["[Double-Barrel SG]"] = "rbxassetid://8212394280",
+    },
+}
+state.SkinOrder = { "Galaxy", "Inferno", "Matrix", "RedDeath", "GoldGlory" }
+state.SkinWeapons = { "[SilencerAR]", "[SMG]", "[TacticalShotgun]", "[AK47]", "[AUG]", "[AR]", "[Glock]", "[Shotgun]", "[Silencer]", "[P90]", "[Revolver]", "[RPG]", "[LMG]", "[Flamethrower]", "[DrumGun]", "[Double-Barrel SG]" }
+
+state._scOriginal = {}
+state._scApplied = {}
+state._scRestoreAll = function()
+    for part, tex in pairs(state._scOriginal) do
+        if typeof(part) == "Instance" and part.Parent then
+            pcall(function() part.TextureID = tex end)
+        end
+    end
+    state._scOriginal = {}
+    state._scApplied = {}
+end
+state._scApply = function()
+    local function _scSetTex(part, texId)
+        if typeof(part) ~= "Instance" then return end
+        if state._scApplied[part] == texId then return end
+        if state._scOriginal[part] == nil then
+            pcall(function() state._scOriginal[part] = part.TextureID end)
+        end
+        local ok = pcall(function() part.TextureID = texId end)
+        if ok then state._scApplied[part] = texId end
+    end
+    if not settings.SkinChanger or not settings.SkinChanger.Enabled then return end
+    local set = state.SkinSets[settings.SkinChanger.Skin]
+    if not set then return end
+    local lp = services.Players.LocalPlayer
+    if not lp then return end
+    local containers = { lp.Character, lp:FindFirstChildOfClass("Backpack"), lp:FindFirstChild("StarterGear") }
+    for _, wname in ipairs(state.SkinWeapons) do
+        local tex = set[wname]
+        if tex then
+            for _, cont in ipairs(containers) do
+                if cont then
+                    local tool = cont:FindFirstChild(wname)
+                    if tool then
+                        local part = tool:FindFirstChild("Default")
+                        if part then _scSetTex(part, tex) else _scSetTex(tool, tex) end
+                    end
+                end
+            end
+        end
+    end
+end
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    if not settings.SkinChanger or not settings.SkinChanger.Enabled then return end
+    state._scClock = (state._scClock or 0) + 1
+    if state._scClock % 6 ~= 0 then return end
+    pcall(state._scApply)
+end)))
+
 local function _buildPageContent(page, tabName)
         local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
         local panel = Instance.new("ScrollingFrame")
@@ -4815,6 +4955,25 @@ local function _buildPageContent(page, tabName)
                 settings.SpamStomp.Enabled = v
             end, true) yOff = yOff + 38
             _makeText(panel, yOff, "Auto Target moved to the Whitelist tab: tag players with Auto Target there and arm it in the Targets panel.", 40) yOff = yOff + 46
+        elseif tabName == "Skin Changer" then
+            _makeText(panel, yOff, "━━━ Skin Changer ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", settings.SkinChanger.Enabled, function(v)
+                settings.SkinChanger.Enabled = v
+                if v then
+                    pcall(state._scApply)
+                else
+                    pcall(state._scRestoreAll)
+                end
+            end) yOff = yOff + 38
+            _makeDropdown(panel, yOff, "Skin", state.SkinOrder, table.find(state.SkinOrder, settings.SkinChanger.Skin) or 1, function(i, v)
+                settings.SkinChanger.Skin = v
+                pcall(state._scRestoreAll)
+                if settings.SkinChanger.Enabled then pcall(state._scApply) end
+            end) yOff = yOff + 46
+            _makeButton(panel, yOff, "Restore Original Textures", function()
+                pcall(state._scRestoreAll)
+            end) yOff = yOff + 40
+            _makeText(panel, yOff, "Texture-only skins on the proven changer route: weapon models are never cloned or re-mounted, only the Default part texture is replaced. Applies to weapons in Character, Backpack and StarterGear and re-applies automatically on respawn and re-equip.", 60) yOff = yOff + 66
         elseif tabName == "Shop" then
             _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
             for _, gun in ipairs(state.ShopGuns) do
@@ -6075,6 +6234,7 @@ _saveConfig = function(name)
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
+            SkinChanger = { Enabled = settings.SkinChanger.Enabled, Skin = settings.SkinChanger.Skin },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
             Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, TabsLayout = settings.Misc.TabsLayout },
@@ -6339,6 +6499,11 @@ _loadConfig = function(name)
             if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = settings.Fog.Color end
             _applyContrast(settings.Fog.Contrast)
         end
+        if type(data.SkinChanger) == "table" then
+            if type(data.SkinChanger.Skin) == "string" and state.SkinSets[data.SkinChanger.Skin] then settings.SkinChanger.Skin = data.SkinChanger.Skin end
+            if data.SkinChanger.Enabled ~= nil then settings.SkinChanger.Enabled = data.SkinChanger.Enabled == true end
+            if settings.SkinChanger.Enabled then pcall(state._scApply) else pcall(state._scRestoreAll) end
+        end
         if state.CurrentTab then _showPage(state.CurrentTab) end
     end)
     if _hint and _hint.Parent then
@@ -6404,7 +6569,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
-    "Avatar",
+    "Avatar", "Skin Changer",
     "Theme", "Settings", "Configs", "Session"
 }
 
@@ -6417,6 +6582,7 @@ local _tabIcons = {
     Misc = "rbxassetid://10723424838",
     Whitelist = "rbxassetid://10734920149",
     Avatar = "rbxassetid://10734920149",
+    ["Skin Changer"] = "rbxassetid://10734920149",
     Theme = "rbxassetid://10734910430",
     Settings = "rbxassetid://10734950309",
     Configs = "rbxassetid://10734941499",
@@ -6438,6 +6604,7 @@ local _tabDescriptions = {
     Misc = "Speed, jump, spider, ESP, anti stomp",
     Whitelist = "Whitelist and priority players",
     Avatar = "Headless and Korblox leg",
+    ["Skin Changer"] = "Weapon texture skins (proven set)",
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
@@ -9298,6 +9465,7 @@ if type(getgenv) == "function" then
             pcall(function() state._diagProbe("unload") end)
             state.HitboxCache = setmetatable({}, { __mode = "k" })
         end
+        pcall(function() if state._scRestoreAll then state._scRestoreAll() end end)
         for _, _uc in ipairs(state.Connections) do
             pcall(function() _uc:Disconnect() end)
         end
