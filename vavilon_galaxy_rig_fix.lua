@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v209"
+state.Version = "v210"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - Auto Target arms every gun stand-style, Top tabs fixed, Whitelist reworked + spectate fixed")
+print("[Vavilon] " .. state.Version .. " loaded - AT arms all guns + auto ammo buy, no page rebuild on keybinds (skin freeze fix), menu show recovery, Top tab text fix")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -6315,23 +6315,15 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
             panel.Size = UDim2.new(1, 0, 1, -116)
-            -- v209: compact gray English mini-guide
-            do
-                local guide = Instance.new("TextLabel")
-                guide.Size = UDim2.new(1, -20, 0, 40)
-                guide.Position = UDim2.new(0, 10, 0, yOff)
-                guide.BackgroundTransparency = 1
-                guide.Text = "LMB - toggle Auto Target on a player\nRMB - set priority / whitelist  |  Spectate watches the picked player"
-                guide.TextColor3 = Color3.fromRGB(145, 145, 155)
-                guide.TextSize = 11
-                guide.Font = Enum.Font.Gotham
-                guide.TextXAlignment = Enum.TextXAlignment.Left
-                guide.TextYAlignment = Enum.TextYAlignment.Top
-                guide.ZIndex = 5
-                guide.Parent = panel
-                table.insert(state.Elements, { type = "text", label = guide })
-            end
-            yOff = yOff + 46
+            -- v210: the gray English guide is now the page header itself -
+            -- it sits at the very top, above everything else
+            pcall(function()
+                local pd = page:FindFirstChild("_pageDesc")
+                if pd then
+                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate = watch the picked player"
+                    pd.TextSize = 11
+                end
+            end)
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
@@ -8196,8 +8188,9 @@ state._applyTabLayout = function(mode)
         local btn = state.Buttons[_atlName]
         if btn then
             if top then
+                -- v210: width fits the label so the text never overflows/runs
                 btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(0, 112, 0, 36)
+                btn.Size = UDim2.new(0, 44 + math.floor(string.len(_atlName) * 8.5), 0, 36)
             else
                 btn.AutomaticSize = Enum.AutomaticSize.None
                 btn.Size = UDim2.new(1, 0, 0, 34)
@@ -10246,25 +10239,34 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 -- v157: _gunAmmoOf checks attribute AND value ammo; the old
                 -- FindFirstChild check missed attribute-ammo guns so AT re-equipped
                 -- the same gun every tick and never fired a single shot
-                if not (tool and state._gunAmmoOf(tool)) then
+                -- v210: stand style - EVERY gun with ammo goes into the hands
+                -- at once via direct parenting (Humanoid:EquipTool unequips the
+                -- previous tool, so only one gun ever stayed in hand). Once the
+                -- pile is armed, no re-equip happens at all - guns just fire
+                -- one after another straight from the hands.
+                do
                     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+                    local _armed = false
                     if bp then
-                        -- v209: stand style - arm EVERY gun with ammo into the
-                        -- hands at once (like stands holding a pile of guns);
-                        -- no re-equip animation jitter, when the current gun
-                        -- runs dry the next one is already in the hands and
-                        -- just starts firing
-                        local _armed = false
                         for _, t in ipairs(bp:GetChildren()) do
                             if t:IsA("Tool") and (state._gunAmmoOf(t) or 0) > 0 then
-                                pcall(function() hum:EquipTool(t) end)
+                                pcall(function() t.Parent = char end)
+                                if t.Parent ~= char then
+                                    pcall(function() hum:EquipTool(t) end)
+                                end
                                 _armed = true
                             end
                         end
-                        if _armed then
-                            -- v157: never Activate in the same tick as EquipTool -
-                            -- the gun script needs one frame to bind Activated
-                            state._atJustEquipped = true
+                    end
+                    if _armed then
+                        -- v157: never Activate in the same tick as EquipTool -
+                        -- the gun script needs one frame to bind Activated
+                        state._atJustEquipped = true
+                    else
+                        -- v210: every gun is dry - let the shop buyer restock ammo
+                        if (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
+                            state._atAmmoNext = os.clock() + 10
+                            state.ShopAmmoPending = true
                         end
                     end
                 end
@@ -10496,7 +10498,17 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         local key = input.KeyCode.Name
         if key == settings.MenuKey then
             _main.Visible = not _main.Visible
-            if _main.Visible and state._uiPop then state._uiPop() end
+            if _main.Visible then
+                -- v210: after several deaths the window could stop coming back
+                -- (ScreenGui disabled/re-parented underneath us) - force
+                -- recover the container state every time the menu is shown
+                pcall(function()
+                    if not ScreenGui.Parent then ScreenGui.Parent = game:GetService("CoreGui") end
+                    ScreenGui.Enabled = true
+                    ScreenGui.DisplayOrder = 999
+                end)
+                if state._uiPop then pcall(state._uiPop) end
+            end
             return
         end
         if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
@@ -10545,7 +10557,11 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         end
         if key == settings.TriggerBot.Bind then
             settings.TriggerBot.Enabled = not settings.TriggerBot.Enabled
-            task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+            -- v210: no full page rebuild from a keypress - rebuilding heavy
+            -- pages (Skin Changer renders thousands of rows) froze the menu
+            if state.CurrentTab == "Combat" then
+                task.defer(function() if _showPageFn then _showPageFn("Combat") end end)
+            end
         end
         if key == settings.Strafe.Bind then
             if settings.Strafe.Enabled then
@@ -10554,7 +10570,9 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 else
                     _strafeTarget = _strafePick()
                 end
-                task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+                if state.CurrentTab == "Rage" then
+                    task.defer(function() if _showPageFn then _showPageFn("Rage") end end)
+                end
             end
         end
         if key == settings.ESP.Bind then
