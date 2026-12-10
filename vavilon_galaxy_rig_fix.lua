@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v236"
+state.Version = "v237"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1245,7 +1245,10 @@ shared.VavilonBakedSounds = t13.value98
                 return t17
             end
             -- v226: one-time crooked-hold diagnostics (MountCheck)
-            local _mountDiagSeen = {}
+            local _mountDiagSeen = {}
+            -- v237: one-time MountPos print per skin+tool pair - the full log
+            -- still goes to shared.VavilonMountLog on every apply
+            local _mpPrintSeen = {}
             function t13.value13(p25, p26, p27)
                 local clone = p26:Clone()
                 -- v219: never let scripts inside skin meshes run (freeze guard)
@@ -1253,6 +1256,24 @@ shared.VavilonBakedSounds = t13.value98
                     local _sd = clone:GetDescendants()
                     for _si = 1, #_sd do
                         if _sd[_si]:IsA("Script") or _sd[_si]:IsA("LocalScript") then _sd[_si].Disabled = true end
+                    end
+                end
+                -- v237: clone hygiene - cloned rigs often carry ParticleEmitters,
+                -- Trails, Beams and lights; dozens of such clones welded into
+                -- the character on every skin change is a client-freeze
+                -- trigger. Effects off in the clone, every part Massless so
+                -- the humanoid never carries the rig weight. (Sounds are kept:
+                -- the shoot-sound fallback reads them.)
+                do
+                    local _hy = clone:GetDescendants()
+                    for _hi = 1, #_hy do
+                        local _hc = _hy[_hi]
+                        if _hc:IsA("ParticleEmitter") or _hc:IsA("Trail") or _hc:IsA("Beam") or _hc:IsA("Fire") or _hc:IsA("Smoke") or _hc:IsA("Sparkles") or _hc:IsA("PointLight") or _hc:IsA("SurfaceLight") or _hc:IsA("SpotLight") then
+                            pcall(function() _hc.Enabled = false end)
+                        end
+                        if _hc:IsA("BasePart") then
+                            pcall(function() _hc.Massless = true end)
+                        end
                     end
                 end
                 -- v236: folder entries can be whole Models (a rig with its
@@ -1270,6 +1291,21 @@ shared.VavilonBakedSounds = t13.value98
                         end
                     end
                     if not _ancM then return nil end
+                    -- v237: part cap - a giant rig welded into the character
+                    -- can lock the client; skip it and say so once
+                    local _capN = 0
+                    do
+                        local _cd = clone:GetDescendants()
+                        for _ci = 1, #_cd do
+                            if _cd[_ci]:IsA("BasePart") then _capN = _capN + 1 end
+                        end
+                    end
+                    if _capN > 100 then
+                        pcall(function()
+                            print("[Vavilon] Apply skipped: skin rig has " .. _capN .. " parts (over the v237 100-part freeze cap)")
+                        end)
+                        return nil
+                    end
                     local _md = clone:GetDescendants()
                     for _mi = 1, #_md do
                         local _mp = _md[_mi]
@@ -1365,7 +1401,15 @@ shared.VavilonBakedSounds = t13.value98
                         -- apply can be compared c0-vs-c0 with the game's own mounts
                         local _fcS = (typeof(finalC0) == "CFrame") and ("CFrame.new(" .. tostring(finalC0) .. ")") or "CFrame.new()"
                         local _mpLine = "[MountPos] '" .. _skA .. "' on '" .. _toolA .. "' rel=" .. _fmS .. " c0=" .. _fcS .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or "")
-                        print("[Vavilon] " .. _mpLine)
+                        -- v237: print ONE line per skin+tool pair - printing on
+                        -- EVERY apply during Random-Skin spam multiplies the
+                        -- print storm that can lock the client completely;
+                        -- every line is still buffered below
+                        local _mpKey = _toolA .. "|" .. _skA
+                        if not _mpPrintSeen[_mpKey] then
+                            _mpPrintSeen[_mpKey] = true
+                            print("[Vavilon] " .. _mpLine)
+                        end
                         -- v231: buffer for the dump delivery (print may be
                         -- swallowed by the executor)
                         pcall(function()
