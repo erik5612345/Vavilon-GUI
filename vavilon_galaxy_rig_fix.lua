@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v216"
+state.Version = "v217"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - FIX: baked skin table renamed (value19 collision killed all baked skins), knife skins removed from gun dropdowns")
+print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -684,6 +684,27 @@ t13.value99 = {
     ["Venom"] = { ["[AK47]"] = "rbxassetid://9402109360", ["[AR]"] = "rbxassetid://9401985175", ["[AUG]"] = "rbxassetid://9401812015", ["[Double-Barrel SG]"] = "rbxassetid://9401418244", ["[DrumGun]"] = "rbxassetid://9381523079", ["[Flamethrower]"] = "rbxassetid://9400520290", ["[Glock]"] = "rbxassetid://9401683246", ["[LMG]"] = "rbxassetid://9400162704", ["[P90]"] = "rbxassetid://9399880968", ["[RPG]"] = "rbxassetid://9399835270", ["[Revolver]"] = "rbxassetid://9370655779", ["[Rifle]"] = "rbxassetid://11005542274", ["[SMG]"] = "rbxassetid://9387598203", ["[Shotgun]"] = "rbxassetid://9387835160", ["[SilencerAR]"] = "rbxassetid://9401985175", ["[Silencer]"] = "rbxassetid://9401683246", ["[TacticalShotgun]"] = "rbxassetid://9402258939" },
     ["White Stripes"] = { ["[AK47]"] = "rbxassetid://9402137566", ["[AR]"] = "rbxassetid://9402011516", ["[AUG]"] = "rbxassetid://9401844534", ["[Double-Barrel SG]"] = "rbxassetid://9401449568", ["[DrumGun]"] = "rbxassetid://9381571514", ["[Flamethrower]"] = "rbxassetid://9400569162", ["[Glock]"] = "rbxassetid://9401719450", ["[LMG]"] = "rbxassetid://9400173576", ["[P90]"] = "rbxassetid://9399890039", ["[RPG]"] = "rbxassetid://9399845630", ["[Revolver]"] = "rbxassetid://9378802766", ["[Rifle]"] = "rbxassetid://11005666467", ["[SMG]"] = "rbxassetid://9387673853", ["[Shotgun]"] = "rbxassetid://9387936870", ["[SilencerAR]"] = "rbxassetid://9402011516", ["[Silencer]"] = "rbxassetid://9401719450", ["[TacticalShotgun]"] = "rbxassetid://9402283247" },
 }
+shared.VavilonBakedSkins = t13.value99
+-- v217: baked per-skin shoot sounds from the F9 dump (weapon -> skin -> id)
+t13.value98 = {
+    ["[AK47]"] = { ["Balloon"] = "rbxassetid://77339223520257", ["Block"] = "rbxassetid://138878950726382", ["Emerald"] = "rbxassetid://103040553991088", ["GPOII"] = "rbxassetid://78583197428542", ["Heartbreak"] = "rbxassetid://85000144708220", ["Kingpin"] = "rbxassetid://75691007582052", ["Lovely"] = "rbxassetid://110934942751821", ["SteamPunk"] = "rbxassetid://136909360369090", ["XMAS24"] = "rbxassetid://123011868543903" },
+    ["[AUG]"] = { ["GPOII"] = "rbxassetid://95563780564111", ["Military"] = "rbxassetid://17112890716" },
+    ["[Deagle]"] = { ["Balloon"] = "rbxassetid://135720398759973", ["ETERNAL"] = "rbxassetid://72264670843921", ["Gold"] = "rbxassetid://15399809021", ["Kawaii"] = "rbxassetid://84628908853159", ["Sakura"] = "rbxassetid://1898322396", ["Shark"] = "rbxassetid://71153739828259", ["SpiderLily"] = "rbxassetid://110614647697589", ["World"] = "rbxassetid://129375913068889" },
+    ["[Double-Barrel SG]"] = { ["8-BIT"] = "rbxassetid://13326578563", ["Aqua"] = "rbxassetid://137783932140587", ["Arcade"] = "rbxassetid://110368146859788", ["Balloon"] = "rbxassetid://88727203512067", ["Beary"] = "rbxassetid://116474115862608", ["Block"] = "rbxassetid://93400904715157", ["Blossom"] = "rbxassetid://139081905154614", ["Brainrot"] = "rbxassetid://111800302123591", ["Bubu"] = "rbxassetid://107323774030401", ["Butterfly"] = "rbxassetid://91190443400371", ["Candy"] = "rbxassetid://14723117395", ["Car"] = "rbxassetid://14756582969", ["Cartoon"] = "rbxassetid://14220912852", ["Cat"] = "rbxassetid://18544603790", ["Cupid"] = "rbxassetid://16288437724", ["Dog"] = "rbxassetid://100523775391013", ["Dragon"] = "rbxassetid://14217795454", ["Duck"] = "rbxassetid://110943889630181", ["ETERNAL"] = "rbxassetid://95707762760616", ["Emerald"] = "rbxassetid://125041355318256", ["Etheral"] = "rbxassetid://15399811188", ["Flower"] = "rbxassetid://14056053588", ["GPOII"] = "rbxassetid://98362382710844", ["Golden Age"] = "rbxassetid://4915503055", ["Gothic"] = "rbxassetid://17602201464", ["Grumpy"] = "rbxassetid://125554376391633", ["Halloween 26"] = "rbxassetid://87910177306648", ["Halloween23"] = "rbxassetid://14924282919", ["Heartbreak"] = "rbxassetid://98535314062308", ["Heaven"] = "rbxassetid://14489852879", ["Ice"] = "rbxassetid://15406386266", ["Iced Out"] = "rbxassetid://18451942374", ["Jellyfish"] = "rbxassetid://111122815625474", ["Kawaii"] = "rbxassetid://105741227380431", ["Kingpin"] = "rbxassetid://119974798460939", ["Love"] = "rbxassetid://16261762000", ["Lovely"] = "rbxassetid://119355039072313", ["Magma"] = "rbxassetid://15213898825", ["Metal"] = "rbxassetid://18451940456", ["Military"] = "rbxassetid://17112869797", ["Music"] = "rbxassetid://111174517017211", ["Mystical"] = "rbxassetid://14489879252", ["Nightmare"] = "rbxassetid://112852649518907", ["Ninja"] = "rbxassetid://16261771310", ["Paper"] = "rbxassetid://2216910282", ["Penguin"] = "rbxassetid://18118815374", ["Petal"] = "rbxassetid://126687851372723", ["Portal"] = "rbxassetid://16058593129", ["PumpkinCat"] = "rbxassetid://135460031313216", ["Reptile"] = "rbxassetid://18765107628", ["Ribbon"] = "rbxassetid://95628005967537", ["Ruby"] = "rbxassetid://17357456635", ["Samurai"] = "rbxassetid://137208667640870", ["Shader"] = "rbxassetid://16770021510", ["Shark"] = "rbxassetid://77007323642188", ["Short Cake"] = "rbxassetid://119641390502237", ["Shrimp"] = "rbxassetid://137934105715537", ["ShrimpII"] = "rbxassetid://137934105715537", ["Skull"] = "rbxassetid://128192636594926", ["Soul"] = "rbxassetid://14909164664", ["SoulII"] = "rbxassetid://123435432846282", ["Spooky"] = "rbxassetid://15213877115", ["Stars"] = "rbxassetid://14389114705", ["SteamPunk"] = "rbxassetid://107987652499446", ["Sushi"] = "rbxassetid://107260280041961", ["Tact"] = "rbxassetid://13988900457", ["Toy"] = "rbxassetid://13613388954", ["Undead"] = "rbxassetid://15223916929", ["Unicorn"] = "rbxassetid://18765222975", ["Water"] = "rbxassetid://13814990235", ["Wild West"] = "rbxassetid://16059272442", ["Wire"] = "rbxassetid://79458401721332", ["World"] = "rbxassetid://96505402143194", ["Wraith"] = "rbxassetid://90493052103619", ["XMAS"] = "rbxassetid://15687264072", ["XMAS24"] = "rbxassetid://137028053918695", ["Xmas25"] = "rbxassetid://96586386001838" },
+    ["[Drum-Shotgun]"] = { ["Cat"] = "rbxassetid://18544602257", ["Gothic"] = "rbxassetid://17602205811", ["Music"] = "rbxassetid://90787137211901", ["Smoking Gun"] = "rbxassetid://13998711419" },
+    ["[DrumGun]"] = { ["Balloon"] = "rbxassetid://107594773250490", ["Block"] = "rbxassetid://139299573953114", ["Lovely"] = "rbxassetid://77106819060358" },
+    ["[Flamethrower]"] = { ["8-BIT"] = "rbxassetid://13326580115", ["Cartoon"] = "rbxassetid://14221003962", ["Doll"] = "rbxassetid://14756581082", ["Duck"] = "rbxassetid://81035822617326", ["Etheral"] = "rbxassetid://15399809966", ["Kitty"] = "rbxassetid://13483026017", ["Love"] = "rbxassetid://16261763131", ["Metal"] = "rbxassetid://18451940702", ["Mystical"] = "rbxassetid://14489872762", ["Nightmare"] = "rbxassetid://106964303019596", ["Penguin"] = "rbxassetid://18118813295", ["Ruby"] = "rbxassetid://17357495951", ["Shader"] = "rbxassetid://16770006541", ["Short Cake"] = "rbxassetid://117398846352558", ["Shrimp"] = "rbxassetid://111331347593896", ["Spooky"] = "rbxassetid://15214302197", ["Stars"] = "rbxassetid://14389134755", ["VIP"] = "rbxassetid://126752127101770", ["Water"] = "rbxassetid://13814992711", ["Wire"] = "rbxassetid://112387917734373", ["XMAS"] = "rbxassetid://15688971249", ["XMAS24"] = "rbxassetid://113245452705209" },
+    ["[Flintlock]"] = { ["Balloon"] = "rbxassetid://93873923648475", ["ETERNAL"] = "rbxassetid://104242512975033", ["Music"] = "rbxassetid://93873923648475" },
+    ["[LMG]"] = { ["Candy"] = "rbxassetid://14748185495", ["Grumpy"] = "rbxassetid://128423995004738", ["SteamPunk"] = "rbxassetid://127133529146734", ["Toy"] = "rbxassetid://13613391426" },
+    ["[Revolver]"] = { ["67"] = "rbxassetid://73728984303088", ["8-BIT"] = "rbxassetid://13326584088", ["Aqua"] = "rbxassetid://77877805688791", ["Arcade"] = "rbxassetid://110368146859788", ["Arcane"] = "rbxassetid://138294775037037", ["Balloon"] = "rbxassetid://128173194634855", ["Beary"] = "rbxassetid://79176333823171", ["Blaze"] = "rbxassetid://14217797127", ["Block"] = "rbxassetid://120844949960456", ["Blossom"] = "rbxassetid://118191571968642", ["Brainrot"] = "rbxassetid://77072005767426", ["Bubu"] = "rbxassetid://72355942395359", ["Butterfly"] = "rbxassetid://135313010828275", ["Candy"] = "rbxassetid://14723119555", ["CandyCane"] = "rbxassetid://134944277318607", ["Cartoon"] = "rbxassetid://14221101923", ["Cat"] = "rbxassetid://18544605344", ["Cloud"] = "rbxassetid://14056055126", ["Cupid"] = "rbxassetid://16288431925", ["DH-Stars II"] = "rbxassetid://14489869355", ["DH-Verified"] = "rbxassetid://14489870949", ["Devil"] = "rbxassetid://14056056444", ["Dog"] = "rbxassetid://92939773583554", ["Dragon"] = "rbxassetid://14217797127", ["Duck"] = "rbxassetid://9068554227", ["ETERNAL"] = "rbxassetid://77402954139971", ["Emerald"] = "rbxassetid://119530007559356", ["Etheral"] = "rbxassetid://15399809021", ["GPO-Magma"] = "rbxassetid://13998711419", ["Galactic"] = "rbxassetid://13633362452", ["Gift"] = "rbxassetid://112857941112336", ["Golden Age"] = "rbxassetid://1898322396", ["Gothic"] = "rbxassetid://17602200008", ["Grumpy"] = "rbxassetid://78903650873779", ["Halloween 26"] = "rbxassetid://125317720843900", ["Halloween23"] = "rbxassetid://14924285721", ["Heartbreak"] = "rbxassetid://75266404083038", ["Heaven"] = "rbxassetid://14489857436", ["Ice"] = "rbxassetid://15406384208", ["Iced Out"] = "rbxassetid://18451940923", ["Jellyfish"] = "rbxassetid://85220466131662", ["Kingpin"] = "rbxassetid://139960164192232", ["Kitty"] = "rbxassetid://13483022860", ["Long Revolver"] = "rbxassetid://15399809021", ["Love"] = "rbxassetid://16261765368", ["Lovely"] = "rbxassetid://103455625507300", ["Metal"] = "rbxassetid://18451940254", ["Military"] = "rbxassetid://17112871265", ["Music"] = "rbxassetid://118684771066024", ["Mystical"] = "rbxassetid://14489866118", ["Nightmare"] = "rbxassetid://115296346118531", ["Ninja"] = "rbxassetid://16261769155", ["Numbers"] = "rbxassetid://15213902810", ["Paper"] = "rbxassetid://2216910282", ["Penguin"] = "rbxassetid://18118806821", ["Petal"] = "rbxassetid://76767718985581", ["Portal"] = "rbxassetid://16058589069", ["PrestigeCandyCane"] = "rbxassetid://134944277318607", ["PumpkinCat"] = "rbxassetid://97573309604247", ["PurpleRedDualRev"] = "rbxassetid://78926603310634", ["Raygun"] = "rbxassetid://14924279286", ["Red Skull"] = "rbxassetid://13487882844", ["Reptile"] = "rbxassetid://18765105546", ["Ribbon"] = "rbxassetid://110258794101678", ["Ruby"] = "rbxassetid://17357458201", ["Runic"] = "rbxassetid://127779654910836", ["Samurai"] = "rbxassetid://98007273539077", ["Shader"] = "rbxassetid://16770025133", ["Shark"] = "rbxassetid://114336681419439", ["Short Cake"] = "rbxassetid://105992000298300", ["Shrimp"] = "rbxassetid://73490821658639", ["Skeleton"] = "rbxassetid://14756583545", ["Skull"] = "rbxassetid://98205941197426", ["Soul"] = "rbxassetid://14909152822", ["SoulII"] = "rbxassetid://87939395577246", ["Spectre"] = "rbxassetid://121242311511721", ["Spooky"] = "rbxassetid://15213881775", ["Stars"] = "rbxassetid://14389138191", ["SteamPunk"] = "rbxassetid://116559352331694", ["Summer"] = "rbxassetid://77877805688791", ["Sushi"] = "rbxassetid://76854891484529", ["Tact"] = "rbxassetid://13850086195", ["Thunder II"] = "rbxassetid://14389138191", ["Toy"] = "rbxassetid://13613387797", ["Toy Revolver"] = "rbxassetid://1583819337", ["Undead"] = "rbxassetid://15156010943", ["Unicorn"] = "rbxassetid://18765097838", ["VIP"] = "rbxassetid://81346891510006", ["Void"] = "rbxassetid://14756584250", ["Water"] = "rbxassetid://13814989290", ["Web-Hero"] = "rbxassetid://13814390550", ["Web-Hero II"] = "rbxassetid://13814390550", ["Web-Hero III"] = "rbxassetid://13814390550", ["Wild West"] = "rbxassetid://16058573275", ["Wire"] = "rbxassetid://78998428531397", ["World"] = "rbxassetid://105501727653885", ["Wraith"] = "rbxassetid://78663382121406", ["Wrapped"] = "rbxassetid://138260441260915", ["XMAS"] = "rbxassetid://15687321055", ["XMAS24"] = "rbxassetid://72097093595333", ["Xmas25"] = "rbxassetid://121145407969220" },
+    ["[Rifle]"] = { ["Balloon"] = "rbxassetid://112605254462451", ["Block"] = "rbxassetid://140484839977883", ["ETERNAL"] = "rbxassetid://135094373377312", ["GPO-Light"] = "rbxassetid://4815420566", ["Grumpy"] = "rbxassetid://128876136252634", ["Lovely"] = "rbxassetid://130915564792085", ["Metal"] = "rbxassetid://18451941131", ["SteamPunk"] = "rbxassetid://97798369957302", ["VIP"] = "rbxassetid://90494782417836" },
+    ["[SMG]"] = { ["Block"] = "rbxassetid://134966710075594", ["ETERNAL"] = "rbxassetid://107013024403667", ["GPOII"] = "rbxassetid://4815420566", ["Tact"] = "rbxassetid://13850089197", ["Wire"] = "rbxassetid://129021245022676" },
+    ["[Shotgun]"] = { ["Balloon"] = "rbxassetid://133173125798359", ["Brainrot"] = "rbxassetid://87313699968788", ["Halloween23"] = "rbxassetid://14924268000", ["Kitty"] = "rbxassetid://13483035672", ["Lovely"] = "rbxassetid://118290900618078", ["Tact"] = "rbxassetid://13988901716" },
+    ["[SilencerAR]"] = { ["Kawaii"] = "rbxassetid://92249210843758" },
+    ["[Silencer]"] = { ["Mummy"] = "rbxassetid://14924271596", ["Tact"] = "rbxassetid://13850087044" },
+    ["[TacticalShotgun]"] = { ["Balloon"] = "rbxassetid://123973895922055", ["Beary"] = "rbxassetid://75070852924504", ["Block"] = "rbxassetid://79110967026487", ["Brainrot"] = "rbxassetid://74223188353348", ["Cloud"] = "rbxassetid://14056055126", ["Dog"] = "rbxassetid://87912389027731", ["ETERNAL"] = "rbxassetid://122525750681675", ["GPO-Magma"] = "rbxassetid://13998711419", ["Galactic"] = "rbxassetid://13633363615", ["Halloween23"] = "rbxassetid://14924256223", ["Heartbreak"] = "rbxassetid://129994956077006", ["Ice"] = "rbxassetid://15406389055", ["Jellyfish"] = "rbxassetid://114828567215535", ["Love"] = "rbxassetid://16261768576", ["Lovely"] = "rbxassetid://91833342757364", ["Military"] = "rbxassetid://17112868370", ["Numbers"] = "rbxassetid://15213902810", ["Portal"] = "rbxassetid://16058586473", ["Soul"] = "rbxassetid://14918188609", ["Spooky"] = "rbxassetid://15213894253", ["SteamPunk"] = "rbxassetid://103648652190960", ["Summer"] = "rbxassetid://13814989290", ["Sushi"] = "rbxassetid://96891193071532", ["Tact"] = "rbxassetid://13850091297", ["Undead"] = "rbxassetid://15164928475", ["Unicorn"] = "rbxassetid://18765085012", ["Void"] = "rbxassetid://14756584641", ["Water"] = "rbxassetid://13814991449" },
+}
+shared.VavilonBakedSounds = t13.value98
             local function v43(p5)
                 local v77 = p5:lower():gsub(" ", "")
                 local v78 = v77 == "goldenagetanto"
@@ -1478,6 +1499,12 @@ t13.value99 = {
                     if not v316 then v316 = t13.value10(p37, v313, false) end
                     if not v316 then v316 = t13.value10(p37, "[" .. v313 .. "]", false) end
                 end
+                -- v217: a baked rbxassetid texture always wins over the game
+                -- module clone - guaranteed visible recolor even when the
+                -- game's SkinModules mesh is missing or fails to render
+                if not v312 and type(v314) == "table" and type(v314.TextureID) == "string" and v314.TextureID:sub(1, 12) == "rbxassetid://" then
+                    v316 = nil
+                end
                 if v316 then
                     local v339 = t13.value12(p36, p37, v314)
                     if v312 and v339 == CFrame.new() then
@@ -1523,6 +1550,23 @@ t13.value99 = {
                 end
                 v52(p36, Handle, p37)
                 local v405 = t13.value15(p36.Name, p37)
+                if not v405 then
+                    -- v217: baked per-skin shoot sound from the dump
+                    local _snd = t13.value98[p36.Name]
+                    if not _snd then
+                        local _wn = p36.Name:gsub("%[", ""):gsub("%]", "")
+                        _snd = t13.value98[_wn]
+                    end
+                    if _snd then
+                        v405 = _snd[p37] or _snd[p37:gsub("-", " ")]
+                        if not v405 then
+                            local _snk = p37:lower():gsub("%s", ""):gsub("-", "")
+                            for _ssk, _sid in pairs(_snd) do
+                                if _ssk:lower():gsub("%s", ""):gsub("-", "") == _snk then v405 = _sid break end
+                            end
+                        end
+                    end
+                end
                 if v405 and t13.value2[p36].ShootSound then
                     t13.value2[p36].ShootSound.SoundId = v405
                 end
@@ -6835,6 +6879,27 @@ local function _buildPageContent(page, tabName)
                     end
                 end
             end)
+            -- v217: names that exist ONLY as knife skins (never on guns) -
+            -- keeps knife names out of gun dropdowns no matter where they
+            -- leak in from
+            local _v217KnifeOnly = {}
+            do
+                local _gunNames = {}
+                for _wk2, _wc2 in pairs(weaponConfigs) do
+                    if _wk2 ~= "[Knife]" and type(_wc2) == "table" and type(_wc2.skins) == "table" then
+                        for _, _sn2 in ipairs(_wc2.skins) do _gunNames[_sn2] = true end
+                    end
+                end
+                local _kc2 = weaponConfigs["[Knife]"]
+                if _kc2 and type(_kc2.skins) == "table" then
+                    for _, _sn2 in ipairs(_kc2.skins) do
+                        if not _gunNames[_sn2] then _v217KnifeOnly[_sn2] = true end
+                    end
+                end
+                for _, _sn2 in ipairs(liveKnifeSkins) do
+                    if not _gunNames[_sn2] then _v217KnifeOnly[_sn2] = true end
+                end
+            end
 
             local function _scSkins()
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
@@ -6856,6 +6921,15 @@ local function _buildPageContent(page, tabName)
                         end
                     end
                 end
+                -- v217: baked (dump) skins first - they are guaranteed to work
+                if weaponKey ~= "[Knife]" and type(shared.VavilonBakedSkins) == "table" then
+                    local _bnames = {}
+                    for _bsk, _btbl in pairs(shared.VavilonBakedSkins) do
+                        if _btbl[weaponKey] then table.insert(_bnames, _bsk) end
+                    end
+                    table.sort(_bnames)
+                    for _, _bn in ipairs(_bnames) do add(_bn) end
+                end
                 local entry = moduleSkins[weaponKey]
                 if type(entry) ~= "table" then
                     entry = moduleSkins[weaponKey:gsub("%[", ""):gsub("%]", "")]
@@ -6873,6 +6947,12 @@ local function _buildPageContent(page, tabName)
                 -- v216: knife folder names only belong to the Knife page
                 if weaponKey == "[Knife]" then
                     for _, n in ipairs(liveKnifeSkins) do add(n) end
+                end
+                -- v217: knife-only names never leak into gun dropdowns
+                if weaponKey ~= "[Knife]" then
+                    for _mi = #merged, 1, -1 do
+                        if _v217KnifeOnly[merged[_mi]] then table.remove(merged, _mi) end
+                    end
                 end
                 state.SkinLists[weaponKey] = merged
                 return merged
