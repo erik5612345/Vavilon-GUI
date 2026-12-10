@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v231"
+state.Version = "v232"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - MOUNT SCAN now reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1293,7 +1293,15 @@ shared.VavilonBakedSounds = t13.value98
                         for _fi, _fv in ipairs({ _relFull:GetComponents() }) do
                             _fm[_fi] = string.format("%.4f", _fv)
                         end
-                        local _mpLine = "[MountPos] '" .. _skA .. "' on '" .. _toolA .. "' rel=CFrame.new(" .. table.concat(_fm, ", ") .. ")" .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or "")
+                        -- v232: also report the final weld C0 we set, so our
+                        -- apply can be compared c0-vs-c0 with the game's own mounts
+                        local _fc = {}
+                        if typeof(finalC0) == "CFrame" then
+                            for _fi, _fv in ipairs({ finalC0:GetComponents() }) do
+                                _fc[_fi] = string.format("%.4f", _fv)
+                            end
+                        end
+                        local _mpLine = "[MountPos] '" .. _skA .. "' on '" .. _toolA .. "' rel=CFrame.new(" .. table.concat(_fm, ", ") .. ") c0=CFrame.new(" .. table.concat(_fc, ", ") .. ")" .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or "")
                         print("[Vavilon] " .. _mpLine)
                         -- v231: buffer for the dump delivery (print may be
                         -- swallowed by the executor)
@@ -2561,7 +2569,7 @@ getgenv().VAVILON_DUMP_SKINS = function()
     -- (vskin), send the MOUNT lines back. Mesh-less skins have no position to
     -- copy and are skipped everywhere now.
     do
-        print("[Vavilon] MOUNT SCAN START - equip the weapon with the game skin ON, then send these lines back")
+        print("[Vavilon] MOUNT SCAN START - v232 reads weld C0/C1 now; equip game skins (Icey/Future/Biohazard/Hoodmas/Shadow/SteamPunk...), hold the weapon, then send these lines back")
         local _unpackM = unpack or table.unpack
         local _plrM = game:GetService("Players").LocalPlayer
         local function _cfstrM(_cf)
@@ -2571,6 +2579,7 @@ getgenv().VAVILON_DUMP_SKINS = function()
             if _okC and _sC then return _sC end
             return "CFrame.new()"
         end
+        local _IDENTM = "CFrame.new(0.0000, 0.0000, 0.0000, 1.0000, 0.0000, 0.0000, 0.0000, 1.0000, 0.0000, 0.0000, 0.0000, 1.0000)"
         local function _scanToolM(_tool)
             local _handleM = _tool:FindFirstChild("Handle")
             if not _handleM or not _handleM:IsA("BasePart") then return end
@@ -2578,16 +2587,36 @@ getgenv().VAVILON_DUMP_SKINS = function()
             pcall(function()
                 print("[Vavilon] MOUNT [" .. _tool.Name .. "] skin='" .. tostring(_skM or "?") .. "' grip=" .. _cfstrM(_tool.GripCFrame))
             end)
+            -- v232: the REAL mount offset lives in the tool's joints, not in
+            -- part CFrames - parts of a Backpack tool / fresh weld all share
+            -- the Handle CFrame at read time, which is why the first dump
+            -- came back all-identity. Collect joints once, then match.
+            local _jointsM = {}
+            for _, _wM in ipairs(_tool:GetDescendants()) do
+                if _wM:IsA("JointInstance") then table.insert(_jointsM, _wM) end
+            end
             for _, _pM in ipairs(_tool:GetDescendants()) do
                 if _pM:IsA("BasePart") and _pM ~= _handleM then
                     local _meshM = "-"
                     if _pM:IsA("MeshPart") then _meshM = tostring(_pM.MeshId) end
+                    local _tagM = _pM.Name == "\000" and " (vavilon clone)" or ""
+                    local _weldS, _c0S, _c1S = "-", nil, nil
+                    for _, _jM in ipairs(_jointsM) do
+                        local _jp0 = _jM.Part0
+                        local _jp1 = _jM.Part1
+                        if _jp0 == _pM or _jp1 == _pM then
+                            _weldS = _jM.ClassName .. "(" .. tostring(_jp0 and _jp0.Name or "?") .. "->" .. tostring(_jp1 and _jp1.Name or "?") .. ")"
+                            pcall(function() _c0S = _cfstrM(_jM.C0) end)
+                            pcall(function() _c1S = _cfstrM(_jM.C1) end)
+                            break
+                        end
+                    end
                     local _okR, _relS = pcall(function()
                         return _cfstrM(_handleM.CFrame:ToObjectSpace(_pM.CFrame))
                     end)
                     if _okR and _relS then
-                        local _tagM = _pM.Name == "\000" and " (vavilon clone)" or ""
-                        print("[Vavilon] MOUNTPART [" .. _tool.Name .. "] skin='" .. tostring(_skM or "?") .. "' part='" .. _pM.Name .. "'" .. _tagM .. " mesh=" .. _meshM .. " rel=" .. _relS)
+                        if _relS == _IDENTM then _relS = _relS .. " (identity)" end
+                        print("[Vavilon] MOUNTPART [" .. _tool.Name .. "] skin='" .. tostring(_skM or "?") .. "' part='" .. _pM.Name .. "'" .. _tagM .. " mesh=" .. _meshM .. " rel=" .. _relS .. " weld=" .. _weldS .. (type(_c0S) == "string" and (" c0=" .. _c0S) or "") .. (type(_c1S) == "string" and (" c1=" .. _c1S) or ""))
                     end
                 end
             end
