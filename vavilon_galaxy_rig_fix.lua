@@ -17,6 +17,8 @@ do
     -- all wrapped loops pause for 5s (pure-Lua early return, no C calls),
     -- then retry automatically. Other errors are re-raised unchanged.
     local _stormEnv = { t = 0, n = 0 }
+    -- v206: hook drop/restore registry (filled by the hook setups below)
+    if type(getgenv) == "function" and type(getgenv().VAVILON_HOOKS) ~= "table" then getgenv().VAVILON_HOOKS = {} end
     if type(getgenv) == "function" then
         local _prevS = getgenv().VAVILON_STORM
         if type(_prevS) == "table" then _stormEnv = _prevS else getgenv().VAVILON_STORM = _stormEnv end
@@ -36,6 +38,34 @@ do
                     _stormEnv.t = os.clock() + _pause
                     if _stormEnv.n <= 5 then
                         pcall(print, "[Vavilon] C stack overflow storm - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stormEnv.n) .. ")")
+                    end
+                    -- v206: on the first hit drop our metamethod hooks for the
+                    -- pause window - a saturated hook pass-through chain keeps
+                    -- re-saturating the C stack on every new callback entry,
+                    -- so backoff alone cannot stop the F9 flood
+                    if _stormEnv.n == 1 and not _stormEnv.hooksOff then
+                        _stormEnv.hooksOff = true
+                        pcall(function()
+                            local _hk = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+                            if _hk then
+                                if _hk.unhookIndex then pcall(_hk.unhookIndex) end
+                                if _hk.unhookNamecall then pcall(_hk.unhookNamecall) end
+                                if _hk.unhookSpread then pcall(_hk.unhookSpread) end
+                            end
+                        end)
+                        pcall(print, "[Vavilon] storm: hooks temporarily removed (index/namecall/spread)")
+                        task.delay(_pause + 5, function()
+                            pcall(function()
+                                local _hk2 = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+                                if _hk2 then
+                                    if _hk2.rehookIndex then pcall(_hk2.rehookIndex) end
+                                    if _hk2.rehookNamecall then pcall(_hk2.rehookNamecall) end
+                                    if _hk2.rehookSpread then pcall(_hk2.rehookSpread) end
+                                end
+                            end)
+                            _stormEnv.hooksOff = false
+                            pcall(print, "[Vavilon] storm: hooks restored")
+                        end)
                     end
                     return
                 end
@@ -133,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v205"
+state.Version = "v206"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - UI: quick-bar chips removed, storm breaker backoff + guards (input/avatar/page build); collapsible sections + Lucide icons carried")
+print("[Vavilon] " .. state.Version .. " loaded - storm: hooks auto-drop/restore + page rebuild freeze + popup gates; UI carried")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -2471,7 +2501,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
     local _unpack = unpack or table.unpack
     local _namecall
-    _namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+    local _ncWrap = newcclosure(function(self, ...)
         -- v156: a dead layer (after eject) must pass through instantly
         if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _namecall(self, ...) end
         if self ~= _mainEvent then return _namecall(self, ...) end
@@ -2482,10 +2512,21 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             if npos then args[2] = npos end
         end
         return _namecall(self, _unpack(args))
-    end))
+    end)
+    _namecall = hookmetamethod(game, "__namecall", _ncWrap)
     state._unhookNamecall = function()
         pcall(function() hookmetamethod(game, "__namecall", _namecall) end)
     end
+    -- v206: storm breaker can drop/restore this hook without a reload
+    pcall(function()
+        local _hkN = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+        if _hkN then
+            _hkN.unhookNamecall = state._unhookNamecall
+            _hkN.rehookNamecall = function()
+                pcall(function() hookmetamethod(game, "__namecall", _ncWrap) end)
+            end
+        end
+    end)
     _namecallOk = true
 end))
 
@@ -2494,7 +2535,8 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function" then return end
     local okH = pcall(function()
         local _oldIndex
-        _oldIndex = hookmetamethod(game, "__index", newcclosure(function(t, k)
+        local _idxWrap
+        _idxWrap = newcclosure(function(t, k)
             -- v156: a dead layer (after eject) must pass through instantly
             if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _oldIndex(t, k) end
             if t == mouse and (k == "Hit" or k == "Target") and settings.Silent.Enabled and _silentOn() then
@@ -2505,10 +2547,21 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                 end
             end
             return _oldIndex(t, k)
-        end))
+        end)
+        _oldIndex = hookmetamethod(game, "__index", _idxWrap)
         state._unhookIndex = function()
             pcall(function() hookmetamethod(game, "__index", _oldIndex) end)
         end
+        -- v206: storm breaker can drop/restore this hook without a reload
+        pcall(function()
+            local _hkI = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+            if _hkI then
+                _hkI.unhookIndex = state._unhookIndex
+                _hkI.rehookIndex = function()
+                    pcall(function() hookmetamethod(game, "__index", _idxWrap) end)
+                end
+            end
+        end)
     end)
     if okH then _mouseHitOk = true end
 end))
@@ -2525,6 +2578,18 @@ state._unhookSpread = function()
         end
     end)
 end
+-- v206: storm breaker can drop/restore the spread hook too
+pcall(function()
+    local _hkS = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+    if _hkS then
+        _hkS.unhookSpread = state._unhookSpread
+        _hkS.rehookSpread = function()
+            pcall(function()
+                if _spreadLib and state._spreadHook then _spreadLib.roll = state._spreadHook end
+            end)
+        end
+    end
+end)
 
 if _spreadLib and type(_spreadLib.roll) == "function" then
     _originalRoll = _spreadLib.roll
@@ -3390,7 +3455,9 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
         end)
     end
     -- v201: menu fades in with a staggered item reveal
-    do
+    -- v206: skipped while a C-stack storm is active (tweens = C calls)
+    local _stMm = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    if not (_stMm and os.clock() < (_stMm.t or 0)) then
         local lbls = {}
         for _, c in ipairs(pop:GetChildren()) do
             if c:IsA("TextButton") then table.insert(lbls, c) end
@@ -3621,6 +3688,10 @@ local function _openSearchPanel()
     sf.ZIndex = 61
     sf.Parent = pop
     local function _render(q)
+        -- v206: rebuilding result rows during a C-stack storm just feeds the
+        -- saturated hook chain - skip until the pause window is over
+        local _stR = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stR and os.clock() < (_stR.t or 0) then return end
         for _, c in ipairs(sf:GetChildren()) do
             if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
         end
@@ -7395,6 +7466,16 @@ local function _showPage(name)
     end
     state.CurrentTab = name
     local newPage = state.Pages[name]
+    -- v206: while a C-stack storm is active do NOT rebuild the page - a
+    -- rebuild issues hundreds of property C-calls into the saturated hook
+    -- chain (that is exactly the 4127/4128 flood). Keep the existing panel.
+    do
+        local _stPg = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stPg and newPage and os.clock() < (_stPg.t or 0) and newPage:FindFirstChild("_panel") then
+            newPage.Visible = true
+            return
+        end
+    end
     if newPage then
         local oldPanel = newPage:FindFirstChild("_panel")
         local savedScroll = oldPanel and oldPanel.CanvasPosition or Vector2.new()
