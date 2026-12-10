@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v213"
+state.Version = "v214"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - SkinChanger skin dump: type vskin in chat to print ALL game skin data to F9")
+print("[Vavilon] " .. state.Version .. " loaded - Settings skin/sound/FX dump button, section fold relayout fix (Rage doubling), tab switch animation fix")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1857,47 +1857,88 @@ end))
 -- SkinModules module has gets printed to F9 as [Vavilon] SKIN ... lines.
 -- Send that block back and ALL of it gets baked into the built-in table.
 getgenv().VAVILON_DUMP_SKINS = function()
+    print("[Vavilon] SKIN DUMP START - copy everything below and send it back")
+    -- Part 1: SkinModules module (meshes / texture tables per weapon per skin)
     local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
-    if not sm then
-        print("[Vavilon] SKIN DUMP: SkinModules not found in ReplicatedStorage")
-        return
-    end
-    local cloneOk, mod = pcall(function() return require(sm:Clone()) end)
-    if not cloneOk or type(mod) ~= "table" then
-        print("[Vavilon] SKIN DUMP: require failed - " .. tostring(mod))
-        return
-    end
-    local count = 0
-    for wname, skins in pairs(mod) do
-        if type(skins) == "table" then
-            for sname, val in pairs(skins) do
-                local kind, extra = "?", ""
-                local tv = typeof(val)
-                if tv == "Instance" then
-                    kind = val.ClassName
-                    if val:IsA("MeshPart") then
-                        extra = "mesh=" .. tostring(val.MeshId) .. " tex=" .. tostring(val.TextureID)
-                    elseif val:IsA("SpecialMesh") then
-                        extra = "mesh=" .. tostring(val.MeshId) .. " tex=" .. tostring(val.TextureId)
-                    elseif val:IsA("DataModelMesh") then
-                        extra = "tex=" .. tostring(val.TextureId)
+    if sm then
+        local cloneOk, mod = pcall(function() return require(sm:Clone()) end)
+        if cloneOk and type(mod) == "table" then
+            for wname, skins in pairs(mod) do
+                if type(skins) == "table" then
+                    for sname, val in pairs(skins) do
+                        local tv = typeof(val)
+                        if tv == "Instance" then
+                            local kind = val.ClassName
+                            local extra = ""
+                            if val:IsA("MeshPart") then
+                                extra = "mesh=" .. tostring(val.MeshId) .. " tex=" .. tostring(val.TextureID)
+                            elseif val:IsA("SpecialMesh") then
+                                extra = "mesh=" .. tostring(val.MeshId) .. " tex=" .. tostring(val.TextureId)
+                            elseif val:IsA("DataModelMesh") then
+                                extra = "tex=" .. tostring(val.TextureId)
+                            elseif val:IsA("Sound") then
+                                extra = "sound=" .. tostring(val.SoundId)
+                            end
+                            print("[Vavilon] SKIN " .. tostring(wname) .. " | " .. tostring(sname) .. " | " .. kind .. " | " .. extra)
+                        elseif tv == "table" then
+                            print("[Vavilon] SKIN " .. tostring(wname) .. " | " .. tostring(sname) .. " | table | tex=" .. tostring(val.TextureID or val.TextureId or ""))
+                        else
+                            print("[Vavilon] SKIN " .. tostring(wname) .. " | " .. tostring(sname) .. " | " .. tv .. " | val=" .. tostring(val))
+                        end
                     end
-                elseif tv == "table" then
-                    kind = "table"
-                    extra = "tex=" .. tostring(val.TextureID or val.TextureId or "")
-                else
-                    kind = tv
-                    extra = "val=" .. tostring(val)
                 end
-                count = count + 1
-                print("[Vavilon] SKIN " .. tostring(wname) .. " | " .. tostring(sname) .. " | " .. kind .. " | " .. extra)
             end
         else
-            count = count + 1
-            print("[Vavilon] SKIN " .. tostring(wname) .. " | <direct> | " .. typeof(skins) .. " | val=" .. tostring(skins))
+            print("[Vavilon] SKIN DUMP: SkinModules require failed - " .. tostring(mod))
         end
+    else
+        print("[Vavilon] SKIN DUMP: SkinModules not found in ReplicatedStorage")
     end
-    print("[Vavilon] SKIN DUMP DONE: " .. tostring(count) .. " entries - copy everything above to the chat")
+    -- Part 2: SkinAssets (shoot sounds + handle particle FX + anything else)
+    local sa = services.ReplicatedStorage:FindFirstChild("SkinAssets")
+    if sa then
+        for _, cont in ipairs(sa:GetChildren()) do
+            local cname = cont.Name
+            for _, item in ipairs(cont:GetChildren()) do
+                if cname == "GunShootSounds" then
+                    if item:IsA("Folder") or item:IsA("Model") then
+                        for _, sv in ipairs(item:GetChildren()) do
+                            if sv:IsA("StringValue") then
+                                print("[Vavilon] SOUND " .. item.Name .. " | " .. sv.Name .. " | " .. sv.Value)
+                            elseif sv:IsA("Sound") then
+                                print("[Vavilon] SOUND " .. item.Name .. " | " .. sv.Name .. " | " .. tostring(sv.SoundId))
+                            end
+                        end
+                    elseif item:IsA("StringValue") then
+                        print("[Vavilon] SOUND " .. item.Name .. " | <direct> | " .. item.Value)
+                    elseif item:IsA("Sound") then
+                        print("[Vavilon] SOUND " .. item.Name .. " | <direct> | " .. tostring(item.SoundId))
+                    end
+                elseif cname == "GunHandleParticle" then
+                    for _, de in ipairs(item:GetDescendants()) do
+                        if de:IsA("ParticleEmitter") then
+                            print("[Vavilon] FX " .. item.Name .. " | " .. de.Name .. " | tex=" .. tostring(de.Texture) .. " color=" .. tostring(de.Color) .. " rate=" .. tostring(de.Rate) .. " light=" .. tostring(de.LightEmission))
+                        elseif de:IsA("Sound") then
+                            print("[Vavilon] FX " .. item.Name .. " | " .. de.Name .. " | sound=" .. tostring(de.SoundId))
+                        end
+                    end
+                else
+                    if item:IsA("StringValue") then
+                        print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " | " .. item.Value)
+                    elseif item:IsA("Sound") then
+                        print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " | " .. tostring(item.SoundId))
+                    elseif item:IsA("MeshPart") then
+                        print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " | mesh=" .. tostring(item.MeshId) .. " tex=" .. tostring(item.TextureID))
+                    else
+                        print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " (" .. item.ClassName .. ", " .. tostring(#item:GetChildren()) .. " children)")
+                    end
+                end
+            end
+        end
+    else
+        print("[Vavilon] SKIN DUMP: SkinAssets not found in ReplicatedStorage")
+    end
+    print("[Vavilon] SKIN DUMP DONE - send the whole block back")
 end
 do
     local _dumpPlr = game:GetService("Players").LocalPlayer
@@ -5909,99 +5950,126 @@ end
 -- =====================================================================
 state._applyCollapse = function(panel)
     if not panel or not panel.Parent then return end
+    -- v214: remember the ORIGINAL layout Y of every element the first time we
+    -- see it; every fold/unfold re-stacks the panel from those originals, so
+    -- folding several sections in any order can never drift or double rows
+    -- (the old live-shift-by-stale-threshold logic mispositioned everything)
     local kids = {}
     for _, c in ipairs(panel:GetChildren()) do
         local okG = pcall(function() return c:IsA("GuiObject") end)
-        if okG and c:IsA("GuiObject") then table.insert(kids, c) end
+        if okG and c:IsA("GuiObject") then
+            if c:GetAttribute("_vOrigY") == nil then
+                pcall(function() c:SetAttribute("_vOrigY", c.Position.Y.Offset) end)
+            end
+            table.insert(kids, c)
+        end
     end
     if #kids == 0 then return end
-    table.sort(kids, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
+    table.sort(kids, function(a, b) return a:GetAttribute("_vOrigY") < b:GetAttribute("_vOrigY") end)
+    for i, c in ipairs(kids) do
+        local nxt = kids[i + 1]
+        local pitch = nxt and (nxt:GetAttribute("_vOrigY") - c:GetAttribute("_vOrigY")) or c.Size.Y.Offset
+        pcall(function() c:SetAttribute("_vPitch", pitch) end)
+    end
+
     local groups = {}
     local cur = nil
     for _, c in ipairs(kids) do
         if c.Name == "_vSecHdr" then
             cur = { hdr = c, members = {} }
             table.insert(groups, cur)
-        elseif cur then
+        elseif cur and c.Name ~= "_vSecBtn" then
             table.insert(cur.members, c)
         end
     end
-    local function _shiftBelow(thr, span)
-        for _, c in ipairs(panel:GetChildren()) do
-            local okG = pcall(function() return c:IsA("GuiObject") end)
-            if okG and c:IsA("GuiObject") then
-                local cy = c.Position.Y.Offset
-                if cy > thr then
-                    c.Position = UDim2.new(c.Position.X.Scale, c.Position.X.Offset, 0, cy - span)
-                end
+
+    -- re-stack: visible elements keep their original order, hidden elements
+    -- donate their pitch (their height + margin) to everything below them
+    local _relayout = function()
+        local delta = 0
+        for _, c in ipairs(kids) do
+            local oy = c:GetAttribute("_vOrigY")
+            local pitch = c:GetAttribute("_vPitch") or c.Size.Y.Offset
+            if not c.Visible then
+                delta = delta + pitch
+            else
+                pcall(function() c.Position = UDim2.new(c.Position.X.Scale, c.Position.X.Offset, 0, oy - delta) end)
             end
         end
+        for _, g in ipairs(groups) do
+            pcall(function()
+                if g.btn and g.hdr then g.btn.Position = UDim2.new(0, 10, 0, g.hdr.Position.Y.Offset) end
+            end)
+        end
+        pcall(function()
+            local maxY = 0
+            for _, c in ipairs(kids) do
+                if c.Visible then
+                    local bot = c.Position.Y.Offset + c.Size.Y.Offset
+                    if bot > maxY then maxY = bot end
+                end
+            end
+            panel.CanvasSize = UDim2.new(0, 0, 0, maxY + 20)
+        end)
     end
+
     for _, g in ipairs(groups) do
         local hdr = g.hdr
-        local hy = hdr.Position.Y.Offset
-        local lastBot = hy + 24
+        local span = 0
         for _, m in ipairs(g.members) do
-            local mb = m.Position.Y.Offset + m.Size.Y.Offset
-            if mb > lastBot then lastBot = mb end
+            span = span + (m:GetAttribute("_vPitch") or 0)
         end
-        local span = lastBot - (hy + 24)
         if span > 4 then
             g.open = true
             g.span = span
-            g.thr = lastBot
-            pcall(function()
-                local chev = Instance.new("ImageLabel")
-                chev.Name = "_vChevron"
-                chev.Size = UDim2.new(0, 14, 0, 14)
-                chev.Position = UDim2.new(1, -26, 0, 3)
-                chev.BackgroundTransparency = 1
-                chev.Image = "rbxassetid://10709790948"
-                chev.ImageColor3 = themes[state.Current].Accent
-                chev.Rotation = 0
-                chev.ZIndex = 6
-                chev.Parent = hdr
-                g.chev = chev
-            end)
-            pcall(function()
-                local btn = Instance.new("TextButton")
-                btn.Name = "_vSecBtn"
-                btn.Size = UDim2.new(1, -20, 0, 26)
-                btn.Position = UDim2.new(0, 10, 0, hy)
-                btn.BackgroundTransparency = 1
-                btn.Text = ""
-                btn.TextTransparency = 1
-                btn.ZIndex = 6
-                btn.Parent = panel
-                btn.MouseEnter:Connect(function() _playHover() end)
-                btn.MouseButton1Click:Connect(function()
-                    _playClick()
-                    if g.open then
-                        g.open = false
-                        for _, m in ipairs(g.members) do m.Visible = false end
-                        _shiftBelow(g.thr, g.span)
-                        pcall(function() g.chev.Rotation = -90 end)
-                    else
-                        g.open = true
-                        for _, m in ipairs(g.members) do m.Visible = true end
-                        _shiftBelow(g.thr, -g.span)
-                        pcall(function() g.chev.Rotation = 0 end)
-                    end
-                    pcall(function()
-                        local maxY = 0
-                        for _, c in ipairs(panel:GetChildren()) do
-                            local okG = pcall(function() return c:IsA("GuiObject") end)
-                            if okG and c:IsA("GuiObject") and c.Visible then
-                                local bot = c.Position.Y.Offset + c.Size.Y.Offset
-                                if bot > maxY then maxY = bot end
-                            end
-                        end
-                        panel.CanvasSize = UDim2.new(0, 0, 0, maxY + 20)
+            local chev = hdr:FindFirstChild("_vChevron")
+            if not chev then
+                pcall(function()
+                    chev = Instance.new("ImageLabel")
+                    chev.Name = "_vChevron"
+                    chev.Size = UDim2.new(0, 14, 0, 14)
+                    chev.Position = UDim2.new(1, -26, 0, 3)
+                    chev.BackgroundTransparency = 1
+                    chev.Image = "rbxassetid://10709790948"
+                    chev.ImageColor3 = themes[state.Current].Accent
+                    chev.Rotation = 0
+                    chev.ZIndex = 6
+                    chev.Parent = hdr
+                end)
+            end
+            g.chev = chev
+            -- v214: exactly one click button per header even if _applyCollapse
+            -- somehow runs twice on the same panel
+            local btn = nil
+            for _, c in ipairs(kids) do
+                if c.Name == "_vSecBtn" and c:GetAttribute("_vSecFor") == tostring(hdr:GetAttribute("_vOrigY")) then btn = c break end
+            end
+            if not btn then
+                pcall(function()
+                    btn = Instance.new("TextButton")
+                    btn.Name = "_vSecBtn"
+                    btn.Size = UDim2.new(1, -20, 0, 26)
+                    btn.Position = UDim2.new(0, 10, 0, hdr.Position.Y.Offset)
+                    btn.BackgroundTransparency = 1
+                    btn.Text = ""
+                    btn.TextTransparency = 1
+                    btn.ZIndex = 6
+                    btn:SetAttribute("_vSecFor", tostring(hdr:GetAttribute("_vOrigY")))
+                    btn.Parent = panel
+                    btn.MouseEnter:Connect(function() _playHover() end)
+                    btn.MouseButton1Click:Connect(function()
+                        _playClick()
+                        g.open = not g.open
+                        for _, m in ipairs(g.members) do m.Visible = g.open end
+                        pcall(function() if g.chev then g.chev.Rotation = g.open and 0 or -90 end end)
+                        _relayout()
                     end)
                 end)
-            end)
+            end
+            g.btn = btn
         end
     end
+    _relayout()
 end
 
 local function _buildPageContent(page, tabName)
@@ -7464,6 +7532,13 @@ local function _buildPageContent(page, tabName)
                 settings.UISound.Volume = v
             end) yOff = yOff + 46
 
+            -- v214: temporary full dump button (skins + shoot sounds + FX -> F9)
+            _makeText(panel, yOff, "━━━ Dev Dump (temp) ━━━", 24) yOff = yOff + 30
+            _makeButton(panel, yOff, "Dump Skins + Sounds + FX -> F9", function()
+                pcall(function() getgenv().VAVILON_DUMP_SKINS() end)
+                pcall(function() if state._toast then state._toast("Skin dump printed to F9", themes[state.Current].Accent) end end)
+            end) yOff = yOff + 44
+
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
             end) yOff = yOff + 40
@@ -7577,19 +7652,37 @@ local function _showPage(name)
         local oldPanel = newPage:FindFirstChild("_panel")
         local savedScroll = oldPanel and oldPanel.CanvasPosition or Vector2.new()
         local savedScrollR = Vector2.new()
-        if oldPanel then oldPanel:Destroy() end
+        -- v214: keep the old panel VISIBLE while the new one builds - the tab
+        -- used to sit empty for a couple of seconds on heavy pages
+        if oldPanel then oldPanel.Name = "_panelOld" end
         local oldPanelR = newPage:FindFirstChild("_panelR")
-        if oldPanelR then savedScrollR = oldPanelR.CanvasPosition oldPanelR:Destroy() end
+        if oldPanelR then savedScrollR = oldPanelR.CanvasPosition oldPanelR.Name = "_panelROld" end
         for i2 = #state.Elements, 1, -1 do
             local e2 = state.Elements[i2]
             local lbl2 = e2 and e2.label
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
         local okBP, builtPanel = pcall(_buildPageContent, newPage, name)
-        if not okBP then
+        local _oldP = newPage:FindFirstChild("_panelOld")
+        local _oldPR = newPage:FindFirstChild("_panelROld")
+        if okBP then
+            if _oldP then _oldP:Destroy() end
+            if _oldPR then _oldPR:Destroy() end
+        else
             -- v205: a failed build must not leave the page half-broken silently
+            -- v214: restore the old panels, drop the broken partial build
             print("[Vavilon] page build error: " .. tostring(builtPanel):sub(1, 120))
-            builtPanel = newPage:FindFirstChild("_panel")
+            local _badP = newPage:FindFirstChild("_panel")
+            if _badP then _badP:Destroy() end
+            local _badPR = newPage:FindFirstChild("_panelR")
+            if _badPR then _badPR:Destroy() end
+            if _oldP then _oldP.Name = "_panel" builtPanel = _oldP end
+            if _oldPR then _oldPR.Name = "_panelR" end
+        end
+        for i2 = #state.Elements, 1, -1 do
+            local e2 = state.Elements[i2]
+            local lbl2 = e2 and e2.label
+            if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
         local rightPanel = newPage:FindFirstChild("_panelR")
         pcall(function() if state._applyCollapse and builtPanel then state._applyCollapse(builtPanel) end end)
@@ -7599,10 +7692,12 @@ local function _showPage(name)
         local _hasBg = (_bgImage and _bgImage.Visible) or (_bgFrame and _bgFrame.Visible)
         if builtPanel then builtPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
         if rightPanel then rightPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
-        -- v201: springy page slide-in
-        newPage.Position = UDim2.new(0, 14, 0, 0)
+        -- v201: page slide-in
+        -- v214: Quad/Quint without Back overshoot - the old Back easing swung
+        -- the page caption past the target sideways and the tab looked broken
+        newPage.Position = UDim2.new(0, 8, 0, 0)
         newPage.Visible = true
-        services.TweenService:Create(newPage, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
+        services.TweenService:Create(newPage, TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = UDim2.new(0, 0, 0, 0) }):Play()
     end
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
