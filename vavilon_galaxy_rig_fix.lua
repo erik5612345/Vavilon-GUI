@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v208"
+state.Version = "v209"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - window shadow removed, notification center removed, Auto Target uses every gun")
+print("[Vavilon] " .. state.Version .. " loaded - Auto Target arms every gun stand-style, Top tabs fixed, Whitelist reworked + spectate fixed")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -3206,6 +3206,7 @@ _statsLine.TextXAlignment = Enum.TextXAlignment.Left
 _statsLine.ZIndex = 5
 _statsLine.Parent = _main
 table.insert(state.Elements, { type = "text", label = _statsLine })
+state._statsLineRef = _statsLine
 do
     local _stFrames, _stLast = 0, os.clock()
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
@@ -3784,6 +3785,7 @@ local function _spectateStop()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = hum end
+    pcall(function() if state._spectateBtn then state._spectateBtn.Text = "Spectate" end end)
 end
 
 local function _spectateStart(plr)
@@ -3797,6 +3799,7 @@ local function _spectateStart(plr)
         if h and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = h end
     end
     _spectate.apply()
+    pcall(function() if state._spectateBtn then state._spectateBtn.Text = "Spectate: " .. tostring(plr.Name) end end)
     _spectate.conn = plr.CharacterAdded:Connect(function()
         -- v143: re-apply several times - Da Hood resets the camera on respawn
         for _ = 1, 8 do
@@ -6312,7 +6315,23 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
             panel.Size = UDim2.new(1, 0, 1, -116)
-            _makeText(panel, yOff, "Left click: toggle Auto Target on a player (click again to remove). Right click: menu (Priority / Whitelist / None).", 24) yOff = yOff + 30
+            -- v209: compact gray English mini-guide
+            do
+                local guide = Instance.new("TextLabel")
+                guide.Size = UDim2.new(1, -20, 0, 40)
+                guide.Position = UDim2.new(0, 10, 0, yOff)
+                guide.BackgroundTransparency = 1
+                guide.Text = "LMB - toggle Auto Target on a player\nRMB - set priority / whitelist  |  Spectate watches the picked player"
+                guide.TextColor3 = Color3.fromRGB(145, 145, 155)
+                guide.TextSize = 11
+                guide.Font = Enum.Font.Gotham
+                guide.TextXAlignment = Enum.TextXAlignment.Left
+                guide.TextYAlignment = Enum.TextYAlignment.Top
+                guide.ZIndex = 5
+                guide.Parent = panel
+                table.insert(state.Elements, { type = "text", label = guide })
+            end
+            yOff = yOff + 46
             local tagColors = {
                 None = Color3.fromRGB(160, 160, 170),
                 Whitelist = Color3.fromRGB(90, 220, 130),
@@ -6443,6 +6462,9 @@ local function _buildPageContent(page, tabName)
                     -- step, no dock needed for targeting) - second click removes it
                     row.MouseButton1Click:Connect(function()
                         _playClick()
+                        -- v209: track the picked player so the Spectate dock
+                        -- button actually has someone to watch
+                        state._tgtSel = { [v.UserId] = true }
                         if state.PlayerTags[v.UserId] == "autotarget" then
                             state.PlayerTags[v.UserId] = nil
                         else
@@ -6458,11 +6480,15 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
+                            elseif m == "Spectate" then
+                                -- v209: spectate straight from the right-click menu
+                                state._tgtSel = { [v.UserId] = true }
+                                _spectateStart(v)
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
                             tgtRebuild()
-                        end, { "Priority", "None", "Whitelist" })
+                        end, { "Priority", "Spectate", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
@@ -6511,15 +6537,15 @@ local function _buildPageContent(page, tabName)
                 local spb = dockBtn(6, 84, "Spectate", function()
                     if _spectate.player then
                         _spectateStop()
-                        spb.Text = "Spectate"
                     else
                         local sel = selList()
                         if #sel > 0 then
                             _spectateStart(sel[1])
-                            spb.Text = "Spectate: " .. sel[1].Name
                         end
                     end
                 end)
+                -- v209: text is kept in sync by _spectateStart/_spectateStop
+                state._spectateBtn = spb
                 local atb = dockBtn(96, 160, "Auto Target", function()
                     settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
                     if settings.AutoTarget.Enabled then
@@ -8157,12 +8183,21 @@ state._applyTabLayout = function(mode)
         _content.Size = UDim2.new(1, -229, 1, -60)
         _content.Position = UDim2.new(0, 217, 0, 12)
     end
+    -- v209: fixed-width pills with real gaps (AutomaticSize made them stretch
+    -- and melt into each other); the footer avatar/name/fps hide in Top mode
+    -- because the bottom-left area is page content there
+    pcall(function()
+        _footerAvatar.Visible = not top
+        _footerName.Visible = not top
+        if state._statsLineRef then state._statsLineRef.Visible = not top end
+    end)
+    _tabLayout.Padding = top and UDim.new(0, 8) or UDim.new(0, 4)
     for _atli, _atlName in ipairs(_tabList) do
         local btn = state.Buttons[_atlName]
         if btn then
             if top then
-                btn.AutomaticSize = Enum.AutomaticSize.X
-                btn.Size = UDim2.new(0, 0, 0, 36)
+                btn.AutomaticSize = Enum.AutomaticSize.None
+                btn.Size = UDim2.new(0, 112, 0, 36)
             else
                 btn.AutomaticSize = Enum.AutomaticSize.None
                 btn.Size = UDim2.new(1, 0, 0, 34)
@@ -10214,19 +10249,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if not (tool and state._gunAmmoOf(tool)) then
                     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
                     if bp then
-                        -- v208: use EVERY gun - always equip the fullest gun
-                        -- from the backpack and cycle through all of them
-                        -- instead of grabbing the first one forever; reload
-                        -- only matters once no gun has ammo left
-                        local _best, _bestAmmo = nil, 0
+                        -- v209: stand style - arm EVERY gun with ammo into the
+                        -- hands at once (like stands holding a pile of guns);
+                        -- no re-equip animation jitter, when the current gun
+                        -- runs dry the next one is already in the hands and
+                        -- just starts firing
+                        local _armed = false
                         for _, t in ipairs(bp:GetChildren()) do
-                            if t:IsA("Tool") then
-                                local am = state._gunAmmoOf(t) or 0
-                                if am > _bestAmmo then _best, _bestAmmo = t, am end
+                            if t:IsA("Tool") and (state._gunAmmoOf(t) or 0) > 0 then
+                                pcall(function() hum:EquipTool(t) end)
+                                _armed = true
                             end
                         end
-                        if _best then
-                            pcall(function() hum:EquipTool(_best) end)
+                        if _armed then
                             -- v157: never Activate in the same tick as EquipTool -
                             -- the gun script needs one frame to bind Activated
                             state._atJustEquipped = true
