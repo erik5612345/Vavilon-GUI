@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v285"
+state.Version = "v286"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V285: stomp glue 4s (the old non-stop stomp like pre-v201, no E, no animation); AT settings moved to the Rage tab, Whitelist list back to 240px; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V286: stomp = 8x4 remote burst per tick, no E, no animation, 0.5s glue; AT settings in the Rage tab; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9716,7 +9716,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 4
+                                gmap[plr.UserId] = os.clock() + 0.5
                             end
                         end
                         for _ = 1, 8 do
@@ -9737,9 +9737,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v284: pure SPAM, the old way - flat remote burst, no E
-                            -- keypress, no stomp animation. 8 x 6 remotes in one tick.
-                            for _sf = 1, 6 do
+                            -- v286: pure SPAM, the old way - flat remote burst, no E
+                            -- keypress, no stomp animation. 8 x 4 remotes in one tick.
+                            for _sf = 1, 4 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
                             end
@@ -9893,7 +9893,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 4
+                                gmap[plr.UserId] = os.clock() + 0.5
                             end
                         end
                         for _ = 1, 8 do
@@ -9914,9 +9914,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v284: pure SPAM, the old way - flat remote burst, no E
-                            -- keypress, no stomp animation. 8 x 6 remotes in one tick.
-                            for _sf = 1, 6 do
+                            -- v286: pure SPAM, the old way - flat remote burst, no E
+                            -- keypress, no stomp animation. 8 x 4 remotes in one tick.
+                            for _sf = 1, 4 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
                             end
