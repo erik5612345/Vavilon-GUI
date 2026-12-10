@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v237"
+state.Version = "v238"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1389,35 +1389,51 @@ shared.VavilonBakedSounds = t13.value98
                     end)
                     local _skA = p25:GetAttribute("SkinName") or "?"
                     local _toolA = (p25.Parent and p25.Parent.Name) or "?"
-                    -- v228: MountPos - print the FULL mount transform on EVERY
-                    -- apply (same rel= format as MOUNTPART in the SKIN DUMP) so
-                    -- our applied position can be compared line-by-line with
-                    -- real game skins; crooked ones get the angle appended
-                    if _okA and typeof(_relFull) == "CFrame" then
-                        -- v233: GetComponents silently fails in some executors -
-                        -- tostring prints the same 12 numbers and never errors
-                        local _fmS = "CFrame.new(" .. tostring(_relFull) .. ")"
-                        -- v232: also report the final weld C0 we set, so our
-                        -- apply can be compared c0-vs-c0 with the game's own mounts
-                        local _fcS = (typeof(finalC0) == "CFrame") and ("CFrame.new(" .. tostring(finalC0) .. ")") or "CFrame.new()"
-                        local _mpLine = "[MountPos] '" .. _skA .. "' on '" .. _toolA .. "' rel=" .. _fmS .. " c0=" .. _fcS .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or "")
-                        -- v237: print ONE line per skin+tool pair - printing on
-                        -- EVERY apply during Random-Skin spam multiplies the
-                        -- print storm that can lock the client completely;
-                        -- every line is still buffered below
-                        local _mpKey = _toolA .. "|" .. _skA
-                        if not _mpPrintSeen[_mpKey] then
-                            _mpPrintSeen[_mpKey] = true
-                            print("[Vavilon] " .. _mpLine)
+                    -- v228: MountPos - print the FULL mount transform (same
+                    -- rel= format as MOUNTPART in the SKIN DUMP) so our applied
+                    -- position can be compared line-by-line with real skins
+                    -- v238: the report never printed in ANY user log even after
+                    -- the clamp fix - so the failure is somewhere else. Every
+                    -- step now reports its own failure ONCE, no typeof()
+                    -- dependency (it may be broken/missing in the executor)
+                    if not _okA then
+                        local _keyE = "E|" .. _toolA .. "|" .. tostring(_angDeg)
+                        if not _mountDiagSeen[_keyE] then
+                            _mountDiagSeen[_keyE] = true
+                            print("[Vavilon] MountPos diag FAILED on '" .. _skA .. "' on '" .. _toolA .. "': " .. tostring(_angDeg))
                         end
-                        -- v231: buffer for the dump delivery (print may be
-                        -- swallowed by the executor)
-                        pcall(function()
+                    elseif _relFull ~= nil then
+                        local _okR, _rErr = pcall(function()
+                            -- v233: GetComponents silently fails in some executors -
+                            -- tostring prints the same 12 numbers and never errors
+                            local _fmS = "CFrame.new(" .. tostring(_relFull) .. ")"
+                            -- v232: also report the final weld C0 we set, so our
+                            -- apply can be compared c0-vs-c0 with the game's own mounts
+                            local _fcS = "CFrame.new(" .. tostring(finalC0) .. ")"
+                            local _mpLine = "[MountPos] '" .. _skA .. "' on '" .. _toolA .. "' rel=" .. _fmS .. " c0=" .. _fcS .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or "")
+                            -- v237: print ONE line per skin+tool pair - printing on
+                            -- EVERY apply during Random-Skin spam multiplies the
+                            -- print storm that can lock the client completely;
+                            -- every line is still buffered below
+                            local _mpKey = _toolA .. "|" .. _skA
+                            if not _mpPrintSeen[_mpKey] then
+                                _mpPrintSeen[_mpKey] = true
+                                print("[Vavilon] " .. _mpLine)
+                            end
+                            -- v231: buffer for the dump delivery (print may be
+                            -- swallowed by the executor)
                             shared.VavilonMountLog = shared.VavilonMountLog or {}
                             local _mlog = shared.VavilonMountLog
                             table.insert(_mlog, _mpLine)
                             if #_mlog > 300 then table.remove(_mlog, 1) end
                         end)
+                        if not _okR then
+                            local _keyR = "R|" .. _toolA .. "|" .. tostring(_rErr)
+                            if not _mountDiagSeen[_keyR] then
+                                _mountDiagSeen[_keyR] = true
+                                print("[Vavilon] MountPos report FAILED on '" .. _skA .. "' on '" .. _toolA .. "': " .. tostring(_rErr))
+                            end
+                        end
                     end
                     if _okA and type(_angDeg) == "number" and _angDeg > 15 then
                         local _keyA = _toolA .. "|" .. _skA
