@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v210"
+state.Version = "v211"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - AT arms all guns + auto ammo buy, no page rebuild on keybinds (skin freeze fix), menu show recovery, Top tab text fix")
+print("[Vavilon] " .. state.Version .. " loaded - AT multi-gun arm fix (unknown ammo), ammo restock only on real zero + cap, no void fall in stomp glue")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -9191,6 +9191,12 @@ end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.AutoArmor.Enabled then return end
+    -- v211: stand down during a C stack overflow storm - shop teleports plus
+    -- hooks were feeding the saturation (storms clustered around armor spam)
+    do
+        local _stAA = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stAA and os.clock() < (_stAA.t or 0) then return end
+    end
     if state._shopBusy then return end
     local now = os.clock()
     if now < (state.AutoArmorNext or 0) then return end
@@ -9199,8 +9205,17 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local be = char and char:FindFirstChild("BodyEffects")
     local armor = be and be:FindFirstChild("Armor")
     if not armor then return end
-    if armor.Value > (state.MaxArmorSeen or 200) then state.MaxArmorSeen = armor.Value end
-    if armor.Value > (state.MaxArmorSeen or 200) * 0.2 then return end
+    -- v211: MaxArmorSeen must be a value we actually OBSERVED in this session
+    -- (a real purchase / real armor). The old default 200 made the trigger
+    -- threshold 40, so the buyer fired at armor=40/30/20 and bought armor we
+    -- did not need. Unknown max = only buy when armor is basically empty.
+    if armor.Value > (state.MaxArmorSeen or 0) then state.MaxArmorSeen = armor.Value end
+    local _armMax = state.MaxArmorSeen
+    if _armMax and _armMax > 0 then
+        if armor.Value > _armMax * 0.2 then return end
+    else
+        if armor.Value > 5 then return end
+    end
     do
         local ko = be and be:FindFirstChild("K.O")
         if ko and ko.Value then return end
@@ -9279,6 +9294,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     print("[Vavilon] Auto Armor: shop teleport #" .. tostring(state._shopTps))
                     local old = root.CFrame
                     state._shopBusy = true
+                    state.AutoArmorLastTp = os.clock()
                     pcall(function() hum:UnequipTools() end)
                     -- v196 SwagMode port: stand ClickDetectors only activate when
                     -- we stand BELOW the stand head (-5), not hovering above it -
@@ -9368,7 +9384,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     -- "retrying in 240s" message was followed by attempts 2 seconds later
     -- (seen in the 06:27 F9 log). Only bump the cadence if no longer backoff
     -- is already scheduled.
-    if (state.AutoArmorNext or 0) < os.clock() + 1.5 then
+    -- v211: minimum 10s between shop teleports - the old 1.5s cadence
+    -- ping-ponged us to the shop every 2s (teleports #1..#27 in the F9 log).
+    -- A longer backoff scheduled by the fail counters is never overwritten.
+    if state.AutoArmorLastTp and os.clock() - state.AutoArmorLastTp < 60 then
+        if (state.AutoArmorNext or 0) < state.AutoArmorLastTp + 10 then
+            state.AutoArmorNext = state.AutoArmorLastTp + 10
+        end
+    elseif (state.AutoArmorNext or 0) < os.clock() + 1.5 then
         state.AutoArmorNext = os.clock() + 1.5
     end
 end)))
@@ -9696,6 +9719,11 @@ state._shopBuy = function(itemName)
 end
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    -- v211: stand down during a C stack overflow storm (same reason as Auto Armor)
+    do
+        local _stSC = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stSC and os.clock() < (_stSC.t or 0) then return end
+    end
     state.ShopCooldown = state.ShopCooldown or {}
     local now = os.clock()
     if now < (state.ShopNext or 0) then return end
@@ -9739,7 +9767,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 if on and not state._hasTool(gname) then gunsDone = false break end
             end
             if gunsDone then
-                if state._shopBuyAmmo(settings.Shop.AmmoCount) then
+                -- v211: never buy above the configured amount - the AT restock
+                -- trigger could stack with the respawn restock and pile up
+                -- hundreds of spare ammo
+                local _ammoTotal = 0
+                local _cc = LocalPlayer.Character
+                for _, _cont in ipairs({ _cc, LocalPlayer:FindFirstChildOfClass("Backpack") }) do
+                    if _cont then
+                        for _, t in ipairs(_cont:GetChildren()) do
+                            if t:IsA("Tool") then
+                                _ammoTotal = _ammoTotal + (state._gunAmmoOf(t) or 0)
+                            end
+                        end
+                    end
+                end
+                if _ammoTotal >= (settings.Shop.AmmoCount or 0) then
+                    state.ShopAmmoPending = nil
+                    state.ShopCooldown.Ammo = nil
+                elseif state._shopBuyAmmo(settings.Shop.AmmoCount) then
                     state.ShopAmmoPending = nil
                     state.ShopCooldown.Ammo = nil
                 else
@@ -9895,6 +9940,13 @@ state._atBodyPos = function(c, tr)
 end
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not (settings.AutoTarget.Enabled or settings.SpamStomp.Enabled) then return end
+    -- v211: during a C stack overflow storm this tick is the biggest metamethod
+    -- hook consumer (20 FindFirstChild calls/sec) - stand down until the
+    -- breaker restores the hooks
+    do
+        local _stAT = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stAT and os.clock() < (_stAT.t or 0) then return end
+    end
     if state._atBusy then return end
     local nowAT = os.clock()
     if nowAT < (state._atNext or 0) then return end
@@ -10014,6 +10066,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             local tr2 = c:FindFirstChild("HumanoidRootPart")
                             local body2 = state._atBodyPos(c, tr2)
                             if body2 and body2.Position then
+                                -- v211: a body in the void must never drag us
+                                -- under the map - break the glue and hold the
+                                -- last ground position instead
+                                if body2.Position.Y < -50 or body2.Position.Y >= 400 then
+                                    break
+                                end
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
@@ -10117,7 +10175,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     -- v201: body finished - reset the glue budget for the next knock
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
                 end
-                local trP = c:FindFirstChild("HumanoidRootPart")
+                -- v211: a tagged player without a character (dead/respawning)
+                -- must not kill the whole stomp pass - skip him instead
+                local trP = c and c:FindFirstChild("HumanoidRootPart")
                 if (not ko or not ko.Value) and trP and trP.Position.Y < 500 then
                     state._atLastPos[plr.UserId] = trP.Position
                 end
@@ -10176,6 +10236,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             local tr2 = c:FindFirstChild("HumanoidRootPart")
                             local body2 = state._atBodyPos(c, tr2)
                             if body2 and body2.Position then
+                                -- v211: a body in the void must never drag us
+                                -- under the map - break the glue and hold the
+                                -- last ground position instead
+                                if body2.Position.Y < -50 or body2.Position.Y >= 400 then
+                                    break
+                                end
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
@@ -10239,22 +10305,27 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 -- v157: _gunAmmoOf checks attribute AND value ammo; the old
                 -- FindFirstChild check missed attribute-ammo guns so AT re-equipped
                 -- the same gun every tick and never fired a single shot
-                -- v210: stand style - EVERY gun with ammo goes into the hands
-                -- at once via direct parenting (Humanoid:EquipTool unequips the
-                -- previous tool, so only one gun ever stayed in hand). Once the
-                -- pile is armed, no re-equip happens at all - guns just fire
-                -- one after another straight from the hands.
+                -- v211: stand style - EVERY gun goes into the hands at once via
+                -- direct parenting (Humanoid:EquipTool unequips the previous
+                -- tool, so only one gun ever stayed in hand). Guns whose ammo
+                -- is unreadable (Da Hood backpack guns can report nil) are
+                -- armed too - the old ammo>0 check left them all in the
+                -- backpack. Restock only fires on a REAL zero on the held gun
+                -- (nil = unknown - never spam the shop for it).
                 do
                     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
                     local _armed = false
                     if bp then
                         for _, t in ipairs(bp:GetChildren()) do
-                            if t:IsA("Tool") and (state._gunAmmoOf(t) or 0) > 0 then
-                                pcall(function() t.Parent = char end)
-                                if t.Parent ~= char then
-                                    pcall(function() hum:EquipTool(t) end)
+                            if t:IsA("Tool") then
+                                local am = state._gunAmmoOf(t)
+                                if am == nil or am > 0 then
+                                    pcall(function() t.Parent = char end)
+                                    if t.Parent ~= char then
+                                        pcall(function() hum:EquipTool(t) end)
+                                    end
+                                    _armed = true
                                 end
-                                _armed = true
                             end
                         end
                     end
@@ -10263,9 +10334,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- the gun script needs one frame to bind Activated
                         state._atJustEquipped = true
                     else
-                        -- v210: every gun is dry - let the shop buyer restock ammo
-                        if (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
-                            state._atAmmoNext = os.clock() + 10
+                        -- v211: restock only when the held gun is REALLY at 0
+                        local _tHeld = char:FindFirstChildOfClass("Tool")
+                        local _amH = _tHeld and state._gunAmmoOf(_tHeld)
+                        if _amH == 0 and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
+                            state._atAmmoNext = os.clock() + 15
                             state.ShopAmmoPending = true
                         end
                     end
