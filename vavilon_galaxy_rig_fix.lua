@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v223"
+state.Version = "v224"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - eject now FULLY strips skins (skin watchers killed), skin shoot sound from cloned folder, special-knife equip animations (GPO/Tanto/Heaven/daggers), KnifeSkin grip diagnostics (crooked hold hunt), AT fires with every armed gun, baked textures FORCED, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - skins RE-APPLY after death, txt-style per-skin asset dump (vskin -> SKIN blocks), GunSkin diag prints folder part names + grip, eject fully strips skins, skin sound from cloned folder, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1478,6 +1478,8 @@ shared.VavilonBakedSounds = t13.value98
                             if v326:find("aug") and v313 == "aug" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("tac") and v313 == "tacticalshotgun" then v316 = v323 g324 = true end
+                            -- v224: [Shotgun] skins whose part is named "Shotgun"
+                            if v326:find("shotgun") and v313 == "shotgun" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("rev") and v313 == "revolver" then v316 = v323 g324 = true end
                             if g324 then break end
@@ -1597,7 +1599,26 @@ shared.VavilonBakedSounds = t13.value98
                             if _pd[_pi]:IsA("BasePart") then _pc = _pc + 1 end
                         end
                     end
-                    print("[Vavilon] GunSkin '" .. tostring(p37) .. "' on " .. tostring(p36.Name) .. ": baked=" .. tostring(v314 ~= nil) .. ", meshFolder=" .. _meshF .. ", path=" .. _path .. ", parts=" .. _pc .. " - if the skin does not show, send this line to the dev")
+                    -- v224: which mount CFrame will be used + the skin folder's
+                    -- own part names - the TacticalShotgun "path=NONE" cases are
+                    -- folders whose parts are named differently than expected
+                    local _grip = (t13.value12(p36, p37, v314) == CFrame.new()) and "identity" or "custom"
+                    local _pnames = ""
+                    if type(v315) == "table" then
+                        local _pn = {}
+                        local _pcn = 0
+                        for _pci = 1, #v315 do
+                            local _pch = v315[_pci]
+                            if typeof(_pch) == "Instance" and _pch.Name then
+                                _pcn = _pcn + 1
+                                if _pcn <= 8 then table.insert(_pn, _pch.Name) end
+                            end
+                        end
+                        _pnames = table.concat(_pn, ",")
+                    elseif typeof(v315) == "Instance" then
+                        _pnames = v315.Name
+                    end
+                    print("[Vavilon] GunSkin '" .. tostring(p37) .. "' on " .. tostring(p36.Name) .. ": baked=" .. tostring(v314 ~= nil) .. ", meshFolder=" .. _meshF .. ", path=" .. _path .. ", parts=" .. _pc .. ", grip=" .. _grip .. ", folderParts=" .. (_pnames ~= "" and _pnames or "-") .. " - if the skin does not show or holds crooked, send this line to the dev")
                 end
                 if v316 then
                     local v339 = t13.value12(p36, p37, v314)
@@ -1914,6 +1935,23 @@ shared.VavilonBakedSounds = t13.value98
             -- v171: tracked in state.Connections - an untracked copy survived eject and
             -- kept re-arming the dead skin engine on every respawn after a re-inject
             table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(character)
+                -- v224: after death the game rebuilds the gun models, but the
+                -- tool instances survive in the backpack with SkinName still
+                -- recorded - value18 early-returned and the skin never came
+                -- back ("skins fall off after death"). Wipe the recorded state
+                -- (with a full visual restore) so every tool is re-skinned
+                -- from scratch when it re-enters the character.
+                do
+                    local _clr = next
+                    local _ct, _cv = _clr(t13.value2)
+                    while _ct do
+                        _pcall(t13.value16, _ct)
+                        _ct, _cv = _clr(t13.value2, _ct)
+                    end
+                    t13.value2 = {}
+                    t13.value3 = {}
+                    t13.value4 = {}
+                end
                 wait(0.5)
                 v54(character)
                 local Backpack2 = LocalPlayer:WaitForChild("Backpack", 5)
@@ -2128,6 +2166,110 @@ getgenv().VAVILON_DUMP_SKINS = function()
         end
     else
         print("[Vavilon] SKIN DUMP: SkinAssets not found in ReplicatedStorage")
+    end
+    -- Part 3 (v224): txt-style per-skin asset map - every known asset of a
+    -- skin printed together under its name, like the SkinChanger.txt layout
+    -- (one look = one skin = all its assets). Uses the BAKED tables and the
+    -- SkinModules FOLDERS - the module require stays disabled (v219).
+    do
+        print("[Vavilon] SKINASSET MAP START - one SKIN block per skin, send it all back")
+        local _smf = services.ReplicatedStorage:FindFirstChild("SkinModules")
+        local _knives = _smf and _smf:FindFirstChild("Knives") or nil
+        local _meshes = _smf and _smf:FindFirstChild("Meshes") or nil
+        local _sa = services.ReplicatedStorage:FindFirstChild("SkinAssets")
+        local _ksa = _sa and _sa:FindFirstChild("KnifeSkinAnimation") or nil
+        -- invert the baked sound table (weapon -> skin -> id) into skin -> weapon -> id
+        local _sndBySkin = {}
+        local _bs = shared.VavilonBakedSounds
+        if type(_bs) == "table" then
+            for _w, _tbl in pairs(_bs) do
+                if type(_tbl) == "table" then
+                    for _s, _id in pairs(_tbl) do
+                        _sndBySkin[_s] = _sndBySkin[_s] or {}
+                        _sndBySkin[_s][_w] = _id
+                    end
+                end
+            end
+        end
+        -- collect every known skin name
+        local _seen = {}
+        local _order = {}
+        local function _touch(_n)
+            if _n and _n ~= "" and not _seen[_n] then
+                _seen[_n] = true
+                table.insert(_order, _n)
+            end
+        end
+        local _bsk = shared.VavilonBakedSkins
+        if type(_bsk) == "table" then for _sk in pairs(_bsk) do _touch(_sk) end end
+        if _knives then for _, _c in ipairs(_knives:GetChildren()) do _touch(_c.Name) end end
+        if _meshes then for _, _c in ipairs(_meshes:GetChildren()) do _touch(_c.Name) end end
+        if _ksa then for _, _c in ipairs(_ksa:GetChildren()) do _touch(_c.Name) end end
+        for _s in pairs(_sndBySkin) do _touch(_s) end
+        table.sort(_order, function(a, b) return a:lower() < b:lower() end)
+        local function _norm(_s) return _s:lower():gsub("%s", ""):gsub("-", "") end
+        for _, _sn in ipairs(_order) do
+            local _nk = _norm(_sn)
+            local _lines = {}
+            -- baked textures (skin -> weapons)
+            if type(_bsk) == "table" then
+                local _baked
+                for _sk, _tbl in pairs(_bsk) do
+                    if _norm(_sk) == _nk then _baked = _tbl break end
+                end
+                if _baked then
+                    for _w, _id in pairs(_baked) do
+                        table.insert(_lines, "  TEX " .. tostring(_w) .. " = " .. tostring(_id))
+                    end
+                end
+            end
+            -- knife folder entry
+            if _knives then
+                local _kc = _knives:FindFirstChild(_sn) or _knives:FindFirstChild((_sn:gsub(" ", ""))) or nil
+                if _kc and _kc:IsA("MeshPart") then
+                    table.insert(_lines, "  KNIFE mesh=" .. tostring(_kc.MeshId) .. " tex=" .. tostring(_kc.TextureID))
+                elseif _kc then
+                    table.insert(_lines, "  KNIFE " .. _kc.ClassName .. " (SkinScript-driven - no single mesh asset)")
+                end
+            end
+            -- gun folder entry (per-part names + mesh/tex)
+            if _meshes then
+                local _mc = _meshes:FindFirstChild(_sn) or _meshes:FindFirstChild((_sn:gsub(" ", ""))) or nil
+                if _mc and not _mc:IsA("MeshPart") then
+                    for _, _part in ipairs(_mc:GetChildren()) do
+                        if _part:IsA("MeshPart") then
+                            table.insert(_lines, "  GUNPART " .. _part.Name .. " mesh=" .. tostring(_part.MeshId) .. " tex=" .. tostring(_part.TextureID))
+                        else
+                            table.insert(_lines, "  GUNPART " .. _part.Name .. " (" .. _part.ClassName .. ")")
+                        end
+                    end
+                elseif _mc then
+                    table.insert(_lines, "  GUN mesh=" .. tostring(_mc.MeshId) .. " tex=" .. tostring(_mc.TextureID))
+                end
+            end
+            -- baked sounds
+            local _snd
+            for _s2, _tbl2 in pairs(_sndBySkin) do
+                if _norm(_s2) == _nk then _snd = _tbl2 break end
+            end
+            if _snd then
+                for _w, _id in pairs(_snd) do
+                    table.insert(_lines, "  SND " .. tostring(_w) .. " = " .. tostring(_id))
+                end
+            end
+            -- equip animation
+            if _ksa then
+                local _ac = _ksa:FindFirstChild(_sn)
+                if _ac and _ac:IsA("Animation") then
+                    table.insert(_lines, "  ANIM = " .. tostring(_ac.AnimationId))
+                end
+            end
+            if #_lines > 0 then
+                print("[Vavilon] SKIN [" .. _sn .. "]")
+                for _li = 1, #_lines do print("[Vavilon] " .. _lines[_li]) end
+            end
+        end
+        print("[Vavilon] SKINASSET MAP DONE")
     end
     print("[Vavilon] SKIN DUMP DONE - send the whole block back")
 end
