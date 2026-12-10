@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v221"
+state.Version = "v222"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns, knife mesh fallback + KnifeSkin F9 diagnostics, SkinModules module engine disabled (freeze fix), knife-only equip animations, animation IDs in dump, AT arms guns only (no melee in hands)")
+print("[Vavilon] " .. state.Version .. " loaded - AT now fires with EVERY armed gun (not just the first one), correct knife equip animations baked from dump, GunSkin F9 diagnostics (TacticalShotgun hunt), baked textures FORCED, baked sounds, knife mesh fallback, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1320,6 +1320,10 @@ shared.VavilonBakedSounds = t13.value98
             end
             -- v218: one-time F9 diagnostics for knife skin application
             local _knifeDiagSeen = {}
+            -- v222: one-time F9 diagnostics for gun skin application
+            -- (TacticalShotgun bug: only 1 skin works on it - these lines
+            -- show exactly which path every gun skin takes)
+            local _gunDiagSeen = {}
             function t13.value17(p36, p37)
                 if not p36 then return end
                 local v280 = t13.value2[p36]
@@ -1570,6 +1574,21 @@ shared.VavilonBakedSounds = t13.value98
                     local _mf = (t13.value6 and t13.value6:FindFirstChild("Meshes") ~= nil) or false
                     print("[Vavilon] KnifeSkin '" .. tostring(p37) .. "': NO mesh (Knives folder: " .. tostring(_kf) .. ", Meshes folder: " .. tostring(_mf) .. ", module entry: " .. tostring(v314 ~= nil) .. ", module tex: " .. tostring(v314 and v314.TextureID or "none") .. ") - send this line to the dev")
                 end
+                -- v222: one-time per tool+skin gun path diagnostics - prints the
+                -- resolved skin source (clone/texture/none) so a broken weapon
+                -- (TacticalShotgun only applies 1 skin) can be diagnosed from F9
+                if not v312 and not _gunDiagSeen[p36.Name .. "|" .. p37] then
+                    _gunDiagSeen[p36.Name .. "|" .. p37] = true
+                    local _path = "NONE"
+                    if v316 then
+                        _path = "clone('" .. v316.Name .. "')"
+                    elseif type(v314) == "table" and type(v314.TextureID) == "string" then
+                        _path = "texture(" .. v314.TextureID .. ")"
+                    end
+                    local _meshF = "no"
+                    if v315 ~= nil then _meshF = "yes" end
+                    print("[Vavilon] GunSkin '" .. tostring(p37) .. "' on " .. tostring(p36.Name) .. ": baked=" .. tostring(v314 ~= nil) .. ", meshFolder=" .. _meshF .. ", path=" .. _path .. " - if the skin does not show, send this line to the dev")
+                end
                 if v316 then
                     local v339 = t13.value12(p36, p37, v314)
                     if v312 and v339 == CFrame.new() then
@@ -1638,6 +1657,7 @@ shared.VavilonBakedSounds = t13.value98
             end
             local SKIN_ANIM_EQUIP = {
             balloon = "rbxassetid://124182131683316",
+            chainscythe = "rbxassetid://89859487509559",
             banhammer = "rbxassetid://101734082455033",
             barbie = "rbxassetid://14774469598",
             beary = "rbxassetid://113420665119959",
@@ -1653,18 +1673,21 @@ shared.VavilonBakedSounds = t13.value98
             cupid = "rbxassetid://16288592646",
             cyankarambit = "rbxassetid://89271209718770",
             dragon = "rbxassetid://14217804400",
-            dualbayonets = "rbxassetid://16769747881",
+            galactic = "rbxassetid://8254762807",
+            galacticred = "rbxassetid://8254762807",
+            goldenagetanto = "rbxassetid://8254762807",
+            dualbayonets = "rbxassetid://16769784949",
             dualcryptos = "rbxassetid://132868184282031",
             emerald = "rbxassetid://78637958125532",
             emeraldbutterfly = "rbxassetid://14918233734",
             etheral = "rbxassetid://15403988048",
             galaxykarambit = "rbxassetid://15715272012",
-            gpoii = "rbxassetid://129585735985577",
+            gpoii = "rbxassetid://92791536536689",
             halloween26 = "rbxassetid://99764555779962",
             icedout = "rbxassetid://18465353361",
             icesword = "rbxassetid://15151055793",
             jade = "rbxassetid://100861370551954",
-            jellyfish = "rbxassetid://112705089692569",
+            jellyfish = "rbxassetid://8254762807",
             kawaii = "rbxassetid://134033751260618",
             kingpin = "rbxassetid://71018644852803",
             love = "rbxassetid://16281379714",
@@ -1673,7 +1696,7 @@ shared.VavilonBakedSounds = t13.value98
             military = "rbxassetid://17117447141",
             mochi = "rbxassetid://101065656790507",
             moon = "rbxassetid://101025626362890",
-            music = "rbxassetid://96811171427126",
+            music = "rbxassetid://8254762807",
             penguin = "rbxassetid://18152340282",
             petal = "rbxassetid://108789057440441",
             popsicle = "rbxassetid://101863446850286",
@@ -1683,11 +1706,12 @@ shared.VavilonBakedSounds = t13.value98
             reporterhammer = "rbxassetid://101734082455033",
             reptile = "rbxassetid://18788955930",
             rgbbubu = "rbxassetid://114901551128354",
+            rgbdualbayonets = "rbxassetid://16769784949",
             ribbon = "rbxassetid://124102609796063",
             rosekarambit = "rbxassetid://133322604274534",
             ruby = "rbxassetid://17363280469",
-            runic = "rbxassetid://86728147479847",
-            sakura = "rbxassetid://116077835913890",
+            runic = "rbxassetid://122368020117982",
+            sakura = "rbxassetid://8254762807",
             shark = "rbxassetid://121283743397220",
             shortcake = "rbxassetid://105768023775917",
             shrimp = "rbxassetid://132059469725225",
@@ -1695,17 +1719,20 @@ shared.VavilonBakedSounds = t13.value98
             soul = "rbxassetid://14918233734",
             soulii = "rbxassetid://127492294952252",
             spiderlily = "rbxassetid://71018644852803",
+            shadow = "rbxassetid://8254762807",
             spooky = "rbxassetid://15229606419",
             stars = "rbxassetid://14477490491",
             steampunk = "rbxassetid://87959068092843",
             sushi = "rbxassetid://113664070470351",
             undead = "rbxassetid://15171600346",
+            whitetanto = "rbxassetid://8254762807",
+            world = "rbxassetid://8254762807",
             unicorn = "rbxassetid://18770826285",
             watermelon = "rbxassetid://121283743397220",
             wildwest = "rbxassetid://16058148839",
             winterkarambit = "rbxassetid://122662874877696",
             wire = "rbxassetid://97840089951430",
-            wither = "rbxassetid://109289105982608",
+            wither = "rbxassetid://8254762807",
             wraith = "rbxassetid://127687327772559",
             xmas = "rbxassetid://15685400944",
             xmas24 = "rbxassetid://75179196503233",
@@ -1720,7 +1747,9 @@ shared.VavilonBakedSounds = t13.value98
                 if not Humanoid then return end
                 local Animator = Humanoid:FindFirstChildOfClass("Animator")
                 if not Animator then return end
-                local id = SKIN_ANIM_EQUIP[pskin:lower():gsub(" ", "")]
+                -- v222: names like "Galactic-Red" / "RGB Dual Bayonets" must
+                -- resolve too - strip spaces AND dashes before the lookup
+                local id = SKIN_ANIM_EQUIP[(pskin:lower():gsub(" ", "")):gsub("-", "")]
                 if not id then return end
                 local Animation = Instance.new("Animation")
                 Animation.AnimationId = id
@@ -10785,18 +10814,31 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         end
                     end
                 end
-                local tool2 = char:FindFirstChildOfClass("Tool")
-                if tool2 and state._gunAmmoOf(tool2) and not state._atJustEquipped then
-                    -- v196/v199: empty gun (0/40) = reload inside Auto Target -
-                    -- v199 retries every 0.4s (was 2s): a reload attempt that
-                    -- did not register must not leave the gun empty for seconds
-                    if (state._gunAmmoOf(tool2) or 0) <= 0 then
-                        if os.clock() >= (state._atReloadCd or 0) then
-                            state._atReloadCd = os.clock() + 0.4
-                            state._pressReload()
+                -- v222: fire with EVERY armed gun - the old
+                -- FindFirstChildOfClass("Tool") returned only the FIRST tool
+                -- in Children order, so Auto Target always shot with the gun
+                -- that was grabbed first and ignored all the others. Loop over
+                -- every gun tool in the character and Activate each one.
+                for _, tool2 in ipairs(char:GetChildren()) do
+                    if tool2:IsA("Tool") and not state._atJustEquipped then
+                        local _wkey2 = weaponConfigs[tool2.Name] and tool2.Name or ("[" .. tool2.Name:gsub("%[", ""):gsub("%]", "") .. "]")
+                        if _wkey2 ~= "[Knife]" and weaponConfigs[_wkey2] then
+                            local _am2 = state._gunAmmoOf(tool2)
+                            -- v196/v199: empty gun (0/40) = reload inside Auto
+                            -- Target - retries every 0.4s; one shared reload key
+                            -- press per pass covers every empty gun in hand
+                            if _am2 and _am2 <= 0 then
+                                if os.clock() >= (state._atReloadCd or 0) then
+                                    state._atReloadCd = os.clock() + 0.4
+                                    state._pressReload()
+                                end
+                            else
+                                -- nil ammo = unknown (Da Hood backpack guns can
+                                -- report nil) - fire anyway, the old truthy check
+                                -- silently skipped those guns entirely
+                                pcall(function() tool2:Activate() end)
+                            end
                         end
-                    else
-                        pcall(function() tool2:Activate() end)
                     end
                 end
                 break
