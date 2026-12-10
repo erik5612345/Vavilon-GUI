@@ -54,7 +54,7 @@ do
                     if _stormEnv.n >= 3 then _pause = math.max(_pause, 90) end
                     _stormEnv.t = os.clock() + _pause
                     if _stormEnv.n <= 5 then
-                        pcall(print, "[Vavilon] C stack overflow storm - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stormEnv.n) .. ")")
+                        pcall(VAVILON_LOG, "[Vavilon] C stack overflow storm - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stormEnv.n) .. ")")
                     end
                     -- v206: on the first hit drop our metamethod hooks for the
                     -- pause window - a saturated hook pass-through chain keeps
@@ -73,7 +73,7 @@ do
                                 if _hk.unhookSpread then pcall(_hk.unhookSpread) end
                             end
                         end)
-                        pcall(print, "[Vavilon] storm: hooks temporarily removed (index/namecall/spread)")
+                        pcall(VAVILON_LOG, "[Vavilon] storm: hooks temporarily removed (index/namecall/spread)")
                         -- v227: re-arm hooks only if no NEW storm hit moved the
                         -- pause forward while they were out (token check)
                         local _expectT = _stormEnv.t
@@ -88,7 +88,7 @@ do
                                 end
                             end)
                             _stormEnv.hooksOff = false
-                            pcall(print, "[Vavilon] storm: hooks restored")
+                            pcall(VAVILON_LOG, "[Vavilon] storm: hooks restored")
                         end)
                     end
                     return
@@ -116,7 +116,7 @@ do
             if _oldHk.unhookIndex then pcall(_oldHk.unhookIndex); _didU = true end
             if _oldHk.unhookNamecall then pcall(_oldHk.unhookNamecall); _didU = true end
             if _oldHk.unhookSpread then pcall(_oldHk.unhookSpread); _didU = true end
-            if _didU then pcall(print, "[Vavilon] Re-inject: previous hook layer removed before re-hook (anti-stack)") end
+            if _didU then pcall(VAVILON_LOG, "[Vavilon] Re-inject: previous hook layer removed before re-hook (anti-stack)") end
         end
         if type(getgenv) == "function" then getgenv().VAVILON_HOOKS = {} end
     end)
@@ -222,7 +222,7 @@ do
         if _stE.n >= 3 then _pause = math.max(_pause, 90) end
         _stE.t = os.clock() + _pause
         if _stE.n <= 5 then
-            pcall(print, "[Vavilon] C stack overflow storm (UI/event callback) - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stE.n) .. ")")
+            pcall(VAVILON_LOG, "[Vavilon] C stack overflow storm (UI/event callback) - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stE.n) .. ")")
         end
         -- v227: drop hooks on every hit while installed (see CTN note)
         if not _stE.hooksOff then
@@ -266,9 +266,16 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v281"
+state.Version = "v282"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - V281: orbit flies around the target again (adaptive height, no ground pin), post-kill retreat to the BANK (Post-Kill Spot setting), stomp E key back as a toggle (bare remotes never landed), ammo buy only at 0/0 (0/40 = reload only), faster Auto Armor, HUD Size slider, Whitelist list no longer overlaps the toggles, Spectate removed from the RMB menu - everything else unchanged")
+-- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
+-- default. Every log line (version banner, probes, shop/armor/ammo lines,
+-- eject diagnostics, storm reports) is routed through VAVILON_LOG and prints
+-- ONLY when getgenv().VAVILON_DEBUG = true was set BEFORE injecting.
+__ctnEnv.VAVILON_LOG = function(...)
+    if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
+end
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V282: quiet terminal (all F9 log lines off by default, getgenv dot VAVILON_DEBUG true before inject brings them back), plus everything from V281: orbit fix, bank post-kill retreat, stomp E key toggle, 0/0-only ammo buy, faster Auto Armor, HUD Size slider, Whitelist layout fix, no Spectate in RMB menu")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -3971,10 +3978,10 @@ state._diagProbe = function(label, brief)
             .. " tr=" .. (rt and rt.Transparency or "-")
             .. " hp=" .. (hu and math.floor(hu.Health) or "-")
     end
-    print("[Vavilon] Probe " .. label .. ": " .. #lines .. " players (alive=" .. alive .. " knocked=" .. knocked .. " stripped=" .. stripped .. ")")
+    VAVILON_LOG("[Vavilon] Probe " .. label .. ": " .. #lines .. " players (alive=" .. alive .. " knocked=" .. knocked .. " stripped=" .. stripped .. ")")
     -- v194: brief mode - bisect probes inside eject; header only, no 18 lines
     if not brief then
-        for _, l in ipairs(lines) do print("[Vavilon] P " .. l) end
+        for _, l in ipairs(lines) do VAVILON_LOG("[Vavilon] P " .. l) end
     end
     pcall(function()
         local hist = game:GetService("LogService"):GetLogHistory()
@@ -3985,7 +3992,7 @@ state._diagProbe = function(label, brief)
                 and not e.message:find("Bike", 1, true)
                 and not e.message:find("Car", 1, true)
                 and not e.message:find("Vavilon", 1, true) then
-                print("[Vavilon] LogErr: " .. e.message:sub(1, 200))
+                VAVILON_LOG("[Vavilon] LogErr: " .. e.message:sub(1, 200))
                 shown = shown + 1
                 if shown >= 10 then break end
             end
@@ -4020,7 +4027,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if others >= 4 and missing >= math.max(4, math.floor(others * 0.6)) then
         state._desyncHits = state._desyncHits + 1
         if state._desyncHits == 3 then
-            print("[Vavilon] DESYNC: " .. missing .. "/" .. others .. " players lost their HumanoidRootPart locally - their characters stopped streaming. Shots may not register; only a rejoin restores it.")
+            VAVILON_LOG("[Vavilon] DESYNC: " .. missing .. "/" .. others .. " players lost their HumanoidRootPart locally - their characters stopped streaming. Shots may not register; only a rejoin restores it.")
             pcall(function() state._diagProbe("desync") end)
         end
     else
@@ -4044,13 +4051,13 @@ state._coreGuiSweep = function(tag)
             _n = _n + 1
         end
     end
-    if _n > 0 then print("[Vavilon] Eject: CoreGui sweep removed " .. _n .. " leftover gui(s) (" .. tostring(tag) .. ")") end
+    if _n > 0 then VAVILON_LOG("[Vavilon] Eject: CoreGui sweep removed " .. _n .. " leftover gui(s) (" .. tostring(tag) .. ")") end
 end
 local function _killAll()
     local _okEj, _errEj = pcall(function()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
-        print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0) .. " shopTps=" .. tostring(state._shopTps or 0))
+        VAVILON_LOG("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0) .. " shopTps=" .. tostring(state._shopTps or 0))
         -- v175: the old cleanup destroyed the fake char WITHOUT restoring
         -- LocalPlayer.Character - the pointer stayed on the destroyed model, so
         -- every script reading LocalPlayer.Character kept erroring after eject
@@ -4075,9 +4082,9 @@ local function _killAll()
                             local rh = real:FindFirstChildOfClass("Humanoid")
                             workspace.CurrentCamera.CameraSubject = rh or real
                         end)
-                        print("[Vavilon] Eject: fake char cleared, character repointed")
+                        VAVILON_LOG("[Vavilon] Eject: fake char cleared, character repointed")
                     else
-                        print("[Vavilon] Eject: fake char cleared, real body not found")
+                        VAVILON_LOG("[Vavilon] Eject: fake char cleared, real body not found")
                     end
                 end
             end)
@@ -4192,13 +4199,13 @@ local function _killAll()
                 end)
             end
         end
-        print("[Vavilon] Eject: hitbox restored " .. _hbRestored .. ", knocked skipped " .. _hbSkipped .. ", deferred " .. _hbDeferred)
+        VAVILON_LOG("[Vavilon] Eject: hitbox restored " .. _hbRestored .. ", knocked skipped " .. _hbSkipped .. ", deferred " .. _hbDeferred)
         -- v177: capture the break moment - positions + first storm errors
         pcall(function() state._diagProbe("eject") end)
         task.delay(3, function() pcall(function() state._diagProbe("eject+3s") end) end)
 
         -- v166: one-time eject diagnostics for the plasticine hunt
-        print("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
+        VAVILON_LOG("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
         if LocalPlayer.Character then
             local char = LocalPlayer.Character
             local head = char:FindFirstChild("Head")
@@ -4230,7 +4237,7 @@ local function _killAll()
     end)
     -- v174: the old silent pcall could swallow an error BEFORE the hitbox
     -- restore, leaving every body expanded after eject - report it instead
-    if not _okEj then print("[Vavilon] Eject: cleanup error: " .. tostring(_errEj)) end
+    if not _okEj then VAVILON_LOG("[Vavilon] Eject: cleanup error: " .. tostring(_errEj)) end
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
@@ -4292,7 +4299,7 @@ local function _killAll()
     if #_killList > 0 then
         -- v202: remember for the Session dashboard
         state._lastHiddenDrawings = #_killList
-        print("[Vavilon] Eject: drawings hidden " .. tostring(#_killList) .. " (no Remove - replication safe)")
+        VAVILON_LOG("[Vavilon] Eject: drawings hidden " .. tostring(#_killList) .. " (no Remove - replication safe)")
         pcall(function() state._diagProbe("eject+b6", true) end)
         task.delay(3, function()
             _restoreSky()
@@ -4312,9 +4319,9 @@ local function _killAll()
     pcall(function() if state._unhookIndex then state._unhookIndex() end end)
     pcall(function() if state._unhookNamecall then state._unhookNamecall() end end)
     pcall(function() if state._unhookSpread then state._unhookSpread() end end)
-    print("[Vavilon] Eject: metamethod hooks restore attempted (index/namecall/spread)")
+    VAVILON_LOG("[Vavilon] Eject: metamethod hooks restore attempted (index/namecall/spread)")
     state._killed = true
-    print("[Vavilon] Ejected - all visuals removed")
+    VAVILON_LOG("[Vavilon] Ejected - all visuals removed")
 end
 
 local _hitSoundIds = {
@@ -5825,9 +5832,9 @@ local function _buildPageContent(page, tabName)
                 _makeButton(panel, yOff, "Buy [" .. gun .. "]", function()
                     task.spawn(function()
                         if state._shopBuy and state._shopBuy(gun) then
-                            print("[Vavilon] Shop: purchased [" .. gun .. "]")
+                            VAVILON_LOG("[Vavilon] Shop: purchased [" .. gun .. "]")
                         else
-                            print("[Vavilon] Shop: [" .. gun .. "] not found in Ignored.Shop")
+                            VAVILON_LOG("[Vavilon] Shop: [" .. gun .. "] not found in Ignored.Shop")
                         end
                     end)
                 end) yOff = yOff + 40
@@ -5836,9 +5843,9 @@ local function _buildPageContent(page, tabName)
                 _makeButton(panel, yOff, "Buy [Ammo] x " .. tostring(settings.Shop.AmmoCount or 2), function()
                     task.spawn(function()
                         if state._shopBuyAmmo and state._shopBuyAmmo(settings.Shop.AmmoCount) then
-                            print("[Vavilon] Shop: ammo bought x" .. tostring(settings.Shop.AmmoCount or 2))
+                            VAVILON_LOG("[Vavilon] Shop: ammo bought x" .. tostring(settings.Shop.AmmoCount or 2))
                         else
-                            print("[Vavilon] Shop: no ammo stands found for owned guns")
+                            VAVILON_LOG("[Vavilon] Shop: no ammo stands found for owned guns")
                         end
                     end)
                 end) yOff = yOff + 40
@@ -6851,7 +6858,7 @@ local function _showPage(name)
         else
             -- v205: a failed build must not leave the page half-broken silently
             -- v214: restore the old panels, drop the broken partial build
-            print("[Vavilon] page build error: " .. tostring(builtPanel):sub(1, 120))
+            VAVILON_LOG("[Vavilon] page build error: " .. tostring(builtPanel):sub(1, 120))
             local _badP = newPage:FindFirstChild("_panel")
             if _badP then _badP:Destroy() end
             local _badPR = newPage:FindFirstChild("_panelR")
@@ -7734,7 +7741,7 @@ state._asEngage = function(char, via)
     if not (char and settings.AntiStomp.Enabled) then return end
     if state._asEngaged then return end
     if type(getgenv) == "function" and getgenv().VAVILON_GEN ~= state._gen then
-        print("[Vavilon] Anti Stomp: stale instance blocked (gen " .. tostring(state._gen) .. ")")
+        VAVILON_LOG("[Vavilon] Anti Stomp: stale instance blocked (gen " .. tostring(state._gen) .. ")")
         return
     end
     local _ase = char:FindFirstChild("BodyEffects")
@@ -7745,7 +7752,7 @@ state._asEngage = function(char, via)
     -- corpse either).
     if not ((_ako and _ako.Value == true) or (_ahum and _ahum.Health <= 0)) then return end
     state._asEngaged = true
-    print("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
+    VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     pcall(function()
         if _ahum then
             _ahum:UnequipTools()
@@ -7821,7 +7828,7 @@ state._asWatch = function(char)
                     state._asEngage(char, "event")
                 elseif not state._asKoWarned then
                     state._asKoWarned = true
-                    print("[Vavilon] Anti Stomp: K.O detected but Anti Stomp is disabled")
+                    VAVILON_LOG("[Vavilon] Anti Stomp: K.O detected but Anti Stomp is disabled")
                 end
             else
                 state._asEngaged = nil
@@ -7899,7 +7906,7 @@ state._hbRestore = function(root, c, name)
     if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
     if name and os.clock() - (state._hbLastLog or 0) >= 5 then
         state._hbLastLog = os.clock()
-        print("[Vavilon] Hitbox: restored " .. name)
+        VAVILON_LOG("[Vavilon] Hitbox: restored " .. name)
     end
 end
 -- v174: a body is only safe to Size-restore when it is STABLE: alive, standing,
@@ -8177,7 +8184,7 @@ local function _espNewLine()
             end)
         end
         state.ESPDrawApi = okL
-        print("[Vavilon] ESP render: " .. (state.ESPDrawApi and "Drawing API" or "frame fallback (Drawing.new unavailable)"))
+        VAVILON_LOG("[Vavilon] ESP render: " .. (state.ESPDrawApi and "Drawing API" or "frame fallback (Drawing.new unavailable)"))
     end
     if not state.ESPDrawApi then
         return _frameLine()
@@ -8641,7 +8648,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 _tracked = _tracked + 1
                 if o.d and o.d.c and o.d.c[1].Visible then _drawn = _drawn + 1 end
             end
-            print("[Vavilon] ESP stats: " .. _drawn .. "/" .. _tracked .. " players drawn, mode=" .. (state.ESPDrawApi == false and "frames" or (state.ESPDrawApi and "Drawing" or "unset")))
+            VAVILON_LOG("[Vavilon] ESP stats: " .. _drawn .. "/" .. _tracked .. " players drawn, mode=" .. (state.ESPDrawApi == false and "frames" or (state.ESPDrawApi and "Drawing" or "unset")))
         end
     end
     end)
@@ -8649,7 +8656,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         for _, o in pairs(state.ESPPool) do _espHideDraw(o) end
         if os.clock() - (state.EspErrLast or 0) >= 5 then
             state.EspErrLast = os.clock()
-            print("[Vavilon] ESP error: " .. tostring(espErr))
+            VAVILON_LOG("[Vavilon] ESP error: " .. tostring(espErr))
         end
     end
 end)))
@@ -8705,13 +8712,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not (hum and root and hum.Health > 0) then return end
     if now - (state.AutoArmorLastTick or 0) >= 10 then
         state.AutoArmorLastTick = now
-        print("[Vavilon] Auto Armor: tick (armor=" .. tostring(armor.Value) .. ")")
+        VAVILON_LOG("[Vavilon] Auto Armor: tick (armor=" .. tostring(armor.Value) .. ")")
     end
     pcall(function()
         local shop = workspace:FindFirstChild("Ignored")
         shop = shop and shop:FindFirstChild("Shop")
         if not shop then
-            print("[Vavilon] Auto Armor: Ignored.Shop not found (not Da Hood?)")
+            VAVILON_LOG("[Vavilon] Auto Armor: Ignored.Shop not found (not Da Hood?)")
             return
         end
         -- v163: collect ALL armor stands and prefer the exact [Full Armor] stand -
@@ -8760,19 +8767,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                             -- v281: 15s, not 60s - cash often comes back fast (ATM/deaths)
                             state.AutoArmorBackoff = math.max(state.AutoArmorBackoff or 15, 15)
                             state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
-                            print("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
+                            VAVILON_LOG("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
                         else
-                            print("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety)")
+                            VAVILON_LOG("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety)")
                         end
                         break
                     end
-                    print("[Vavilon] Auto Armor: attempting purchase of '" .. item.Name .. "' (armor=" .. tostring(armor.Value) .. ")")
+                    VAVILON_LOG("[Vavilon] Auto Armor: attempting purchase of '" .. item.Name .. "' (armor=" .. tostring(armor.Value) .. ")")
                     state._shopTps = (state._shopTps or 0) + 1
                     -- v194: log every shop teleport - v168 bisect flagged this
                     -- CFrame ping-pong as the replication-break trigger, and
                     -- the husk wave right after eject must be correlatable
                     -- against these lines in F9.
-                    print("[Vavilon] Auto Armor: shop teleport #" .. tostring(state._shopTps))
+                    VAVILON_LOG("[Vavilon] Auto Armor: shop teleport #" .. tostring(state._shopTps))
                     local old = root.CFrame
                     state._shopBusy = true
                     state.AutoArmorLastTp = os.clock()
@@ -8794,7 +8801,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         local _c2 = nil
                         pcall(function() _c2 = LocalPlayer.DataFolder.Currency.Value end)
                         if _price and _c2 and _c2 < _price then
-                            print("[Vavilon] Auto Armor: cash ran out mid-purchase - aborting (replication safety)")
+                            VAVILON_LOG("[Vavilon] Auto Armor: cash ran out mid-purchase - aborting (replication safety)")
                             break
                         end
                         for _, prompt in ipairs(prompts) do
@@ -8815,17 +8822,17 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         -- real purchase from a silent no-op
                         state.AutoArmorFails = 0
                         state.AutoArmorBackoff = nil
-                        print("[Vavilon] Auto Armor: PURCHASED (armor=" .. tostring(armor.Value) .. (type(_cashAfter) == "number" and (", cash left $" .. tostring(_cashAfter)) or "") .. ")")
+                        VAVILON_LOG("[Vavilon] Auto Armor: PURCHASED (armor=" .. tostring(armor.Value) .. (type(_cashAfter) == "number" and (", cash left $" .. tostring(_cashAfter)) or "") .. ")")
                     elseif _abortedKo then
                         -- v199: getting knocked mid-purchase is combat, not a
                         -- broken buyer - do not feed the fail counter, but avoid
                         -- an instant re-teleport ping-pong under fire
                         state._armorKoAborts = (state._armorKoAborts or 0) + 1
-                        print("[Vavilon] Auto Armor: aborted - knocked/died mid-purchase (" .. tostring(state._armorKoAborts) .. ")")
+                        VAVILON_LOG("[Vavilon] Auto Armor: aborted - knocked/died mid-purchase (" .. tostring(state._armorKoAborts) .. ")")
                         if state._armorKoAborts >= 4 then
                             state._armorKoAborts = 0
                             state.AutoArmorNext = os.clock() + 10
-                            print("[Vavilon] Auto Armor: too many knock aborts - cooling down 10s")
+                            VAVILON_LOG("[Vavilon] Auto Armor: too many knock aborts - cooling down 10s")
                         end
                     else
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
@@ -8836,9 +8843,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                             state.AutoArmorBackoff = math.min((state.AutoArmorBackoff or 30) * 2, 120)
                             state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
                             if type(_cashAfter) == "number" and _price and _cashAfter < _price then
-                                print("[Vavilon] Auto Armor: CASH EMPTY (have $" .. tostring(_cashAfter) .. ", need $" .. tostring(_price) .. ") - waiting " .. tostring(state.AutoArmorBackoff) .. "s")
+                                VAVILON_LOG("[Vavilon] Auto Armor: CASH EMPTY (have $" .. tostring(_cashAfter) .. ", need $" .. tostring(_price) .. ") - waiting " .. tostring(state.AutoArmorBackoff) .. "s")
                             else
-                                print("[Vavilon] Auto Armor: purchase not registering (armor stayed " .. tostring(armor.Value) .. ", cash=" .. tostring(_cashAfter) .. "), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
+                                VAVILON_LOG("[Vavilon] Auto Armor: purchase not registering (armor stayed " .. tostring(armor.Value) .. ", cash=" .. tostring(_cashAfter) .. "), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
                             end
                         end
                     end
@@ -8850,7 +8857,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         for _, ch in ipairs(item:GetChildren()) do
                             kids[#kids + 1] = ch.Name .. "(" .. ch.ClassName .. ")"
                         end
-                        print("[Vavilon] Auto Armor: matched '" .. item.Name .. "' but no usable trigger (head=" .. tostring(head ~= nil) .. " detector=" .. tostring(cd ~= nil) .. " prompts=" .. tostring(#prompts) .. "): " .. table.concat(kids, ", "))
+                        VAVILON_LOG("[Vavilon] Auto Armor: matched '" .. item.Name .. "' but no usable trigger (head=" .. tostring(head ~= nil) .. " detector=" .. tostring(cd ~= nil) .. " prompts=" .. tostring(#prompts) .. "): " .. table.concat(kids, ", "))
                     end
                 end
             end
@@ -8862,7 +8869,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 if i > 15 then break end
                 names[#names + 1] = item.Name
             end
-            print("[Vavilon] Auto Armor: no usable shop item (" .. tostring(#shop:GetChildren()) .. " children): " .. table.concat(names, ", "))
+            VAVILON_LOG("[Vavilon] Auto Armor: no usable shop item (" .. tostring(#shop:GetChildren()) .. " children): " .. table.concat(names, ", "))
         end
     end)
     -- v185: this used to unconditionally overwrite the backoff that may have
@@ -9005,7 +9012,7 @@ state._shopBuyAmmo = function(count)
         if _p and (_priceAA == nil or _p > _priceAA) then _priceAA = _p end
     end
     if _cashAA ~= nil and _priceAA and _cashAA < _priceAA then
-        print("[Vavilon] Shop: cash " .. tostring(_cashAA) .. " < ammo price " .. tostring(_priceAA) .. " - no shop teleport (replication safety)")
+        VAVILON_LOG("[Vavilon] Shop: cash " .. tostring(_cashAA) .. " < ammo price " .. tostring(_priceAA) .. " - no shop teleport (replication safety)")
         state.ShopCooldown.Ammo = os.clock() + 30
         return false
     end
@@ -9032,7 +9039,7 @@ state._shopBuyAmmo = function(count)
                 local _cAA = nil
                 pcall(function() _cAA = LocalPlayer.DataFolder.Currency.Value end)
                 if _priceAA and _cAA and _cAA < _priceAA then
-                    print("[Vavilon] Shop: cash ran out mid ammo-buy - aborting (replication safety)")
+                    VAVILON_LOG("[Vavilon] Shop: cash ran out mid ammo-buy - aborting (replication safety)")
                     ok = false
                     break
                 end
@@ -9112,7 +9119,7 @@ state._shopBuyTimes = function(itemName, count)
             for _, item in ipairs(shop:GetChildren()) do
                 names[#names + 1] = item.Name
             end
-            print("[Vavilon] Shop: item not found. Shop item names: " .. table.concat(names, " | "))
+            VAVILON_LOG("[Vavilon] Shop: item not found. Shop item names: " .. table.concat(names, " | "))
         end
     end
     return false
@@ -9163,7 +9170,7 @@ state._shopBuy = function(itemName)
                     local _cB = nil
                     pcall(function() _cB = LocalPlayer.DataFolder.Currency.Value end)
                     if _priceB and _cB and _cB < _priceB then
-                        print("[Vavilon] Shop: cash ran out mid-buy - aborting (replication safety)")
+                        VAVILON_LOG("[Vavilon] Shop: cash ran out mid-buy - aborting (replication safety)")
                         root.CFrame = old
                         state._shopBusy = nil
                         return false
@@ -9192,7 +9199,7 @@ state._shopBuy = function(itemName)
                     for _, d in ipairs(item:GetDescendants()) do
                         kinds[#kinds + 1] = d.ClassName
                     end
-                    print("[Vavilon] Shop: purchase of [" .. itemName .. "] did not register. Item contains: " .. table.concat(kinds, ", "))
+                    VAVILON_LOG("[Vavilon] Shop: purchase of [" .. itemName .. "] did not register. Item contains: " .. table.concat(kinds, ", "))
                 end
                 return got
             end
@@ -9213,7 +9220,7 @@ state._shopBuy = function(itemName)
                 if bn and #names < 30 then names[#names + 1] = bn end
             end
         end
-        print("[Vavilon] Shop: '" .. itemName .. "' not found in Ignored.Shop. Shop item names: " .. table.concat(names, " | "))
+        VAVILON_LOG("[Vavilon] Shop: '" .. itemName .. "' not found in Ignored.Shop. Shop item names: " .. table.concat(names, " | "))
     end
     return false
 end
@@ -9391,7 +9398,7 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
             end
             task.wait(0.5)
         end
-        if placed then print("[Vavilon] Returned to death location") end
+        if placed then VAVILON_LOG("[Vavilon] Returned to death location") end
     end)
 end))
 
@@ -9674,7 +9681,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v165: throttled F9 diagnostic - proves the burst fired and why
                         if os.clock() - (state._atSpamLog or 0) >= 5 then
                             state._atSpamLog = os.clock()
-                            print("[Vavilon] Spam Stomp: " .. plr.Name .. " (dist=" .. tostring(math.floor((spos - root.Position).Magnitude + 0.5)) .. ")")
+                            VAVILON_LOG("[Vavilon] Spam Stomp: " .. plr.Name .. " (dist=" .. tostring(math.floor((spos - root.Position).Magnitude + 0.5)) .. ")")
                         end
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
@@ -10040,7 +10047,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not settings.AutoTarget.Enabled then state._atAimOn = false end
     if not okAT and os.clock() >= (state._atErrNext or 0) then
         state._atErrNext = os.clock() + 10
-        print("[Vavilon] Auto Target error: " .. tostring(errAT))
+        VAVILON_LOG("[Vavilon] Auto Target error: " .. tostring(errAT))
     end
 end))
 table.insert(state.Connections, services.RunService.Stepped:Connect(function()
@@ -10404,7 +10411,7 @@ do
         end
         pcall(function() ScreenGui:Destroy() end)
         pcall(function() getgenv().VAVILON_UNLOAD = nil end)
-        print("[Vavilon] Watchdog: cleaned up leftover visuals/threads")
+        VAVILON_LOG("[Vavilon] Watchdog: cleaned up leftover visuals/threads")
     end)))
 end
 if type(getgenv) == "function" then
@@ -10442,9 +10449,9 @@ if type(getgenv) == "function" then
                                 local rh = real:FindFirstChildOfClass("Humanoid")
                                 workspace.CurrentCamera.CameraSubject = rh or real
                             end)
-                            print("[Vavilon] Unload: fake char cleared, character repointed")
+                            VAVILON_LOG("[Vavilon] Unload: fake char cleared, character repointed")
                         else
-                            print("[Vavilon] Unload: fake char cleared, real body not found")
+                            VAVILON_LOG("[Vavilon] Unload: fake char cleared, real body not found")
                         end
                     end
                 end)
@@ -10530,7 +10537,7 @@ if type(getgenv) == "function" then
                     end)
                 end
             end
-            print("[Vavilon] Unload: hitbox restored " .. _unRestored .. ", deferred " .. _unDeferred)
+            VAVILON_LOG("[Vavilon] Unload: hitbox restored " .. _unRestored .. ", deferred " .. _unDeferred)
             pcall(function() state._diagProbe("unload") end)
             state.HitboxCache = setmetatable({}, { __mode = "k" })
         end
