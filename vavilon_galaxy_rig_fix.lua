@@ -9,7 +9,37 @@ if type(getfenv) == "function" then
     local __okCtn, __envCtn = pcall(getfenv)
     if __okCtn and type(__envCtn) == "table" then __ctnEnv = __envCtn end
 end
-__ctnEnv["CTN_" .. "NO_VIRTUALIZE"] = function(...) return ... end
+do
+    -- v198: C stack overflow storm breaker. On a "real" injector the hook
+    -- pass-throughs can saturate the C stack; while it is saturated every
+    -- loop callback errors and F9 floods hundreds of lines per second.
+    -- Every CTN-wrapped callback now runs under a pcall: on "stack overflow"
+    -- all wrapped loops pause for 5s (pure-Lua early return, no C calls),
+    -- then retry automatically. Other errors are re-raised unchanged.
+    local _stormEnv = { t = 0, n = 0 }
+    if type(getgenv) == "function" then
+        local _prevS = getgenv().VAVILON_STORM
+        if type(_prevS) == "table" then _stormEnv = _prevS else getgenv().VAVILON_STORM = _stormEnv end
+    end
+    __ctnEnv["CTN_" .. "NO_VIRTUALIZE"] = function(_fn)
+        return function(...)
+            if os.clock() < _stormEnv.t then return end
+            local _okS, _r1, _r2, _r3, _r4 = pcall(_fn, ...)
+            if not _okS then
+                if type(_r1) == "string" and _r1:find("stack overflow", 1, true) then
+                    _stormEnv.t = os.clock() + 5
+                    _stormEnv.n = _stormEnv.n + 1
+                    if _stormEnv.n <= 5 then
+                        pcall(print, "[Vavilon] C stack overflow storm - loops paused 5s (hit " .. tostring(_stormEnv.n) .. ")")
+                    end
+                    return
+                end
+                error(_r1, 0)
+            end
+            return _r1, _r2, _r3, _r4
+        end
+    end
+end
 do
     local _preD = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
     if type(getgenv) == "function" and type(getgenv().VAVILON_UNLOAD) == "function" then
@@ -19,8 +49,8 @@ do
     if type(getgenv) == "function" then getgenv().VAVILON_DEAD = nil end
     local _postD = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
     local function _killDw(_dw)
+        -- v198: Remove() itself is the replication-drop trigger - hide only
         pcall(function() _dw.Visible = false end)
-        pcall(function() _dw:Remove() end)
     end
     if type(_preD) == "table" then
         for _, _dw in pairs(_preD) do _killDw(_dw) end
@@ -98,8 +128,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v197"
-print("[Vavilon] " .. state.Version .. " loaded - ESP rebuild churn killed, eject drain probes + deferred sky restore, RF throttle")
+state.Version = "v198"
+print("[Vavilon] " .. state.Version .. " loaded - hide-only eject drain, C stack overflow storm breaker, eject unhooks metamethods")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -502,7 +532,15 @@ local _ok1, _err1 = pcall(function()
     local _xpcall = xpcall
     local wait = task.wait
     local function v16(p1)
-        warn("[SkinChanger Error]:", (tostring(p1)))
+        local _scMsg = tostring(p1)
+        _pcall(function()
+            local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+            if _stE and _scMsg:find("stack overflow", 1, true) then
+                _stE.t = os.clock() + 5
+                _stE.n = (_stE.n or 0) + 1
+            end
+        end)
+        warn("[SkinChanger Error]:", _scMsg)
         return p1
     end
     local SkinAssets = ReplicatedStorage:FindFirstChild("SkinAssets")
@@ -2439,6 +2477,9 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
         end
         return _namecall(self, _unpack(args))
     end))
+    state._unhookNamecall = function()
+        pcall(function() hookmetamethod(game, "__namecall", _namecall) end)
+    end
     _namecallOk = true
 end))
 
@@ -2459,6 +2500,9 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             end
             return _oldIndex(t, k)
         end))
+        state._unhookIndex = function()
+            pcall(function() hookmetamethod(game, "__index", _oldIndex) end)
+        end
     end)
     if okH then _mouseHitOk = true end
 end))
@@ -2468,6 +2512,13 @@ pcall(function()
     local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
     _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
 end)
+state._unhookSpread = function()
+    pcall(function()
+        if _spreadLib and _originalRoll and _spreadLib.roll == state._spreadHook then
+            _spreadLib.roll = _originalRoll
+        end
+    end)
+end
 
 if _spreadLib and type(_spreadLib.roll) == "function" then
     _originalRoll = _spreadLib.roll
@@ -4481,6 +4532,11 @@ end
 -- Detect it automatically and capture the moment with the v177 probe.
 state._desyncHits = 0
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    do
+        -- v198: stay silent while a C stack overflow storm is active
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stE and os.clock() < (_stE.t or 0) then return end
+    end
     if os.clock() < (state._desyncNext or 0) then return end
     state._desyncNext = os.clock() + 1
     local others, missing = 0, 0
@@ -4589,8 +4645,8 @@ local function _killAll()
         _camDisable()
         if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
         settings.Silent.ShowCircle = false
-        if _fovCircle then pcall(function() _fovCircle:Remove() end) _fovCircle = nil end
-        if _camCircle then pcall(function() _camCircle:Remove() end) _camCircle = nil end
+        if _fovCircle then pcall(function() _fovCircle.Visible = false end) _fovCircle = nil end
+        if _camCircle then pcall(function() _camCircle.Visible = false end) _camCircle = nil end
         pcall(function() if mouse1release then mouse1release() end end)
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
@@ -4721,13 +4777,12 @@ local function _killAll()
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
     state._diagProbe("eject+b3", true)
-    -- v195: the one-frame mass Drawing:Remove() storm was pinned by the v194
-    -- bisect as the eject husk-wave trigger (b3 == b4 identical before it,
-    -- wave right after it). Stagger it: collect + hide every Drawing this
-    -- frame, then drain 25 objects per Heartbeat. Sky restore moves behind
-    -- the drain so the Lighting reparenting lands off the busy frame too.
-    -- Only Drawing-like objects (Remove method) are touched; game instances
-    -- are never Destroyed here.
+    -- v195/v198: Drawing-like objects are collected and HIDDEN only. The
+    -- v197 drain probes pinned the husk wave to Drawing:Remove() itself
+    -- (drop within the first 10 drain frames, sky restore still 3s away),
+    -- so v198 never removes them - hidden objects are orphaned for
+    -- executor GC. Only Drawing-like objects (Remove method) are touched;
+    -- game instances are never Destroyed here.
     local _killList, _killSeen = {}, {}
     local function _collectDeep(_obj, _depth)
         local _t = type(_obj)
@@ -4777,36 +4832,12 @@ local function _killAll()
         end
     end
     if #_killList > 0 then
-        local _ki = 1
-        local _drainConn
-        _drainConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-            local _hi = math.min(_ki + 24, #_killList)
-            for _j = _ki, _hi do
-                pcall(function()
-                    local _dw = _killList[_j]
-                    if type(_dw) == "userdata" then _dw:Remove() else _dw.Remove(_dw) end
-                end)
-            end
-            _ki = _hi + 1
-            -- v197: probe every 10 drain frames - the v196 log moved the husk
-            -- wave from b3->b4 (v194, mass removal) to b5->b6 (v196, drain),
-            -- so now we see exactly WHICH drain frame it hits
-            if (_ki - 1) % 250 == 0 or _ki > #_killList then
-                pcall(function() state._diagProbe("eject+drain" .. tostring(_ki - 1), true) end)
-            end
-            if _ki > #_killList then
-                _drainConn:Disconnect()
-                print("[Vavilon] Eject: drawings removed " .. tostring(#_killList) .. " (staggered)")
-                -- v197: sky restore is deferred 3s BEHIND the drain with its own
-                -- probe - if the wave now hits between b6 and b7, the sky
-                -- reparenting is the trigger, not the Drawing removal
-                pcall(function() state._diagProbe("eject+b6", true) end)
-                task.delay(3, function()
-                    _restoreSky()
-                    pcall(function() state._diagProbe("eject+b7", true) end)
-                end)
-            end
-        end))
+        print("[Vavilon] Eject: drawings hidden " .. tostring(#_killList) .. " (no Remove - replication safe)")
+        pcall(function() state._diagProbe("eject+b6", true) end)
+        task.delay(3, function()
+            _restoreSky()
+            pcall(function() state._diagProbe("eject+b7", true) end)
+        end)
     else
         _restoreSky()
     end
@@ -4816,6 +4847,12 @@ local function _killAll()
         local _uf = type(getgenv) == "function" and getgenv().VAVILON_UNLOAD or nil
         if type(_uf) == "function" then pcall(_uf) end
     end
+    -- v198: restore hooked metamethods - eject must return Roblox to the
+    -- exact pre-inject state, hooks included
+    pcall(function() if state._unhookIndex then state._unhookIndex() end end)
+    pcall(function() if state._unhookNamecall then state._unhookNamecall() end end)
+    pcall(function() if state._unhookSpread then state._unhookSpread() end end)
+    print("[Vavilon] Eject: metamethod hooks restore attempted (index/namecall/spread)")
     state._killed = true
     print("[Vavilon] Ejected - all visuals removed")
 end
@@ -7574,7 +7611,7 @@ local function _espNewLine()
         if not settings.ESP.ForceFrames and type(Drawing) ~= "nil" then
             pcall(function()
                 local t = Drawing.new("Line")
-                t:Remove()
+                t.Visible = false
                 okL = true
             end)
         end
@@ -7615,7 +7652,7 @@ local function _espNewSquare(filled, transp)
         if type(Drawing) ~= "nil" then
             pcall(function()
                 local t = Drawing.new("Line")
-                t:Remove()
+                t.Visible = false
                 okS = true
             end)
         end
@@ -7656,7 +7693,7 @@ local function _espNewText()
         if type(Drawing) ~= "nil" then
             pcall(function()
                 local t = Drawing.new("Line")
-                t:Remove()
+                t.Visible = false
                 okT = true
             end)
         end
@@ -7738,13 +7775,13 @@ end)
 local function _espDestroy(o)
     if o.d then
         pcall(function()
+            -- v198: never Remove - hide only (Remove correlates with the
+            -- replication drop, both at eject and on respawn pool swaps)
             for i = 1, 8 do
                 o.d.c[i].Visible = false
-                o.d.c[i]:Remove()
             end
             for _, k in ipairs({ "hb", "hf", "ab", "af", "tr", "ll", "tx", "ix" }) do
                 o.d[k].Visible = false
-                o.d[k]:Remove()
             end
         end)
         o.d = nil
@@ -8983,6 +9020,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end
 end))
 table.insert(state.Connections, services.RunService.Stepped:Connect(function()
+    do
+        -- v198: stay silent while a C stack overflow storm is active
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stE and os.clock() < (_stE.t or 0) then return end
+    end
     local char = LocalPlayer.Character
     if not char then return end
     if settings.Misc.NoClip and settings.Misc.NoClipActive then
@@ -9260,7 +9302,6 @@ do
         if _t == "userdata" then
             pcall(function() if _obj.Remove then
                 pcall(function() _obj.Visible = false end)
-                _obj:Remove()
             end end)
         elseif _t == "table" and _depth < 2 then
             for _, _v in pairs(_obj) do _wdKill(_v, _depth + 1) end
