@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v284"
+state.Version = "v285"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V284: pure spam stomp (no E, no animation, 0.5s glue), Stomp E Key toggle removed, gun picker for Auto Target, AT toggles moved up next to the list, Only Active Binds default on; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V285: stomp glue 4s (the old non-stop stomp like pre-v201, no E, no animation); AT settings moved to the Rage tab, Whitelist list back to 240px; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -5794,7 +5794,44 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
                 settings.Misc.ReturnDeath = v
             end, true) yOff = yOff + 38
-            _makeText(panel, yOff, "Auto Target moved to the Whitelist tab: tag players with Auto Target there and arm it in the Targets panel.", 40) yOff = yOff + 46
+            -- v284: Auto Target settings live here (moved out of the Whitelist tab)
+            _makeText(panel, yOff, "━━━ Auto Target ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Kill Whoever Shoots Me", "at_retaliate", settings.AutoTarget.Retaliate ~= false, function(v)
+                settings.AutoTarget.Retaliate = v
+            end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Wait Hidden Until Respawn", "at_voidhold", settings.AutoTarget.VoidHold ~= false, function(v)
+                settings.AutoTarget.VoidHold = v
+            end) yOff = yOff + 46
+            _makeDropdown(panel, yOff, "Post-Kill Spot", { "Stay", "Bank", "Under Map", "Off" }, table.find({ "Stay", "Bank", "Under Map", "Off" }, settings.AutoTarget.PostKillSpot or "Stay") or 1, function(i, v)
+                settings.AutoTarget.PostKillSpot = v
+            end) yOff = yOff + 46
+            -- v284: gun picker - Auto Target fires ONLY the chosen gun ("All
+            -- guns" = the old every-gun behavior). List comes from the current
+            -- backpack + hands; the tab rebuilds on every open so it stays fresh.
+            local _gunItems = { "All guns" }
+            do
+                local _seenG = { ["All guns"] = true }
+                local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
+                local _chG = LocalPlayer.Character
+                local function _addGun(t)
+                    if t:IsA("Tool") and weaponConfigs[t.Name] and not _seenG[t.Name] then
+                        _seenG[t.Name] = true
+                        _gunItems[#_gunItems + 1] = t.Name
+                    end
+                end
+                if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
+                if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
+            end
+            local _gunDef = 1
+            if (settings.AutoTarget.Gun or "") ~= "" then
+                for gi, gname in ipairs(_gunItems) do
+                    if gname == settings.AutoTarget.Gun then _gunDef = gi break end
+                end
+            end
+            _makeDropdown(panel, yOff, "Gun", _gunItems, _gunDef, function(i, v)
+                settings.AutoTarget.Gun = (v == "All guns") and "" or v
+            end) yOff = yOff + 46
+            _makeText(panel, yOff, "Tag players with Auto Target in the Whitelist tab and arm it with the button under the player list.", 40) yOff = yOff + 46
         elseif tabName == "Skin Changer" then
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
             _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", _scTab and _scTab.Enabled or false, function(v)
@@ -6145,7 +6182,7 @@ local function _buildPageContent(page, tabName)
             -- rows can never overlap the toggles under it (the old absolute-position
             -- holder grew with the player count and slid under the panel content)
             local tgtHolder = Instance.new("ScrollingFrame")
-            tgtHolder.Size = UDim2.new(1, -20, 0, 170)
+            tgtHolder.Size = UDim2.new(1, -20, 0, 240)
             tgtHolder.Position = UDim2.new(0, 10, 0, yOff)
             tgtHolder.BackgroundTransparency = 1
             tgtHolder.BorderSizePixel = 0
@@ -6281,7 +6318,7 @@ local function _buildPageContent(page, tabName)
             end
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
-            yOff = yOff + 170 + 10
+            yOff = yOff + 240 + 10
             -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
             do
                 -- v149: dock is fully separate - pinned under the list panel, same color as list rows
@@ -6351,42 +6388,6 @@ local function _buildPageContent(page, tabName)
                     tgtRebuild()
                 end)
             end
-            _makeToggle(panel, yOff, "Kill Whoever Shoots Me", "at_retaliate", settings.AutoTarget.Retaliate ~= false, function(v)
-                settings.AutoTarget.Retaliate = v
-            end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Wait Hidden Until Respawn", "at_voidhold", settings.AutoTarget.VoidHold ~= false, function(v)
-                settings.AutoTarget.VoidHold = v
-            end) yOff = yOff + 46
-            _makeDropdown(panel, yOff, "Post-Kill Spot", { "Stay", "Bank", "Under Map", "Off" }, table.find({ "Stay", "Bank", "Under Map", "Off" }, settings.AutoTarget.PostKillSpot or "Stay") or 1, function(i, v)
-                settings.AutoTarget.PostKillSpot = v
-            end) yOff = yOff + 46
-            -- v284: gun picker - Auto Target fires ONLY the chosen gun ("All
-            -- guns" = the old every-gun behavior). List comes from the current
-            -- backpack + hands; the tab rebuilds on every open so it stays fresh.
-            local _gunItems = { "All guns" }
-            do
-                local _seenG = { ["All guns"] = true }
-                local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
-                local _chG = LocalPlayer.Character
-                local function _addGun(t)
-                    if t:IsA("Tool") and weaponConfigs[t.Name] and not _seenG[t.Name] then
-                        _seenG[t.Name] = true
-                        _gunItems[#_gunItems + 1] = t.Name
-                    end
-                end
-                if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
-                if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
-            end
-            local _gunDef = 1
-            if (settings.AutoTarget.Gun or "") ~= "" then
-                for gi, gname in ipairs(_gunItems) do
-                    if gname == settings.AutoTarget.Gun then _gunDef = gi break end
-                end
-            end
-            _makeDropdown(panel, yOff, "Gun", _gunItems, _gunDef, function(i, v)
-                settings.AutoTarget.Gun = (v == "All guns") and "" or v
-            end) yOff = yOff + 46
-            _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
                 settings.Avatar.Headless = v
@@ -9715,7 +9716,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 0.5
+                                gmap[plr.UserId] = os.clock() + 4
                             end
                         end
                         for _ = 1, 8 do
@@ -9892,7 +9893,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 0.5
+                                gmap[plr.UserId] = os.clock() + 4
                             end
                         end
                         for _ = 1, 8 do
