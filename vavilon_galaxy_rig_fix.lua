@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v219"
+state.Version = "v221"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns, knife mesh fallback + KnifeSkin F9 diagnostics, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns, knife mesh fallback + KnifeSkin F9 diagnostics, SkinModules module engine disabled (freeze fix), knife-only equip animations, animation IDs in dump, AT arms guns only (no melee in hands)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1711,7 +1711,11 @@ shared.VavilonBakedSounds = t13.value98
             xmas24 = "rbxassetid://75179196503233",
             xmas25 = "rbxassetid://86045955210187",
             }
-            local function playSkinEquip(pchar, pskin)
+            local function playSkinEquip(pchar, pskin, ptool)
+                -- v220: these equip animations are KNIFE animations - a gun with
+                -- the same skin name (Balloon/Lovely/Metal/Galaxy/...) must not
+                -- play them (that was the "wrong animations" bug)
+                if ptool and not (ptool.Name:lower():find("knife") ~= nil or ptool.Name == "[Knife]") then return end
                 local Humanoid = pchar and pchar:FindFirstChild("Humanoid")
                 if not Humanoid then return end
                 local Animator = Humanoid:FindFirstChildOfClass("Animator")
@@ -1785,11 +1789,11 @@ shared.VavilonBakedSounds = t13.value98
                         if not t13.value2[p39] then return end
                         if p39.Parent ~= LocalPlayer.Character then return end
                         t13.value17(p39, v413)
-                        playSkinEquip(LocalPlayer.Character, v413)
+                        playSkinEquip(LocalPlayer.Character, v413, p39)
                     end)
                     if not t13.value2[p39].Connections then t13.value2[p39].Connections = {} end
                     table.insert(t13.value2[p39].Connections, connection)
-                    if p39.Parent == LocalPlayer.Character then t13.value17(p39, v413) playSkinEquip(LocalPlayer.Character, v413) end
+                    if p39.Parent == LocalPlayer.Character then t13.value17(p39, v413) playSkinEquip(LocalPlayer.Character, v413, p39) end
                 end
             end
             function t13.value18p(p39)
@@ -2027,6 +2031,8 @@ getgenv().VAVILON_DUMP_SKINS = function()
                         print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " | " .. item.Value)
                     elseif item:IsA("Sound") then
                         print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " | " .. tostring(item.SoundId))
+                    elseif item:IsA("Animation") then
+                        print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " | anim=" .. tostring(item.AnimationId))
                     elseif item:IsA("MeshPart") then
                         print("[Vavilon] SA " .. cname .. " | " .. item.Name .. " | mesh=" .. tostring(item.MeshId) .. " tex=" .. tostring(item.TextureID))
                     else
@@ -10748,13 +10754,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     if bp then
                         for _, t in ipairs(bp:GetChildren()) do
                             if t:IsA("Tool") then
-                                local am = state._gunAmmoOf(t)
-                                if am == nil or am > 0 then
-                                    pcall(function() t.Parent = char end)
-                                    if t.Parent ~= char then
-                                        pcall(function() hum:EquipTool(t) end)
+                                -- v221: arm GUNS only - melee/phone/printer tools
+                                -- report nil ammo as well and must never land in
+                                -- the hands ("holding a sword, cannot shoot" bug)
+                                local _wkey = weaponConfigs[t.Name] and t.Name or ("[" .. t.Name:gsub("%[", ""):gsub("%]", "") .. "]")
+                                if _wkey ~= "[Knife]" and weaponConfigs[_wkey] then
+                                    local am = state._gunAmmoOf(t)
+                                    if am == nil or am > 0 then
+                                        pcall(function() t.Parent = char end)
+                                        if t.Parent ~= char then
+                                            pcall(function() hum:EquipTool(t) end)
+                                        end
+                                        _armed = true
                                     end
-                                    _armed = true
                                 end
                             end
                         end
