@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v212"
+state.Version = "v213"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - SkinChanger: built-in gun skin textures (Galaxy/Inferno/Matrix/RedDeath/GoldGlory) + 3 new skins in weapon lists")
+print("[Vavilon] " .. state.Version .. " loaded - SkinChanger skin dump: type vskin in chat to print ALL game skin data to F9")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1851,6 +1851,64 @@ else
     warn("[Vavilon] SkinChanger init failed:", _skinErr)
 end
 end))
+
+-- v213: skin dump - type "vskin" in the game chat (or run
+-- getgenv().VAVILON_DUMP_SKINS()) and every weapon/skin entry the game's
+-- SkinModules module has gets printed to F9 as [Vavilon] SKIN ... lines.
+-- Send that block back and ALL of it gets baked into the built-in table.
+getgenv().VAVILON_DUMP_SKINS = function()
+    local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
+    if not sm then
+        print("[Vavilon] SKIN DUMP: SkinModules not found in ReplicatedStorage")
+        return
+    end
+    local cloneOk, mod = pcall(function() return require(sm:Clone()) end)
+    if not cloneOk or type(mod) ~= "table" then
+        print("[Vavilon] SKIN DUMP: require failed - " .. tostring(mod))
+        return
+    end
+    local count = 0
+    for wname, skins in pairs(mod) do
+        if type(skins) == "table" then
+            for sname, val in pairs(skins) do
+                local kind, extra = "?", ""
+                local tv = typeof(val)
+                if tv == "Instance" then
+                    kind = val.ClassName
+                    if val:IsA("MeshPart") then
+                        extra = "mesh=" .. tostring(val.MeshId) .. " tex=" .. tostring(val.TextureID)
+                    elseif val:IsA("SpecialMesh") then
+                        extra = "mesh=" .. tostring(val.MeshId) .. " tex=" .. tostring(val.TextureId)
+                    elseif val:IsA("DataModelMesh") then
+                        extra = "tex=" .. tostring(val.TextureId)
+                    end
+                elseif tv == "table" then
+                    kind = "table"
+                    extra = "tex=" .. tostring(val.TextureID or val.TextureId or "")
+                else
+                    kind = tv
+                    extra = "val=" .. tostring(val)
+                end
+                count = count + 1
+                print("[Vavilon] SKIN " .. tostring(wname) .. " | " .. tostring(sname) .. " | " .. kind .. " | " .. extra)
+            end
+        else
+            count = count + 1
+            print("[Vavilon] SKIN " .. tostring(wname) .. " | <direct> | " .. typeof(skins) .. " | val=" .. tostring(skins))
+        end
+    end
+    print("[Vavilon] SKIN DUMP DONE: " .. tostring(count) .. " entries - copy everything above to the chat")
+end
+do
+    local _dumpPlr = game:GetService("Players").LocalPlayer
+    pcall(function()
+        _dumpPlr.Chatted:Connect(function(msg)
+            if type(msg) ~= "string" then return end
+            if msg:lower():gsub("%s", "") ~= "vskin" then return end
+            pcall(getgenv().VAVILON_DUMP_SKINS)
+        end)
+    end)
+end
 task.delay(6, function()
     pcall(function()
         local CP = game:GetService("ContentProvider")
