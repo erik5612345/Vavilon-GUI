@@ -98,8 +98,8 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v194"
-print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset + sink at K.O")
+state.Version = "v195"
+print("[Vavilon] " .. state.Version .. " loaded - eject: staggered drawing cleanup + no shop teleport when broke")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -4722,41 +4722,83 @@ local function _killAll()
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
     state._diagProbe("eject+b3", true)
-    -- v124: full cleanup of Drawing ESP (pool objects and global registry)
-    local function _killDeep(_obj, _depth)
+    -- v195: the one-frame mass Drawing:Remove() storm was pinned by the v194
+    -- bisect as the eject husk-wave trigger (b3 == b4 identical before it,
+    -- wave right after it). Stagger it: collect + hide every Drawing this
+    -- frame, then drain 25 objects per Heartbeat. Sky restore moves behind
+    -- the drain so the Lighting reparenting lands off the busy frame too.
+    -- Only Drawing-like objects (Remove method) are touched; game instances
+    -- are never Destroyed here.
+    local _killList, _killSeen = {}, {}
+    local function _collectDeep(_obj, _depth)
         local _t = type(_obj)
         if _t == "userdata" then
-            -- only touch Drawing-like objects (have Remove); never Destroy game instances
-            pcall(function() if _obj.Remove then
+            local _isDraw = false
+            pcall(function() if _obj.Remove then _isDraw = true end end)
+            if _isDraw and not _killSeen[_obj] then
+                _killSeen[_obj] = true
+                _killList[#_killList + 1] = _obj
                 pcall(function() _obj.Visible = false end)
-                _obj:Remove()
-            end end)
-        elseif _t == "table" and _depth < 2 then
-            for _, _v in pairs(_obj) do _killDeep(_v, _depth + 1) end
+            end
+        elseif _t == "table" and _depth < 3 then
+            local _isDraw = false
+            pcall(function() if type(_obj.Remove) == "function" then _isDraw = true end end)
+            if _isDraw and not _killSeen[_obj] then
+                _killSeen[_obj] = true
+                _killList[#_killList + 1] = _obj
+                pcall(function() _obj.Visible = false end)
+            else
+                for _, _v in pairs(_obj) do _collectDeep(_v, _depth + 1) end
+            end
         end
     end
     for _, o in pairs(state.ESPPool) do
-        pcall(function() _killDeep(o, 0) end)
+        pcall(function() _collectDeep(o, 0) end)
     end
     state.ESPPool = {}
     do
         local _reg = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
         if type(_reg) == "table" then
-            for _, _dw in pairs(_reg) do pcall(function() _killDeep(_dw, 0) end) end
+            for _, _dw in pairs(_reg) do pcall(function() _collectDeep(_dw, 0) end) end
         end
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
     end
     state.HitboxCache = setmetatable({}, { __mode = "k" })
     if _customSky then pcall(function() _customSky:Destroy() end) end
-    if _skyStash then
-        for _, atm in ipairs(_skyStash) do
-            pcall(function() atm.Parent = services.Lighting end)
-        end
-        _skyStash = nil
-    end
+    _customSky = nil
     state._diagProbe("eject+b4", true)
     ScreenGui:Destroy()
     state._diagProbe("eject+b5", true)
+    local _restoreSky = function()
+        if _skyStash then
+            for _, atm in ipairs(_skyStash) do
+                pcall(function() atm.Parent = services.Lighting end)
+            end
+            _skyStash = nil
+        end
+    end
+    if #_killList > 0 then
+        local _ki = 1
+        local _drainConn
+        _drainConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+            local _hi = math.min(_ki + 24, #_killList)
+            for _j = _ki, _hi do
+                pcall(function()
+                    local _dw = _killList[_j]
+                    if type(_dw) == "userdata" then _dw:Remove() else _dw.Remove(_dw) end
+                end)
+            end
+            _ki = _hi + 1
+            if _ki > #_killList then
+                _drainConn:Disconnect()
+                _restoreSky()
+                print("[Vavilon] Eject: drawings removed " .. tostring(#_killList) .. " (staggered)")
+                pcall(function() state._diagProbe("eject+b6", true) end)
+            end
+        end))
+    else
+        _restoreSky()
+    end
     pcall(function() state._coreGuiSweep("eject") end)
     task.delay(1, function() pcall(function() state._coreGuiSweep("eject+1s") end) end)
     do
@@ -8086,6 +8128,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     -- exactly what the v168 bisect flagged as the replication-
                     -- break trigger, and the 06:15 log shows it firing nonstop.
                     local _pre = armor.Value
+                    -- v195: broke = never teleport. The v194 log showed 4 shop
+                    -- teleports in 6s on a failed purchase right before the husk
+                    -- wave; a cash check stops the ping-pong at the source.
+                    local _price = tonumber(item.Name:match("%$(%d+)"))
+                    local _cash = nil
+                    pcall(function() _cash = LocalPlayer.DataFolder.Currency.Value end)
+                    if _price and _cash and _cash < _price then
+                        state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
+                        if state.AutoArmorFails >= 2 then
+                            state.AutoArmorFails = 0
+                            state.AutoArmorBackoff = math.max(state.AutoArmorBackoff or 60, 60)
+                            state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
+                            print("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
+                        else
+                            print("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety)")
+                        end
+                        break
+                    end
                     print("[Vavilon] Auto Armor: attempting purchase of '" .. item.Name .. "' (armor=" .. tostring(armor.Value) .. ")")
                     state._shopTps = (state._shopTps or 0) + 1
                     -- v194: log every shop teleport - v168 bisect flagged this
@@ -8247,6 +8307,19 @@ state._shopBuyAmmo = function(count)
         end
     end
     if #stands == 0 then return true end
+    -- v195: broke = never teleport (same replication safety as Auto Armor)
+    local _cashAA = nil
+    pcall(function() _cashAA = LocalPlayer.DataFolder.Currency.Value end)
+    local _priceAA = nil
+    for _, item in ipairs(stands) do
+        local _p = tonumber(item.Name:match("%$(%d+)"))
+        if _p and (_priceAA == nil or _p > _priceAA) then _priceAA = _p end
+    end
+    if _cashAA ~= nil and _priceAA and _cashAA < _priceAA then
+        print("[Vavilon] Shop: cash " .. tostring(_cashAA) .. " < ammo price " .. tostring(_priceAA) .. " - no shop teleport (replication safety)")
+        state.ShopCooldown.Ammo = os.clock() + 30
+        return false
+    end
     local old = root.CFrame
     state._shopBusy = true
     pcall(function() hum:UnequipTools() end)
@@ -8528,17 +8601,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local chAR = LocalPlayer.Character
     local tAR = chAR and chAR:FindFirstChildOfClass("Tool")
     local ammoAR = tAR and state._gunAmmoOf(tAR)
-    if tAR ~= state._aReloadTool or (ammoAR ~= nil and ammoAR > 0) then
-        state._aReloadArmed = false
-    end
-    state._aReloadTool = tAR
     if ammoAR == nil then return end
     if ammoAR <= 0 then
-        -- v166: one ammo-buy cycle per depletion (only when Auto Buy ammo > 0)
-        if not state._aReloadArmed and (settings.Shop.AmmoCount or 0) > 0 then
-            state._aReloadArmed = true
-            state.ShopAmmoPending = true
-        end
+        -- v195: no ammo-buy arming from here - reload must ONLY reload. The old
+        -- chain armed ShopAmmoPending, which teleported us to the ammo stand
+        -- mid-fight (user report: reload teleported to ammo and reloaded at
+        -- the same time). Ammo still auto-buys once per spawn via
+        -- ShopAmmoPending (CharacterAdded) or the manual Buy [Ammo] button.
         if nowAR >= (state._aReloadCd or 0) then
             state._aReloadCd = nowAR + 2
             -- v167: proves the reload fired (if you never see this line, the toggle is off)
