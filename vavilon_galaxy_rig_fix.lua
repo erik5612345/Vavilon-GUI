@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v234"
+state.Version = "v235"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - BAKED GAME MOUNT OFFSETS: skin root now mounts EXACTLY like the real game (identity weld at the Default part, proven by the MOUNT SCAN numbers - crooked holds fixed), skin folder resolver accepts Model children (Zombie2026/HERO-style folders no longer path=NONE), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - SKINTUNE live calibration: hold a crooked weapon and type in game chat vtune rx 15 (deg; also ry/rz) or vtune py 0.2 (studs; also px/pz), vtune show/reset/save - each change prints a [Vavilon] Tune line, vtune save copies the log to clipboard + vavilon_tune.txt, send those Tune lines back and they get baked; BAKED GAME MOUNT OFFSETS: skin root now mounts EXACTLY like the real game (identity weld at the Default part, proven by the MOUNT SCAN numbers - crooked holds fixed), skin folder resolver accepts Model children (Zombie2026/HERO-style folders no longer path=NONE), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1246,6 +1246,8 @@ shared.VavilonBakedSounds = t13.value98
             end
             -- v226: one-time crooked-hold diagnostics (MountCheck)
             local _mountDiagSeen = {}
+            -- v235: SkinTune - pre-tune base C0 per weld (weak) for live chat calibration
+            local _tuneBase = setmetatable({}, { __mode = "k" })
             function t13.value13(p25, p26, p27)
                 local clone = p26:Clone()
                 -- v219: never let scripts inside skin meshes run (freeze guard)
@@ -1335,11 +1337,97 @@ shared.VavilonBakedSounds = t13.value98
                 Weld.Part0 = clone
                 Weld.Part1 = p25
                 Weld.C0 = finalC0
+                -- v235: SkinTune - keep the pre-tune base for live calibration
+                _tuneBase[Weld] = finalC0
+                do
+                    local _skT = p25:GetAttribute("SkinName") or "?"
+                    local _tlT = (p25.Parent and p25.Parent.Name) or "?"
+                    local _tune = shared.VavilonTune
+                    if type(_tune) == "table" then
+                        local _tT = _tune[_tlT .. "|" .. _skT]
+                        if type(_tT) == "table" then
+                            pcall(function()
+                                Weld.C0 = finalC0 * CFrame.Angles(math.rad(_tT.rx or 0), math.rad(_tT.ry or 0), math.rad(_tT.rz or 0)) * CFrame.new(_tT.px or 0, _tT.py or 0, _tT.pz or 0)
+                            end)
+                        end
+                    end
+                end
                 Weld.Name = "\000"
                 Weld.Parent = clone
                 p25.Transparency = 1
                 clone.Parent = p25
                 return clone
+            end
+            -- v235: SkinTune - live per-skin mount calibration. Hold the
+            -- crooked weapon and chat: vtune rx 15 (deg; ry/rz too),
+            -- vtune py 0.2 (studs; px/pz too), vtune show / reset / save.
+            -- Every change prints a [Vavilon] Tune line and buffers it in
+            -- shared.VavilonTuneLog - send those lines back and the offsets
+            -- get baked into the build.
+            shared.VavilonTune = shared.VavilonTune or {}
+            getgenv().VAVILON_SKIN_TUNE = function(_cT, _valT)
+                local _okT, _resT = pcall(function()
+                    local _plT = game:GetService("Players").LocalPlayer
+                    local _chT = _plT.Character
+                    local _toolT = _chT and _chT:FindFirstChildOfClass("Tool")
+                    if not _toolT then return "no tool equipped - hold the weapon first" end
+                    local _hT = _toolT:FindFirstChild("Handle")
+                    local _skT2 = (_hT and _hT:GetAttribute("SkinName")) or "?"
+                    local _keyT = _toolT.Name .. "|" .. tostring(_skT2)
+                    shared.VavilonTune = shared.VavilonTune or {}
+                    local _stT = shared.VavilonTune
+                    local _curT = _stT[_keyT]
+                    if type(_curT) ~= "table" then
+                        _curT = { rx = 0, ry = 0, rz = 0, px = 0, py = 0, pz = 0 }
+                        _stT[_keyT] = _curT
+                    end
+                    local _cT2 = tostring(_cT or ""):lower()
+                    if _cT2 == "show" then
+                        -- report below
+                    elseif _cT2 == "reset" then
+                        _stT[_keyT] = nil
+                        _curT = { rx = 0, ry = 0, rz = 0, px = 0, py = 0, pz = 0 }
+                    elseif _cT2 == "rx" or _cT2 == "ry" or _cT2 == "rz" or _cT2 == "px" or _cT2 == "py" or _cT2 == "pz" then
+                        if type(_valT) ~= "number" then return "usage: vtune " .. _cT2 .. " <number>" end
+                        _curT[_cT2] = (_curT[_cT2] or 0) + _valT
+                    elseif _cT2 == "save" then
+                        -- report below
+                    else
+                        return "usage: vtune rx|ry|rz <deg> | vtune px|py|pz <studs> | vtune show|reset|save"
+                    end
+                    -- live-update the held clone weld from the pre-tune base
+                    local _st2 = t13.value2[_toolT]
+                    local _cl2 = _st2 and _st2.ClonedChildren and _st2.ClonedChildren[#_st2.ClonedChildren]
+                    if _cl2 then
+                        for _, _wT in ipairs(_cl2:GetChildren()) do
+                            if _wT:IsA("Weld") and _wT.Part0 == _cl2 and _tuneBase[_wT] then
+                                _wT.C0 = _tuneBase[_wT] * CFrame.Angles(math.rad(_curT.rx or 0), math.rad(_curT.ry or 0), math.rad(_curT.rz or 0)) * CFrame.new(_curT.px or 0, _curT.py or 0, _curT.pz or 0)
+                                break
+                            end
+                        end
+                    end
+                    local _line = "[Vavilon] Tune '" .. tostring(_skT2) .. "' on '" .. _toolT.Name .. "' rx=" .. tostring(_curT.rx or 0) .. " ry=" .. tostring(_curT.ry or 0) .. " rz=" .. tostring(_curT.rz or 0) .. " px=" .. tostring(_curT.px or 0) .. " py=" .. tostring(_curT.py or 0) .. " pz=" .. tostring(_curT.pz or 0)
+                    print(_line)
+                    shared.VavilonTuneLog = shared.VavilonTuneLog or {}
+                    table.insert(shared.VavilonTuneLog, _line)
+                    if #shared.VavilonTuneLog > 300 then table.remove(shared.VavilonTuneLog, 1) end
+                    return _line
+                end)
+                if not _okT then print("[Vavilon] Tune error: " .. tostring(_resT)) end
+            end
+            getgenv().VAVILON_TUNE_SAVE = function()
+                local _tl = shared.VavilonTuneLog
+                if type(_tl) ~= "table" or #_tl == 0 then print("[Vavilon] Tune log is empty - run vtune commands first") return end
+                local _txt = table.concat(_tl, "; ")
+                pcall(function()
+                    if type(setclipboard) == "function" then setclipboard(_txt)
+                    elseif type(setcliptem) == "function" then setcliptem(_txt)
+                    elseif type(toclipboard) == "function" then toclipboard(_txt) end
+                end)
+                pcall(function()
+                    if type(writefile) == "function" then writefile("vavilon_tune.txt", _txt) end
+                end)
+                print("[Vavilon] Tune log: " .. tostring(#_tl) .. " lines -> clipboard / vavilon_tune.txt")
             end
             function t13.value14(p28, p29)
                 if not p28 or p28.TextureID == nil then return nil end
@@ -2755,6 +2843,26 @@ do
             if type(msg) ~= "string" then return end
             if msg:lower():gsub("%s", "") ~= "vskin" then return end
             pcall(getgenv().VAVILON_DUMP_SKINS)
+        end)
+    end)
+end
+-- v235: SkinTune chat trigger - vtune <axis> <number> / show / reset / save
+do
+    local _tunePlr = game:GetService("Players").LocalPlayer
+    pcall(function()
+        _tunePlr.Chatted:Connect(function(msg)
+            if type(msg) ~= "string" then return end
+            local _lm = msg:lower()
+            if _lm:sub(1, 6) ~= "vtune " then return end
+            local _fn = getgenv().VAVILON_SKIN_TUNE
+            if type(_fn) ~= "function" then return end
+            local _a, _b = _lm:match("^vtune%s+(%a+)%s+([%-%.%d]+)")
+            if _a and _b then
+                pcall(_fn, _a, tonumber(_b))
+            else
+                local _w = _lm:match("^vtune%s+(%a+)")
+                if _w then pcall(_fn, _w) end
+            end
         end)
     end)
 end
