@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v233"
+state.Version = "v234"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - BAKED GAME MOUNT OFFSETS: skin root now mounts EXACTLY like the real game (identity weld at the Default part, proven by the MOUNT SCAN numbers - crooked holds fixed), skin folder resolver accepts Model children (Zombie2026/HERO-style folders no longer path=NONE), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1260,6 +1260,22 @@ shared.VavilonBakedSounds = t13.value98
                 clone.Name = "\000"
                 clone.CFrame = p25.CFrame * p27
                 local finalC0 = p27:Inverse()
+                -- v234: BAKED GAME MOUNT OFFSETS - the v233 MOUNT SCAN dump with
+                -- real numbers proved the game places the skin root EXACTLY at
+                -- the tool Default part CFrame with identity rotation (both
+                -- [Revolver]:Ninja and [Double-Barrel SG]:Wraith show the skin
+                -- root rel vs Default = identity). Our old bbox centering
+                -- shifted skins away from the true game position -> crooked
+                -- holds. Skins WITHOUT a tuned mount frame (p27 == identity)
+                -- now mount game-style (identity weld at the Default part);
+                -- skins with an explicit t13.value11 / FLAT_KNIFE frame or a
+                -- module-entry CFrame keep their tuned mount.
+                local _gameM = p27 == CFrame.new()
+                if _gameM then
+                    finalC0 = CFrame.new()
+                    clone.CFrame = p25.CFrame
+                end
+                if not _gameM then
                 pcall(function()
                     local ext = clone.ExtentsCFrame
                     local hExt = p25.ExtentsCFrame
@@ -1271,6 +1287,7 @@ shared.VavilonBakedSounds = t13.value98
                         clone.CFrame = desired
                     end
                 end)
+                end
                 -- v226: crooked-hold detector - measure how far the skin mesh's
                 -- authored orientation deviates from the weapon's own rotation
                 -- (ExtentsCFrame centering fixes position, never rotation)
@@ -1688,7 +1705,18 @@ shared.VavilonBakedSounds = t13.value98
                                 if not v322 then g324 = true end
                                 if g324 then break end
                                 local v325 = typeof(v323) == "Instance"
-                                if v325 then v325 = v323:IsA("MeshPart") end
+                                if v325 and not v323:IsA("MeshPart") then
+                                    -- v234: some skin folders hold Model/Folder
+                                    -- children (Zombie2026: Shotgun/Doublebarrel
+                                    -- came back path=NONE because only MeshPart
+                                    -- children were accepted) - dig out the
+                                    -- actual MeshPart inside
+                                    v325 = false
+                                    pcall(function()
+                                        local _dm = v323:FindFirstChildWhichIsA("MeshPart", true)
+                                        if _dm then v323 = _dm v325 = true end
+                                    end)
+                                end
                             until v325
                             if g324 then break end
                             if v323.Name == p36.Name then v316 = v323 g324 = true end
@@ -1785,7 +1813,14 @@ shared.VavilonBakedSounds = t13.value98
                                 v335, v336 = _next9(v315, v335)
                                 if not v335 then break end
                                 local v337 = typeof(v336) == "Instance"
-                                if v337 then v337 = v336:IsA("MeshPart") end
+                                if v337 and not v336:IsA("MeshPart") then
+                                    -- v234: Model children count here too
+                                    v337 = false
+                                    pcall(function()
+                                        local _dm2 = v336:FindFirstChildWhichIsA("MeshPart", true)
+                                        if _dm2 then v336 = _dm2 v337 = true end
+                                    end)
+                                end
                                 if v337 then
                                     local v338 = v336.Name:lower():gsub("[^%w]", "")
                                     if v338 == v332 or v338:find(v332, 1, true) then table.insert(t23, v336) end
