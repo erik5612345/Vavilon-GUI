@@ -268,9 +268,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v239"
+state.Version = "v240"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1420,19 +1420,47 @@ shared.VavilonBakedSounds = t13.value98
                 -- authored orientation deviates from the weapon's own rotation
                 -- (ExtentsCFrame centering fixes position, never rotation)
                 do
-                    local _okA, _angDeg, _relFull = _pcall(function()
-                        local r1 = p25.CFrame - p25.CFrame.Position
-                        local r2 = clone.CFrame - clone.CFrame.Position
-                        local rel = r1:Inverse() * r2
-                        local tr = rel.m00 + rel.m11 + rel.m22
-                        -- v236: no math.clamp - some executors do not have it
-                        -- and the whole MountPos report silently skipped
-                        local _ct = (tr - 1) / 2
-                        if _ct > 1 then _ct = 1 end
-                        if _ct < -1 then _ct = -1 end
-                        return math.deg(math.acos(_ct)), p25.CFrame:ToObjectSpace(clone.CFrame)
-                    end)
-                    local _skA = p25:GetAttribute("SkinName") or "?"
+                    -- v240: the angle math is fully isolated from the rel=/c0=
+                    -- report. This executor rejects rel.m00 ("m00 is not a
+                    -- valid member of CFrame") and the failed pcall used to
+                    -- skip the WHOLE MountPos line. Now the angle comes from a
+                    -- method-only chain (ToAxisAngle -> LookVector dot - both
+                    -- in their own pcall), rel is computed separately, and a
+                    -- failed angle only drops the ROT~ suffix.
+                    local _angDeg, _angErr = nil, nil
+                    do
+                        local _okA, _aV = _pcall(function()
+                            local r1 = p25.CFrame - p25.CFrame.Position
+                            local r2 = clone.CFrame - clone.CFrame.Position
+                            local rel = r1:Inverse() * r2
+                            local _okT, _ax, _ay, _az, _an = _pcall(function()
+                                return rel:ToAxisAngle()
+                            end)
+                            if _okT and type(_an) == "number" then
+                                local _d = math.deg(_an)
+                                if _d > 180 then _d = 360 - _d end
+                                if _d < 0 then _d = -_d end
+                                return _d
+                            end
+                            local _okL, _ld = _pcall(function()
+                                local _dot = rel.LookVector:Dot(Vector3.new(0, 0, -1))
+                                if _dot ~= _dot then return 0 end
+                                local _c = _dot
+                                if _c > 1 then _c = 1 end
+                                if _c < -1 then _c = -1 end
+                                return math.deg(math.acos(_c))
+                            end)
+                            if _okL and type(_ld) == "number" then return _ld end
+                            error("no angle access on this executor (m-components, ToAxisAngle and LookVector all failed)")
+                        end)
+                        if _okA and type(_aV) == "number" then _angDeg = _aV else _angErr = tostring(_aV) end
+                    end
+                    local _relFull = nil
+                    _pcall(function() _relFull = p25.CFrame:ToObjectSpace(clone.CFrame) end)
+                    -- v240: SkinName attribute can be unreadable on the same
+                    -- executors (GetAttribute silently nil) - fall back to the
+                    -- cloned folder entry name (e.g. DB/Tact), never "?"
+                    local _skA = p25:GetAttribute("SkinName") or p26.Name or "?"
                     local _toolA = (p25.Parent and p25.Parent.Name) or "?"
                     -- v228: MountPos - print the FULL mount transform (same
                     -- rel= format as MOUNTPART in the SKIN DUMP) so our applied
@@ -1441,13 +1469,14 @@ shared.VavilonBakedSounds = t13.value98
                     -- the clamp fix - so the failure is somewhere else. Every
                     -- step now reports its own failure ONCE, no typeof()
                     -- dependency (it may be broken/missing in the executor)
-                    if not _okA then
-                        local _keyE = "E|" .. _toolA .. "|" .. tostring(_angDeg)
+                    if _angErr then
+                        local _keyE = "E|" .. _toolA .. "|" .. _angErr
                         if not _mountDiagSeen[_keyE] then
                             _mountDiagSeen[_keyE] = true
-                            print("[Vavilon] MountPos diag FAILED on '" .. _skA .. "' on '" .. _toolA .. "': " .. tostring(_angDeg))
+                            print("[Vavilon] MountPos diag angle unavailable on '" .. _skA .. "' on '" .. _toolA .. "': " .. _angErr .. " (MountPos report still prints, only ROT~ is skipped)")
                         end
-                    elseif _relFull ~= nil then
+                    end
+                    if _relFull ~= nil then
                         local _okR, _rErr = pcall(function()
                             -- v233: GetComponents silently fails in some executors -
                             -- tostring prints the same 12 numbers and never errors
@@ -1480,7 +1509,7 @@ shared.VavilonBakedSounds = t13.value98
                             end
                         end
                     end
-                    if _okA and type(_angDeg) == "number" and _angDeg > 15 then
+                    if type(_angDeg) == "number" and _angDeg > 15 then
                         local _keyA = _toolA .. "|" .. _skA
                         if not _mountDiagSeen[_keyA] then
                             _mountDiagSeen[_keyA] = true
