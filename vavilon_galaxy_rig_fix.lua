@@ -98,7 +98,7 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v192"
+state.Version = "v194"
 print("[Vavilon] " .. state.Version .. " loaded - anti-stomp: force reset + sink at K.O")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
@@ -4420,7 +4420,7 @@ end)
 -- which means we need the state AT the break moment: model positions
 -- (frozen? sky-parked? transparent?) and the FIRST non-Bike error of the
 -- storm. Runs at eject, +3s, and on unload; ~1 F9 line per player.
-state._diagProbe = function(label)
+state._diagProbe = function(label, brief)
     -- v189: probe v2. hrp=0 alone cannot tell a knocked player (Da Hood removes
     -- only the HRP server-side while knocked - normal) from the broken/plasticine
     -- state (model present, HRP AND Humanoid gone). BodyEffects["K.O"] is the
@@ -4453,7 +4453,10 @@ state._diagProbe = function(label)
             .. " hp=" .. (hu and math.floor(hu.Health) or "-")
     end
     print("[Vavilon] Probe " .. label .. ": " .. #lines .. " players (alive=" .. alive .. " knocked=" .. knocked .. " stripped=" .. stripped .. ")")
-    for _, l in ipairs(lines) do print("[Vavilon] P " .. l) end
+    -- v194: brief mode - bisect probes inside eject; header only, no 18 lines
+    if not brief then
+        for _, l in ipairs(lines) do print("[Vavilon] P " .. l) end
+    end
     pcall(function()
         local hist = game:GetService("LogService"):GetLogHistory()
         local shown = 0
@@ -4501,11 +4504,29 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end
 end))
 
+-- v193: eject must leave ZERO vavilon GUI in CoreGui. The main "_ui"
+-- ScreenGui was always destroyed, but "_vavilon_load_error" (created by
+-- the xpcall handler of any failed load in this session) and any other
+-- "_vavilon*" instances survived eject - that was the "menu partially
+-- remains" report. Sweep immediately and once more 1s later (deferred
+-- code can re-parent/clone stragglers).
+state._coreGuiSweep = function(tag)
+    local _cg = services.CoreGui
+    local _n = 0
+    for _, _ch in ipairs(_cg:GetChildren()) do
+        local _nm = tostring(_ch.Name)
+        if _nm == "_ui" or _nm == "_vavilon_load_error" or _nm:sub(1, 8) == "_vavilon" then
+            pcall(function() _ch:Destroy() end)
+            _n = _n + 1
+        end
+    end
+    if _n > 0 then print("[Vavilon] Eject: CoreGui sweep removed " .. _n .. " leftover gui(s) (" .. tostring(tag) .. ")") end
+end
 local function _killAll()
     local _okEj, _errEj = pcall(function()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
-        print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0))
+        print("[Vavilon] Eject: state silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " speed=" .. tostring(settings.Speed.Enabled) .. " esp=" .. tostring(settings.ESP.Enabled) .. " camlock=" .. tostring(_Camlock.Target ~= nil) .. " antistomp=" .. tostring(settings.AntiStomp.Enabled) .. " autoTarget=" .. tostring(settings.AutoTarget.Enabled) .. " stompsFired=" .. tostring(state._stompFires or 0) .. " shopTps=" .. tostring(state._shopTps or 0))
         -- v175: the old cleanup destroyed the fake char WITHOUT restoring
         -- LocalPlayer.Character - the pointer stayed on the destroyed model, so
         -- every script reading LocalPlayer.Character kept erroring after eject
@@ -4688,9 +4709,11 @@ local function _killAll()
         -- v152: bring hidden accessories back (v171: the old call read an undefined
         -- global char - always nil - so hidden accessories silently stayed hidden)
         if LocalPlayer.Character then state._accSetHidden(LocalPlayer.Character, false) end
+        state._diagProbe("eject+b1", true)
         if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
         if _vis and _vis.cleanupAll then pcall(_vis.cleanupAll) end
+        state._diagProbe("eject+b2", true)
     end)
     -- v174: the old silent pcall could swallow an error BEFORE the hitbox
     -- restore, leaving every body expanded after eject - report it instead
@@ -4698,6 +4721,7 @@ local function _killAll()
     for _, c in ipairs(state.Connections) do
         pcall(function() if c.Connected then c:Disconnect() end end)
     end
+    state._diagProbe("eject+b3", true)
     -- v124: full cleanup of Drawing ESP (pool objects and global registry)
     local function _killDeep(_obj, _depth)
         local _t = type(_obj)
@@ -4730,7 +4754,11 @@ local function _killAll()
         end
         _skyStash = nil
     end
+    state._diagProbe("eject+b4", true)
     ScreenGui:Destroy()
+    state._diagProbe("eject+b5", true)
+    pcall(function() state._coreGuiSweep("eject") end)
+    task.delay(1, function() pcall(function() state._coreGuiSweep("eject+1s") end) end)
     do
         local _uf = type(getgenv) == "function" and getgenv().VAVILON_UNLOAD or nil
         if type(_uf) == "function" then pcall(_uf) end
@@ -8059,6 +8087,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     -- break trigger, and the 06:15 log shows it firing nonstop.
                     local _pre = armor.Value
                     print("[Vavilon] Auto Armor: attempting purchase of '" .. item.Name .. "' (armor=" .. tostring(armor.Value) .. ")")
+                    state._shopTps = (state._shopTps or 0) + 1
+                    -- v194: log every shop teleport - v168 bisect flagged this
+                    -- CFrame ping-pong as the replication-break trigger, and
+                    -- the husk wave right after eject must be correlatable
+                    -- against these lines in F9.
+                    print("[Vavilon] Auto Armor: shop teleport #" .. tostring(state._shopTps))
                     local old = root.CFrame
                     state._shopBusy = true
                     pcall(function() hum:UnequipTools() end)
