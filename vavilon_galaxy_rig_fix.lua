@@ -236,9 +236,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v227"
+state.Version = "v229"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s) so waves stop re-arming, UI sounds + drag gated, warn anti-spam; MountCheck crooked-hold reports, mesh-less skins hidden, dump: mesh skins only + MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply (compare with MOUNTPART lines), storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1260,16 +1260,27 @@ shared.VavilonBakedSounds = t13.value98
                 -- authored orientation deviates from the weapon's own rotation
                 -- (ExtentsCFrame centering fixes position, never rotation)
                 do
-                    local _okA, _angDeg = _pcall(function()
+                    local _okA, _angDeg, _relFull = _pcall(function()
                         local r1 = p25.CFrame - p25.CFrame.Position
                         local r2 = clone.CFrame - clone.CFrame.Position
                         local rel = r1:Inverse() * r2
                         local tr = rel.m00 + rel.m11 + rel.m22
-                        return math.deg(math.acos(math.clamp((tr - 1) / 2, -1, 1)))
+                        return math.deg(math.acos(math.clamp((tr - 1) / 2, -1, 1))), p25.CFrame:ToObjectSpace(clone.CFrame)
                     end)
+                    local _skA = p25:GetAttribute("SkinName") or "?"
+                    local _toolA = (p25.Parent and p25.Parent.Name) or "?"
+                    -- v228: MountPos - print the FULL mount transform on EVERY
+                    -- apply (same rel= format as MOUNTPART in the SKIN DUMP) so
+                    -- our applied position can be compared line-by-line with
+                    -- real game skins; crooked ones get the angle appended
+                    if _okA and type(_relFull) == "userdata" then
+                        local _fm = {}
+                        for _fi, _fv in ipairs({ _relFull:GetComponents() }) do
+                            _fm[_fi] = string.format("%.4f", _fv)
+                        end
+                        print("[Vavilon] MountPos: '" .. _skA .. "' on '" .. _toolA .. "' rel=CFrame.new(" .. table.concat(_fm, ", ") .. ")" .. ((type(_angDeg) == "number" and _angDeg > 15) and (" ROT~" .. string.format("%.0f", _angDeg) .. "deg") or ""))
+                    end
                     if _okA and type(_angDeg) == "number" and _angDeg > 15 then
-                        local _skA = p25:GetAttribute("SkinName") or "?"
-                        local _toolA = (p25.Parent and p25.Parent.Name) or "?"
                         local _keyA = _toolA .. "|" .. _skA
                         if not _mountDiagSeen[_keyA] then
                             _mountDiagSeen[_keyA] = true
@@ -2373,6 +2384,15 @@ getgenv().VAVILON_DUMP_SKINS = function()
     -- SkinModules FOLDERS - the module require stays disabled (v219).
     do
         print("[Vavilon] SKINASSET MAP START - one SKIN block per skin, send it all back")
+        -- v229: original-position formatter (same rel= layout as MOUNTPART)
+        local _unpackD = unpack or table.unpack
+        local function _cfstrD(_cf)
+            local _okC, _sC = pcall(function()
+                return string.format("CFrame.new(%.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f)", _unpackD(_cf:GetComponents()))
+            end)
+            if _okC and _sC then return _sC end
+            return "CFrame.new()"
+        end
         local _smf = services.ReplicatedStorage:FindFirstChild("SkinModules")
         local _knives = _smf and _smf:FindFirstChild("Knives") or nil
         local _meshes = _smf and _smf:FindFirstChild("Meshes") or nil
@@ -2431,6 +2451,8 @@ getgenv().VAVILON_DUMP_SKINS = function()
                 -- be cloned and are no use for position copying
                 if _kc and _kc:IsA("MeshPart") then
                     table.insert(_lines, "  KNIFE mesh=" .. tostring(_kc.MeshId) .. " tex=" .. tostring(_kc.TextureID))
+                    -- v229: original authored position of the knife mesh itself
+                    table.insert(_lines, "  POS knife = " .. _cfstrD(_kc.CFrame))
                     _hasMesh = true
                 end
             end
@@ -2442,11 +2464,15 @@ getgenv().VAVILON_DUMP_SKINS = function()
                         -- v226: Parts-only gun parts are skipped (cannot be cloned)
                         if _part:IsA("MeshPart") then
                             table.insert(_lines, "  GUNPART " .. _part.Name .. " mesh=" .. tostring(_part.MeshId) .. " tex=" .. tostring(_part.TextureID))
+                            -- v229: original authored position of this gun part
+                            table.insert(_lines, "  POS " .. _part.Name .. " = " .. _cfstrD(_part.CFrame))
                             _hasMesh = true
                         end
                     end
                 elseif _mc then
                     table.insert(_lines, "  GUN mesh=" .. tostring(_mc.MeshId) .. " tex=" .. tostring(_mc.TextureID))
+                    -- v229: original authored position of the gun mesh itself
+                    table.insert(_lines, "  POS gun = " .. _cfstrD(_mc.CFrame))
                     _hasMesh = true
                 end
             end
@@ -2462,9 +2488,25 @@ getgenv().VAVILON_DUMP_SKINS = function()
             end
             -- equip animation
             if _ksa then
-                local _ac = _ksa:FindFirstChild(_sn)
+                local _ac = _ksa:FindFirstChild(_sn) or _ksa:FindFirstChild((_sn:gsub(" ", ""))) or nil
                 if _ac and _ac:IsA("Animation") then
                     table.insert(_lines, "  ANIM = " .. tostring(_ac.AnimationId))
+                end
+            end
+            -- v229: animations + sounds stored directly in the skin's
+            -- SkinAssets folder (every skin gets its own anim/sound lines)
+            if _sa then
+                local _saDir = _sa:FindFirstChild(_sn) or _sa:FindFirstChild((_sn:gsub(" ", ""))) or nil
+                if _saDir then
+                    for _, _an in ipairs(_saDir:GetDescendants()) do
+                        if _an:IsA("Animation") then
+                            table.insert(_lines, "  ANIM " .. _an.Name .. " = " .. tostring(_an.AnimationId))
+                        elseif _an:IsA("Sound") then
+                            table.insert(_lines, "  SND " .. _an.Name .. " = " .. tostring(_an.SoundId))
+                        elseif _an:IsA("StringValue") then
+                            table.insert(_lines, "  SND " .. _an.Name .. " = " .. tostring(_an.Value))
+                        end
+                    end
                 end
             end
             -- v226: skins without a single mesh asset are not dumped at all
