@@ -128,9 +128,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v203"
+state.Version = "v204"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - UI: keybinds HUD, sidebar quick-bar, Session dashboard + search carried; stomp glue budget carried")
+print("[Vavilon] " .. state.Version .. " loaded - UI: collapsible sections, Lucide icons (no emoji), popups moved off tabs, search aliases + NoClip entry; HUD/quickbar carried")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -3011,7 +3011,7 @@ pcall(function()
 end)
 
 local _title = Instance.new("TextLabel")
-_title.Size = UDim2.new(1, -56, 0, 40)
+_title.Size = UDim2.new(1, -84, 0, 40)
 _title.Position = UDim2.new(0, 16, 0, 8)
 _title.BackgroundTransparency = 1
 _title.Text = "Vavilon"
@@ -3419,7 +3419,7 @@ local function _openNotifPanel()
     local pop = Instance.new("Frame")
     pop.Name = "_notifPanel"
     pop.Size = UDim2.new(0, 240, 0, 300)
-    pop.Position = UDim2.new(0, bell.AbsolutePosition.X - _main.AbsolutePosition.X + bell.AbsoluteSize.X - 240, 0, bell.AbsolutePosition.Y - _main.AbsolutePosition.Y + bell.AbsoluteSize.Y + 6)
+    pop.Position = UDim2.new(0, bell.AbsolutePosition.X - _main.AbsolutePosition.X + bell.AbsoluteSize.X + 10, 0, bell.AbsolutePosition.Y - _main.AbsolutePosition.Y + bell.AbsoluteSize.Y + 6)
     pop.BackgroundColor3 = themes[state.Current].Panel
     pop.BorderSizePixel = 0
     pop.ZIndex = 60
@@ -3532,7 +3532,7 @@ end
 
 -- ---------------------------- settings search
 local _SEARCH_INDEX = {
-    { label = "Silent Aim", tab = "Combat", words = "silent aim fov spread prediction knock wall" },
+    { label = "Silent Aim", tab = "Combat", words = "silent aim fov spread prediction knock wall aimbot aim lock" },
     { label = "Camlock", tab = "Combat", words = "camlock camera smooth pull prediction hitpart" },
     { label = "TriggerBot", tab = "Combat", words = "trigger bot auto shoot delay" },
     { label = "Hitbox", tab = "Combat", words = "hitbox head size transparency color" },
@@ -3543,8 +3543,9 @@ local _SEARCH_INDEX = {
     { label = "Resolver", tab = "Rage", words = "resolver forgiveness desync" },
     { label = "Auto Armor", tab = "Shop", words = "auto armor buy shop" },
     { label = "Auto Buy (after death)", tab = "Shop", words = "auto buy guns ammo shop after death" },
-    { label = "ESP", tab = "Misc", words = "esp box name health armor distance tracer drawing" },
-    { label = "Speed / Jump / Spider", tab = "Misc", words = "speed jump spider walkspeed jumppower" },
+    { label = "ESP", tab = "Misc", words = "esp box name health armor distance tracer drawing wallhack chams" },
+    { label = "Speed / Jump / Spider", tab = "Misc", words = "speed jump spider walkspeed jumppower speedhack hack" },
+    { label = "No Clip", tab = "Misc", words = "noclip no clip through walls noclipping" },
     { label = "Anti Stomp", tab = "Misc", words = "anti stomp protect reset" },
     { label = "Hit Sounds", tab = "Visuals", words = "hit sound bubble volume" },
     { label = "Hit Effect", tab = "Visuals", words = "hit effect color time" },
@@ -3567,7 +3568,7 @@ local function _openSearchPanel()
     local pop = Instance.new("Frame")
     pop.Name = "_searchPanel"
     pop.Size = UDim2.new(0, 250, 0, 330)
-    pop.Position = UDim2.new(0, sb.AbsolutePosition.X - _main.AbsolutePosition.X + sb.AbsoluteSize.X - 250, 0, sb.AbsolutePosition.Y - _main.AbsolutePosition.Y + sb.AbsoluteSize.Y + 6)
+    pop.Position = UDim2.new(0, bell.AbsolutePosition.X - _main.AbsolutePosition.X + bell.AbsoluteSize.X + 10, 0, bell.AbsolutePosition.Y - _main.AbsolutePosition.Y + bell.AbsoluteSize.Y + 6)
     pop.BackgroundColor3 = themes[state.Current].Panel
     pop.BorderSizePixel = 0
     pop.ZIndex = 60
@@ -3663,30 +3664,28 @@ end
 
 -- ---------------------------- sidebar top buttons
 do
-    local sb = Instance.new("TextButton")
+    local sb = Instance.new("ImageButton")
     sb.Name = "_searchBtn"
     sb.Size = UDim2.new(0, 26, 0, 26)
     sb.Position = UDim2.new(1, -66, 0, 12)
     sb.BackgroundTransparency = 1
-    sb.Text = "\u{1F50D}"
-    sb.TextSize = 14
-    sb.TextColor3 = themes["Dark"].Text
-    sb.Font = Enum.Font.GothamBold
+    sb.Image = "rbxassetid://10734943674"
+    sb.ImageColor3 = themes["Dark"].Text
+    sb.AutoButtonColor = true
     sb.ZIndex = 6
     sb.Parent = _sidebar
     state._searchBtn = sb
     sb.MouseEnter:Connect(function() _playHover() end)
     sb.MouseButton1Click:Connect(function() _playClick() pcall(_openSearchPanel) end)
 
-    local bell = Instance.new("TextButton")
+    local bell = Instance.new("ImageButton")
     bell.Name = "_notifBell"
     bell.Size = UDim2.new(0, 26, 0, 26)
     bell.Position = UDim2.new(1, -36, 0, 12)
     bell.BackgroundTransparency = 1
-    bell.Text = "\u{1F514}"
-    bell.TextSize = 14
-    bell.TextColor3 = themes["Dark"].Text
-    bell.Font = Enum.Font.GothamBold
+    bell.Image = "rbxassetid://10709775704"
+    bell.ImageColor3 = themes["Dark"].Text
+    bell.AutoButtonColor = true
     bell.ZIndex = 6
     bell.Parent = _sidebar
     state._notifBell = bell
@@ -4302,6 +4301,7 @@ local function _makeText(parent, y, text, height)
     if text:find("━━━", 1, true) == 1 then
         local clean = text:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", "")
         local hdr = Instance.new("TextLabel")
+        hdr.Name = "_vSecHdr"
         hdr.Size = UDim2.new(1, -20, 0, 20)
         hdr.Position = UDim2.new(0, 10, 0, y)
         hdr.BackgroundTransparency = 1
@@ -4313,6 +4313,7 @@ local function _makeText(parent, y, text, height)
         hdr.Parent = parent
         table.insert(state.Elements, { type = "text", label = hdr })
         local line = Instance.new("Frame")
+        line.Name = "_vSecLine"
         line.Size = UDim2.new(1, -20, 0, 1)
         line.Position = UDim2.new(0, 10, 0, y + 24)
         line.BackgroundColor3 = themes[state.Current].Outline
@@ -5792,6 +5793,110 @@ function _vis.cleanupAll()
     settings.WorldVisuals.Saturation = 0
     _vis.applyWorldVisuals()
     if _vis.cc then pcall(function() _vis.cc:Destroy() end) _vis.cc = nil end
+end
+
+-- =====================================================================
+-- v204 UI: collapsible sections. After a page is built, every section
+-- header (created by _makeText from a header-prefixed title) becomes
+-- clickable: a click folds/unfolds everything below it up to the next
+-- header. Chevron icon + canvas size recalc included. Stored on state
+-- (200-local limit safe).
+-- =====================================================================
+state._applyCollapse = function(panel)
+    if not panel or not panel.Parent then return end
+    local kids = {}
+    for _, c in ipairs(panel:GetChildren()) do
+        local okG = pcall(function() return c:IsA("GuiObject") end)
+        if okG and c:IsA("GuiObject") then table.insert(kids, c) end
+    end
+    if #kids == 0 then return end
+    table.sort(kids, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
+    local groups = {}
+    local cur = nil
+    for _, c in ipairs(kids) do
+        if c.Name == "_vSecHdr" then
+            cur = { hdr = c, members = {} }
+            table.insert(groups, cur)
+        elseif cur then
+            table.insert(cur.members, c)
+        end
+    end
+    local function _shiftBelow(thr, span)
+        for _, c in ipairs(panel:GetChildren()) do
+            local okG = pcall(function() return c:IsA("GuiObject") end)
+            if okG and c:IsA("GuiObject") then
+                local cy = c.Position.Y.Offset
+                if cy > thr then
+                    c.Position = UDim2.new(c.Position.X.Scale, c.Position.X.Offset, 0, cy - span)
+                end
+            end
+        end
+    end
+    for _, g in ipairs(groups) do
+        local hdr = g.hdr
+        local hy = hdr.Position.Y.Offset
+        local lastBot = hy + 24
+        for _, m in ipairs(g.members) do
+            local mb = m.Position.Y.Offset + m.Size.Y.Offset
+            if mb > lastBot then lastBot = mb end
+        end
+        local span = lastBot - (hy + 24)
+        if span > 4 then
+            g.open = true
+            g.span = span
+            g.thr = lastBot
+            pcall(function()
+                local chev = Instance.new("ImageLabel")
+                chev.Name = "_vChevron"
+                chev.Size = UDim2.new(0, 14, 0, 14)
+                chev.Position = UDim2.new(1, -26, 0, 3)
+                chev.BackgroundTransparency = 1
+                chev.Image = "rbxassetid://10709790948"
+                chev.ImageColor3 = themes[state.Current].Accent
+                chev.Rotation = 0
+                chev.ZIndex = 6
+                chev.Parent = hdr
+                g.chev = chev
+            end)
+            pcall(function()
+                local btn = Instance.new("TextButton")
+                btn.Name = "_vSecBtn"
+                btn.Size = UDim2.new(1, -20, 0, 26)
+                btn.Position = UDim2.new(0, 10, 0, hy)
+                btn.BackgroundTransparency = 1
+                btn.Text = ""
+                btn.TextTransparency = 1
+                btn.ZIndex = 6
+                btn.Parent = panel
+                btn.MouseEnter:Connect(function() _playHover() end)
+                btn.MouseButton1Click:Connect(function()
+                    _playClick()
+                    if g.open then
+                        g.open = false
+                        for _, m in ipairs(g.members) do m.Visible = false end
+                        _shiftBelow(g.thr, g.span)
+                        pcall(function() g.chev.Rotation = -90 end)
+                    else
+                        g.open = true
+                        for _, m in ipairs(g.members) do m.Visible = true end
+                        _shiftBelow(g.thr, -g.span)
+                        pcall(function() g.chev.Rotation = 0 end)
+                    end
+                    pcall(function()
+                        local maxY = 0
+                        for _, c in ipairs(panel:GetChildren()) do
+                            local okG = pcall(function() return c:IsA("GuiObject") end)
+                            if okG and c:IsA("GuiObject") and c.Visible then
+                                local bot = c.Position.Y.Offset + c.Size.Y.Offset
+                                if bot > maxY then maxY = bot end
+                            end
+                        end
+                        panel.CanvasSize = UDim2.new(0, 0, 0, maxY + 20)
+                    end)
+                end)
+            end)
+        end
+    end
 end
 
 local function _buildPageContent(page, tabName)
@@ -7339,6 +7444,8 @@ local function _showPage(name)
         end
         local builtPanel = _buildPageContent(newPage, name)
         local rightPanel = newPage:FindFirstChild("_panelR")
+        pcall(function() if state._applyCollapse and builtPanel then state._applyCollapse(builtPanel) end end)
+        pcall(function() if state._applyCollapse and rightPanel then state._applyCollapse(rightPanel) end end)
         if builtPanel then builtPanel.CanvasPosition = savedScroll end
         if rightPanel then rightPanel.CanvasPosition = savedScrollR end
         local _hasBg = (_bgImage and _bgImage.Visible) or (_bgFrame and _bgFrame.Visible)
