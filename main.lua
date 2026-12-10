@@ -266,9 +266,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v278"
+state.Version = "v279"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - V278: spam stomp built into Auto Target (real remote spam, fast breakaway), collapsible sections removed, horizontal Keybinds HUD with FPS/ping, orbit flight REMOVED (post-kill wait hides under the map again) - everything else unchanged")
+print("[Vavilon] " .. state.Version .. " loaded - V279: Keybinds HUD fixed - no more full-width stretch, shows ALL selected binds (Silent, Speed, Jump, Spider, NoClip, ClickTP, TriggerBot, Strafe, ESP, Menu), PC clock (HH:MM), FPS and ping - everything else unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -446,7 +446,7 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, TabsLayout = "Side" },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = false, KeybindsHUDTransparency = 0.25, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -2421,7 +2421,10 @@ do
     hudPad.PaddingRight = UDim.new(0, 10)
     hudPad.Parent = hud
     local hudTitle = Instance.new("TextLabel")
-    hudTitle.Size = UDim2.new(1, 0, 0, 14)
+    -- v279: scale-1 width inside an AutomaticSize parent stretched the HUD across
+    -- the whole screen - the title sizes to its own text now
+    hudTitle.AutomaticSize = Enum.AutomaticSize.X
+    hudTitle.Size = UDim2.new(0, 0, 0, 14)
     hudTitle.BackgroundTransparency = 1
     hudTitle.Text = "KEYBINDS"
     hudTitle.TextColor3 = themes["Dark"].Accent
@@ -2483,7 +2486,9 @@ do
                 r.Visible = (settings.Misc.KeybindsHUDActive == false) or act
             end
             if not r.Visible then return end
-            r.Text = label .. "  [" .. tostring(btxt) .. "]"
+            btxt = tostring(btxt)
+            if btxt == "nil" or btxt == "" then btxt = "None" end
+            r.Text = label .. "  [" .. btxt .. "]"
             r.TextColor3 = act and themes[state.Current].Accent or Color3.fromRGB(158, 158, 168)
         end
     end
@@ -2492,10 +2497,16 @@ do
     _hudRow(3, "Jump", function() return settings.Jump.Bind end, function() return settings.Jump.Enabled and settings.Jump.Active end)
     _hudRow(4, "Spider", function() return settings.Spider.Bind end, function() return settings.Spider.Enabled and settings.Spider.Active end)
     _hudRow(5, "NoClip", function() return settings.Misc.NoClipBind end, function() return settings.Misc.NoClip and settings.Misc.NoClipActive end)
-    _hudRow(6, "Menu", function() return settings.MenuKey end, nil, true)
-    -- v278: FPS and ping live in the HUD now
-    _hudRow(7, "FPS", function() return state._fpsVal or "--" end, nil, true)
-    _hudRow(8, "PING", function() return state._pingVal or "--" end, nil, true)
+    -- v279: every selected bind is shown now, not just the first five
+    _hudRow(6, "ClickTP", function() return settings.Misc.ClickTPBind end, function() return settings.Misc.ClickTP end)
+    _hudRow(7, "TriggerBot", function() return settings.TriggerBot.Bind end, function() return settings.TriggerBot.Enabled end)
+    _hudRow(8, "Strafe", function() return settings.Strafe.Bind end, function() return settings.Strafe.Enabled end)
+    _hudRow(9, "ESP", function() return settings.ESP.Bind end, function() return settings.ESP.Enabled and settings.ESP.Active end)
+    _hudRow(10, "Menu", function() return settings.MenuKey end, nil, true)
+    -- v279: PC clock (HH:MM), FPS and ping live in the HUD now
+    _hudRow(11, "TIME", function() return os.date("%H:%M") end, nil, true)
+    _hudRow(12, "FPS", function() return state._fpsVal or "--" end, nil, true)
+    _hudRow(13, "PING", function() return state._pingVal or "--" end, nil, true)
 
     -- v205: sidebar quick-bar chips removed by request (toggle via tabs / keybinds only)
 
