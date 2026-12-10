@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v215"
+state.Version = "v216"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - ALL game skins baked from dump (~560 textures, full built-in table), avatar file list dedupe, instant tab switch (no slide)")
+print("[Vavilon] " .. state.Version .. " loaded - FIX: baked skin table renamed (value19 collision killed all baked skins), knife skins removed from gun dropdowns")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -640,7 +640,7 @@ local _ok1, _err1 = pcall(function()
             -- v215: FULL baked skin texture table from the in-game dump
 -- (584 texture entries across 18 weapons); resolved FIRST by v48,
 -- works even when the game's SkinModules module is missing
-t13.value19 = {
+t13.value99 = {
     ["1984"] = { ["[AK47]"] = "rbxassetid://9402123344", ["[AR]"] = "rbxassetid://9401997867", ["[AUG]"] = "rbxassetid://9401825845", ["[Double-Barrel SG]"] = "rbxassetid://9401429541", ["[Drum-Shotgun]"] = "rbxassetid://16689465255", ["[DrumGun]"] = "rbxassetid://9381540698", ["[Flamethrower]"] = "rbxassetid://9400536953", ["[Glock]"] = "rbxassetid://9401696528", ["[LMG]"] = "rbxassetid://9400165161", ["[P90]"] = "rbxassetid://9399883452", ["[RPG]"] = "rbxassetid://9399837867", ["[Rifle]"] = "rbxassetid://11005598085", ["[SMG]"] = "rbxassetid://9387602769", ["[Shotgun]"] = "rbxassetid://9387838948", ["[SilencerAR]"] = "rbxassetid://9401997867", ["[Silencer]"] = "rbxassetid://9401696528", ["[TacticalShotgun]"] = "rbxassetid://9402269596" },
     ["Battleworn Blue"] = { ["[AK47]"] = "rbxassetid://8213551140", ["[AR]"] = "rbxassetid://8212972476", ["[Drum-Shotgun]"] = "rbxassetid://16677041651", ["[SilencerAR]"] = "rbxassetid://8212972476" },
     ["Battleworn Green"] = { ["[AK47]"] = "rbxassetid://8213540594", ["[AR]"] = "rbxassetid://8212952678", ["[AUG]"] = "rbxassetid://8212698585", ["[Double-Barrel SG]"] = "rbxassetid://8212275962", ["[Drum-Shotgun]"] = "rbxassetid://16677029205", ["[DrumGun]"] = "rbxassetid://8185356861", ["[Flamethrower]"] = "rbxassetid://8205935393", ["[Glock]"] = "rbxassetid://8212444417", ["[LMG]"] = "rbxassetid://8205498477", ["[P90]"] = "rbxassetid://8205069485", ["[RPG]"] = "rbxassetid://8200732479", ["[Revolver]"] = "rbxassetid://8174665752", ["[Rifle]"] = "rbxassetid://11005121335", ["[SMG]"] = "rbxassetid://8199419655", ["[Shotgun]"] = "rbxassetid://8200212723", ["[SilencerAR]"] = "rbxassetid://8212952678", ["[Silencer]"] = "rbxassetid://8212444417", ["[TacticalShotgun]"] = "rbxassetid://9202807512" },
@@ -980,12 +980,12 @@ t13.value19 = {
             local function v48(p14, p15)
                 -- v212: built-in texture skins first - guaranteed assets even
                 -- when the game's SkinModules module is missing or changed
-                local _own = t13.value19[p15]
-                if not _own then _own = t13.value19[p15:gsub("-", " ")] end
+                local _own = t13.value99[p15]
+                if not _own then _own = t13.value99[p15:gsub("-", " ")] end
                 if not _own then
                     -- v215: normalized match - "RedDeath"/"red death"/"Red Death" all hit
                     local _nk = p15:lower():gsub("%s", ""):gsub("-", "")
-                    for _sk, _tbl in pairs(t13.value19) do
+                    for _sk, _tbl in pairs(t13.value99) do
                         if _sk:lower():gsub("%s", ""):gsub("-", "") == _nk then _own = _tbl break end
                     end
                 end
@@ -6815,6 +6815,9 @@ local function _buildPageContent(page, tabName)
             local moduleSkins = (type(shared.VavilonSkinModule) == "table" and shared.VavilonSkinModule) or {}
 
             local liveSkins = {}
+            -- v216: knife skins are collected separately so their names never
+            -- leak into gun skin dropdowns
+            local liveKnifeSkins = {}
             pcall(function()
                 local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
                 if sm then
@@ -6827,7 +6830,7 @@ local function _buildPageContent(page, tabName)
                     local knives = sm:FindFirstChild("Knives")
                     if knives then
                         for _, f in ipairs(knives:GetChildren()) do
-                            table.insert(liveSkins, f.Name)
+                            table.insert(liveKnifeSkins, f.Name)
                         end
                     end
                 end
@@ -6867,6 +6870,10 @@ local function _buildPageContent(page, tabName)
                 end
                 for _, n in ipairs(fallback) do add(n) end
                 for _, n in ipairs(liveSkins) do add(n) end
+                -- v216: knife folder names only belong to the Knife page
+                if weaponKey == "[Knife]" then
+                    for _, n in ipairs(liveKnifeSkins) do add(n) end
+                end
                 state.SkinLists[weaponKey] = merged
                 return merged
             end
