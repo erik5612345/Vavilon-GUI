@@ -27,10 +27,15 @@ do
             local _okS, _r1, _r2, _r3, _r4 = pcall(_fn, ...)
             if not _okS then
                 if type(_r1) == "string" and _r1:find("stack overflow", 1, true) then
-                    _stormEnv.t = os.clock() + 5
+                    -- v205: exponential backoff 5s -> 10s -> 20s -> 40s while the
+                    -- injector keeps saturating; counter resets after 60s of calm
+                    if os.clock() > (_stormEnv.calm or 0) then _stormEnv.n = 0 end
                     _stormEnv.n = _stormEnv.n + 1
+                    _stormEnv.calm = os.clock() + 60
+                    local _pause = 5 * (2 ^ math.min(_stormEnv.n - 1, 3))
+                    _stormEnv.t = os.clock() + _pause
                     if _stormEnv.n <= 5 then
-                        pcall(print, "[Vavilon] C stack overflow storm - loops paused 5s (hit " .. tostring(_stormEnv.n) .. ")")
+                        pcall(print, "[Vavilon] C stack overflow storm - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stormEnv.n) .. ")")
                     end
                     return
                 end
@@ -128,9 +133,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v204"
+state.Version = "v205"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - UI: collapsible sections, Lucide icons (no emoji), popups moved off tabs, search aliases + NoClip entry; HUD/quickbar carried")
+print("[Vavilon] " .. state.Version .. " loaded - UI: quick-bar chips removed, storm breaker backoff + guards (input/avatar/page build); collapsible sections + Lucide icons carried")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -3165,6 +3170,14 @@ local function _footerHeadshot()
     end)
 end
 local function _applyFooterAvatar()
+    do
+        -- v205: skip while a C stack overflow storm is active
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stE and os.clock() < (_stE.t or 0) then return false end
+    end
+    if state._avatarBusy then return false end
+    state._avatarBusy = true
+    local okAV, resAV = pcall(function()
     local ca = settings.CustomAvatar
     local v = (ca and ca.Enabled and type(ca.Image) == "string") and ca.Image or ""
     local applied = false
@@ -3191,6 +3204,10 @@ local function _applyFooterAvatar()
     if not applied then _footerHeadshot() end
     _footerName.Text = (ca and type(ca.Name) == "string" and ca.Name ~= "") and ca.Name or LocalPlayer.DisplayName
     return applied
+    end)
+    state._avatarBusy = false
+    if okAV then return resAV end
+    return false
 end
 
 task.spawn(_applyFooterAvatar)
@@ -3770,56 +3787,9 @@ do
     _hudRow(5, "NoClip", function() return settings.Misc.NoClipBind end, function() return settings.Misc.NoClip and settings.Misc.NoClipActive end)
     _hudRow(6, "Menu", function() return settings.MenuKey end, nil)
 
-    -- ---------------- sidebar quick-bar (instant feature chips)
-    local qbar = Instance.new("Frame")
-    qbar.Name = "_vavilonQuickBar"
-    qbar.Size = UDim2.new(0, 185, 0, 28)
-    qbar.Position = UDim2.new(0, 10, 1, -104)
-    qbar.BackgroundTransparency = 1
-    qbar.ZIndex = 6
-    qbar.Parent = _main
-    local qList = Instance.new("UIListLayout")
-    qList.FillDirection = Enum.FillDirection.Horizontal
-    qList.Padding = UDim.new(0, 6)
-    qList.SortOrder = Enum.SortOrder.LayoutOrder
-    qList.Parent = qbar
-    local chips = {}
-    local function _chip(order, short, name, tbl, key, extra)
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(0.25, -5, 1, 0)
-        b.BackgroundColor3 = themes["Dark"].Accent
-        b.BackgroundTransparency = 0.75
-        b.Text = short
-        b.TextColor3 = themes["Dark"].Text
-        b.TextSize = 11
-        b.Font = Enum.Font.GothamBold
-        b.BorderSizePixel = 0
-        b.ZIndex = 7
-        b.LayoutOrder = order
-        b.Parent = qbar
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-        chips[#chips + 1] = { btn = b, tbl = tbl, key = key, name = name, extra = extra }
-        b.MouseEnter:Connect(function() _playHover() end)
-        b.MouseButton1Click:Connect(function()
-            _playClick()
-            local v = not tbl[key]
-            tbl[key] = v
-            if extra then pcall(extra, v) end
-            pcall(function()
-                if state._toast then
-                    state._toast(name .. ":  " .. (v and "ON" or "OFF"), v and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162))
-                end
-            end)
-            pcall(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
-        end)
-        return b
-    end
-    _chip(1, "SIL", "Silent Aim", settings.Silent, "Enabled")
-    _chip(2, "ESP", "ESP", settings.ESP, "Enabled", function(v) settings.ESP.Active = v end)
-    _chip(3, "AT", "Auto Target", settings.AutoTarget, "Enabled")
-    _chip(4, "SPD", "Speed", settings.Speed, "Enabled")
+    -- v205: sidebar quick-bar chips removed by request (toggle via tabs / keybinds only)
 
-    -- shared 4Hz refresher for HUD rows + chips + visibility
+    -- shared 4Hz refresher for HUD rows + visibility
     local _hudNext = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
         local nowH = os.clock()
@@ -3829,11 +3799,6 @@ do
             hud.Visible = settings.Misc.KeybindsHUD ~= false
             if hud.Visible then
                 for _, fn in ipairs(hudRows) do pcall(fn) end
-            end
-            for _, ch in ipairs(chips) do
-                local on = ch.tbl[ch.key] == true
-                ch.btn.BackgroundTransparency = on and 0.15 or 0.75
-                ch.btn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
             end
         end)
     end)))
@@ -7442,7 +7407,12 @@ local function _showPage(name)
             local lbl2 = e2 and e2.label
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
-        local builtPanel = _buildPageContent(newPage, name)
+        local okBP, builtPanel = pcall(_buildPageContent, newPage, name)
+        if not okBP then
+            -- v205: a failed build must not leave the page half-broken silently
+            print("[Vavilon] page build error: " .. tostring(builtPanel):sub(1, 120))
+            builtPanel = newPage:FindFirstChild("_panel")
+        end
         local rightPanel = newPage:FindFirstChild("_panelR")
         pcall(function() if state._applyCollapse and builtPanel then state._applyCollapse(builtPanel) end end)
         pcall(function() if state._applyCollapse and rightPanel then state._applyCollapse(rightPanel) end end)
@@ -10429,6 +10399,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
 end)))
 table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
+    do
+        -- v205: pause input handling while a C stack overflow storm is active
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stE and os.clock() < (_stE.t or 0) then return end
+    end
     if _keybindCapture then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
         local key = input.KeyCode.Name
