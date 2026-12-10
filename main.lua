@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v283"
+state.Version = "v284"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V283: old pure-remote stomp spam back (no E), Post-Kill Spot Stay default + fixed Bank point, orbit vertical sweep removed, Auto Armor/Auto Buy pacing back to old, Keybinds HUD default bottom-left above Da Hood HUD; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V284: pure spam stomp (no E, no animation, 0.5s glue), Stomp E Key toggle removed, gun picker for Auto Target, AT toggles moved up next to the list, Only Active Binds default on; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -447,13 +447,13 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false },
-    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, PostKillSpot = "Stay", StompKey = false },
+    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, PostKillSpot = "Stay", Gun = "" },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = false, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 1, TabsLayout = "Side" },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 1, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -6145,7 +6145,7 @@ local function _buildPageContent(page, tabName)
             -- rows can never overlap the toggles under it (the old absolute-position
             -- holder grew with the player count and slid under the panel content)
             local tgtHolder = Instance.new("ScrollingFrame")
-            tgtHolder.Size = UDim2.new(1, -20, 0, 240)
+            tgtHolder.Size = UDim2.new(1, -20, 0, 170)
             tgtHolder.Position = UDim2.new(0, 10, 0, yOff)
             tgtHolder.BackgroundTransparency = 1
             tgtHolder.BorderSizePixel = 0
@@ -6281,7 +6281,7 @@ local function _buildPageContent(page, tabName)
             end
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
-            yOff = yOff + 240 + 10
+            yOff = yOff + 170 + 10
             -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
             do
                 -- v149: dock is fully separate - pinned under the list panel, same color as list rows
@@ -6360,8 +6360,31 @@ local function _buildPageContent(page, tabName)
             _makeDropdown(panel, yOff, "Post-Kill Spot", { "Stay", "Bank", "Under Map", "Off" }, table.find({ "Stay", "Bank", "Under Map", "Off" }, settings.AutoTarget.PostKillSpot or "Stay") or 1, function(i, v)
                 settings.AutoTarget.PostKillSpot = v
             end) yOff = yOff + 46
-            _makeToggle(panel, yOff, "Stomp E Key (needed to land)", "at_stompkey", settings.AutoTarget.StompKey ~= false, function(v)
-                settings.AutoTarget.StompKey = v
+            -- v284: gun picker - Auto Target fires ONLY the chosen gun ("All
+            -- guns" = the old every-gun behavior). List comes from the current
+            -- backpack + hands; the tab rebuilds on every open so it stays fresh.
+            local _gunItems = { "All guns" }
+            do
+                local _seenG = { ["All guns"] = true }
+                local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
+                local _chG = LocalPlayer.Character
+                local function _addGun(t)
+                    if t:IsA("Tool") and weaponConfigs[t.Name] and not _seenG[t.Name] then
+                        _seenG[t.Name] = true
+                        _gunItems[#_gunItems + 1] = t.Name
+                    end
+                end
+                if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
+                if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
+            end
+            local _gunDef = 1
+            if (settings.AutoTarget.Gun or "") ~= "" then
+                for gi, gname in ipairs(_gunItems) do
+                    if gname == settings.AutoTarget.Gun then _gunDef = gi break end
+                end
+            end
+            _makeDropdown(panel, yOff, "Gun", _gunItems, _gunDef, function(i, v)
+                settings.AutoTarget.Gun = (v == "All guns") and "" or v
             end) yOff = yOff + 46
             _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
         elseif tabName == "Avatar" then
@@ -7131,7 +7154,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
-            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, PostKillSpot = settings.AutoTarget.PostKillSpot or "Stay", StompKey = settings.AutoTarget.StompKey ~= false },
+            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, PostKillSpot = settings.AutoTarget.PostKillSpot or "Stay", Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
@@ -7299,7 +7322,7 @@ _loadConfig = function(name)
             if data.AutoTarget.Retaliate ~= nil then settings.AutoTarget.Retaliate = data.AutoTarget.Retaliate end
             if data.AutoTarget.VoidHold ~= nil then settings.AutoTarget.VoidHold = data.AutoTarget.VoidHold end
             if data.AutoTarget.PostKillSpot ~= nil then settings.AutoTarget.PostKillSpot = tostring(data.AutoTarget.PostKillSpot) end
-            if data.AutoTarget.StompKey ~= nil then settings.AutoTarget.StompKey = data.AutoTarget.StompKey end
+            if data.AutoTarget.Gun ~= nil then settings.AutoTarget.Gun = tostring(data.AutoTarget.Gun) end
         end
         if type(data.SpamStomp) == "table" then
             if data.SpamStomp.Enabled ~= nil then settings.SpamStomp.Enabled = data.SpamStomp.Enabled end
@@ -9692,7 +9715,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 0.3
+                                gmap[plr.UserId] = os.clock() + 0.5
                             end
                         end
                         for _ = 1, 8 do
@@ -9713,14 +9736,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v283: PURE remote spam, the old way - NO E keypress at all
-                            -- (the E press is what played the stomp animation), paced one
-                            -- remote per frame so the server registers every call. The v280
-                            -- flat 6-in-one-frame burst was what never landed.
-                            for _sf = 1, 3 do
+                            -- v284: pure SPAM, the old way - flat remote burst, no E
+                            -- keypress, no stomp animation. 8 x 6 remotes in one tick.
+                            for _sf = 1, 6 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
-                                task.wait()
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -9872,7 +9892,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         do
                             local gmap = state._stompGlueUntil
                             if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 0.3
+                                gmap[plr.UserId] = os.clock() + 0.5
                             end
                         end
                         for _ = 1, 8 do
@@ -9893,14 +9913,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v283: PURE remote spam, the old way - NO E keypress at all
-                            -- (the E press is what played the stomp animation), paced one
-                            -- remote per frame so the server registers every call. The v280
-                            -- flat 6-in-one-frame burst was what never landed.
-                            for _sf = 1, 3 do
+                            -- v284: pure SPAM, the old way - flat remote burst, no E
+                            -- keypress, no stomp animation. 8 x 6 remotes in one tick.
+                            for _sf = 1, 6 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
-                                task.wait()
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -9960,7 +9977,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 -- report nil ammo as well and must never land in
                                 -- the hands ("holding a sword, cannot shoot" bug)
                                 local _wkey = weaponConfigs[t.Name] and t.Name or ("[" .. t.Name:gsub("%[", ""):gsub("%]", "") .. "]")
-                                if _wkey ~= "[Knife]" and weaponConfigs[_wkey] then
+                                -- v284: gun picker - arm only the chosen gun (empty = all)
+                                if _wkey ~= "[Knife]" and weaponConfigs[_wkey] and ((settings.AutoTarget.Gun or "") == "" or t.Name == settings.AutoTarget.Gun) then
                                     local am = state._gunAmmoOf(t)
                                     if am == nil or am > 0 then
                                         pcall(function() t.Parent = char end)
@@ -9998,7 +10016,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 for _, tool2 in ipairs(char:GetChildren()) do
                     if tool2:IsA("Tool") and not state._atJustEquipped then
                         local _wkey2 = weaponConfigs[tool2.Name] and tool2.Name or ("[" .. tool2.Name:gsub("%[", ""):gsub("%]", "") .. "]")
-                        if _wkey2 ~= "[Knife]" and weaponConfigs[_wkey2] then
+                        -- v284: gun picker - fire only the chosen gun (empty = all)
+                        if _wkey2 ~= "[Knife]" and weaponConfigs[_wkey2] and ((settings.AutoTarget.Gun or "") == "" or tool2.Name == settings.AutoTarget.Gun) then
                             local _am2 = state._gunAmmoOf(tool2)
                             -- v196/v199: empty gun (0/40) = reload inside Auto
                             -- Target - retries every 0.4s; one shared reload key
