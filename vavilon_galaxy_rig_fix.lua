@@ -268,9 +268,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v246"
+state.Version = "v247"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (the learner watches EVERY player in the server - a skin you do not own still gets its real game mount learned when someone else holds it; the whole-rig root is now picked topologically, the part no internal weld points into, instead of the first part - that alone fixes many crooked whole-rig skins; the learned table survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix). UNLOCK SCAN: one-time client scan (8s after load) for where the game stores skin ownership - the case/crate UI screens in PlayerGui and every data value mentioning skin/case/crate or a known skin name; the UnlockScan lines in F9 show the exact paths the next unlock step will patch. VALUE19 WATCHER GUARD: the Heartbeat skin watcher now runs one pass at a time - re-entrant passes during Random-Skin spam used to stack up and blow the C stack (loadstring:2559 - function value19), the pass body is pcall-wrapped, a pass is skipped while storm hooks are off, and a failed pass backs the watcher off 5s instead of escalating the storm to 30s and 90s pauses. SKIN UNLOCK PASS 1: the scan found the ownership storage DataFolder.Skins - the script now writes every skin name it can collect from the shop and case UI into that value client-side so the case UI treats all skins as owned and the game mounts them itself with the real offsets, every server-side reset of the value is printed with its full content and the unlock is re-applied up to 5 times, getgenv dot VAVILON_SKINS_ORIG restores the original value. SKIN UNLOCK PASS 2: the plain array write did not move the case UI - the value is now written immediately at load and rewritten every time the WeaponSkins GUI opens, and beside the plain skin names it now offers composite variants (Weapon colon Skin, bracketed Weapon Skin, glued WeaponSkin) derived from the entry frames, since the UI may expect the weapon and the skin in one id")
+print("[Vavilon] " .. state.Version .. " loaded - RE-INJECT GUARD: a re-inject on a live client now removes the previous session's metamethod hook layer BEFORE installing the new hooks (eject + re-inject used to stack a dead hook layer into the chain, and every game call then burned double C stack - that is where the post-eject storms came from), the shared storm counter resets on every fresh load (no inherited 30-90s pauses and no stuck hooks-off flag), the logo glow tween loop is pcall-wrapped (no more loadstring:4221 stack-overflow lines in F9), eject stamps the time and a fresh re-inject gives the skin engine a short grace period. MOUNTPOS diag executor-proof: the rotation-deviation check no longer reads CFrame m-components (this executor rejects rel.m00 - that is what the MountPos diag FAILED: m00 is not a valid member of CFrame line in the v239 log was); the angle now comes from ToAxisAngle with a look-vector fallback, and a failed angle no longer kills the whole MountPos line (rel=/c0= always print now, only the ROT~ suffix is skipped), diag names fall back to the cloned folder entry instead of ?. LEARNED GAME MOUNTS: the script now learns the real mount offsets the game itself uses - while you play with game skins equipped (or in Backpack), a passive scan records the skin root offset vs the tool part for every game-mounted skin (printed as MountLearn lines in F9), and every later apply of the same skin replays that real game offset instead of the identity guess - the compare-with-original fix: identity mounting is replaced by the game own numbers wherever the game has shown them once (the learner watches EVERY player in the server - a skin you do not own still gets its real game mount learned when someone else holds it; the whole-rig root is now picked topologically, the part no internal weld points into, instead of the first part - that alone fixes many crooked whole-rig skins; the learned table survives eject and re-inject). MOUNTPOS SELF-DIAG: the MountPos report prints its own failure reason now (it never appeared in any log even after the clamp fix - now a failed or broken step says so in F9 instead of dying silently). FREEZE GUARDS: MountPos prints once per skin+tool pair (a print on every apply during Random-Skin spam could lock the client), skin clones are Massless and stripped of particles/trails/beams/lights, whole-rig mounts capped at 100 parts. BASELINE GAME-STYLE MOUNTING: the skin folder entry is now cloned WHOLE (a Model rig comes with all its parts and the welds between them - the same way the game itself mounts skins, which is why game skins always hold straight), the rig root is welded to the tool part with identity like the game, plain Part/Union skins are cloned too (Zombie2026-style folders no longer path=NONE or hidden), CFrame printing fixed for executors where GetComponents silently fails (POS/rel/c0/c1 were coming back empty; now via tostring), MOUNT SCAN reads Weld/Motor6D C0/C1 (real game mount offsets, even from Backpack), MountPos apply lines carry c0=, MountPos report on every skin apply, dump now delivered via clipboard + vavilon_dump.txt + on-screen box (works even when the executor swallows print), MountPos lines buffered in shared.VavilonMountLog + getgenv().VAVILON_MOUNTLOG(), skin engine retries init after a load-time storm, dump: original POS position + anim + sound collected for EVERY mesh skin incl. knives, MountPos report on every skin apply, storm freeze fix: hooks re-dropped on every overflow hit + guarded restore, longer pauses (30-90s), UI sounds + drag gated, warn anti-spam, MountCheck crooked-hold reports, mesh-less skins hidden, MOUNT position copy (vskin), gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix). UNLOCK SCAN: one-time client scan (8s after load) for where the game stores skin ownership - the case/crate UI screens in PlayerGui and every data value mentioning skin/case/crate or a known skin name; the UnlockScan lines in F9 show the exact paths the next unlock step will patch. VALUE19 WATCHER GUARD: the Heartbeat skin watcher now runs one pass at a time - re-entrant passes during Random-Skin spam used to stack up and blow the C stack (loadstring:2559 - function value19), the pass body is pcall-wrapped, a pass is skipped while storm hooks are off, and a failed pass backs the watcher off 5s instead of escalating the storm to 30s and 90s pauses. SKIN UNLOCK PASS 1: the scan found the ownership storage DataFolder.Skins - the script now writes every skin name it can collect from the shop and case UI into that value client-side so the case UI treats all skins as owned and the game mounts them itself with the real offsets, every server-side reset of the value is printed with its full content and the unlock is re-applied up to 5 times, getgenv dot VAVILON_SKINS_ORIG restores the original value. SKIN UNLOCK PASS 2: the plain array write did not move the case UI - the value is now written immediately at load and rewritten every time the WeaponSkins GUI opens, and beside the plain skin names it now offers composite variants (Weapon colon Skin, bracketed Weapon Skin, glued WeaponSkin) derived from the entry frames, since the UI may expect the weapon and the skin in one id. SKIN UNLOCK PASS 3 RECON: the locks stayed even with the writes accepted and normalized by the game - so the lock state lives elsewhere - this pass dumps the full DataFolder, scans ReplicatedStorage for skin case crate equip remotes, and on the first UI open prints the attributes and child tree of two real skin entries with visibility flags - that is where the lock element or owned flag will show")
 
 -- v243: SKIN UNLOCK SCAN - locate the game's skin-ownership storage.
 -- The plan: if we can flip ownership client-side, the game's own SkinScript
@@ -444,6 +444,99 @@ do
                         task.delay(3, function() _collectK() _writeK("ui-open-late") end)
                     end
                     _wasV = (okV and vis) or false
+                end
+            end)
+            -- v247: pass 3 recon - the writes are accepted and the game even
+            -- normalizes them, yet the locks stay - so the lock state lives
+            -- somewhere else (entry attributes or a remote at join). Recon:
+            -- (a) full DataFolder dump, (b) remote scan by skin/case/crate/equip,
+            -- (c) on the first UI open dump 2 real entries: attributes + children
+            -- tree with Visible flags (that is where a lock element will show).
+            task.spawn(function()
+                task.delay(12, function()
+                    pcall(function()
+                        for _, ch in ipairs(_dfK:GetChildren()) do
+                            local vs = nil
+                            if ch:IsA("ValueBase") then
+                                local okV2, v2 = pcall(function() return tostring(ch.Value) end)
+                                vs = okV2 and v2 or nil
+                            end
+                            pcall(print, "[Vavilon] UnlockSkins [df] " .. ch.Name .. " (" .. ch.ClassName .. ")" .. (vs and (" = " .. string.sub(vs, 1, 120)) or ""))
+                        end
+                    end)
+                    pcall(function()
+                        local _seenR = 0
+                        local _roots = { game:GetService("ReplicatedStorage"), game:GetService("ReplicatedFirst"), workspace }
+                        for _, rt in ipairs(_roots) do
+                            if _seenR >= 40 then break end
+                            local okD2, descs2 = pcall(function() return rt:GetDescendants() end)
+                            if okD2 and descs2 then
+                                for _, d in ipairs(descs2) do
+                                    if _seenR >= 40 then break end
+                                    local cls = d.ClassName
+                                    if cls == "RemoteEvent" or cls == "RemoteFunction" or cls == "UnreliableRemoteEvent" then
+                                        local nm = string.lower(d.Name)
+                                        if nm:find("skin", 1, true) or nm:find("case", 1, true) or nm:find("crate", 1, true) or nm:find("equip", 1, true) then
+                                            _seenR = _seenR + 1
+                                            pcall(print, "[Vavilon] UnlockSkins [remote] " .. d:GetFullName() .. " (" .. cls .. ")")
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        pcall(print, "[Vavilon] UnlockSkins [remote] scan done - " .. tostring(_seenR) .. " hit(s)")
+                    end)
+                end)
+                local _wsg3 = _pgK and _pgK:FindFirstChild("MainScreenGui")
+                _wsg3 = _wsg3 and _wsg3:FindFirstChild("WeaponSkinsGUI")
+                local _dumpedE = false
+                while true do
+                    task.wait(1)
+                    if type(getgenv) == "function" and getgenv().VAVILON_DEAD then break end
+                    local okV3, vis3 = pcall(function() return _wsg3 and _wsg3.Visible end)
+                    if okV3 and vis3 and not _dumpedE then
+                        _dumpedE = true
+                        task.delay(3, function()
+                            pcall(function()
+                                local _e3 = _pgK and _pgK:FindFirstChild("MainScreenGui")
+                                _e3 = _e3 and _e3:FindFirstChild("WeaponSkinsGUI")
+                                _e3 = _e3 and _e3:FindFirstChild("Body")
+                                _e3 = _e3 and _e3:FindFirstChild("Wrapper")
+                                _e3 = _e3 and _e3:FindFirstChild("SkinView")
+                                _e3 = _e3 and _e3:FindFirstChild("Frame")
+                                _e3 = _e3 and _e3:FindFirstChild("Skins")
+                                _e3 = _e3 and _e3:FindFirstChild("Contents")
+                                _e3 = _e3 and _e3:FindFirstChild("Entries")
+                                if not _e3 then
+                                    pcall(print, "[Vavilon] UnlockSkins [entry] Entries not found - send the UnlockScan lines")
+                                    return
+                                end
+                                local _nE = 0
+                                for _, e in ipairs(_e3:GetChildren()) do
+                                    if _nE >= 2 then break end
+                                    if e.Name ~= "SkinEntryTemplate" and e:IsA("GuiObject") then
+                                        _nE = _nE + 1
+                                        pcall(function()
+                                            local s = ""
+                                            for k, v in pairs(e:GetAttributes()) do s = s .. k .. "=" .. tostring(v) .. " " end
+                                            pcall(print, "[Vavilon] UnlockSkins [entry] " .. e.Name .. " attrs: " .. (s ~= "" and s or "(none)"))
+                                        end)
+                                        local _cE = 0
+                                        for _, c1 in ipairs(e:GetDescendants()) do
+                                            if _cE >= 25 then break end
+                                            _cE = _cE + 1
+                                            local extra = ""
+                                            pcall(function()
+                                                if c1:IsA("GuiObject") then extra = " vis=" .. tostring(c1.Visible) end
+                                            end)
+                                            pcall(print, "[Vavilon] UnlockSkins [entry]   " .. c1.Name .. " (" .. c1.ClassName .. ")" .. extra)
+                                        end
+                                    end
+                                end
+                                pcall(print, "[Vavilon] UnlockSkins [entry] dumped " .. tostring(_nE) .. " entry(ies)")
+                            end)
+                        end)
+                    end
                 end
             end)
             getgenv().VAVILON_SKINS_ORIG = function()
