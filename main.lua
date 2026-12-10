@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v282"
+state.Version = "v283"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V282: quiet terminal (all F9 log lines off by default, getgenv dot VAVILON_DEBUG true before inject brings them back), plus everything from V281: orbit fix, bank post-kill retreat, stomp E key toggle, 0/0-only ammo buy, faster Auto Armor, HUD Size slider, Whitelist layout fix, no Spectate in RMB menu")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V283: old pure-remote stomp spam back (no E), Post-Kill Spot Stay default + fixed Bank point, orbit vertical sweep removed, Auto Armor/Auto Buy pacing back to old, Keybinds HUD default bottom-left above Da Hood HUD; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -447,7 +447,7 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false },
-    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, PostKillSpot = "Bank", StompKey = true },
+    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, PostKillSpot = "Stay", StompKey = false },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
@@ -2403,7 +2403,9 @@ do
     hud.Name = "_vavilonHud"
     hud.AutomaticSize = Enum.AutomaticSize.XY
     hud.Size = UDim2.new(0, 0, 0, 0)
-    hud.Position = UDim2.new(1, -160, 0, 110)
+    -- v283: default sits bottom-left, just above Da Hood's own HUD (mic/cash)
+    hud.AnchorPoint = Vector2.new(0, 1)
+    hud.Position = UDim2.new(0, 8, 1, -130)
     hud.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
     hud.BackgroundTransparency = 0.25
     hud.BorderSizePixel = 0
@@ -2422,14 +2424,14 @@ do
     -- v278: horizontal HUD by request
     hudList.FillDirection = Enum.FillDirection.Horizontal
     hudList.VerticalAlignment = Enum.VerticalAlignment.Center
-    hudList.Padding = UDim.new(0, 12)
+    hudList.Padding = UDim.new(0, 8)
     hudList.SortOrder = Enum.SortOrder.LayoutOrder
     hudList.Parent = hud
     local hudPad = Instance.new("UIPadding")
     hudPad.PaddingTop = UDim.new(0, 6)
     hudPad.PaddingBottom = UDim.new(0, 8)
-    hudPad.PaddingLeft = UDim.new(0, 10)
-    hudPad.PaddingRight = UDim.new(0, 10)
+    hudPad.PaddingLeft = UDim.new(0, 8)
+    hudPad.PaddingRight = UDim.new(0, 8)
     hudPad.Parent = hud
     local hudTitle = Instance.new("TextLabel")
     -- v279: scale-1 width inside an AutomaticSize parent stretched the HUD across
@@ -6355,7 +6357,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Wait Hidden Until Respawn", "at_voidhold", settings.AutoTarget.VoidHold ~= false, function(v)
                 settings.AutoTarget.VoidHold = v
             end) yOff = yOff + 46
-            _makeDropdown(panel, yOff, "Post-Kill Spot", { "Bank", "Under Map", "Off" }, table.find({ "Bank", "Under Map", "Off" }, settings.AutoTarget.PostKillSpot or "Bank") or 1, function(i, v)
+            _makeDropdown(panel, yOff, "Post-Kill Spot", { "Stay", "Bank", "Under Map", "Off" }, table.find({ "Stay", "Bank", "Under Map", "Off" }, settings.AutoTarget.PostKillSpot or "Stay") or 1, function(i, v)
                 settings.AutoTarget.PostKillSpot = v
             end) yOff = yOff + 46
             _makeToggle(panel, yOff, "Stomp E Key (needed to land)", "at_stompkey", settings.AutoTarget.StompKey ~= false, function(v)
@@ -7129,7 +7131,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
-            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, PostKillSpot = settings.AutoTarget.PostKillSpot or "Bank", StompKey = settings.AutoTarget.StompKey ~= false },
+            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, PostKillSpot = settings.AutoTarget.PostKillSpot or "Stay", StompKey = settings.AutoTarget.StompKey ~= false },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
@@ -8764,8 +8766,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
                         if state.AutoArmorFails >= 2 then
                             state.AutoArmorFails = 0
-                            -- v281: 15s, not 60s - cash often comes back fast (ATM/deaths)
-                            state.AutoArmorBackoff = math.max(state.AutoArmorBackoff or 15, 15)
+                            state.AutoArmorBackoff = math.max(state.AutoArmorBackoff or 60, 60)
                             state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
                             VAVILON_LOG("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
                         else
@@ -8791,11 +8792,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     -- v196: click every frame until the armor value actually rises
                     -- (SwagMode pattern), abort the instant cash runs out
-                    -- v281: patient clicks - 30 raw frames (~0.5s) expired before the
-                    -- server registered the purchase, the attempt "failed" and the
-                    -- 10s shop cadence made every retry feel laggy. 40 x 0.1s = 4s.
+                    -- v283: back to the old pacing (30 frames, no added waits) - the
+                    -- v281 4s loop held the player at the shop and felt broken
                     local _abortedKo = false
-                    for _ = 1, 40 do
+                    for _ = 1, 30 do
                         if armor.Value > _pre then break end
                         if state._shopKilled(char) then _abortedKo = true break end
                         local _c2 = nil
@@ -8811,7 +8811,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         if cd then
                             pcall(fireclickdetector, cd)
                         end
-                        task.wait(0.1)
+                        task.wait()
                     end
                     root.CFrame = old
                     state._shopBusy = nil
@@ -8838,9 +8838,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
                         if state.AutoArmorFails >= 4 then
                             state.AutoArmorFails = 0
-                            -- v281: cap 120s (was 300s) - a stuck backoff made the buyer
-                            -- look dead for minutes after a few failed attempts
-                            state.AutoArmorBackoff = math.min((state.AutoArmorBackoff or 30) * 2, 120)
+                            state.AutoArmorBackoff = math.min((state.AutoArmorBackoff or 30) * 2, 300)
                             state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
                             if type(_cashAfter) == "number" and _price and _cashAfter < _price then
                                 VAVILON_LOG("[Vavilon] Auto Armor: CASH EMPTY (have $" .. tostring(_cashAfter) .. ", need $" .. tostring(_price) .. ") - waiting " .. tostring(state.AutoArmorBackoff) .. "s")
@@ -9431,9 +9429,11 @@ end)))
 
 -- v143: Auto Target (TP + auto-shoot + stomp + respawn-protection wait) and Spam Stomp
 state._atCooldown = state._atCooldown or {}
--- v281: post-kill retreat spot - the BANK (Da Hood bank interior, verified
--- teleport CFrame); replaces the old under-the-map hold next to the corpse
-state._bankPos = Vector3.new(-483.88, 23.1, -283.67)
+-- v283: post-kill spot. Stay (default) = hang in the air where the kill
+-- happened (no under-map fall, no geometry clip). Bank = street-level point
+-- outside the bank (the earlier vault-side point pulled the player into
+-- geometry and they fell through the map).
+state._bankPos = Vector3.new(-406.16, 21.75, -285.84)
 state._atStomp = false
 state._atStompCount = {}
 -- v160: last REAL ground position per tagged player. Da Hood parks knocked
@@ -9713,27 +9713,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v278: real SPAM - unload Stomp remotes as fast as possible
-                            for _sf = 1, 6 do
+                            -- v283: PURE remote spam, the old way - NO E keypress at all
+                            -- (the E press is what played the stomp animation), paced one
+                            -- remote per frame so the server registers every call. The v280
+                            -- flat 6-in-one-frame burst was what never landed.
+                            for _sf = 1, 3 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
-                            end
-                            -- v281: the real E keypress is back (toggleable) - the v280
-                            -- remote-only spam stopped landing stomps entirely (the v200
-                            -- finding: bare remotes under-register, the game needs the key)
-                            if settings.AutoTarget.StompKey ~= false and os.clock() >= (state._stompKeyNext or 0) then
-                                state._stompKeyNext = os.clock() + 0.08
-                                pcall(function()
-                                    local vim = state._vim
-                                    if not vim then
-                                        vim = game:GetService("VirtualInputManager")
-                                        state._vim = vim
-                                    end
-                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                    task.delay(0.04, function()
-                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
-                                    end)
-                                end)
+                                task.wait()
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -9816,13 +9803,18 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             state._atHoldUntil = nowAT + 30
                         end
                         local lpU = state._atLastPos[plr.UserId]
-                        -- v281: post-kill spot selectable - Bank (default) / under the map / off
+                        -- v283: post-kill spot - Stay (default, hang above the kill
+                        -- spot) / Bank / Under Map / Off
                         if settings.AutoTarget.PostKillSpot == "Bank" then
-                            state._atUnderPos = state._bankPos
+                            state._atUnderPos = state._bankPos + Vector3.new(0, 3, 0)
                         elseif settings.AutoTarget.PostKillSpot == "Off" then
                             state._atUnderPos = nil
-                        elseif lpU then
+                        elseif settings.AutoTarget.PostKillSpot == "Under Map" and lpU then
                             state._atUnderPos = lpU + Vector3.new(0, -30, 0)
+                        elseif state._lastAliveCFrame then
+                            state._atUnderPos = state._lastAliveCFrame.Position + Vector3.new(0, 4, 0)
+                        elseif lpU then
+                            state._atUnderPos = lpU + Vector3.new(0, 4, 0)
                         else
                             state._atUnderPos = nil
                         end
@@ -9901,27 +9893,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v278: real SPAM - unload Stomp remotes as fast as possible
-                            for _sf = 1, 6 do
+                            -- v283: PURE remote spam, the old way - NO E keypress at all
+                            -- (the E press is what played the stomp animation), paced one
+                            -- remote per frame so the server registers every call. The v280
+                            -- flat 6-in-one-frame burst was what never landed.
+                            for _sf = 1, 3 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
-                            end
-                            -- v281: the real E keypress is back (toggleable) - the v280
-                            -- remote-only spam stopped landing stomps entirely (the v200
-                            -- finding: bare remotes under-register, the game needs the key)
-                            if settings.AutoTarget.StompKey ~= false and os.clock() >= (state._stompKeyNext or 0) then
-                                state._stompKeyNext = os.clock() + 0.08
-                                pcall(function()
-                                    local vim = state._vim
-                                    if not vim then
-                                        vim = game:GetService("VirtualInputManager")
-                                        state._vim = vim
-                                    end
-                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                    task.delay(0.04, function()
-                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
-                                    end)
-                                end)
+                                task.wait()
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -10005,7 +9984,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         local _tHeld = char:FindFirstChildOfClass("Tool")
                         local _amH = _tHeld and state._gunAmmoOf(_tHeld)
                         local _resH = _tHeld and state._gunReserveOf(_tHeld)
-                        if _amH == 0 and _resH == 0 and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
+                        if _amH == 0 and (_resH == 0 or _resH == nil) and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
                             state._atAmmoNext = os.clock() + 15
                             state.ShopAmmoPending = true
                         end
@@ -10126,8 +10105,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 baseY = math.max(baseY, hit.Position.Y + 2)
             end
         end
-        local sweep = math.sin(nowS * 0.7) * math.max(settings.Strafe.Height * 0.5, 4)
-        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob + sweep, sroot.Position.Z + math.sin(angle) * rad)
+        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob, sroot.Position.Z + math.sin(angle) * rad)
         lroot.CFrame = CFrame.new(pos, sroot.Position)
     end
 end)))
