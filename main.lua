@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v286"
+state.Version = "v287"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V286: stomp = 8x4 remote burst per tick, no E, no animation, 0.5s glue; AT settings in the Rage tab; quiet terminal from V282 (getgenv dot VAVILON_DEBUG true for F9 logs)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V287: C stack overflow fix - stomp back to the old 1-pin + 4 remotes per tick (20Hz), no E, no animation; everything else from v286")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9719,26 +9719,25 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 gmap[plr.UserId] = os.clock() + 0.5
                             end
                         end
-                        for _ = 1, 8 do
-                            if not state._stompable(c) then break end
-                            -- v200: re-pin on the LIVE body position before every
-                            -- fire (reference autostomp pins the position thousands
-                            -- of times per frame - drifting off the body makes
-                            -- stomps not land)
+                        -- v287: ONE re-pin + 4 Stomp remotes per tick - the exact
+                        -- old v196 shape (non-stop stomping at 20Hz). The 8x re-pin
+                        -- burst hammered the metamethod hooks every tick and caused
+                        -- the C stack overflow storm (script death + Roblox freeze).
+                        if state._stompable(c) then
+                            -- re-pin on the LIVE body position before the burst
+                            -- (drifting off the body makes stomps not land)
                             local tr2 = c:FindFirstChild("HumanoidRootPart")
                             local body2 = state._atBodyPos(c, tr2)
                             if body2 and body2.Position then
-                                -- v211: a body in the void must never drag us
-                                -- under the map - break the glue and hold the
-                                -- last ground position instead
+                                -- a body in the void must never drag us under the map
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v286: pure SPAM, the old way - flat remote burst, no E
-                            -- keypress, no stomp animation. 8 x 4 remotes in one tick.
+                            -- pure SPAM, the old way - flat remote burst, no E
+                            -- keypress, no stomp animation
                             for _sf = 1, 4 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
@@ -9896,26 +9895,25 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 gmap[plr.UserId] = os.clock() + 0.5
                             end
                         end
-                        for _ = 1, 8 do
-                            if not state._stompable(c) then break end
-                            -- v200: re-pin on the LIVE body position before every
-                            -- fire (reference autostomp pins the position thousands
-                            -- of times per frame - drifting off the body makes
-                            -- stomps not land)
+                        -- v287: ONE re-pin + 4 Stomp remotes per tick - the exact
+                        -- old v196 shape (non-stop stomping at 20Hz). The 8x re-pin
+                        -- burst hammered the metamethod hooks every tick and caused
+                        -- the C stack overflow storm (script death + Roblox freeze).
+                        if state._stompable(c) then
+                            -- re-pin on the LIVE body position before the burst
+                            -- (drifting off the body makes stomps not land)
                             local tr2 = c:FindFirstChild("HumanoidRootPart")
                             local body2 = state._atBodyPos(c, tr2)
                             if body2 and body2.Position then
-                                -- v211: a body in the void must never drag us
-                                -- under the map - break the glue and hold the
-                                -- last ground position instead
+                                -- a body in the void must never drag us under the map
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
                                 root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
-                            -- v286: pure SPAM, the old way - flat remote burst, no E
-                            -- keypress, no stomp animation. 8 x 4 remotes in one tick.
+                            -- pure SPAM, the old way - flat remote burst, no E
+                            -- keypress, no stomp animation
                             for _sf = 1, 4 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
