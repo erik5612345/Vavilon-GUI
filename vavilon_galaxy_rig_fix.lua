@@ -160,12 +160,62 @@ local state = {
     AccT = setmetatable({}, { __mode = "k" }),
 }
 
+-- v225: C stack overflow storm guard for UI/event callbacks. The v205/v206
+-- storm gate covered the game-loop features only - the raw "C stack overflow"
+-- flood in F9 (traces at the resize/drag InputEnded, spectate CharacterAdded,
+-- checkbox/slider factories) came from callbacks that sat OUTSIDE the gate.
+-- state._sfy routes any callback through the same backoff: pause, drop the
+-- metamethod hooks on the first hit, count hits. state._sfyStorm applies the
+-- backoff for an already-caught error message.
+do
+    local function _stormHit()
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if not _stE then return end
+        if os.clock() > (_stE.calm or 0) then _stE.n = 0 end
+        _stE.n = (_stE.n or 0) + 1
+        _stE.calm = os.clock() + 60
+        local _pause = 5 * (2 ^ math.min(_stE.n - 1, 3))
+        _stE.t = os.clock() + _pause
+        if _stE.n <= 5 then
+            pcall(print, "[Vavilon] C stack overflow storm (UI/event callback) - loops paused " .. tostring(math.floor(_pause)) .. "s (hit " .. tostring(_stE.n) .. ")")
+        end
+        if _stE.n == 1 and not _stE.hooksOff then
+            _stE.hooksOff = true
+            pcall(function()
+                local _hk = type(getgenv) == "function" and getgenv().VAVILON_HOOKS or nil
+                if _hk then
+                    if _hk.unhookIndex then pcall(_hk.unhookIndex) end
+                    if _hk.unhookNamecall then pcall(_hk.unhookNamecall) end
+                    if _hk.unhookSpread then pcall(_hk.unhookSpread) end
+                end
+            end)
+        end
+    end
+    function state._sfyStorm(errMsg)
+        if type(errMsg) == "string" and errMsg:find("stack overflow", 1, true) then _stormHit() end
+    end
+    function state._sfy(fn)
+        return function(a, b, c, d)
+            local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+            if _stE and os.clock() < (_stE.t or 0) then return end
+            local _okS, _e1 = pcall(fn, a, b, c, d)
+            if _okS then return end
+            local _scMsg = tostring(_e1)
+            if _scMsg:find("stack overflow", 1, true) then
+                _stormHit()
+                return
+            end
+            warn("[Vavilon] callback error:", _scMsg)
+        end
+    end
+end
+
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v224"
+state.Version = "v226"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - skins RE-APPLY after death, txt-style per-skin asset dump (vskin -> SKIN blocks), GunSkin diag prints folder part names + grip, eject fully strips skins, skin sound from cloned folder, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
+print("[Vavilon] " .. state.Version .. " loaded - MountCheck reports crooked weapon/knife skin holds in F9, mesh-less skins hidden from every list, dump: mesh skins only + MOUNT position copy (vskin), C stack overflow storm guard on UI/event callbacks, gun resolver: Flint/Uzi/SG/Drum-Shotgun/FT/Launcher part names, eject fully strips skins, AT fires with every armed gun, SkinModules module engine disabled (freeze fix)")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1137,6 +1187,8 @@ shared.VavilonBakedSounds = t13.value98
                 end
                 return t17
             end
+            -- v226: one-time crooked-hold diagnostics (MountCheck)
+            local _mountDiagSeen = {}
             function t13.value13(p25, p26, p27)
                 local clone = p26:Clone()
                 -- v219: never let scripts inside skin meshes run (freeze guard)
@@ -1162,6 +1214,27 @@ shared.VavilonBakedSounds = t13.value98
                         clone.CFrame = desired
                     end
                 end)
+                -- v226: crooked-hold detector - measure how far the skin mesh's
+                -- authored orientation deviates from the weapon's own rotation
+                -- (ExtentsCFrame centering fixes position, never rotation)
+                do
+                    local _okA, _angDeg = _pcall(function()
+                        local r1 = p25.CFrame - p25.CFrame.Position
+                        local r2 = clone.CFrame - clone.CFrame.Position
+                        local rel = r1:Inverse() * r2
+                        local tr = rel.m00 + rel.m11 + rel.m22
+                        return math.deg(math.acos(math.clamp((tr - 1) / 2, -1, 1)))
+                    end)
+                    if _okA and type(_angDeg) == "number" and _angDeg > 15 then
+                        local _skA = p25:GetAttribute("SkinName") or "?"
+                        local _toolA = (p25.Parent and p25.Parent.Name) or "?"
+                        local _keyA = _toolA .. "|" .. _skA
+                        if not _mountDiagSeen[_keyA] then
+                            _mountDiagSeen[_keyA] = true
+                            print("[Vavilon] MountCheck: '" .. _skA .. "' on '" .. _toolA .. "' mesh rotated " .. string.format("%.0f", _angDeg) .. " deg vs weapon - THIS skin holds crooked (report it)")
+                        end
+                    end
+                end
                 local Weld = Instance.new("Weld")
                 Weld.Part0 = clone
                 Weld.Part1 = p25
@@ -1204,6 +1277,75 @@ shared.VavilonBakedSounds = t13.value98
                 end
                 return nil
             end
+            -- v226: is a skin actually usable on a weapon? Skins whose folder
+            -- children are plain Parts (SkinScript-driven) can never be cloned
+            -- and only waste dropdown space - the lists now skip them.
+            function t13.valueUsable(pskin, pweapon)
+                if type(pskin) ~= "string" or pskin == "" then return false end
+                -- baked texture skins paint the weapon directly - usable
+                local _bsU = shared.VavilonBakedSkins
+                if type(_bsU) == "table" and type(_bsU[pskin]) == "table" then
+                    if not pweapon then return true end
+                    if _bsU[pskin][pweapon] then return true end
+                end
+                -- special knives use the grip-only path (Handle painted)
+                if v43(pskin) then return true end
+                if not t13.value6 then return false end
+                local _namesU = { pskin, (pskin:gsub(" ", "")), (pskin:gsub(" ", "_")), (pskin:gsub("-", " ")), (pskin:gsub("-", "")) }
+                local _wl = nil
+                if type(pweapon) == "string" then _wl = ((pweapon:lower()):gsub("%[", "")):gsub("%]", "") end
+                local function _wMatch(_pn)
+                    if not _wl then return true end
+                    local _pl = _pn:lower()
+                    if _wl == "knife" then return false end
+                    if _wl == "revolver" then return _pl:find("rev") ~= nil end
+                    if _wl == "double-barrel sg" then return _pl:find("db") ~= nil or _pl:find("double") ~= nil end
+                    if _wl == "tacticalshotgun" then return _pl:find("tac") ~= nil end
+                    if _wl == "shotgun" then return _pl:find("shotgun") ~= nil or _pl == "sg" or _pl:find("^sg") ~= nil end
+                    if _wl == "deagle" then return _pl:find("deagle") ~= nil end
+                    if _wl == "flintlock" then return _pl:find("flint") ~= nil end
+                    if _wl == "smg" then return _pl:find("smg") ~= nil or _pl:find("uzi") ~= nil end
+                    if _wl == "glock" then return _pl:find("glock") ~= nil end
+                    if _wl == "silencer" then return (_pl:find("silencer") ~= nil and _pl:find("silencerar") == nil) or _pl == "sil" or _pl:find("supp") ~= nil end
+                    if _wl == "silencerar" then return _pl:find("silencerar") ~= nil end
+                    if _wl == "ar" then return _pl == "ar" end
+                    if _wl == "ak47" then return _pl:find("ak") ~= nil end
+                    if _wl == "drumgun" or _wl == "drum-shotgun" then return _pl:find("drum") ~= nil end
+                    if _wl == "aug" then return _pl:find("aug") ~= nil end
+                    if _wl == "rifle" then return _pl:find("rifle") ~= nil end
+                    if _wl == "p90" then return _pl:find("p90") ~= nil end
+                    if _wl == "lmg" then return _pl:find("lmg") ~= nil end
+                    if _wl == "flamethrower" then return _pl:find("flame") ~= nil or _pl:find("ft") ~= nil end
+                    if _wl == "rpg" then return _pl:find("rpg") ~= nil or _pl:find("launcher") ~= nil end
+                    return true
+                end
+                local _knivesU = t13.value6:FindFirstChild("Knives")
+                if _knivesU then
+                    for _, _nm in ipairs(_namesU) do
+                        local _kf = _knivesU:FindFirstChild(_nm)
+                        if _kf and _kf:IsA("MeshPart") then
+                            if not _wl or _wl == "knife" then return true end
+                        end
+                    end
+                end
+                local _meshesU = t13.value6:FindFirstChild("Meshes")
+                if _meshesU then
+                    for _, _nm in ipairs(_namesU) do
+                        local _mf = _meshesU:FindFirstChild(_nm)
+                        if _mf then
+                            if _mf:IsA("MeshPart") then
+                                if _wMatch(_mf.Name) then return true end
+                            elseif _mf:IsA("Folder") then
+                                for _, _dU in ipairs(_mf:GetDescendants()) do
+                                    if _dU:IsA("MeshPart") and _wMatch(_dU.Name) then return true end
+                                end
+                            end
+                        end
+                    end
+                end
+                return false
+            end
+            shared.VavilonSkinUsable = t13.valueUsable
             function t13.value15(p30, p31)
                 if not t13.value5 then return nil end
                 local GunShootSounds = t13.value5:FindFirstChild("GunShootSounds")
@@ -1480,6 +1622,8 @@ shared.VavilonBakedSounds = t13.value98
                             if v326:find("tac") and v313 == "tacticalshotgun" then v316 = v323 g324 = true end
                             -- v224: [Shotgun] skins whose part is named "Shotgun"
                             if v326:find("shotgun") and v313 == "shotgun" then v316 = v323 g324 = true end
+                            -- v225: XMAS 'Sg' / Halloween 'SG' parts for [Shotgun]
+                            if (v326 == "sg" or v326:find("^sg")) and v313 == "shotgun" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("rev") and v313 == "revolver" then v316 = v323 g324 = true end
                             if g324 then break end
@@ -1492,9 +1636,11 @@ shared.VavilonBakedSounds = t13.value98
                             if g324 then break end
                             if v326:find("rifle") and v313 == "rifle" then v316 = v323 g324 = true end
                             if g324 then break end
-                            if v326:find("flame") and v313 == "flamethrower" then v316 = v323 g324 = true end
+                            -- v225: 'FT'/'ft'/'FTWater'/'FTPixel'/'ElectricFT' parts carry no "flame" substring
+                            if (v326:find("flame") or v326:find("ft")) and v313 == "flamethrower" then v316 = v323 g324 = true end
                             if g324 then break end
-                            if v326:find("drum") and v313 == "drumgun" then v316 = v323 g324 = true end
+                            -- v225: [Drum-Shotgun] skins reuse the 'Drum'/'ElectricDrum' parts
+                            if v326:find("drum") and (v313 == "drumgun" or v313 == "drum-shotgun") then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("ak") and v313 == "ak47" then v316 = v323 g324 = true end
                             if g324 then break end
@@ -1503,6 +1649,12 @@ shared.VavilonBakedSounds = t13.value98
                             if v326:find("lmg") and v313 == "lmg" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326:find("p90") and v313 == "p90" then v316 = v323 g324 = true end
+                            if g324 then break end
+                            -- v225: ETERNAL 'Flint'/'Flintlock' parts
+                            if v326:find("flint") and v313 == "flintlock" then v316 = v323 g324 = true end
+                            if g324 then break end
+                            -- v225: 'Uzi' parts are the [SMG] model
+                            if v326:find("uzi") and v313 == "smg" then v316 = v323 g324 = true end
                             if g324 then break end
                             if v326 == "ar" and v313 == "ar" then v316 = v323 g324 = true end
                             if g324 then break end
@@ -1530,9 +1682,15 @@ shared.VavilonBakedSounds = t13.value98
                             if g324 then break end
                             if v326:find("glock") and v313 == "glock" then v316 = v323 g324 = true end
                             if g324 then break end
+                            -- v225: 'Launcher'/'launcher' part is the RPG launcher - remember it
+                            -- as a soft candidate (real RPG part still wins when present)
+                            if v326:find("launcher") and v313 == "rpg" and not g303 then g303 = v323 end
                         until v326:find("deagle") and v313 == "deagle"
                         if not g324 then v316 = v323 end
                         g324 = false
+                        -- v225: skins that only ship the launcher mesh (Skull/Unicorn
+                        -- part-only sets) still resolve on [RPG]
+                        if not v316 and g303 then v316 = g303 end
                         if not v316 then
                             v316 = t13.value10(p37, p36.Name, false)
                             if not v316 then v316 = t13.value10(p37, v313, false) end
@@ -2211,6 +2369,7 @@ getgenv().VAVILON_DUMP_SKINS = function()
         for _, _sn in ipairs(_order) do
             local _nk = _norm(_sn)
             local _lines = {}
+            local _hasMesh = false
             -- baked textures (skin -> weapons)
             if type(_bsk) == "table" then
                 local _baked
@@ -2226,10 +2385,11 @@ getgenv().VAVILON_DUMP_SKINS = function()
             -- knife folder entry
             if _knives then
                 local _kc = _knives:FindFirstChild(_sn) or _knives:FindFirstChild((_sn:gsub(" ", ""))) or nil
+                -- v226: only mesh skins are dumped - Parts-only entries cannot
+                -- be cloned and are no use for position copying
                 if _kc and _kc:IsA("MeshPart") then
                     table.insert(_lines, "  KNIFE mesh=" .. tostring(_kc.MeshId) .. " tex=" .. tostring(_kc.TextureID))
-                elseif _kc then
-                    table.insert(_lines, "  KNIFE " .. _kc.ClassName .. " (SkinScript-driven - no single mesh asset)")
+                    _hasMesh = true
                 end
             end
             -- gun folder entry (per-part names + mesh/tex)
@@ -2237,14 +2397,15 @@ getgenv().VAVILON_DUMP_SKINS = function()
                 local _mc = _meshes:FindFirstChild(_sn) or _meshes:FindFirstChild((_sn:gsub(" ", ""))) or nil
                 if _mc and not _mc:IsA("MeshPart") then
                     for _, _part in ipairs(_mc:GetChildren()) do
+                        -- v226: Parts-only gun parts are skipped (cannot be cloned)
                         if _part:IsA("MeshPart") then
                             table.insert(_lines, "  GUNPART " .. _part.Name .. " mesh=" .. tostring(_part.MeshId) .. " tex=" .. tostring(_part.TextureID))
-                        else
-                            table.insert(_lines, "  GUNPART " .. _part.Name .. " (" .. _part.ClassName .. ")")
+                            _hasMesh = true
                         end
                     end
                 elseif _mc then
                     table.insert(_lines, "  GUN mesh=" .. tostring(_mc.MeshId) .. " tex=" .. tostring(_mc.TextureID))
+                    _hasMesh = true
                 end
             end
             -- baked sounds
@@ -2264,12 +2425,65 @@ getgenv().VAVILON_DUMP_SKINS = function()
                     table.insert(_lines, "  ANIM = " .. tostring(_ac.AnimationId))
                 end
             end
-            if #_lines > 0 then
+            -- v226: skins without a single mesh asset are not dumped at all
+            if #_lines > 0 and _hasMesh then
                 print("[Vavilon] SKIN [" .. _sn .. "]")
                 for _li = 1, #_lines do print("[Vavilon] " .. _lines[_li]) end
             end
         end
         print("[Vavilon] SKINASSET MAP DONE")
+    end
+    -- Part 4 (v226): MOUNT scan - copies the POSITION of every skinned mesh
+    -- currently welded into a tool (by the game's own SkinScript or by us),
+    -- relative to the Handle. These rel= CFrame lines are what a crooked skin
+    -- needs to be fixed. Equip the weapon with the game skin ON, run the dump
+    -- (vskin), send the MOUNT lines back. Mesh-less skins have no position to
+    -- copy and are skipped everywhere now.
+    do
+        print("[Vavilon] MOUNT SCAN START - equip the weapon with the game skin ON, then send these lines back")
+        local _unpackM = unpack or table.unpack
+        local _plrM = game:GetService("Players").LocalPlayer
+        local function _cfstrM(_cf)
+            local _okC, _sC = pcall(function()
+                return string.format("CFrame.new(%.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f, %.4f)", _unpackM(_cf:GetComponents()))
+            end)
+            if _okC and _sC then return _sC end
+            return "CFrame.new()"
+        end
+        local function _scanToolM(_tool)
+            local _handleM = _tool:FindFirstChild("Handle")
+            if not _handleM or not _handleM:IsA("BasePart") then return end
+            local _skM = _handleM:GetAttribute("SkinName")
+            pcall(function()
+                print("[Vavilon] MOUNT [" .. _tool.Name .. "] skin='" .. tostring(_skM or "?") .. "' grip=" .. _cfstrM(_tool.GripCFrame))
+            end)
+            for _, _pM in ipairs(_tool:GetDescendants()) do
+                if _pM:IsA("BasePart") and _pM ~= _handleM then
+                    local _meshM = "-"
+                    if _pM:IsA("MeshPart") then _meshM = tostring(_pM.MeshId) end
+                    local _okR, _relS = pcall(function()
+                        return _cfstrM(_handleM.CFrame:ToObjectSpace(_pM.CFrame))
+                    end)
+                    if _okR and _relS then
+                        local _tagM = _pM.Name == "\000" and " (vavilon clone)" or ""
+                        print("[Vavilon] MOUNTPART [" .. _tool.Name .. "] skin='" .. tostring(_skM or "?") .. "' part='" .. _pM.Name .. "'" .. _tagM .. " mesh=" .. _meshM .. " rel=" .. _relS)
+                    end
+                end
+            end
+        end
+        local _chM = _plrM.Character
+        if _chM then
+            for _, _tM in ipairs(_chM:GetChildren()) do
+                if _tM:IsA("Tool") then _scanToolM(_tM) end
+            end
+        end
+        local _bpM = _plrM:FindFirstChild("Backpack")
+        if _bpM then
+            for _, _tM in ipairs(_bpM:GetChildren()) do
+                if _tM:IsA("Tool") then _scanToolM(_tM) end
+            end
+        end
+        print("[Vavilon] MOUNT SCAN DONE")
     end
     print("[Vavilon] SKIN DUMP DONE - send the whole block back")
 end
@@ -3537,11 +3751,11 @@ table.insert(state.Connections, services.UIS.InputChanged:Connect(function(input
         _main.Size = UDim2.new(_startSize.X.Scale, _startSize.X.Offset, 0, h)
     end
 end))
-table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _resizeMode = nil
     end
-end))
+end)))
 
 local _dragBar = Instance.new("Frame")
 _dragBar.Size = UDim2.new(1, 0, 0, 46)
@@ -3564,12 +3778,12 @@ table.insert(state.Connections, _dragBar.InputBegan:Connect(function(input)
         end)
     end
 end))
-table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         _dragging = false
         if _dragConn then _dragConn:Disconnect() _dragConn = nil end
     end
-end))
+end)))
 
 local _sidebar = Instance.new("Frame")
 _sidebar.Name = "_sidebar"
@@ -3983,14 +4197,14 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
         b.ZIndex = 61
         b.Parent = pop
         Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-        b.MouseButton1Click:Connect(function()
+        b.MouseButton1Click:Connect(state._sfy(function()
             _playClick()
             onPick(m)
             _closeModePopup()
             task.defer(function()
                 if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end
             end)
-        end)
+        end))
     end
     -- v201: menu fades in with a staggered item reveal
     -- v206: skipped while a C-stack storm is active (tweens = C calls)
@@ -4248,12 +4462,12 @@ do
                 hud.Position = UDim2.new(_hPos.X.Scale, _hPos.X.Offset + delta.X, _hPos.Y.Scale, _hPos.Y.Offset + delta.Y)
             end)
         end)
-        table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+        table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 _hDrag = false
                 if _hConn then _hConn:Disconnect() _hConn = nil end
             end
-        end))
+        end)))
     end
 
     local hudRows = {}
@@ -4340,32 +4554,32 @@ local function _spectateStart(plr)
     end
     _spectate.apply()
     pcall(function() if state._spectateBtn then state._spectateBtn.Text = "Spectate: " .. tostring(plr.Name) end end)
-    _spectate.conn = plr.CharacterAdded:Connect(function()
+    _spectate.conn = plr.CharacterAdded:Connect(state._sfy(function()
         -- v143: re-apply several times - Da Hood resets the camera on respawn
         for _ = 1, 8 do
             task.wait(0.25)
             if _spectate.player ~= plr then return end
             _spectate.apply()
         end
-    end)
+    end))
 end
 
-table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(state._sfy(function()
     task.delay(0.5, function()
         if _spectate.player and _spectate.apply then _spectate.apply() end
     end)
-end))
+end)))
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     if _spectate.player == plr then _spectateStop() end
 end))
 -- v143: keep spectate locked on the player (survives humanoid swaps and camera resets)
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(state._sfy(function()
     if not _spectate.player then return end
     if os.clock() < (state._specNext or 0) then return end
     state._specNext = os.clock() + 0.5
     if _spectate.apply then _spectate.apply() end
-end))
+end)))
 
 local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
     state.Values[key] = val
@@ -4427,7 +4641,7 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
         mark.Visible = element.isOn
     end
 
-    row.MouseButton1Click:Connect(function()
+    row.MouseButton1Click:Connect(state._sfy(function()
         _playClick()
         element.isOn = not element.isOn
         state.Values[key] = element.isOn
@@ -4436,14 +4650,14 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
         if refresh and _showPageFn and state.CurrentTab then
             task.defer(function() _showPageFn(state.CurrentTab) end)
         end
-    end)
-    row.MouseButton2Click:Connect(function()
+    end))
+    row.MouseButton2Click:Connect(state._sfy(function()
         _playClick()
         _makeModeMenu(row, element.mode or "Always", function(m)
             element.mode = m
             if cb then cb(element.isOn, m) end
         end)
-    end)
+    end))
     return row
 end
 
@@ -4592,17 +4806,17 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         end)
         update(input)
         if conn then conn:Disconnect() end
-        conn = services.UIS.InputChanged:Connect(function(move)
+        conn = services.UIS.InputChanged:Connect(state._sfy(function(move)
             if not dragging then return end
             if move.UserInputType == Enum.UserInputType.MouseMovement or move.UserInputType == Enum.UserInputType.Touch then
                 update(move)
             end
-        end)
+        end))
     end
 
-    track.InputBegan:Connect(startDragging)
-    thumb.InputBegan:Connect(startDragging)
-    services.UIS.InputEnded:Connect(function(input)
+    track.InputBegan:Connect(state._sfy(startDragging))
+    thumb.InputBegan:Connect(state._sfy(startDragging))
+    services.UIS.InputEnded:Connect(state._sfy(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
             -- v201: knob settles back
@@ -4611,9 +4825,9 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
             end)
             if conn then conn:Disconnect() conn = nil end
         end
-    end)
+    end))
 
-    valBox.FocusLost:Connect(function()
+    valBox.FocusLost:Connect(state._sfy(function()
         local typed = valBox.Text
         local negative = typed:sub(1, 1) == "-"
         local cleaned = typed:gsub("[^%d%.]", "")
@@ -4624,7 +4838,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         if negative then cleaned = "-" .. cleaned end
         local entered = tonumber(cleaned)
         if entered ~= nil then setValue(entered) else valBox.Text = formatValue(state.Values[key]) end
-    end)
+    end))
     return row
 end
 
@@ -7244,6 +7458,15 @@ local function _buildPageContent(page, tabName)
                 local merged, seen = {}, {}
                 local function add(n)
                     if type(n) == "string" and n ~= "" then
+                        -- v226: mesh-less skins (folder children are plain
+                        -- Parts, SkinScript-driven) can never be cloned - hide
+                        -- them from every dropdown
+                        local _usable = shared.VavilonSkinUsable
+                        if _usable and not _usable(n, weaponKey) then
+                            state._meshlessHidden = state._meshlessHidden or {}
+                            state._meshlessHidden[n] = true
+                            return
+                        end
                         local k = n:lower():gsub(" ", ""):gsub("_", "")
                         if not seen[k] then
                             seen[k] = true
@@ -7282,6 +7505,18 @@ local function _buildPageContent(page, tabName)
                 if weaponKey ~= "[Knife]" then
                     for _mi = #merged, 1, -1 do
                         if _v217KnifeOnly[merged[_mi]] then table.remove(merged, _mi) end
+                    end
+                end
+                -- v226: one-time F9 report of what got hidden
+                if not state._meshlessReported then
+                    state._meshlessReported = true
+                    local _cntH, _namesH = 0, {}
+                    for _hn in pairs(state._meshlessHidden or {}) do
+                        _cntH = _cntH + 1
+                        if #_namesH < 12 then table.insert(_namesH, _hn) end
+                    end
+                    if _cntH > 0 then
+                        print("[Vavilon] SkinChanger: hidden " .. _cntH .. " mesh-less skin(s) (Parts-only, cannot be cloned): " .. table.concat(_namesH, ", ") .. ((_cntH > 12) and ", ..." or ""))
                     end
                 end
                 state.SkinLists[weaponKey] = merged
@@ -8706,7 +8941,25 @@ local _tabDescriptions = {
     Session = "Live stats, protections and event log",
 }
 
-_showPageFn = _showPage
+-- v225: page render goes through the storm guard too - the checkbox/slider
+-- factories showed up in the C stack overflow traces while a render was
+-- running under a saturated C stack
+do
+    local _showPageImpl = _showPage
+    _showPageFn = function(tab)
+        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        if _stE and os.clock() < (_stE.t or 0) then return end
+        local _okP, _errP = pcall(_showPageImpl, tab)
+        if not _okP then
+            local _scMsg = tostring(_errP)
+            if _scMsg:find("stack overflow", 1, true) then
+                state._sfyStorm(_scMsg)
+            else
+                warn("[Vavilon] page render error:", _scMsg)
+            end
+        end
+    end
+end
 
 for _tabIdx, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
