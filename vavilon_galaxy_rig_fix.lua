@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v217"
+state.Version = "v218"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns")
+print("[Vavilon] " .. state.Version .. " loaded - baked textures FORCED over module clone, baked shoot SOUNDS from dump, baked skins first in dropdowns, knife-only names filtered from guns, knife mesh fallback + KnifeSkin F9 diagnostics")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -1296,6 +1296,8 @@ shared.VavilonBakedSounds = t13.value98
                 end
                 t13.value2[p35] = nil
             end
+            -- v218: one-time F9 diagnostics for knife skin application
+            local _knifeDiagSeen = {}
             function t13.value17(p36, p37)
                 if not p36 then return end
                 local v280 = t13.value2[p36]
@@ -1323,6 +1325,11 @@ shared.VavilonBakedSounds = t13.value98
                     local v289 = p36.Name:lower():find("knife") ~= nil
                     if not v289 then v289 = p36.Name == "[Knife]" end
                     if v289 then
+                        -- v218: diagnose the grip-only path
+                        if not _knifeDiagSeen[p37 .. "|nodefault"] then
+                            _knifeDiagSeen[p37 .. "|nodefault"] = true
+                            print("[Vavilon] KnifeSkin '" .. tostring(p37) .. "': tool '" .. tostring(p36.Name) .. "' has no Default MeshPart - grip-only path (Handle MeshPart: " .. tostring(Handle:IsA("MeshPart")) .. ")")
+                        end
                         if t13.value2[p36] then t13.value16(p36) end
                         local v290 = v48(p36.Name, p37)
                         local v291, v292 = _pcall(function() return p36.GripCFrame end)
@@ -1339,6 +1346,20 @@ shared.VavilonBakedSounds = t13.value98
                         local v297 = v290
                         if v297 then v297 = v290.CFrame if v297 then v297 = typeof(v290.CFrame) == "CFrame" end end
                         if v297 then _pcall(function() p36.GripCFrame = v290.CFrame end) end
+                        -- v218: no Default part - paint the Handle mesh directly
+                        if v290 and type(v290.TextureID) == "string" and v290.TextureID:sub(1, 12) == "rbxassetid://" and Handle:IsA("MeshPart") then
+                            value2[p36].OriginalTextureID = Handle.TextureID
+                            value2[p36].OriginalTransparency = Handle.Transparency
+                            value2[p36].Default = Handle
+                            _pcall(function()
+                                Handle.TextureID = v290.TextureID
+                                Handle.Transparency = 0
+                            end)
+                            if not _knifeDiagSeen[p37 .. "|handletex"] then
+                                _knifeDiagSeen[p37 .. "|handletex"] = true
+                                print("[Vavilon] KnifeSkin '" .. tostring(p37) .. "': painted Handle directly (" .. v290.TextureID .. ")")
+                            end
+                        end
                         return
                     end
                     return
@@ -1372,6 +1393,18 @@ shared.VavilonBakedSounds = t13.value98
                 local v316 = not v312 and t13.value14(v314, p37) or nil
                 if v312 then
                     if not v43(p37) then v315 = t13.value10(p37, nil, true) end
+                    -- v218: knife meshes may also live in the shared Meshes folder
+                    if not v315 and not v43(p37) and t13.value6 then
+                        local _mkMeshes = t13.value6:FindFirstChild("Meshes")
+                        if _mkMeshes then
+                            local _mk2 = _mkMeshes:FindFirstChild(p37)
+                            if not _mk2 then _mk2 = _mkMeshes:FindFirstChild((p37:gsub(" ", ""))) end
+                            if not _mk2 then _mk2 = _mkMeshes:FindFirstChild((p37:gsub(" ", "_"))) end
+                            if not _mk2 then _mk2 = _mkMeshes:FindFirstChild((p37:gsub("-", " "))) end
+                            if not _mk2 then _mk2 = _mkMeshes:FindFirstChild((p37:gsub("-", ""))) end
+                            if _mk2 then if not _mk2:IsA("MeshPart") then v315 = _mk2:GetChildren() else v315 = _mk2 end end
+                        end
+                    end
                 elseif t13.value6 then
                     local Meshes = t13.value6:FindFirstChild("Meshes")
                     if Meshes then
@@ -1504,6 +1537,16 @@ shared.VavilonBakedSounds = t13.value98
                 -- game's SkinModules mesh is missing or fails to render
                 if not v312 and type(v314) == "table" and type(v314.TextureID) == "string" and v314.TextureID:sub(1, 12) == "rbxassetid://" then
                     v316 = nil
+                end
+                if v312 and v316 and not _knifeDiagSeen[p37 .. "|clone"] then
+                    _knifeDiagSeen[p37 .. "|clone"] = true
+                    print("[Vavilon] KnifeSkin '" .. tostring(p37) .. "': mesh found ('" .. tostring(v316.Name) .. "') - applying via clone")
+                end
+                if v312 and not v316 and not _knifeDiagSeen[p37 .. "|nomesh"] then
+                    _knifeDiagSeen[p37 .. "|nomesh"] = true
+                    local _kf = (t13.value6 and t13.value6:FindFirstChild("Knives") ~= nil) or false
+                    local _mf = (t13.value6 and t13.value6:FindFirstChild("Meshes") ~= nil) or false
+                    print("[Vavilon] KnifeSkin '" .. tostring(p37) .. "': NO mesh (Knives folder: " .. tostring(_kf) .. ", Meshes folder: " .. tostring(_mf) .. ", module entry: " .. tostring(v314 ~= nil) .. ", module tex: " .. tostring(v314 and v314.TextureID or "none") .. ") - send this line to the dev")
                 end
                 if v316 then
                     local v339 = t13.value12(p36, p37, v314)
@@ -1864,6 +1907,29 @@ end))
 -- Send that block back and ALL of it gets baked into the built-in table.
 getgenv().VAVILON_DUMP_SKINS = function()
     print("[Vavilon] SKIN DUMP START - copy everything below and send it back")
+    -- Part 0: SkinModules folders (the meshes the game's clone path uses)
+    do
+        local _smf = services.ReplicatedStorage:FindFirstChild("SkinModules")
+        if _smf then
+            for _, _sub in ipairs(_smf:GetChildren()) do
+                if _sub:IsA("Folder") or _sub:IsA("Model") then
+                    print("[Vavilon] SMFOLDER " .. _sub.Name .. " | " .. tostring(#_sub:GetChildren()) .. " children")
+                    for _, _c in ipairs(_sub:GetChildren()) do
+                        local _extra = ""
+                        if _c:IsA("MeshPart") then
+                            _extra = " | mesh=" .. tostring(_c.MeshId) .. " tex=" .. tostring(_c.TextureID)
+                        elseif _c:IsA("Folder") or _c:IsA("Model") then
+                            local _mp = _c:FindFirstChildWhichIsA("MeshPart", true)
+                            if _mp then _extra = " | mesh=" .. tostring(_mp.MeshId) .. " tex=" .. tostring(_mp.TextureID) end
+                        end
+                        print("[Vavilon] SM " .. _sub.Name .. " | " .. _c.Name .. " | " .. _c.ClassName .. _extra)
+                    end
+                end
+            end
+        else
+            print("[Vavilon] SMFOLDER: SkinModules not found in ReplicatedStorage")
+        end
+    end
     -- Part 1: SkinModules module (meshes / texture tables per weapon per skin)
     local sm = services.ReplicatedStorage:FindFirstChild("SkinModules")
     if sm then
