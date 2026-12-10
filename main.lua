@@ -266,9 +266,9 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v280"
+state.Version = "v281"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - V280: stomp = pure remote spam (E keypress removed), Kill Whoever Shoots Me fires only while Auto Target is actually targeting someone - everything else unchanged")
+print("[Vavilon] " .. state.Version .. " loaded - V281: orbit flies around the target again (adaptive height, no ground pin), post-kill retreat to the BANK (Post-Kill Spot setting), stomp E key back as a toggle (bare remotes never landed), ammo buy only at 0/0 (0/40 = reload only), faster Auto Armor, HUD Size slider, Whitelist list no longer overlaps the toggles, Spectate removed from the RMB menu - everything else unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -440,13 +440,13 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false },
-    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true },
+    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, PostKillSpot = "Bank", StompKey = true },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = false, KeybindsHUDTransparency = 0.25, TabsLayout = "Side" },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = false, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 1, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -2403,6 +2403,10 @@ do
     hud.ZIndex = 40
     hud.Parent = ScreenGui
     Instance.new("UICorner", hud).CornerRadius = UDim.new(0, 10)
+    -- v281: live-resizable HUD (Settings > HUD Size)
+    local hudScale = Instance.new("UIScale")
+    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 1, 0.7, 2)
+    hudScale.Parent = hud
     local hudSt = Instance.new("UIStroke")
     hudSt.Color = themes["Dark"].Stroke
     hudSt.Transparency = 0.5
@@ -2526,6 +2530,9 @@ do
                     hud.BackgroundTransparency = _tr
                     pcall(function() hudSt.Transparency = math.clamp(0.5 + _tr, 0, 1) end)
                 end
+                -- v281: live HUD size
+                local _hsc = tonumber(settings.Misc.KeybindsHUDScale)
+                if _hsc then hudScale.Scale = math.clamp(_hsc, 0.7, 2) end
                 for _, fn in ipairs(hudRows) do pcall(fn) end
             end
         end)
@@ -6093,7 +6100,7 @@ local function _buildPageContent(page, tabName)
             pcall(function()
                 local pd = page:FindFirstChild("_pageDesc")
                 if pd then
-                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate = watch the picked player"
+                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate button below the list"
                     pd.TextSize = 11
                 end
             end)
@@ -6125,10 +6132,17 @@ local function _buildPageContent(page, tabName)
             Instance.new("UICorner", tgtSearch).CornerRadius = UDim.new(0, 6)
             table.insert(state.Elements, { type = "button", btn = tgtSearch })
             yOff = yOff + 38
-            local tgtHolder = Instance.new("Frame")
-            tgtHolder.Size = UDim2.new(1, 0, 0, math.max(#services.Players:GetPlayers() * 50, 1))
-            tgtHolder.Position = UDim2.new(0, 0, 0, yOff)
+            -- v281: the list is its own fixed-height ScrollingFrame below the search -
+            -- rows can never overlap the toggles under it (the old absolute-position
+            -- holder grew with the player count and slid under the panel content)
+            local tgtHolder = Instance.new("ScrollingFrame")
+            tgtHolder.Size = UDim2.new(1, -20, 0, 240)
+            tgtHolder.Position = UDim2.new(0, 10, 0, yOff)
             tgtHolder.BackgroundTransparency = 1
+            tgtHolder.BorderSizePixel = 0
+            tgtHolder.ScrollBarThickness = 4
+            tgtHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
+            tgtHolder.ZIndex = 5
             tgtHolder.Parent = panel
             local function tgtRebuild()
                 for _, ch in ipairs(tgtHolder:GetChildren()) do ch:Destroy() end
@@ -6245,22 +6259,20 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
-                            elseif m == "Spectate" then
-                                -- v209: spectate straight from the right-click menu
-                                state._tgtSel = { [v.UserId] = true }
-                                _spectateStart(v)
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
                             tgtRebuild()
-                        end, { "Priority", "Spectate", "None", "Whitelist" })
+                        end, { "Priority", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
+                -- v281: keep the canvas exactly as tall as the rendered rows
+                tgtHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
             end
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
-            yOff = yOff + math.max(#services.Players:GetPlayers() * 50, 1) + 6
+            yOff = yOff + 240 + 10
             -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
             do
                 -- v149: dock is fully separate - pinned under the list panel, same color as list rows
@@ -6335,7 +6347,13 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Wait Hidden Until Respawn", "at_voidhold", settings.AutoTarget.VoidHold ~= false, function(v)
                 settings.AutoTarget.VoidHold = v
-            end) yOff = yOff + 38
+            end) yOff = yOff + 46
+            _makeDropdown(panel, yOff, "Post-Kill Spot", { "Bank", "Under Map", "Off" }, table.find({ "Bank", "Under Map", "Off" }, settings.AutoTarget.PostKillSpot or "Bank") or 1, function(i, v)
+                settings.AutoTarget.PostKillSpot = v
+            end) yOff = yOff + 46
+            _makeToggle(panel, yOff, "Stomp E Key (needed to land)", "at_stompkey", settings.AutoTarget.StompKey ~= false, function(v)
+                settings.AutoTarget.StompKey = v
+            end) yOff = yOff + 46
             _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
         elseif tabName == "Avatar" then
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
@@ -6678,6 +6696,8 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Show Keybinds HUD", "set_kbhud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Only Active Binds", "set_kbhudactive", settings.Misc.KeybindsHUDActive ~= false, function(v) settings.Misc.KeybindsHUDActive = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "HUD Transparency", "set_kbhudtr", settings.Misc.KeybindsHUDTransparency or 0.25, 0, 0.9, 0.05, function(v) settings.Misc.KeybindsHUDTransparency = v end) yOff = yOff + 46
+            -- v281: HUD size slider - same live-apply pattern as transparency
+            _makeSlider(panel, yOff, "HUD Size", "set_kbhudsize", settings.Misc.KeybindsHUDScale or 1, 0.7, 2, 0.05, function(v) settings.Misc.KeybindsHUDScale = v end) yOff = yOff + 46
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
@@ -7090,7 +7110,7 @@ _saveConfig = function(name)
             end)(),
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, TabsLayout = settings.Misc.TabsLayout },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, TabsLayout = settings.Misc.TabsLayout },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -7102,7 +7122,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
-            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false },
+            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, PostKillSpot = settings.AutoTarget.PostKillSpot or "Bank", StompKey = settings.AutoTarget.StompKey ~= false },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
@@ -7269,6 +7289,8 @@ _loadConfig = function(name)
             if type(data.AutoTarget.Range) == "number" then settings.AutoTarget.Range = data.AutoTarget.Range end
             if data.AutoTarget.Retaliate ~= nil then settings.AutoTarget.Retaliate = data.AutoTarget.Retaliate end
             if data.AutoTarget.VoidHold ~= nil then settings.AutoTarget.VoidHold = data.AutoTarget.VoidHold end
+            if data.AutoTarget.PostKillSpot ~= nil then settings.AutoTarget.PostKillSpot = tostring(data.AutoTarget.PostKillSpot) end
+            if data.AutoTarget.StompKey ~= nil then settings.AutoTarget.StompKey = data.AutoTarget.StompKey end
         end
         if type(data.SpamStomp) == "table" then
             if data.SpamStomp.Enabled ~= nil then settings.SpamStomp.Enabled = data.SpamStomp.Enabled end
@@ -7303,6 +7325,7 @@ _loadConfig = function(name)
             if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
             if data.Misc.KeybindsHUDActive ~= nil then settings.Misc.KeybindsHUDActive = data.Misc.KeybindsHUDActive end
             if data.Misc.KeybindsHUDTransparency ~= nil then settings.Misc.KeybindsHUDTransparency = data.Misc.KeybindsHUDTransparency end
+            if data.Misc.KeybindsHUDScale ~= nil then settings.Misc.KeybindsHUDScale = math.clamp(tonumber(data.Misc.KeybindsHUDScale) or 1, 0.7, 2) end
             if data.Misc.TabsLayout ~= nil then
                 settings.Misc.TabsLayout = data.Misc.TabsLayout
                 pcall(function() if state._applyTabLayout then state._applyTabLayout(settings.Misc.TabsLayout) end end)
@@ -8734,7 +8757,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
                         if state.AutoArmorFails >= 2 then
                             state.AutoArmorFails = 0
-                            state.AutoArmorBackoff = math.max(state.AutoArmorBackoff or 60, 60)
+                            -- v281: 15s, not 60s - cash often comes back fast (ATM/deaths)
+                            state.AutoArmorBackoff = math.max(state.AutoArmorBackoff or 15, 15)
                             state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
                             print("[Vavilon] Auto Armor: cash " .. tostring(_cash) .. " < price " .. tostring(_price) .. " - no shop teleport (replication safety), retrying in " .. tostring(state.AutoArmorBackoff) .. "s")
                         else
@@ -8760,8 +8784,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     -- v196: click every frame until the armor value actually rises
                     -- (SwagMode pattern), abort the instant cash runs out
+                    -- v281: patient clicks - 30 raw frames (~0.5s) expired before the
+                    -- server registered the purchase, the attempt "failed" and the
+                    -- 10s shop cadence made every retry feel laggy. 40 x 0.1s = 4s.
                     local _abortedKo = false
-                    for _ = 1, 30 do
+                    for _ = 1, 40 do
                         if armor.Value > _pre then break end
                         if state._shopKilled(char) then _abortedKo = true break end
                         local _c2 = nil
@@ -8777,7 +8804,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         if cd then
                             pcall(fireclickdetector, cd)
                         end
-                        task.wait()
+                        task.wait(0.1)
                     end
                     root.CFrame = old
                     state._shopBusy = nil
@@ -8804,7 +8831,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         state.AutoArmorFails = (state.AutoArmorFails or 0) + 1
                         if state.AutoArmorFails >= 4 then
                             state.AutoArmorFails = 0
-                            state.AutoArmorBackoff = math.min((state.AutoArmorBackoff or 30) * 2, 300)
+                            -- v281: cap 120s (was 300s) - a stuck backoff made the buyer
+                            -- look dead for minutes after a few failed attempts
+                            state.AutoArmorBackoff = math.min((state.AutoArmorBackoff or 30) * 2, 120)
                             state.AutoArmorNext = os.clock() + state.AutoArmorBackoff
                             if type(_cashAfter) == "number" and _price and _cashAfter < _price then
                                 print("[Vavilon] Auto Armor: CASH EMPTY (have $" .. tostring(_cashAfter) .. ", need $" .. tostring(_price) .. ") - waiting " .. tostring(state.AutoArmorBackoff) .. "s")
@@ -8891,6 +8920,20 @@ state._gunAmmoOf = function(tool)
         if not ms or _vA > ms then state.AmmoMaxSeen[tool] = _vA end
     end
     return _vA
+end
+
+-- v281: the tool "Ammo" value is the MAGAZINE (0/40 = mag 0, reserve 40) - the
+-- RESERVE lives in DataFolder.Inventory[gun name]. The restock trigger must
+-- read it: buy only when BOTH are empty, reload while the reserve holds.
+state._gunReserveOf = function(tool)
+    if not tool then return nil end
+    local okR, r = pcall(function()
+        local inv = LocalPlayer:FindFirstChild("DataFolder") and LocalPlayer.DataFolder:FindFirstChild("Inventory")
+        local slot = inv and inv:FindFirstChild(tool.Name)
+        return slot and tonumber(slot.Value) or nil
+    end)
+    if okR then return r end
+    return nil
 end
 
 state._shopKilled = function(char)
@@ -9227,13 +9270,21 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 -- v211: never buy above the configured amount - the AT restock
                 -- trigger could stack with the respawn restock and pile up
                 -- hundreds of spare ammo
+                -- v281: count the DataFolder.Inventory RESERVE too - a gun parked
+                -- in the backpack with a full magazine and a full reserve must
+                -- cancel the pending buy, the mag-only sum could not see it
                 local _ammoTotal = 0
+                local _resNames = {}
                 local _cc = LocalPlayer.Character
                 for _, _cont in ipairs({ _cc, LocalPlayer:FindFirstChildOfClass("Backpack") }) do
                     if _cont then
                         for _, t in ipairs(_cont:GetChildren()) do
                             if t:IsA("Tool") then
                                 _ammoTotal = _ammoTotal + (state._gunAmmoOf(t) or 0)
+                                if not _resNames[t.Name] then
+                                    _resNames[t.Name] = true
+                                    _ammoTotal = _ammoTotal + (state._gunReserveOf(t) or 0)
+                                end
                             end
                         end
                     end
@@ -9373,6 +9424,9 @@ end)))
 
 -- v143: Auto Target (TP + auto-shoot + stomp + respawn-protection wait) and Spam Stomp
 state._atCooldown = state._atCooldown or {}
+-- v281: post-kill retreat spot - the BANK (Da Hood bank interior, verified
+-- teleport CFrame); replaces the old under-the-map hold next to the corpse
+state._bankPos = Vector3.new(-483.88, 23.1, -283.67)
 state._atStomp = false
 state._atStompCount = {}
 -- v160: last REAL ground position per tagged player. Da Hood parks knocked
@@ -9653,10 +9707,26 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- v278: real SPAM - unload Stomp remotes as fast as possible
-                            -- v280: E keypress removed by request - pure remote spam only
                             for _sf = 1, 6 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
+                            end
+                            -- v281: the real E keypress is back (toggleable) - the v280
+                            -- remote-only spam stopped landing stomps entirely (the v200
+                            -- finding: bare remotes under-register, the game needs the key)
+                            if settings.AutoTarget.StompKey ~= false and os.clock() >= (state._stompKeyNext or 0) then
+                                state._stompKeyNext = os.clock() + 0.08
+                                pcall(function()
+                                    local vim = state._vim
+                                    if not vim then
+                                        vim = game:GetService("VirtualInputManager")
+                                        state._vim = vim
+                                    end
+                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                    task.delay(0.04, function()
+                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
+                                    end)
+                                end)
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -9739,7 +9809,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             state._atHoldUntil = nowAT + 30
                         end
                         local lpU = state._atLastPos[plr.UserId]
-                        if lpU then state._atUnderPos = lpU + Vector3.new(0, -30, 0) end
+                        -- v281: post-kill spot selectable - Bank (default) / under the map / off
+                        if settings.AutoTarget.PostKillSpot == "Bank" then
+                            state._atUnderPos = state._bankPos
+                        elseif settings.AutoTarget.PostKillSpot == "Off" then
+                            state._atUnderPos = nil
+                        elseif lpU then
+                            state._atUnderPos = lpU + Vector3.new(0, -30, 0)
+                        else
+                            state._atUnderPos = nil
+                        end
                     end
                     state._atStompCount[plr.UserId] = nil
                     -- v201: body finished - reset the glue budget for the next knock
@@ -9816,10 +9895,26 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- v278: real SPAM - unload Stomp remotes as fast as possible
-                            -- v280: E keypress removed by request - pure remote spam only
                             for _sf = 1, 6 do
                                 pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
+                            end
+                            -- v281: the real E keypress is back (toggleable) - the v280
+                            -- remote-only spam stopped landing stomps entirely (the v200
+                            -- finding: bare remotes under-register, the game needs the key)
+                            if settings.AutoTarget.StompKey ~= false and os.clock() >= (state._stompKeyNext or 0) then
+                                state._stompKeyNext = os.clock() + 0.08
+                                pcall(function()
+                                    local vim = state._vim
+                                    if not vim then
+                                        vim = game:GetService("VirtualInputManager")
+                                        state._vim = vim
+                                    end
+                                    vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                    task.delay(0.04, function()
+                                        pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
+                                    end)
+                                end)
                             end
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
@@ -9898,9 +9993,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         state._atJustEquipped = true
                     else
                         -- v211: restock only when the held gun is REALLY at 0
+                        -- v281: mag 0 alone is NOT enough - 0/40 just needs a reload.
+                        -- Buy ammo only when the DataFolder.Inventory reserve is empty too.
                         local _tHeld = char:FindFirstChildOfClass("Tool")
                         local _amH = _tHeld and state._gunAmmoOf(_tHeld)
-                        if _amH == 0 and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
+                        local _resH = _tHeld and state._gunReserveOf(_tHeld)
+                        if _amH == 0 and _resH == 0 and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
                             state._atAmmoNext = os.clock() + 15
                             state.ShopAmmoPending = true
                         end
@@ -9999,10 +10097,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
         local bob = math.sin(nowS * 1.6) * 3
         local rad = settings.Strafe.Radius * (1 + 0.15 * math.sin(nowS * 0.9))
-        -- v200: ground-adaptive height - Da Hood sky-parks damaged/knocked models,
-        -- the old formula blindly added Height to the target's (possibly airborne)
-        -- Y and flew straight up / drifted randomly. Raycast down from the target
-        -- and clamp the orbit base to the ground under them.
+        -- v281: orbit flies AROUND THE PLAYER again - the v200 ground clamp took
+        -- min(target Y, ground Y) as the base, which pinned the flight to
+        -- ground+Height while the target stood on the ground. The base is the
+        -- target's own height now; the ground raycast is only a FLOOR (never dip
+        -- under it), and a slow sweep +-half Height makes the orbit adaptively
+        -- climb and sink instead of holding one flat circle.
         local baseY = sroot.Position.Y
         do
             local rp = state._orbitParams
@@ -10016,10 +10116,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 return workspace:Raycast(Vector3.new(sroot.Position.X, sroot.Position.Y + 50, sroot.Position.Z), Vector3.new(0, -1200, 0), rp)
             end)
             if okH and hit and hit.Position then
-                baseY = math.min(baseY, hit.Position.Y)
+                baseY = math.max(baseY, hit.Position.Y + 2)
             end
         end
-        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob, sroot.Position.Z + math.sin(angle) * rad)
+        local sweep = math.sin(nowS * 0.7) * math.max(settings.Strafe.Height * 0.5, 4)
+        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob + sweep, sroot.Position.Z + math.sin(angle) * rad)
         lroot.CFrame = CFrame.new(pos, sroot.Position)
     end
 end)))
