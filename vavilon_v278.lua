@@ -268,7 +268,7 @@ end
 -- right after injection.
 state.Version = "v278"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - V278: spam stomp built into Auto Target (real remote spam, fast breakaway), collapsible sections removed, horizontal Keybinds HUD with FPS/ping - everything else unchanged")
+print("[Vavilon] " .. state.Version .. " loaded - V278: spam stomp built into Auto Target (real remote spam, fast breakaway), collapsible sections removed, horizontal Keybinds HUD with FPS/ping, orbit flight REMOVED (post-kill wait hides under the map again) - everything else unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -6315,7 +6315,6 @@ local function _buildPageContent(page, tabName)
                         state._atRetaliate = nil
                         state._atHoldFor = nil
                         state._atHoldUntil = nil
-                        state._atOrbit = nil
                     end
                     tgtRebuild()
                 end)
@@ -6323,9 +6322,8 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Kill Whoever Shoots Me", "at_retaliate", settings.AutoTarget.Retaliate ~= false, function(v)
                 settings.AutoTarget.Retaliate = v
             end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Orbit Flight Until Respawn", "at_voidhold", settings.AutoTarget.VoidHold ~= false, function(v)
+            _makeToggle(panel, yOff, "Wait Hidden Until Respawn", "at_voidhold", settings.AutoTarget.VoidHold ~= false, function(v)
                 settings.AutoTarget.VoidHold = v
-                if not v then state._atOrbit = nil end
             end) yOff = yOff + 38
             _makeText(panel, yOff, "Spectate: watch a player through their camera without moving. Whitelist: bullets avoid them, aim features skip them. Priority: always targeted first.", 50) yOff = yOff + 60
         elseif tabName == "Avatar" then
@@ -9423,7 +9421,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         state._atRetaliate[best.UserId] = os.clock() + 15
         state._atHoldFor = nil
         state._atHoldUntil = nil
-        state._atOrbit = nil
         pcall(function() if state._toast then state._toast("Retaliating: " .. best.Name, themes[state.Current].Accent) end end)
     end
 end)))
@@ -9447,21 +9444,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         if _tagOf(plr) == "autotarget" then return true end
         local _rt = _atRetal and _atRetal[plr.UserId]
         return _rt ~= nil and _rt > nowAT
-    end
-    -- v277: orbit flight - circle around the map at ~60 studs/s (3 studs per
-    -- 0.05s tick, no teleport spikes) instead of hiding under the map
-    local function _atOrbitStart(hrU)
-        if not state._atOrbit then
-            local p = hrU.Position
-            state._atOrbit = { cx = p.X, cz = p.Z, y = p.Y + 40, r = 80, ang = (math.random() * 6.28) }
-        end
-    end
-    local function _atOrbitStep(hrU)
-        local orb = state._atOrbit
-        if not orb then return end
-        orb.ang = orb.ang + 3 / orb.r
-        hrU.CFrame = CFrame.new(orb.cx + math.cos(orb.ang) * orb.r, orb.y, orb.cz + math.sin(orb.ang) * orb.r)
-        pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
     end
     -- v163: 3s pause after a body is finished (stomped) - lets the respawn
     -- protection frame pass before hunting/attacking the next target
@@ -9500,11 +9482,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             else
             local chU = LocalPlayer.Character
             local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
-            -- v277: fly around the map during the post-kill wait too
-            if settings.AutoTarget.Enabled and settings.AutoTarget.VoidHold ~= false and hrU and state._atHoldFor then
-                _atOrbitStart(hrU)
-                _atOrbitStep(hrU)
-            elseif settings.AutoTarget.Enabled and state._atUnderPos and hrU then
+            if settings.AutoTarget.Enabled and state._atUnderPos and hrU then
                 hrU.CFrame = CFrame.new(state._atUnderPos)
                 pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
             end
@@ -9541,20 +9519,20 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             if _allBack or _newStanding then
                 state._atHoldFor = nil
                 state._atHoldUntil = nil
-                state._atOrbit = nil
             else
-                local chU = LocalPlayer.Character
-                local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
-                if hrU then
-                    _atOrbitStart(hrU)
-                    _atOrbitStep(hrU)
+                if state._atUnderPos then
+                    local chU = LocalPlayer.Character
+                    local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
+                    if hrU then
+                        hrU.CFrame = CFrame.new(state._atUnderPos)
+                        pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
+                    end
                 end
                 return
             end
         elseif _hf then
             state._atHoldFor = nil
             state._atHoldUntil = nil
-            state._atOrbit = nil
         end
     end
     state._atUnderPos = nil
