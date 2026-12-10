@@ -128,9 +128,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v202"
+state.Version = "v203"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - UI: Session dashboard tab, notification center, settings search; stomp glue budget carried")
+print("[Vavilon] " .. state.Version .. " loaded - UI: keybinds HUD, sidebar quick-bar, Session dashboard + search carried; stomp glue budget carried")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -302,7 +302,7 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -3695,6 +3695,151 @@ do
 end
 end
 
+
+-- =====================================================================
+-- v203 UI: keybinds HUD (compact overlay, works while menu is hidden)
+-- plus a sidebar quick-bar with 4 instant feature chips.
+-- All in one do-block (200-local limit); toggle in Misc tab.
+-- =====================================================================
+do
+    -- ---------------- keybinds HUD
+    local hud = Instance.new("Frame")
+    hud.Name = "_vavilonHud"
+    hud.AutomaticSize = Enum.AutomaticSize.Y
+    hud.Size = UDim2.new(0, 148, 0, 0)
+    hud.Position = UDim2.new(1, -160, 0, 110)
+    hud.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+    hud.BackgroundTransparency = 0.25
+    hud.BorderSizePixel = 0
+    hud.ZIndex = 40
+    hud.Parent = ScreenGui
+    Instance.new("UICorner", hud).CornerRadius = UDim.new(0, 10)
+    local hudSt = Instance.new("UIStroke")
+    hudSt.Color = themes["Dark"].Stroke
+    hudSt.Transparency = 0.5
+    hudSt.Parent = hud
+    local hudList = Instance.new("UIListLayout")
+    hudList.Padding = UDim.new(0, 2)
+    hudList.SortOrder = Enum.SortOrder.LayoutOrder
+    hudList.Parent = hud
+    local hudPad = Instance.new("UIPadding")
+    hudPad.PaddingTop = UDim.new(0, 6)
+    hudPad.PaddingBottom = UDim.new(0, 8)
+    hudPad.PaddingLeft = UDim.new(0, 10)
+    hudPad.PaddingRight = UDim.new(0, 10)
+    hudPad.Parent = hud
+    local hudTitle = Instance.new("TextLabel")
+    hudTitle.Size = UDim2.new(1, 0, 0, 14)
+    hudTitle.BackgroundTransparency = 1
+    hudTitle.Text = "KEYBINDS"
+    hudTitle.TextColor3 = themes["Dark"].Accent
+    hudTitle.TextSize = 10
+    hudTitle.Font = Enum.Font.GothamBold
+    hudTitle.TextXAlignment = Enum.TextXAlignment.Left
+    hudTitle.ZIndex = 41
+    hudTitle.LayoutOrder = 0
+    hudTitle.Parent = hud
+
+    local hudRows = {}
+    local function _hudRow(order, label, bindFn, activeFn)
+        local r = Instance.new("TextLabel")
+        r.Size = UDim2.new(1, 0, 0, 15)
+        r.BackgroundTransparency = 1
+        r.Text = label
+        r.TextSize = 11
+        r.Font = Enum.Font.GothamBold
+        r.TextXAlignment = Enum.TextXAlignment.Left
+        r.ZIndex = 41
+        r.LayoutOrder = order
+        r.Parent = hud
+        hudRows[#hudRows + 1] = function()
+            local okB, btxt = pcall(bindFn)
+            if not okB then btxt = "?" end
+            local act = false
+            if activeFn then
+                local okA, a = pcall(activeFn)
+                act = okA and a == true
+            end
+            r.Text = label .. "  [" .. tostring(btxt) .. "]"
+            r.TextColor3 = act and themes[state.Current].Accent or Color3.fromRGB(158, 158, 168)
+        end
+    end
+    _hudRow(1, "Silent", function() return settings.Silent.Bind end, function() return settings.Silent.Enabled end)
+    _hudRow(2, "Speed", function() return settings.Speed.Bind end, function() return settings.Speed.Enabled and settings.Speed.Active end)
+    _hudRow(3, "Jump", function() return settings.Jump.Bind end, function() return settings.Jump.Enabled and settings.Jump.Active end)
+    _hudRow(4, "Spider", function() return settings.Spider.Bind end, function() return settings.Spider.Enabled and settings.Spider.Active end)
+    _hudRow(5, "NoClip", function() return settings.Misc.NoClipBind end, function() return settings.Misc.NoClip and settings.Misc.NoClipActive end)
+    _hudRow(6, "Menu", function() return settings.MenuKey end, nil)
+
+    -- ---------------- sidebar quick-bar (instant feature chips)
+    local qbar = Instance.new("Frame")
+    qbar.Name = "_vavilonQuickBar"
+    qbar.Size = UDim2.new(0, 185, 0, 28)
+    qbar.Position = UDim2.new(0, 10, 1, -104)
+    qbar.BackgroundTransparency = 1
+    qbar.ZIndex = 6
+    qbar.Parent = _main
+    local qList = Instance.new("UIListLayout")
+    qList.FillDirection = Enum.FillDirection.Horizontal
+    qList.Padding = UDim.new(0, 6)
+    qList.SortOrder = Enum.SortOrder.LayoutOrder
+    qList.Parent = qbar
+    local chips = {}
+    local function _chip(order, short, name, tbl, key, extra)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(0.25, -5, 1, 0)
+        b.BackgroundColor3 = themes["Dark"].Accent
+        b.BackgroundTransparency = 0.75
+        b.Text = short
+        b.TextColor3 = themes["Dark"].Text
+        b.TextSize = 11
+        b.Font = Enum.Font.GothamBold
+        b.BorderSizePixel = 0
+        b.ZIndex = 7
+        b.LayoutOrder = order
+        b.Parent = qbar
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+        chips[#chips + 1] = { btn = b, tbl = tbl, key = key, name = name, extra = extra }
+        b.MouseEnter:Connect(function() _playHover() end)
+        b.MouseButton1Click:Connect(function()
+            _playClick()
+            local v = not tbl[key]
+            tbl[key] = v
+            if extra then pcall(extra, v) end
+            pcall(function()
+                if state._toast then
+                    state._toast(name .. ":  " .. (v and "ON" or "OFF"), v and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162))
+                end
+            end)
+            pcall(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
+        end)
+        return b
+    end
+    _chip(1, "SIL", "Silent Aim", settings.Silent, "Enabled")
+    _chip(2, "ESP", "ESP", settings.ESP, "Enabled", function(v) settings.ESP.Active = v end)
+    _chip(3, "AT", "Auto Target", settings.AutoTarget, "Enabled")
+    _chip(4, "SPD", "Speed", settings.Speed, "Enabled")
+
+    -- shared 4Hz refresher for HUD rows + chips + visibility
+    local _hudNext = 0
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        local nowH = os.clock()
+        if nowH < _hudNext then return end
+        _hudNext = nowH + 0.25
+        pcall(function()
+            hud.Visible = settings.Misc.KeybindsHUD ~= false
+            if hud.Visible then
+                for _, fn in ipairs(hudRows) do pcall(fn) end
+            end
+            for _, ch in ipairs(chips) do
+                local on = ch.tbl[ch.key] == true
+                ch.btn.BackgroundTransparency = on and 0.15 or 0.75
+                ch.btn.TextColor3 = on and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
+            end
+        end)
+    end)))
+end
+
 local _spectate = { player = nil, conn = nil, apply = nil }
 
 local function _spectateStop()
@@ -6120,6 +6265,8 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 40
             _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 38
             _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
+            -- v203: keybinds HUD (compact overlay while the menu is hidden)
+            _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 38
 
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
@@ -7428,7 +7575,7 @@ _saveConfig = function(name)
             Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -7636,6 +7783,8 @@ _loadConfig = function(name)
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
             if data.Misc.SaveReset ~= nil then settings.Misc.SaveReset = data.Misc.SaveReset end
             if data.Misc.ClickTP ~= nil then settings.Misc.ClickTP = data.Misc.ClickTP end
+            -- v203: keybinds HUD visibility
+            if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
             if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
