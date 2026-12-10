@@ -163,9 +163,9 @@ local state = {
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v207"
+state.Version = "v208"
 state._bootClock = os.clock()
-print("[Vavilon] " .. state.Version .. " loaded - draggable keybinds HUD (active-only + transparency), tabs Side/Top layout, LuaProtect fast-path hooks")
+print("[Vavilon] " .. state.Version .. " loaded - window shadow removed, notification center removed, Auto Target uses every gun")
 -- v190: instance generation. Every load bumps a shared counter; anti-stomp
 -- actions only run in the freshest instance. A stale instance that survived
 -- eject/re-inject can never fire its engage again - this killed the v189
@@ -2740,20 +2740,9 @@ _uiScale.Parent = _main
 -- colors from the map so automatic retheming keeps working.
 -- =====================================================================
 
--- soft drop shadow behind the window (child of _main so it follows drags;
--- created BEFORE the background layers so ZIndex 0 keeps it at the back)
+-- v208: the soft black drop shadow frame was removed by request (the crisp
+-- theme stroke below still gives the window its outline)
 do
-local _shadow = Instance.new("Frame")
-_shadow.Name = "_vavilonShadow"
-_shadow.Size = UDim2.new(1, 56, 1, 56)
-_shadow.Position = UDim2.new(0, -28, 0, -22)
-_shadow.BackgroundColor3 = Color3.new(0, 0, 0)
-_shadow.BackgroundTransparency = 0.55
-_shadow.BorderSizePixel = 0
-_shadow.ZIndex = 0
-_shadow.Parent = _main
-Instance.new("UICorner", _shadow).CornerRadius = UDim.new(0, 26)
-
 -- crisp outer stroke (UIStroke color = theme Stroke -> auto-retheme)
 local _mainStroke = Instance.new("UIStroke")
 _mainStroke.Color = themes["Dark"].Stroke
@@ -3486,14 +3475,12 @@ end
 -- 200-local compiler limit.
 -- =====================================================================
 do
-local function _closeNotifPanel()
-    if state._notifPanel then pcall(function() state._notifPanel:Destroy() end) state._notifPanel = nil end
-end
+-- v208: notification center removed by request (toasts stay as toggle
+-- feedback; the Session tab keeps its live event log)
 local function _closeSearchPanel()
     if state._searchPanel then pcall(function() state._searchPanel:Destroy() end) state._searchPanel = nil end
 end
 state._closeTopPopups = function()
-    _closeNotifPanel()
     _closeSearchPanel()
 end
 
@@ -3502,125 +3489,7 @@ local function _fmtSessionTime()
     return string.format("%d:%02d", math.floor(dt / 60), math.floor(dt % 60))
 end
 
--- ---------------------------- notification center
-local function _openNotifPanel()
-    _closeSearchPanel()
-    if state._notifPanel then _closeNotifPanel() return end
-    local bell = state._notifBell
-    if not bell or not bell.Parent then return end
-    local pop = Instance.new("Frame")
-    pop.Name = "_notifPanel"
-    pop.Size = UDim2.new(0, 240, 0, 300)
-    pop.Position = UDim2.new(0, bell.AbsolutePosition.X - _main.AbsolutePosition.X + bell.AbsoluteSize.X + 10, 0, bell.AbsolutePosition.Y - _main.AbsolutePosition.Y + bell.AbsoluteSize.Y + 6)
-    pop.BackgroundColor3 = themes[state.Current].Panel
-    pop.BorderSizePixel = 0
-    pop.ZIndex = 60
-    pop.Parent = _main
-    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 10)
-    local pst = Instance.new("UIStroke")
-    pst.Color = themes[state.Current].Stroke
-    pst.Transparency = 0.5
-    pst.ZIndex = 61
-    pst.Parent = pop
-    local h = Instance.new("TextLabel")
-    h.Size = UDim2.new(1, -70, 0, 26)
-    h.Position = UDim2.new(0, 10, 0, 6)
-    h.BackgroundTransparency = 1
-    h.Text = "Notifications"
-    h.TextColor3 = themes[state.Current].Accent
-    h.TextSize = 13
-    h.Font = Enum.Font.GothamBold
-    h.TextXAlignment = Enum.TextXAlignment.Left
-    h.ZIndex = 61
-    h.Parent = pop
-    local clr = Instance.new("TextButton")
-    clr.Size = UDim2.new(0, 52, 0, 20)
-    clr.Position = UDim2.new(1, -60, 0, 9)
-    clr.BackgroundColor3 = themes[state.Current].AccentLight
-    clr.BackgroundTransparency = 0.55
-    clr.Text = "Clear"
-    clr.TextColor3 = themes[state.Current].Text
-    clr.TextSize = 11
-    clr.Font = Enum.Font.GothamBold
-    clr.ZIndex = 61
-    clr.Parent = pop
-    Instance.new("UICorner", clr).CornerRadius = UDim.new(0, 6)
-    local sf = Instance.new("ScrollingFrame")
-    sf.Size = UDim2.new(1, -12, 1, -40)
-    sf.Position = UDim2.new(0, 6, 0, 34)
-    sf.BackgroundTransparency = 1
-    sf.BorderSizePixel = 0
-    sf.ScrollBarThickness = 2
-    sf.ScrollBarImageColor3 = themes[state.Current].Accent
-    sf.ZIndex = 61
-    sf.Parent = pop
-    local log = state._toastLog or {}
-    local n = 0
-    for i = #log, 1, -1 do
-        local e = log[i]
-        local row = Instance.new("Frame")
-        row.Size = UDim2.new(1, -6, 0, 34)
-        row.Position = UDim2.new(0, 3, 0, n * 36)
-        row.BackgroundColor3 = themes[state.Current].Main
-        row.BackgroundTransparency = 0.4
-        row.BorderSizePixel = 0
-        row.ZIndex = 62
-        row.Parent = sf
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
-        local dt = math.max(0, (e.t or 0) - (state._bootClock or 0))
-        local tml = Instance.new("TextLabel")
-        tml.Size = UDim2.new(0, 40, 0, 12)
-        tml.Position = UDim2.new(0, 8, 0, 4)
-        tml.BackgroundTransparency = 1
-        tml.Text = string.format("%d:%02d", math.floor(dt / 60), math.floor(dt % 60))
-        tml.TextColor3 = themes[state.Current].Accent
-        tml.TextSize = 10
-        tml.Font = Enum.Font.GothamBold
-        tml.TextXAlignment = Enum.TextXAlignment.Left
-        tml.ZIndex = 63
-        tml.Parent = row
-        local tx = Instance.new("TextLabel")
-        tx.Size = UDim2.new(1, -16, 0, 16)
-        tx.Position = UDim2.new(0, 8, 0, 16)
-        tx.BackgroundTransparency = 1
-        tx.Text = tostring(e.text)
-        tx.TextColor3 = themes[state.Current].Text
-        tx.TextSize = 11
-        tx.Font = Enum.Font.Gotham
-        tx.TextXAlignment = Enum.TextXAlignment.Left
-        tx.TextTruncate = Enum.TextTruncate.AtEnd
-        tx.ZIndex = 63
-        tx.Parent = row
-        n = n + 1
-    end
-    if n == 0 then
-        local empty = Instance.new("TextLabel")
-        empty.Size = UDim2.new(1, -12, 0, 40)
-        empty.Position = UDim2.new(0, 6, 0, 10)
-        empty.BackgroundTransparency = 1
-        empty.Text = "No notifications yet"
-        empty.TextColor3 = Color3.fromRGB(140, 140, 150)
-        empty.TextSize = 12
-        empty.Font = Enum.Font.Gotham
-        empty.ZIndex = 62
-        empty.Parent = sf
-        n = 1
-    end
-    sf.CanvasSize = UDim2.new(0, 0, 0, n * 36 + 6)
-    state._notifPanel = pop
-    -- v201-style fade-in
-    pcall(function()
-        pop.BackgroundTransparency = 1
-        services.TweenService:Create(pop, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0 }):Play()
-        services.TweenService:Create(pst, TweenInfo.new(0.16), { Transparency = 0.5 }):Play()
-    end)
-    clr.MouseButton1Click:Connect(function()
-        _playClick()
-        state._toastLog = {}
-        _closeNotifPanel()
-        pcall(function() if state._toast then state._toast("Notifications cleared", themes[state.Current].Accent) end end)
-    end)
-end
+-- v208: notification center panel removed by request
 
 -- ---------------------------- settings search
 local _SEARCH_INDEX = {
@@ -3653,14 +3522,14 @@ local _SEARCH_INDEX = {
 }
 
 local function _openSearchPanel()
-    _closeNotifPanel()
     if state._searchPanel then _closeSearchPanel() return end
     local sb = state._searchBtn
     if not sb or not sb.Parent then return end
     local pop = Instance.new("Frame")
     pop.Name = "_searchPanel"
     pop.Size = UDim2.new(0, 250, 0, 330)
-    pop.Position = UDim2.new(0, bell.AbsolutePosition.X - _main.AbsolutePosition.X + bell.AbsoluteSize.X + 10, 0, bell.AbsolutePosition.Y - _main.AbsolutePosition.Y + bell.AbsoluteSize.Y + 6)
+    -- v208: bell is gone - anchor to the search button, open to its left
+    pop.Position = UDim2.new(0, sb.AbsolutePosition.X - _main.AbsolutePosition.X - 260, 0, sb.AbsolutePosition.Y - _main.AbsolutePosition.Y + sb.AbsoluteSize.Y + 6)
     pop.BackgroundColor3 = themes[state.Current].Panel
     pop.BorderSizePixel = 0
     pop.ZIndex = 60
@@ -3763,7 +3632,7 @@ do
     local sb = Instance.new("ImageButton")
     sb.Name = "_searchBtn"
     sb.Size = UDim2.new(0, 26, 0, 26)
-    sb.Position = UDim2.new(1, -66, 0, 12)
+    sb.Position = UDim2.new(1, -36, 0, 12)
     sb.BackgroundTransparency = 1
     sb.Image = "rbxassetid://10734943674"
     sb.ImageColor3 = themes["Dark"].Text
@@ -3773,20 +3642,7 @@ do
     state._searchBtn = sb
     sb.MouseEnter:Connect(function() _playHover() end)
     sb.MouseButton1Click:Connect(function() _playClick() pcall(_openSearchPanel) end)
-
-    local bell = Instance.new("ImageButton")
-    bell.Name = "_notifBell"
-    bell.Size = UDim2.new(0, 26, 0, 26)
-    bell.Position = UDim2.new(1, -36, 0, 12)
-    bell.BackgroundTransparency = 1
-    bell.Image = "rbxassetid://10709775704"
-    bell.ImageColor3 = themes["Dark"].Text
-    bell.AutoButtonColor = true
-    bell.ZIndex = 6
-    bell.Parent = _sidebar
-    state._notifBell = bell
-    bell.MouseEnter:Connect(function() _playHover() end)
-    bell.MouseButton1Click:Connect(function() _playClick() pcall(_openNotifPanel) end)
+    -- v208: bell button removed together with the notification center
 end
 end
 
@@ -10358,14 +10214,22 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if not (tool and state._gunAmmoOf(tool)) then
                     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
                     if bp then
+                        -- v208: use EVERY gun - always equip the fullest gun
+                        -- from the backpack and cycle through all of them
+                        -- instead of grabbing the first one forever; reload
+                        -- only matters once no gun has ammo left
+                        local _best, _bestAmmo = nil, 0
                         for _, t in ipairs(bp:GetChildren()) do
-                            if t:IsA("Tool") and state._gunAmmoOf(t) then
-                                pcall(function() hum:EquipTool(t) end)
-                                -- v157: never Activate in the same tick as EquipTool -
-                                -- the gun script needs one frame to bind Activated
-                                state._atJustEquipped = true
-                                break
+                            if t:IsA("Tool") then
+                                local am = state._gunAmmoOf(t) or 0
+                                if am > _bestAmmo then _best, _bestAmmo = t, am end
                             end
+                        end
+                        if _best then
+                            pcall(function() hum:EquipTool(_best) end)
+                            -- v157: never Activate in the same tick as EquipTool -
+                            -- the gun script needs one frame to bind Activated
+                            state._atJustEquipped = true
                         end
                     end
                 end
