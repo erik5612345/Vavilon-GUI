@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v295"
+state.Version = "v298"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V295: orbit restored EXACTLY to the old v200-v277 engine (bob +-3, ground clamp under the target, nothing else); ammo restock respects the Gun picker")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V298: gun fix - an empty gun stays in the hands (reload works again), ammo buy only on a real 0/0 (unreadable reserve = empty 3s straight, no more early buys)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9765,7 +9765,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
-                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
+                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
@@ -9847,9 +9847,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     -- before hunting the next target (respawn protection frame)
                     -- v165: the wait happens hidden UNDER the map near the body
                     if (state._atStompCount[plr.UserId] or 0) > 0 then
-                        -- v201: post-kill hide shortened 3s -> 1.5s - less time
-                        -- stuck under the map while friends can push us
-                        state._atPause = nowAT + 1.5
+                        -- v296: post-kill retreat 1.5s -> 0.5s - leave the body
+                        -- faster (v201 had shortened 3s -> 1.5s)
+                        state._atPause = nowAT + 0.5
                         -- v277: orbit hold - keep flying until this player respawns
                         if settings.AutoTarget.VoidHold ~= false then
                             state._atHoldFor = state._atHoldFor or {}
@@ -9931,7 +9931,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     if not tpos then tpos = lastPos end
                     if tpos then
                         state._atStomp = true
-                        root.CFrame = CFrame.new(tpos + Vector3.new(0, 2.5, 0))
+                        root.CFrame = CFrame.new(tpos + Vector3.new(0, 2, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
@@ -9950,7 +9950,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
-                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
+                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
@@ -10020,7 +10020,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 -- v284: gun picker - arm only the chosen gun (empty = all)
                                 if _wkey ~= "[Knife]" and weaponConfigs[_wkey] and ((settings.AutoTarget.Gun or "") == "" or t.Name == settings.AutoTarget.Gun) then
                                     local am = state._gunAmmoOf(t)
-                                    if am == nil or am > 0 then
+                                    -- v298: an empty gun must STAY armed - reload
+                                    -- happens in the hands; the old am>0 check
+                                    -- dropped the gun at 0 ammo and AT stood gunless
+                                    local _resA = state._gunReserveOf(t)
+                                    if am == nil or am > 0 or _resA == nil or _resA > 0 then
                                         pcall(function() t.Parent = char end)
                                         if t.Parent ~= char then
                                             pcall(function() hum:EquipTool(t) end)
@@ -10050,7 +10054,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         end
                         local _amH = _tGun and state._gunAmmoOf(_tGun)
                         local _resH = _tGun and state._gunReserveOf(_tGun)
-                        if _amH == 0 and (_resH == 0 or _resH == nil) and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
+                        -- v298: buy ONLY when the gun is REALLY dry. Confirmed 0/0
+                        -- buys at once; an unreadable reserve must stay at mag 0 for
+                        -- 3s straight (a 0/40 reload keeps resetting the clock) - the
+                        -- old nil fallback bought mid-fight on the first empty mag
+                        local _esMap = state._atEmptySince
+                        if not _esMap then _esMap = {} state._atEmptySince = _esMap end
+                        local _esKey = _tGun and _tGun.Name or "?"
+                        local _emptyOk = false
+                        if _amH == 0 and _resH == 0 then
+                            _emptyOk = true
+                            _esMap[_esKey] = nil
+                        elseif _amH == 0 and _resH == nil then
+                            if _esMap[_esKey] == nil then _esMap[_esKey] = os.clock() end
+                            _emptyOk = (os.clock() - _esMap[_esKey]) >= 3
+                        else
+                            _esMap[_esKey] = nil
+                        end
+                        if _emptyOk and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
                             state._atAmmoNext = os.clock() + 15
                             state.ShopAmmoPending = true
                         end
@@ -10104,7 +10125,15 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     end
     local char = LocalPlayer.Character
     if not char then return end
+    -- v297: the orbit flies THROUGH walls - while a flight is active the own
+    -- character collision is stripped exactly like noclip (the orbit only sets
+    -- CFrame, without this physics pushed the character back out of walls)
     if settings.Misc.NoClip and settings.Misc.NoClipActive then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        _noClipOn = true
+    elseif (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and (_strafeTarget or state._atOrbit) then
         for _, p in ipairs(char:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = false end
         end
