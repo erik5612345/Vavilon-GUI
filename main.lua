@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v293"
+state.Version = "v294"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V293: orbit ground-probe moved to the actual orbit point (no more sticking in hillsides); ammo restock respects the Gun picker - buys when the CHOSEN gun is dry")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V294: orbit smooth vertical wave back (gentle rise/sink, half of the old v281 strength) + terrain clamp at the orbit point; ammo restock respects the Gun picker")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -10164,6 +10164,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         local px = sroot.Position.X + math.cos(angle) * rad
         local pz = sroot.Position.Z + math.sin(angle) * rad
         local py = sroot.Position.Y + settings.Strafe.Height + bob
+        -- v294: smooth vertical wave - the orbit gently sinks toward the target
+        -- and rises back instead of circling one flat height. Half the amplitude
+        -- and half the speed of the v281 sweep (the one that felt too strong).
+        py = py + math.sin(nowS * 0.5) * math.max(settings.Strafe.Height * 0.35, 3)
         do
             local rp = state._orbitParams
             if not rp then
