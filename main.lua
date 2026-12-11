@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v290"
+state.Version = "v291"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V290: Whitelist dock row 2 fixed (buttons were overlapping row 1); AT toggles + gun picker stay in the dock; stomp = 1 pin + 4 remotes per tick, no E, no animation")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V291: stomp glue retry fix - after a 0.5s burst the body is re-attempted every 1.5s until the stomp lands (the old code abandoned it forever); post-kill hide now arms reliably")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9687,11 +9687,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     state._atStompCount[plr.UserId] = nil
                     -- v201: fresh body - clear the glue budget too
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
                 end
                 if ko and not ko.Value then
                     state._atStompCount[plr.UserId] = nil
                     -- v201: body finished - reset the glue budget for the next knock
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
                 end
                 -- v201: glue-time budget - if the server is slow to clear K.O
                 -- we break away instead of staying pinned over the body 2-3s
@@ -9700,10 +9702,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     local gmap = state._stompGlueUntil
                     if not gmap then gmap = {} state._stompGlueUntil = gmap end
                     local gdl = gmap[plr.UserId]
+                    -- v291: budget expiry = 1.5s cooldown, then re-glue. The old
+                    -- permanent abandon (false) left knocked bodies NEVER stomped
+                    -- when one 0.5s burst window was not enough to land the stomp,
+                    -- and with the count at 0 the post-kill hide never armed either.
+                    local _retry = state._stompGlueRetry
+                    if _retry and _retry[plr.UserId] then
+                        if os.clock() < _retry[plr.UserId] then
+                            _glueOk = false
+                        else
+                            _retry[plr.UserId] = nil
+                        end
+                    end
                     if gdl == false then
                         _glueOk = false
                     elseif gdl and os.clock() > gdl then
-                        gmap[plr.UserId] = false
+                        gmap[plr.UserId] = nil
+                        state._stompGlueRetry = state._stompGlueRetry or {}
+                        state._stompGlueRetry[plr.UserId] = os.clock() + 1.5
                         state._atStompCount[plr.UserId] = nil
                         _glueOk = false
                     end
@@ -9827,6 +9843,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     state._atStompCount[plr.UserId] = nil
                     -- v201: fresh body - clear the glue budget too
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
                 end
                 if ko and not ko.Value then
                     -- v163: body finished (K.O cleared after our stomps) - wait 3s
@@ -9862,6 +9879,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     state._atStompCount[plr.UserId] = nil
                     -- v201: body finished - reset the glue budget for the next knock
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
                 end
                 -- v211: a tagged player without a character (dead/respawning)
                 -- must not kill the whole stomp pass - skip him instead
@@ -9876,10 +9894,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     local gmap = state._stompGlueUntil
                     if not gmap then gmap = {} state._stompGlueUntil = gmap end
                     local gdl = gmap[plr.UserId]
+                    -- v291: budget expiry = 1.5s cooldown, then re-glue. The old
+                    -- permanent abandon (false) left knocked bodies NEVER stomped
+                    -- when one 0.5s burst window was not enough to land the stomp,
+                    -- and with the count at 0 the post-kill hide never armed either.
+                    local _retry = state._stompGlueRetry
+                    if _retry and _retry[plr.UserId] then
+                        if os.clock() < _retry[plr.UserId] then
+                            _glueOk = false
+                        else
+                            _retry[plr.UserId] = nil
+                        end
+                    end
                     if gdl == false then
                         _glueOk = false
                     elseif gdl and os.clock() > gdl then
-                        gmap[plr.UserId] = false
+                        gmap[plr.UserId] = nil
+                        state._stompGlueRetry = state._stompGlueRetry or {}
+                        state._stompGlueRetry[plr.UserId] = os.clock() + 1.5
                         state._atStompCount[plr.UserId] = nil
                         _glueOk = false
                     end
