@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v288"
+state.Version = "v289"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V288: Kill Shooters / Wait Respawn / Post-Kill buttons moved INTO the Whitelist dock right under Spectate and Auto Target; stomp stays the old 1-pin + 4 remotes per tick, no E, no animation")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V289: Rage hint removed; Kill Shooters / Wait Respawn / Post-Kill / Gun live in the Whitelist dock under Spectate and Auto Target; stomp = 1 pin + 4 remotes per tick, no E, no animation")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -5794,7 +5794,6 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
                 settings.Misc.ReturnDeath = v
             end, true) yOff = yOff + 38
-            _makeText(panel, yOff, "Auto Target controls are in the Whitelist tab, in the dock under the player list (next to the Auto Target button).", 40) yOff = yOff + 46
         elseif tabName == "Skin Changer" then
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
             _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", _scTab and _scTab.Enabled or false, function(v)
