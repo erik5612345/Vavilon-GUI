@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v290"
+state.Version = "v292"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V290: Whitelist dock row 2 fixed (buttons were overlapping row 1); AT toggles + gun picker stay in the dock; stomp = 1 pin + 4 remotes per tick, no E, no animation")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V292: stomp is verification-driven - stomps fire until the check (K.O cleared / humanoid dead) confirms the body is stomped; 4s safety cap with 2s retry")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9687,23 +9687,41 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     state._atStompCount[plr.UserId] = nil
                     -- v201: fresh body - clear the glue budget too
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
+                    if state._stompTrySince then state._stompTrySince[plr.UserId] = nil end
                 end
                 if ko and not ko.Value then
                     state._atStompCount[plr.UserId] = nil
                     -- v201: body finished - reset the glue budget for the next knock
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
+                    if state._stompTrySince then state._stompTrySince[plr.UserId] = nil end
                 end
                 -- v201: glue-time budget - if the server is slow to clear K.O
                 -- we break away instead of staying pinned over the body 2-3s
                 local _glueOk = true
                 do
-                    local gmap = state._stompGlueUntil
-                    if not gmap then gmap = {} state._stompGlueUntil = gmap end
-                    local gdl = gmap[plr.UserId]
-                    if gdl == false then
-                        _glueOk = false
-                    elseif gdl and os.clock() > gdl then
-                        gmap[plr.UserId] = false
+                    -- v292: verification-driven stomping - no time budget. The body
+                    -- is stomped tick after tick (pin + 4 remotes) until the CHECK
+                    -- (_stompable: K.O cleared or humanoid dead) says it is done.
+                    -- Safety cap only: 4s of failed attempts -> 2s cooldown, retry.
+                    local _t0 = state._stompTrySince
+                    if not _t0 then _t0 = {} state._stompTrySince = _t0 end
+                    if _t0[plr.UserId] == nil then
+                        _t0[plr.UserId] = os.clock()
+                    end
+                    local _retry = state._stompGlueRetry
+                    if _retry and _retry[plr.UserId] then
+                        if os.clock() < _retry[plr.UserId] then
+                            _glueOk = false
+                        else
+                            _retry[plr.UserId] = nil
+                            _t0[plr.UserId] = os.clock()
+                        end
+                    end
+                    if os.clock() - _t0[plr.UserId] > 4 then
+                        state._stompGlueRetry = state._stompGlueRetry or {}
+                        state._stompGlueRetry[plr.UserId] = os.clock() + 2
                         state._atStompCount[plr.UserId] = nil
                         _glueOk = false
                     end
@@ -9730,15 +9748,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
                         local _firedS = 0
-                        -- v201: start the glue clock on the FIRST fire of this body
-                        -- session; when the budget runs out the gate above breaks
-                        -- away instead of keeping us pinned over the corpse
-                        do
-                            local gmap = state._stompGlueUntil
-                            if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 0.5
-                            end
-                        end
                         -- v287: ONE re-pin + 4 Stomp remotes per tick - the exact
                         -- old v196 shape (non-stop stomping at 20Hz). The 8x re-pin
                         -- burst hammered the metamethod hooks every tick and caused
@@ -9827,6 +9836,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     state._atStompCount[plr.UserId] = nil
                     -- v201: fresh body - clear the glue budget too
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
+                    if state._stompTrySince then state._stompTrySince[plr.UserId] = nil end
                 end
                 if ko and not ko.Value then
                     -- v163: body finished (K.O cleared after our stomps) - wait 3s
@@ -9862,6 +9873,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     state._atStompCount[plr.UserId] = nil
                     -- v201: body finished - reset the glue budget for the next knock
                     if state._stompGlueUntil then state._stompGlueUntil[plr.UserId] = nil end
+                    if state._stompGlueRetry then state._stompGlueRetry[plr.UserId] = nil end
+                    if state._stompTrySince then state._stompTrySince[plr.UserId] = nil end
                 end
                 -- v211: a tagged player without a character (dead/respawning)
                 -- must not kill the whole stomp pass - skip him instead
@@ -9873,13 +9886,27 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 -- we break away instead of staying pinned over the body 2-3s
                 local _glueOk = true
                 do
-                    local gmap = state._stompGlueUntil
-                    if not gmap then gmap = {} state._stompGlueUntil = gmap end
-                    local gdl = gmap[plr.UserId]
-                    if gdl == false then
-                        _glueOk = false
-                    elseif gdl and os.clock() > gdl then
-                        gmap[plr.UserId] = false
+                    -- v292: verification-driven stomping - no time budget. The body
+                    -- is stomped tick after tick (pin + 4 remotes) until the CHECK
+                    -- (_stompable: K.O cleared or humanoid dead) says it is done.
+                    -- Safety cap only: 4s of failed attempts -> 2s cooldown, retry.
+                    local _t0 = state._stompTrySince
+                    if not _t0 then _t0 = {} state._stompTrySince = _t0 end
+                    if _t0[plr.UserId] == nil then
+                        _t0[plr.UserId] = os.clock()
+                    end
+                    local _retry = state._stompGlueRetry
+                    if _retry and _retry[plr.UserId] then
+                        if os.clock() < _retry[plr.UserId] then
+                            _glueOk = false
+                        else
+                            _retry[plr.UserId] = nil
+                            _t0[plr.UserId] = os.clock()
+                        end
+                    end
+                    if os.clock() - _t0[plr.UserId] > 4 then
+                        state._stompGlueRetry = state._stompGlueRetry or {}
+                        state._stompGlueRetry[plr.UserId] = os.clock() + 2
                         state._atStompCount[plr.UserId] = nil
                         _glueOk = false
                     end
@@ -9906,15 +9933,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
                         local _firedS = 0
-                        -- v201: start the glue clock on the FIRST fire of this body
-                        -- session; when the budget runs out the gate above breaks
-                        -- away instead of keeping us pinned over the corpse
-                        do
-                            local gmap = state._stompGlueUntil
-                            if gmap and gmap[plr.UserId] == nil then
-                                gmap[plr.UserId] = os.clock() + 0.5
-                            end
-                        end
                         -- v287: ONE re-pin + 4 Stomp remotes per tick - the exact
                         -- old v196 shape (non-stop stomping at 20Hz). The 8x re-pin
                         -- burst hammered the metamethod hooks every tick and caused
