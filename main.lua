@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v295"
+state.Version = "v296"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V295: orbit restored EXACTLY to the old v200-v277 engine (bob +-3, ground clamp under the target, nothing else); ammo restock respects the Gun picker")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V296: stomp glue sits slightly lower (2.0 studs), post-kill retreat 1.5s -> 0.5s; orbit is the old v200-v277 engine")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9765,7 +9765,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
-                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
+                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
@@ -9847,9 +9847,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     -- before hunting the next target (respawn protection frame)
                     -- v165: the wait happens hidden UNDER the map near the body
                     if (state._atStompCount[plr.UserId] or 0) > 0 then
-                        -- v201: post-kill hide shortened 3s -> 1.5s - less time
-                        -- stuck under the map while friends can push us
-                        state._atPause = nowAT + 1.5
+                        -- v296: post-kill retreat 1.5s -> 0.5s - leave the body
+                        -- faster (v201 had shortened 3s -> 1.5s)
+                        state._atPause = nowAT + 0.5
                         -- v277: orbit hold - keep flying until this player respawns
                         if settings.AutoTarget.VoidHold ~= false then
                             state._atHoldFor = state._atHoldFor or {}
@@ -9931,7 +9931,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     if not tpos then tpos = lastPos end
                     if tpos then
                         state._atStomp = true
-                        root.CFrame = CFrame.new(tpos + Vector3.new(0, 2.5, 0))
+                        root.CFrame = CFrame.new(tpos + Vector3.new(0, 2, 0))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
@@ -9950,7 +9950,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
-                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2.5, 0))
+                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2, 0))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
