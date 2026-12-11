@@ -118,6 +118,13 @@ do
             if _oldHk.unhookSpread then pcall(_oldHk.unhookSpread); _didU = true end
             if _didU then pcall(VAVILON_LOG, "[Vavilon] Re-inject: previous hook layer removed before re-hook (anti-stack)") end
         end
+        -- v299: restore the game's true getAim before re-hooking - a dead wrapper
+        -- left chained here was the second layer-stacking path in one session
+        pcall(function()
+            local _gmod = type(getgenv) == "function" and getgenv().VAVILON_GUN_MOD or nil
+            local _gorig = type(getgenv) == "function" and getgenv().VAVILON_GUN_ORIG or nil
+            if _gmod and _gorig and _gmod.getAim ~= _gorig then _gmod.getAim = _gorig end
+        end)
         if type(getgenv) == "function" then getgenv().VAVILON_HOOKS = {} end
     end)
     local _preD = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS or nil
@@ -266,7 +273,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v298"
+state.Version = "v299"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +282,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V298: gun fix - an empty gun stays in the hands (reload works again), ammo buy only on a real 0/0 (unreadable reserve = empty 3s straight, no more early buys)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V299: C stack overflow hardening - gun Activates and stomp remotes fire outside the Heartbeat tick stack; getAim never stacks wrappers across re-injects in one session")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1203,6 +1210,18 @@ end)
 if _ok then
     _gh = _res
     _old = _gh.getAim
+    -- v299: with repeated injects in ONE session a dead getAim wrapper stayed
+    -- chained (the old instance never restored it), so every new inject wrapped
+    -- the previous wrapper and the C stack overflowed. The registry keeps the
+    -- TRUE original per module - a re-inject always wraps the original, never a layer.
+    if type(getgenv) == "function" then
+        if rawequal(getgenv().VAVILON_GUN_MOD, _gh) and type(getgenv().VAVILON_GUN_ORIG) == "function" then
+            _old = getgenv().VAVILON_GUN_ORIG
+        else
+            getgenv().VAVILON_GUN_MOD = _gh
+            getgenv().VAVILON_GUN_ORIG = _old
+        end
+    end
     _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist)
         -- v156: pass through untouched after eject - a stale hook layer broke all shooting
         if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _old(origin, maxDist) end
@@ -9770,10 +9789,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
                             -- keypress, no stomp animation
+                            -- v299: remotes fire OUTSIDE the Heartbeat tick - each
+                            -- FireServer crosses the namecall hook, and firing inside
+                            -- the deep tick stack fed the C stack overflow storm
+                            -- (whole game scripts crashed at once). Same frame, same
+                            -- 4-remote burst, no animation.
                             for _sf = 1, 4 do
-                                pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
                             end
+                            task.defer(function()
+                                for _sf = 1, 4 do
+                                    pcall(function() main:FireServer("Stomp") end)
+                                end
+                            end)
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + _firedS
@@ -9955,10 +9983,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
                             -- keypress, no stomp animation
+                            -- v299: remotes fire OUTSIDE the Heartbeat tick - each
+                            -- FireServer crosses the namecall hook, and firing inside
+                            -- the deep tick stack fed the C stack overflow storm
+                            -- (whole game scripts crashed at once). Same frame, same
+                            -- 4-remote burst, no animation.
                             for _sf = 1, 4 do
-                                pcall(function() main:FireServer("Stomp") end)
                                 _firedS = _firedS + 1
                             end
+                            task.defer(function()
+                                for _sf = 1, 4 do
+                                    pcall(function() main:FireServer("Stomp") end)
+                                end
+                            end)
                         end
                         state._stompFires = (state._stompFires or 0) + _firedS
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + _firedS
@@ -10082,6 +10119,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 -- in Children order, so Auto Target always shot with the gun
                 -- that was grabbed first and ignored all the others. Loop over
                 -- every gun tool in the character and Activate each one.
+                -- v299: Activate runs OUTSIDE the Heartbeat tick - every Activate
+                -- walks the executor hook chain (getAim + namecall + index) and
+                -- firing them inside the deep tick stack is what overflowed the
+                -- C stack (loadstring:10105). Deferred = same frame, shallow stack.
+                local _fireQ = {}
                 for _, tool2 in ipairs(char:GetChildren()) do
                     if tool2:IsA("Tool") and not state._atJustEquipped then
                         local _wkey2 = weaponConfigs[tool2.Name] and tool2.Name or ("[" .. tool2.Name:gsub("%[", ""):gsub("%]", "") .. "]")
@@ -10100,10 +10142,17 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 -- nil ammo = unknown (Da Hood backpack guns can
                                 -- report nil) - fire anyway, the old truthy check
                                 -- silently skipped those guns entirely
-                                pcall(function() tool2:Activate() end)
+                                table.insert(_fireQ, tool2)
                             end
                         end
                     end
+                end
+                if #_fireQ > 0 then
+                    task.defer(function()
+                        for _, _fq in ipairs(_fireQ) do
+                            if _fq and _fq.Parent then pcall(function() _fq:Activate() end) end
+                        end
+                    end)
                 end
                 break
             end
@@ -10498,7 +10547,14 @@ if type(getgenv) == "function" then
         pcall(function() if state._unhookNamecall then state._unhookNamecall() end end)
         pcall(function() if state._unhookSpread then state._unhookSpread() end end)
         -- v156: give the game its own getAim back - the stale hook broke all shooting
-        pcall(function() if _gh and _old then _gh.getAim = _old end end)
+        -- v299: prefer the TRUE original from the registry (a re-executed instance
+        -- captured _old while a dead layer was still chained)
+        pcall(function()
+            local _gorig = type(getgenv) == "function" and getgenv().VAVILON_GUN_ORIG or nil
+            local _gmod = type(getgenv) == "function" and getgenv().VAVILON_GUN_MOD or nil
+            if _gmod and _gorig and rawequal(_gmod, _gh) then _gh.getAim = _gorig
+            elseif _gh and _old then _gh.getAim = _old end
+        end)
         -- v175: same fake-char cleanup as eject - UNLOAD never touched it, so a
         -- re-inject kept LocalPlayer.Character on the fake/destroyed model and the
         -- Framework kept error-storming (plasticine for everyone)
