@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v292"
+state.Version = "v293"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V292: stomp is verification-driven - stomps fire until the check (K.O cleared / humanoid dead) confirms the body is stomped; 4s safety cap with 2s retry")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V293: orbit ground-probe moved to the actual orbit point (no more sticking in hillsides); ammo restock respects the Gun picker - buys when the CHOSEN gun is dry")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9324,11 +9324,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 -- cancel the pending buy, the mag-only sum could not see it
                 local _ammoTotal = 0
                 local _resNames = {}
+                -- v293: with the AT Gun picker set, count ONLY that gun - the old
+                -- sum over every gun cancelled the buy while the chosen gun was dry
+                local _gunSel = settings.AutoTarget.Gun or ""
                 local _cc = LocalPlayer.Character
                 for _, _cont in ipairs({ _cc, LocalPlayer:FindFirstChildOfClass("Backpack") }) do
                     if _cont then
                         for _, t in ipairs(_cont:GetChildren()) do
-                            if t:IsA("Tool") then
+                            if t:IsA("Tool") and (_gunSel == "" or t.Name == _gunSel) then
                                 _ammoTotal = _ammoTotal + (state._gunAmmoOf(t) or 0)
                                 if not _resNames[t.Name] then
                                     _resNames[t.Name] = true
@@ -10037,8 +10040,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v281: mag 0 alone is NOT enough - 0/40 just needs a reload.
                         -- Buy ammo only when the DataFolder.Inventory reserve is empty too.
                         local _tHeld = char:FindFirstChildOfClass("Tool")
-                        local _amH = _tHeld and state._gunAmmoOf(_tHeld)
-                        local _resH = _tHeld and state._gunReserveOf(_tHeld)
+                        -- v293: with the Gun picker set, the trigger reads THAT gun
+                        -- (the held tool can be a melee while AT re-arms the gun)
+                        local _gunSel3 = settings.AutoTarget.Gun or ""
+                        local _tGun = _tHeld
+                        if _gunSel3 ~= "" and (not _tHeld or _tHeld.Name ~= _gunSel3) then
+                            local _bp3 = LocalPlayer:FindFirstChildOfClass("Backpack")
+                            _tGun = _bp3 and _bp3:FindFirstChild(_gunSel3)
+                        end
+                        local _amH = _tGun and state._gunAmmoOf(_tGun)
+                        local _resH = _tGun and state._gunReserveOf(_tGun)
                         if _amH == 0 and (_resH == 0 or _resH == nil) and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
                             state._atAmmoNext = os.clock() + 15
                             state.ShopAmmoPending = true
@@ -10145,7 +10156,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- target's own height now; the ground raycast is only a FLOOR (never dip
         -- under it), and a slow sweep +-half Height makes the orbit adaptively
         -- climb and sink instead of holding one flat circle.
-        local baseY = sroot.Position.Y
+        -- v293: ground probe at the ORBIT POINT (not under the target) - on a
+        -- slope/hill the circle point sits far above or below the target, the
+        -- old target-only probe teleported us INTO the hillside and we stuck
+        -- there. The orbit Y now never dips under the terrain at the actual
+        -- point it teleports to.
+        local px = sroot.Position.X + math.cos(angle) * rad
+        local pz = sroot.Position.Z + math.sin(angle) * rad
+        local py = sroot.Position.Y + settings.Strafe.Height + bob
         do
             local rp = state._orbitParams
             if not rp then
@@ -10155,13 +10173,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             end
             rp.FilterDescendantsInstances = { lroot, sroot, lchar, schar }
             local okH, hit = pcall(function()
-                return workspace:Raycast(Vector3.new(sroot.Position.X, sroot.Position.Y + 50, sroot.Position.Z), Vector3.new(0, -1200, 0), rp)
+                return workspace:Raycast(Vector3.new(px, sroot.Position.Y + 50, pz), Vector3.new(0, -1200, 0), rp)
             end)
             if okH and hit and hit.Position then
-                baseY = math.max(baseY, hit.Position.Y + 2)
+                py = math.max(py, hit.Position.Y + 3)
             end
         end
-        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob, sroot.Position.Z + math.sin(angle) * rad)
+        local pos = Vector3.new(px, py, pz)
         lroot.CFrame = CFrame.new(pos, sroot.Position)
     end
 end)))
