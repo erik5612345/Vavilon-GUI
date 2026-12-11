@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v297"
+state.Version = "v298"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V297: orbit now passes through walls (collision stripped while flying, like noclip); glue slightly lower, post-kill retreat 0.5s")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V298: gun fix - an empty gun stays in the hands (reload works again), ammo buy only on a real 0/0 (unreadable reserve = empty 3s straight, no more early buys)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -10020,7 +10020,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 -- v284: gun picker - arm only the chosen gun (empty = all)
                                 if _wkey ~= "[Knife]" and weaponConfigs[_wkey] and ((settings.AutoTarget.Gun or "") == "" or t.Name == settings.AutoTarget.Gun) then
                                     local am = state._gunAmmoOf(t)
-                                    if am == nil or am > 0 then
+                                    -- v298: an empty gun must STAY armed - reload
+                                    -- happens in the hands; the old am>0 check
+                                    -- dropped the gun at 0 ammo and AT stood gunless
+                                    local _resA = state._gunReserveOf(t)
+                                    if am == nil or am > 0 or _resA == nil or _resA > 0 then
                                         pcall(function() t.Parent = char end)
                                         if t.Parent ~= char then
                                             pcall(function() hum:EquipTool(t) end)
@@ -10050,7 +10054,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         end
                         local _amH = _tGun and state._gunAmmoOf(_tGun)
                         local _resH = _tGun and state._gunReserveOf(_tGun)
-                        if _amH == 0 and (_resH == 0 or _resH == nil) and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
+                        -- v298: buy ONLY when the gun is REALLY dry. Confirmed 0/0
+                        -- buys at once; an unreadable reserve must stay at mag 0 for
+                        -- 3s straight (a 0/40 reload keeps resetting the clock) - the
+                        -- old nil fallback bought mid-fight on the first empty mag
+                        local _esMap = state._atEmptySince
+                        if not _esMap then _esMap = {} state._atEmptySince = _esMap end
+                        local _esKey = _tGun and _tGun.Name or "?"
+                        local _emptyOk = false
+                        if _amH == 0 and _resH == 0 then
+                            _emptyOk = true
+                            _esMap[_esKey] = nil
+                        elseif _amH == 0 and _resH == nil then
+                            if _esMap[_esKey] == nil then _esMap[_esKey] = os.clock() end
+                            _emptyOk = (os.clock() - _esMap[_esKey]) >= 3
+                        else
+                            _esMap[_esKey] = nil
+                        end
+                        if _emptyOk and (settings.Shop.AmmoCount or 0) > 0 and os.clock() >= (state._atAmmoNext or 0) then
                             state._atAmmoNext = os.clock() + 15
                             state.ShopAmmoPending = true
                         end
