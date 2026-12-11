@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v289"
+state.Version = "v290"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V289: Rage hint removed; Kill Shooters / Wait Respawn / Post-Kill / Gun live in the Whitelist dock under Spectate and Auto Target; stomp = 1 pin + 4 remotes per tick, no E, no animation")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V290: Whitelist dock row 2 fixed (buttons were overlapping row 1); AT toggles + gun picker stay in the dock; stomp = 1 pin + 4 remotes per tick, no E, no animation")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -6362,20 +6362,23 @@ local function _buildPageContent(page, tabName)
                 -- v288: AT toggles as compact dock buttons (were buried under the list)
                 local function atBtn(x, w, getTxt, cb)
                     local b = dockBtn(x, w, getTxt(), cb)
+                    -- v290: row 2 sits below row 1 (dockBtn pins y=6)
+                    b.Position = UDim2.new(0, x, 0, 46)
+                    b.TextSize = 11
                     table.insert(state._atDockBtns, { btn = b, getTxt = getTxt })
                     return b
                 end
-                atBtn(6, 132, function()
+                atBtn(6, 126, function()
                     return "Kill Shooters: " .. (settings.AutoTarget.Retaliate ~= false and "ON" or "OFF")
                 end, function()
                     settings.AutoTarget.Retaliate = not (settings.AutoTarget.Retaliate ~= false)
                 end)
-                atBtn(144, 132, function()
+                atBtn(138, 126, function()
                     return "Wait Respawn: " .. (settings.AutoTarget.VoidHold ~= false and "ON" or "OFF")
                 end, function()
                     settings.AutoTarget.VoidHold = not (settings.AutoTarget.VoidHold ~= false)
                 end)
-                atBtn(282, 150, function()
+                atBtn(270, 138, function()
                     return "Post-Kill: " .. (settings.AutoTarget.PostKillSpot or "Stay")
                 end, function()
                     local opts = { "Stay", "Bank", "Under Map", "Off" }
@@ -6397,7 +6400,7 @@ local function _buildPageContent(page, tabName)
                     if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
                     if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
                 end
-                atBtn(438, 130, function()
+                atBtn(414, 126, function()
                     return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
                 end, function()
                     local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
