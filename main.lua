@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v296"
+state.Version = "v297"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V296: stomp glue sits slightly lower (2.0 studs), post-kill retreat 1.5s -> 0.5s; orbit is the old v200-v277 engine")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V297: orbit now passes through walls (collision stripped while flying, like noclip); glue slightly lower, post-kill retreat 0.5s")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -10104,7 +10104,15 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     end
     local char = LocalPlayer.Character
     if not char then return end
+    -- v297: the orbit flies THROUGH walls - while a flight is active the own
+    -- character collision is stripped exactly like noclip (the orbit only sets
+    -- CFrame, without this physics pushed the character back out of walls)
     if settings.Misc.NoClip and settings.Misc.NoClipActive then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        _noClipOn = true
+    elseif (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and (_strafeTarget or state._atOrbit) then
         for _, p in ipairs(char:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = false end
         end
