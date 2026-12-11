@@ -266,7 +266,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v294"
+state.Version = "v295"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -275,7 +275,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V294: orbit smooth vertical wave back (gentle rise/sink, half of the old v281 strength) + terrain clamp at the orbit point; ammo restock respects the Gun picker")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V295: orbit restored EXACTLY to the old v200-v277 engine (bob +-3, ground clamp under the target, nothing else); ammo restock respects the Gun picker")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -10150,24 +10150,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
         local bob = math.sin(nowS * 1.6) * 3
         local rad = settings.Strafe.Radius * (1 + 0.15 * math.sin(nowS * 0.9))
-        -- v281: orbit flies AROUND THE PLAYER again - the v200 ground clamp took
-        -- min(target Y, ground Y) as the base, which pinned the flight to
-        -- ground+Height while the target stood on the ground. The base is the
-        -- target's own height now; the ground raycast is only a FLOOR (never dip
-        -- under it), and a slow sweep +-half Height makes the orbit adaptively
-        -- climb and sink instead of holding one flat circle.
-        -- v293: ground probe at the ORBIT POINT (not under the target) - on a
-        -- slope/hill the circle point sits far above or below the target, the
-        -- old target-only probe teleported us INTO the hillside and we stuck
-        -- there. The orbit Y now never dips under the terrain at the actual
-        -- point it teleports to.
-        local px = sroot.Position.X + math.cos(angle) * rad
-        local pz = sroot.Position.Z + math.sin(angle) * rad
-        local py = sroot.Position.Y + settings.Strafe.Height + bob
-        -- v294: smooth vertical wave - the orbit gently sinks toward the target
-        -- and rises back instead of circling one flat height. Half the amplitude
-        -- and half the speed of the v281 sweep (the one that felt too strong).
-        py = py + math.sin(nowS * 0.5) * math.max(settings.Strafe.Height * 0.35, 3)
+        -- v200: ground-adaptive height - Da Hood sky-parks damaged/knocked models,
+        -- the old formula blindly added Height to the target's (possibly airborne)
+        -- Y and flew straight up / drifted randomly. Raycast down from the target
+        -- and clamp the orbit base to the ground under them.
+        local baseY = sroot.Position.Y
         do
             local rp = state._orbitParams
             if not rp then
@@ -10177,13 +10164,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             end
             rp.FilterDescendantsInstances = { lroot, sroot, lchar, schar }
             local okH, hit = pcall(function()
-                return workspace:Raycast(Vector3.new(px, sroot.Position.Y + 50, pz), Vector3.new(0, -1200, 0), rp)
+                return workspace:Raycast(Vector3.new(sroot.Position.X, sroot.Position.Y + 50, sroot.Position.Z), Vector3.new(0, -1200, 0), rp)
             end)
             if okH and hit and hit.Position then
-                py = math.max(py, hit.Position.Y + 3)
+                baseY = math.min(baseY, hit.Position.Y)
             end
         end
-        local pos = Vector3.new(px, py, pz)
+        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob, sroot.Position.Z + math.sin(angle) * rad)
         lroot.CFrame = CFrame.new(pos, sroot.Position)
     end
 end)))
