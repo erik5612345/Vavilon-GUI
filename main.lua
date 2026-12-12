@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v318"
+state.Version = "v319"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V318: eject no longer resets the FPS cap to 60 - the user cap is restored")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V319: hover slide-out on dock tabs is back (ripple stays removed)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -8438,6 +8438,12 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
         end)
+        -- v319: slide THIS tab's name out on hover (selected tab stays out)
+        pcall(function()
+            if state._railMode and state.CurrentTab ~= tabName then
+                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 48 + _tabLblW(tabName), 0, 40) }):Play()
+            end
+        end)
     end)
     btn.MouseLeave:Connect(function()
         pcall(function()
@@ -8445,6 +8451,11 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
+        end)
+        pcall(function()
+            if state._railMode and state.CurrentTab ~= tabName then
+                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 44, 0, 40) }):Play()
+            end
         end)
     end)
     btn.MouseButton1Click:Connect(function()
@@ -8481,9 +8492,9 @@ state._applyTabLayout = function(mode)
         -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
         -- smoothly expands to 176px on hover, sliding the tab names out;
         -- the selected tab keeps its name in a chip while collapsed
-        -- v316: Side mode is a floating BOTTOM DOCK - icons with names,
-        -- centered, no slide animations (rail mechanics disabled)
-        state._railMode = false
+        -- v319: bottom dock keeps the hover slide-out - the tab name slides
+        -- out on hover, the selected tab keeps its name out
+        state._railMode = true
         _sidebar.Position = UDim2.new(0, 10, 1, -66)
         _sidebar.Size = UDim2.new(1, -20, 0, 56)
         _sidebarLine.Visible = false
@@ -8537,18 +8548,19 @@ state._applyTabLayout = function(mode)
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
                 if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
             else
-                -- v316: dock tabs always show their name - no slide animation
+                -- v319: collapsed icon tab - the name slides out on hover,
+                -- the selected tab stays expanded (rail sync)
                 btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(0, 48 + math.floor(string.len(string.upper(_atlName)) * 9), 0, 36)
-                btn.ClipsDescendants = false
+                btn.Size = UDim2.new(0, 44, 0, 40)
+                btn.ClipsDescendants = true
                 local lbl = btn:FindFirstChild("_lbl")
                 if lbl then lbl.Visible = true end
                 local ic = btn:FindFirstChildOfClass("ImageLabel")
-                if ic then ic.Size = UDim2.fromOffset(16, 16) end
+                if ic then ic.Size = UDim2.fromOffset(18, 18) end
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
                 if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
                 local pad = btn:FindFirstChildWhichIsA("UIPadding")
-                if pad then pad.PaddingLeft = UDim.new(0, 12) end
+                if pad then pad.PaddingLeft = UDim.new(0, 13) end
             end
         end
     end
