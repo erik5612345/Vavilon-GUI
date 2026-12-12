@@ -196,7 +196,7 @@ local DAHOOD_DEFAULT_FOG = {
 }
 
 local state = {
-    Current = "Dark",
+    Current = "Allusive",
     Values = {},
     Elements = {},
     Pages = {},
@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v310"
+state.Version = "v311"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V310: separate Hood Customs layer (hoodcustoms.lua) fetched only after picking Hood Customs - chained GetMousePos silent hook with own target pick, K.O detection, ping-based auto prediction")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V311: Allusive-style UI pass - new Allusive theme (default, deep navy + blue-violet accent), solid slider fill, dropdown chevrons, keybind chips, button outlines, bigger page titles, game-select reskin")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -334,6 +334,9 @@ local themes = {
     ["Dark Pink"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 120, 180), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
     ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    -- v311: Allusive-style palette (deep navy surfaces, blue-violet accent)
+    Allusive = { Main = Color3.fromRGB(10, 11, 16), Sidebar = Color3.fromRGB(14, 16, 23), Content = Color3.fromRGB(17, 19, 27), Panel = Color3.fromRGB(24, 27, 38), Accent = Color3.fromRGB(124, 132, 255), AccentLight = Color3.fromRGB(36, 39, 56), Select = Color3.fromRGB(124, 132, 255), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(40, 43, 58), Outline = Color3.fromRGB(54, 58, 78) },
 
 }
 
@@ -3271,7 +3274,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     track.Size = UDim2.new(1, 0, 0.3, 0)
     track.Position = UDim2.new(0, 0, 0.5, -0.15)
     track.BackgroundColor3 = Color3.fromRGB(82, 82, 94)
-    track.BackgroundTransparency = 0.5
+    track.BackgroundTransparency = 0.65
     track.BorderSizePixel = 0
     track.Active = true
     track.Parent = trackC
@@ -3282,7 +3285,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new(p, 0, 1, 0)
     fill.BackgroundColor3 = themes[state.Current].Accent
-    fill.BackgroundTransparency = 0.3
+    fill.BackgroundTransparency = 0
     fill.BorderSizePixel = 0
     fill.Parent = track
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
@@ -3409,6 +3412,19 @@ local function _makeDropdown(parent, y, text, items, def, cb)
     main.ZIndex = 5
     main.Parent = row
     Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
+    -- v311: chevron on the dropdown value chip
+    local chev = Instance.new("TextLabel")
+    chev.Size = UDim2.new(0, 14, 1, 0)
+    chev.Position = UDim2.new(1, -18, 0, 0)
+    chev.BackgroundTransparency = 1
+    chev.Text = ">"
+    chev.TextColor3 = themes[state.Current].Text
+    chev.TextTransparency = 0.4
+    chev.Font = Enum.Font.GothamBold
+    chev.TextSize = 12
+    chev.Rotation = 90
+    chev.ZIndex = 6
+    chev.Parent = main
 
     local scroll = Instance.new("ScrollingFrame")
     scroll.Size = UDim2.new(0, 160, 0, math.min(#items * 28, 120))
@@ -3497,6 +3513,13 @@ local function _makeKeybind(parent, y, text, def, cb)
     btn.TextSize = 13
     btn.Parent = row
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    do
+        local kst = Instance.new("UIStroke")
+        kst.Color = themes[state.Current].Outline
+        kst.Thickness = 1
+        kst.Transparency = 0.5
+        kst.Parent = btn
+    end
 
     table.insert(state.Elements, { type = "keybind", label = label, btn = btn })
 
@@ -3947,7 +3970,14 @@ local function _makeButton(parent, y, text, cb)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
     btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    do
+        local bst = Instance.new("UIStroke")
+        bst.Color = themes[state.Current].Outline
+        bst.Thickness = 1
+        bst.Transparency = 0.55
+        bst.Parent = btn
+    end
     table.insert(state.Elements, { type = "button", btn = btn })
     btn.MouseButton1Click:Connect(function()
         _playClick()
@@ -8343,7 +8373,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     pTitle.Text = string.upper(tabName)
     pTitle.TextColor3 = themes["Dark"].Text
     pTitle.Font = Enum.Font.GothamBold
-    pTitle.TextSize = 20
+    pTitle.TextSize = 22
     pTitle.TextXAlignment = Enum.TextXAlignment.Left
     pTitle.Parent = page
 
@@ -8568,11 +8598,11 @@ do
         _gcard.Size = UDim2.fromOffset(504, 262)
         _gcard.Position = UDim2.fromScale(0.5, 0.5)
         _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gcard.BackgroundColor3 = themes[state.Current].Sidebar
+        _gcard.BackgroundColor3 = themes[state.Current].Main
         _gcard.BorderSizePixel = 0
         _gcard.ZIndex = 201
         _gcard.Parent = _gs
-        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 14)
+        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 12)
         local _gst = Instance.new("UIStroke")
         _gst.Color = themes[state.Current].Accent
         _gst.Thickness = 1
@@ -8583,7 +8613,7 @@ do
         _gttl.Size = UDim2.new(1, -28, 0, 28)
         _gttl.Position = UDim2.new(0, 18, 0, 14)
         _gttl.BackgroundTransparency = 1
-        _gttl.Text = "Vavilon " .. tostring(state.Version)
+        _gttl.Text = "VAVILON  " .. tostring(state.Version)
         _gttl.TextColor3 = themes[state.Current].Accent
         _gttl.Font = Enum.Font.GothamBold
         _gttl.TextSize = 20
