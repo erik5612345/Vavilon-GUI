@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v315"
+state.Version = "v318"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V315: Avatar merged into Skin Changer (two-column tab), icons docked at the bottom center")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V318: eject no longer resets the FPS cap to 60 - the user cap is restored")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -336,7 +336,7 @@ local themes = {
     ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
     -- v311: Allusive-style palette (deep navy surfaces, blue-violet accent)
-    Allusive = { Main = Color3.fromRGB(10, 11, 16), Sidebar = Color3.fromRGB(14, 16, 23), Content = Color3.fromRGB(17, 19, 27), Panel = Color3.fromRGB(24, 27, 38), Accent = Color3.fromRGB(124, 132, 255), AccentLight = Color3.fromRGB(36, 39, 56), Select = Color3.fromRGB(124, 132, 255), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(40, 43, 58), Outline = Color3.fromRGB(54, 58, 78) },
+    Allusive = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(124, 132, 255), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
 
 }
 
@@ -1977,6 +1977,8 @@ do
     verTag.TextSize = 10
     verTag.TextXAlignment = Enum.TextXAlignment.Left
     verTag.ZIndex = 10
+    -- v316: the version stays in the F9 banner only, not on screen
+    verTag.Visible = false
     verTag.Parent = tb
     table.insert(state.Elements, { type = "text", label = verTag })
     local hideBtn = Instance.new("TextButton")
@@ -2051,6 +2053,9 @@ _logoGlow3.ZIndex = 2
 _logoGlow3.Parent = _main
 Instance.new("UICorner", _logoGlow3).CornerRadius = UDim.new(1, 0)
 table.insert(state.Elements, { type = "glow", btn = _logoGlow, btn2 = _logoGlow2, btn3 = _logoGlow3 })
+_logoGlow.Visible = false
+_logoGlow2.Visible = false
+_logoGlow3.Visible = false
 
 -- v201: slow breathing pulse on the logo glows (staggered periods)
 pcall(function()
@@ -4729,7 +4734,8 @@ local function _killAll()
             atm.Decay = DAHOOD_DEFAULT_FOG.Atmosphere.Decay
         end
         services.Lighting.Brightness = 2
-        pcall(function() if setfpscap then setfpscap(60) end end)
+        -- v318: eject must not lower the FPS cap - restore the user's cap
+        pcall(function() if setfpscap and settings.FPS.Unlock then setfpscap(settings.FPS.Cap) end end)
         -- v148/v159/v174: restore ONLY players we actually modified, and ONLY when
         -- the body is STABLE (state._hbStable). The old eject path Size-wrote every
         -- cached body at once - including ones mid-ragdoll (just thrown/knocked,
@@ -7515,7 +7521,7 @@ _applyTheme = function(name)
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
         btn.BackgroundColor3 = selected and (t.Select or t.Accent) or t.AccentLight
-        btn.BackgroundTransparency = selected and 0 or 1
+        btn.BackgroundTransparency = selected and 0.35 or 1
         btn.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
@@ -7631,7 +7637,7 @@ local function _showPage(name)
         local sel = (n == name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
             BackgroundColor3 = sel and (themes[state.Current].Select or themes[state.Current].Accent) or themes[state.Current].AccentLight,
-            BackgroundTransparency = sel and 0 or 1
+            BackgroundTransparency = sel and 0.35 or 1
         }):Play()
         btn.TextColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
         local icon = btn:FindFirstChildOfClass("ImageLabel")
@@ -8428,15 +8434,9 @@ for _tabIdx, tabName in ipairs(_tabList) do
         _playHover()
         pcall(function()
             if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.6, BackgroundColor3 = themes[state.Current].Accent }):Play()
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.55, BackgroundColor3 = themes[state.Current].Outline }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
-        end)
-        -- v306: slide THIS tab's name out on hover (selected tab stays out)
-        pcall(function()
-            if state._railMode and state.CurrentTab ~= tabName then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 48 + _tabLblW(tabName), 0, 40) }):Play()
-            end
         end)
     end)
     btn.MouseLeave:Connect(function()
@@ -8446,16 +8446,11 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
         end)
-        pcall(function()
-            if state._railMode and state.CurrentTab ~= tabName then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 44, 0, 40) }):Play()
-            end
-        end)
     end)
     btn.MouseButton1Click:Connect(function()
         if state.CurrentTab == tabName then return end
         _playClick()
-        state._ripple(btn)
+        -- v317: no ripple on tabs - it clipped the button and covered the label
         _showPage(tabName)
     end)
 end
@@ -8474,7 +8469,7 @@ state._applyTabLayout = function(mode)
         _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
         _tabLayout.FillDirection = Enum.FillDirection.Horizontal
         _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Size = UDim2.new(1, -30, 1, -120)
+        _content.Size = UDim2.new(1, -30, 1, -122)
         _content.Position = UDim2.new(0, 15, 0, 106)
         -- v306: Top layout keeps the wide header
         state._railMode = false
@@ -8486,10 +8481,9 @@ state._applyTabLayout = function(mode)
         -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
         -- smoothly expands to 176px on hover, sliding the tab names out;
         -- the selected tab keeps its name in a chip while collapsed
-        -- v313: Side mode is a floating BOTTOM DOCK - icons live at the
-        -- bottom of the window with an outline; hovering a dock icon still
-        -- slides its name out (per-tab rail mechanics unchanged)
-        state._railMode = true
+        -- v316: Side mode is a floating BOTTOM DOCK - icons with names,
+        -- centered, no slide animations (rail mechanics disabled)
+        state._railMode = false
         _sidebar.Position = UDim2.new(0, 10, 1, -66)
         _sidebar.Size = UDim2.new(1, -20, 0, 56)
         _sidebarLine.Visible = false
@@ -8505,9 +8499,10 @@ state._applyTabLayout = function(mode)
         _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
         _tabLayout.FillDirection = Enum.FillDirection.Horizontal
         _tabLayout.Padding = UDim.new(0, 6)
+        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
         _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
         _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Size = UDim2.new(1, -24, 1, -100)
+        _content.Size = UDim2.new(1, -24, 1, -128)
         _content.Position = UDim2.new(0, 12, 0, 50)
     end
     pcall(function()
@@ -8542,19 +8537,18 @@ state._applyTabLayout = function(mode)
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
                 if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
             else
-                -- v306: collapsed icon tab - ONLY the hovered tab slides its
-                -- name out (per-tab); the selected tab stays expanded
+                -- v316: dock tabs always show their name - no slide animation
                 btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(0, 44, 0, 40)
-                btn.ClipsDescendants = true
+                btn.Size = UDim2.new(0, 48 + math.floor(string.len(string.upper(_atlName)) * 9), 0, 36)
+                btn.ClipsDescendants = false
                 local lbl = btn:FindFirstChild("_lbl")
                 if lbl then lbl.Visible = true end
                 local ic = btn:FindFirstChildOfClass("ImageLabel")
-                if ic then ic.Size = UDim2.fromOffset(18, 18) end
+                if ic then ic.Size = UDim2.fromOffset(16, 16) end
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
                 if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
                 local pad = btn:FindFirstChildWhichIsA("UIPadding")
-                if pad then pad.PaddingLeft = UDim.new(0, 13) end
+                if pad then pad.PaddingLeft = UDim.new(0, 12) end
             end
         end
     end
