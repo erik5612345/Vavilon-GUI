@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v302"
+state.Version = "v303"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V302: UI redesign - hover tooltips for every control, unique tab icons + active tab indicator, scored fuzzy search (Ctrl+F), close animation, polished toggles")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V303: first-inject game select (Da Hood / Hood Customs, once per session), game profile with MainEvent fallback resolver, Settings > Game Profile dropdown")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -432,6 +432,43 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "_ui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
+
+-- =====================================================================
+-- v303: game profiles - Da Hood and Hood Customs. Both drive the same
+-- MainEvent remote ("Shoot" / "Stomp"), so the resolver only needs a
+-- fallback if the remote is renamed or nested. The first-inject picker
+-- (below, after the UI is built) sets the profile; the Settings tab
+-- can switch it live.
+-- =====================================================================
+state.GameProfiles = {
+    DaHood = { name = "Da Hood", place = 2788229376 },
+    HoodCustoms = { name = "Hood Customs", place = 9825515356 },
+}
+state.GameProfile = "DaHood"
+for _gid, _gdef in pairs(state.GameProfiles) do
+    if tonumber(game.PlaceId) == _gdef.place then state.GameProfile = _gid end
+end
+state._mainRemoteOf = function()
+    local rs = services.ReplicatedStorage
+    local rem = rs:FindFirstChild("MainEvent")
+    if rem then return rem end
+    for _, c in ipairs(rs:GetChildren()) do
+        if c:IsA("RemoteEvent") and c.Name:lower():find("main", 1, true) then return c end
+    end
+    return nil
+end
+state._applyGameProfile = function(gid, silent)
+    local gdef = state.GameProfiles[gid]
+    if not gdef then return end
+    state.GameProfile = gid
+    state.GameRemote = state._mainRemoteOf()
+    if not silent and state._toast then
+        state._toast("Game: " .. gdef.name, themes[state.Current].Accent)
+    end
+    VAVILON_LOG("[Vavilon] game profile:", gdef.name, "(place " .. tostring(game.PlaceId) .. ")")
+    return gdef
+end
+pcall(function() state._applyGameProfile(state.GameProfile, true) end)
 
 local function _defaultSettings()
     return {
@@ -614,7 +651,7 @@ state._releaseGrabs = function()
                     -- client desynced the carried assembly (it split locally and kept
                     -- fighting replication = "plasticine"). The server must break it.
                     pcall(function()
-                        local m = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                        local m = state._mainRemoteOf()
                         if m then m:FireServer("Grabbing", false) end
                     end)
                 end
@@ -7115,6 +7152,10 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 42
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
             _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 38
+            -- v303: game profile (Da Hood / Hood Customs)
+            _makeDropdown(panel, yOff, "Game Profile", { "Da Hood", "Hood Customs" }, (state.GameProfile == "HoodCustoms") and 2 or 1, function(i, v)
+                state._applyGameProfile((v == "Hood Customs") and "HoodCustoms" or "DaHood")
+            end) yOff = yOff + 46
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
@@ -8130,6 +8171,140 @@ pcall(function()
         end)
     end
 end)
+
+-- =====================================================================
+-- v303: FIRST-INJECT GAME SELECT - Da Hood / Hood Customs. Shown once
+-- per executor session (VAVILON_GAME_SEEN); re-injects skip it. The
+-- card of the detected place is pre-highlighted; picking a card applies
+-- the game profile live. Settings > Game Profile can change it later.
+-- =====================================================================
+do
+    local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
+    local _stGS = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
+        local _gs = Instance.new("Frame")
+        _gs.Name = "_gameSelect"
+        _gs.Size = UDim2.fromScale(1, 1)
+        _gs.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+        _gs.BackgroundTransparency = 0.1
+        _gs.BorderSizePixel = 0
+        _gs.ZIndex = 200
+        _gs.Parent = ScreenGui
+        local _gcard = Instance.new("Frame")
+        _gcard.Size = UDim2.fromOffset(504, 262)
+        _gcard.Position = UDim2.fromScale(0.5, 0.5)
+        _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
+        _gcard.BackgroundColor3 = themes[state.Current].Sidebar
+        _gcard.BorderSizePixel = 0
+        _gcard.ZIndex = 201
+        _gcard.Parent = _gs
+        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 14)
+        local _gst = Instance.new("UIStroke")
+        _gst.Color = themes[state.Current].Accent
+        _gst.Thickness = 1
+        _gst.Transparency = 0.55
+        _gst.ZIndex = 201
+        _gst.Parent = _gcard
+        local _gttl = Instance.new("TextLabel")
+        _gttl.Size = UDim2.new(1, -28, 0, 28)
+        _gttl.Position = UDim2.new(0, 18, 0, 14)
+        _gttl.BackgroundTransparency = 1
+        _gttl.Text = "Vavilon " .. tostring(state.Version)
+        _gttl.TextColor3 = themes[state.Current].Accent
+        _gttl.Font = Enum.Font.GothamBold
+        _gttl.TextSize = 20
+        _gttl.TextXAlignment = Enum.TextXAlignment.Left
+        _gttl.ZIndex = 202
+        _gttl.Parent = _gcard
+        local _gsub = Instance.new("TextLabel")
+        _gsub.Size = UDim2.new(1, -28, 0, 16)
+        _gsub.Position = UDim2.new(0, 18, 0, 42)
+        _gsub.BackgroundTransparency = 1
+        _gsub.Text = "Select your game - the profile adapts the remote setup"
+        _gsub.TextColor3 = themes[state.Current].Text
+        _gsub.Font = Enum.Font.Gotham
+        _gsub.TextSize = 12
+        _gsub.TextXAlignment = Enum.TextXAlignment.Left
+        _gsub.ZIndex = 202
+        _gsub.Parent = _gcard
+        local _picked = false
+        local _glyphs = { DaHood = "\u{1F52B}", HoodCustoms = "\u{1F3AF}" }
+        for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
+            local gdef = state.GameProfiles[gid]
+            local card = Instance.new("TextButton")
+            card.Size = UDim2.fromOffset(216, 148)
+            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
+            card.BackgroundColor3 = themes[state.Current].Panel
+            card.BorderSizePixel = 0
+            card.Text = ""
+            card.AutoButtonColor = false
+            card.ZIndex = 202
+            card.Parent = _gcard
+            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+            local cst = Instance.new("UIStroke")
+            cst.Color = themes[state.Current].Accent
+            cst.Thickness = (state.GameProfile == gid) and 2 or 1
+            cst.Transparency = (state.GameProfile == gid) and 0.05 or 0.8
+            cst.ZIndex = 203
+            cst.Parent = card
+            local gIco = Instance.new("TextLabel")
+            gIco.Size = UDim2.new(1, 0, 0, 40)
+            gIco.Position = UDim2.new(0, 0, 0, 20)
+            gIco.BackgroundTransparency = 1
+            gIco.Text = _glyphs[gid]
+            gIco.TextSize = 30
+            gIco.Font = Enum.Font.GothamBold
+            gIco.TextColor3 = themes[state.Current].Text
+            gIco.ZIndex = 203
+            gIco.Parent = card
+            local gName = Instance.new("TextLabel")
+            gName.Size = UDim2.new(1, -16, 0, 20)
+            gName.Position = UDim2.new(0, 8, 0, 68)
+            gName.BackgroundTransparency = 1
+            gName.Text = gdef.name
+            gName.TextColor3 = themes[state.Current].Text
+            gName.Font = Enum.Font.GothamBold
+            gName.TextSize = 16
+            gName.ZIndex = 203
+            gName.Parent = card
+            local gSub = Instance.new("TextLabel")
+            gSub.Size = UDim2.new(1, -16, 0, 16)
+            gSub.Position = UDim2.new(0, 8, 0, 90)
+            gSub.BackgroundTransparency = 1
+            gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(gdef.place) .. ")") or "Place " .. tostring(gdef.place)
+            gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
+            gSub.Font = Enum.Font.Gotham
+            gSub.TextSize = 11
+            gSub.ZIndex = 203
+            gSub.Parent = card
+            card.MouseEnter:Connect(function()
+                _playHover()
+                pcall(function()
+                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].AccentLight }):Play()
+                end)
+            end)
+            card.MouseLeave:Connect(function()
+                pcall(function()
+                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].Panel }):Play()
+                end)
+            end)
+            card.MouseButton1Click:Connect(function()
+                if _picked then return end
+                _picked = true
+                _playClick()
+                state._applyGameProfile(gid)
+                pcall(function()
+                    if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
+                end)
+                pcall(function()
+                    services.TweenService:Create(_gs, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                    services.TweenService:Create(_gcard, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                end)
+                task.delay(0.22, function() pcall(function() _gs:Destroy() end) end)
+            end)
+        end
+    end
+end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
@@ -9763,7 +9938,7 @@ state._pressReload = function()
         end)
     end)
     pcall(function()
-        local mainAR = services.ReplicatedStorage:FindFirstChild("MainEvent")
+        local mainAR = state._mainRemoteOf()
         if mainAR then mainAR:FireServer("Reload") end
     end)
 end
@@ -10065,7 +10240,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     local koSelf = beSelf and beSelf:FindFirstChild("K.O")
     if koSelf and koSelf.Value then return end
     if state._shopBusy then return end
-    local main = services.ReplicatedStorage:FindFirstChild("MainEvent")
+    local main = state._mainRemoteOf()
     if not main then return end
     -- Spam Stomp: finish any downed body right next to us (no teleport)
     if settings.AutoTarget.Enabled then
