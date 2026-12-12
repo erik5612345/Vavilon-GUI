@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v313"
+state.Version = "v314"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V313: bottom icon dock with outlines, no game-select dim, single-click toggles/sliders, real page-doubling fix (recursive panel lookups)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V314: removed the script tag next to the version, avatar and nickname back in the topbar")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1970,7 +1970,7 @@ do
     verTag.Size = UDim2.new(0, 120, 0, 16)
     verTag.Position = UDim2.new(0, 44, 0, 26)
     verTag.BackgroundTransparency = 1
-    verTag.Text = tostring(state.Version or "") .. "  ·  script"
+    verTag.Text = tostring(state.Version or "")
     verTag.TextColor3 = themes["Dark"].Text
     verTag.TextTransparency = 0.45
     verTag.Font = Enum.Font.Gotham
@@ -8507,13 +8507,20 @@ state._applyTabLayout = function(mode)
         _content.Size = UDim2.new(1, -24, 1, -100)
         _content.Position = UDim2.new(0, 12, 0, 50)
     end
-    -- v209: fixed-width pills with real gaps (AutomaticSize made them stretch
-    -- and melt into each other); the footer avatar/name/fps hide in Top mode
-    -- because the bottom-left area is page content there
     pcall(function()
-        -- v305: the rail and the Top bar both have no room for the footer
-        _footerAvatar.Visible = false
-        _footerName.Visible = false
+        -- v314: the sidebar became a bottom dock, so the avatar and the
+        -- nickname moved into the topbar next to the hide button
+        _footerAvatar.Size = UDim2.fromOffset(30, 30)
+        _footerAvatar.Position = UDim2.new(1, -124, 0, 6)
+        _footerAvatar.Parent = state._topbar or _main
+        _footerAvatar.ZIndex = 10
+        _footerAvatar.Visible = true
+        _footerName.Size = UDim2.new(0, 110, 1, 0)
+        _footerName.Position = UDim2.new(1, -240, 0, 0)
+        _footerName.TextXAlignment = Enum.TextXAlignment.Right
+        _footerName.Parent = state._topbar or _main
+        _footerName.ZIndex = 10
+        _footerName.Visible = true
         if state._statsLineRef then state._statsLineRef.Visible = false end
     end)
     _tabLayout.Padding = top and UDim.new(0, 8) or UDim.new(0, 6)
