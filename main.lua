@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v309"
+state.Version = "v310"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V309: fixed tab/config page doubling (stale groupbox wrappers now destroyed on rebuild), distinct icon per tab, external tag removed, Allusive-style corner/tone polish")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V310: separate Hood Customs layer (hoodcustoms.lua) fetched only after picking Hood Customs - chained GetMousePos silent hook with own target pick, K.O detection, ping-based auto prediction")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -469,6 +469,33 @@ state._applyGameProfile = function(gid, silent)
     return gdef
 end
 pcall(function() state._applyGameProfile(state.GameProfile, true) end)
+
+-- v310: the Hood Customs FEATURE LAYER is a separate script
+-- (hoodcustoms.lua in this repo). It is fetched and run ONLY after
+-- Hood Customs is picked (game-select card or the Settings dropdown);
+-- Da Hood never downloads it. It chains its own silent-aim hook for the
+-- HC "GetMousePos" packet on top of the hook installed below.
+state._loadHcLayer = function()
+    if state._hcLayerLoaded or state._hcLayerLoading then return end
+    if state.GameProfile ~= "HoodCustoms" then return end
+    state._hcLayerLoading = true
+    task.spawn(function()
+        local ok, err = pcall(function()
+            getgenv().VAVILON_BRIDGE = { state = state, services = services, settings = settings }
+            local src = game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/hoodcustoms.lua?v=" .. tostring(state.Version or "dev"))
+            local fn = loadstring(src)
+            if not fn then error("loadstring returned nil") end
+            fn()
+        end)
+        state._hcLayerLoading = false
+        if ok then
+            state._hcLayerLoaded = true
+        else
+            VAVILON_LOG("[Vavilon] HC layer load failed:", tostring(err):sub(1, 140))
+            pcall(function() if state._toast then state._toast("Hood Customs layer failed to load", Color3.fromRGB(255, 80, 80)) end end)
+        end
+    end)
+end
 
 local function _defaultSettings()
     return {
@@ -7359,6 +7386,7 @@ local function _buildPageContent(page, tabName)
             -- v303: game profile (Da Hood / Hood Customs)
             _makeDropdown(panel, yOff, "Game Profile", { "Da Hood", "Hood Customs" }, (state.GameProfile == "HoodCustoms") and 2 or 1, function(i, v)
                 state._applyGameProfile((v == "Hood Customs") and "HoodCustoms" or "DaHood")
+                pcall(function() state._loadHcLayer() end)
             end) yOff = yOff + 46
 
             -- v207: where the tab bar lives
@@ -8644,6 +8672,7 @@ do
                 _picked = true
                 _playClick()
                 state._applyGameProfile(gid)
+                pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function() _main.Visible = true end)
                 pcall(function() if state._uiPop then state._uiPop() end end)
