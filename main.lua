@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v311"
+state.Version = "v312"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V311: Allusive-style UI pass - new Allusive theme (default, deep navy + blue-violet accent), solid slider fill, dropdown chevrons, keybind chips, button outlines, bigger page titles, game-select reskin")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V312: proper icons everywhere - one consistent Lucide set, a fitting asset per tab, new search and game-select icons")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -2825,7 +2825,7 @@ do
     sb.Size = UDim2.new(0, 26, 0, 26)
     sb.Position = UDim2.new(1, -34, 0, 8)
     sb.BackgroundTransparency = 1
-    sb.Image = "rbxassetid://10734943674"
+    sb.Image = "rbxassetid://7734052925"
     sb.ImageColor3 = themes["Dark"].Text
     sb.AutoButtonColor = true
     sb.ZIndex = 10
@@ -8209,22 +8209,25 @@ local _tabList = {
 }
 
 local _tabIcons = {
-    -- v309: a distinct asset per tab; the ones shared before (Whitelist,
-    -- Avatar, Skin Changer, Session) now use their own Lucide-set ids -
-    -- if any fails to load the first-letter fallback from v305 covers it
-    Combat = "rbxassetid://10734975692",
-    Shop = "rbxassetid://10734952273",
-    Rage = "rbxassetid://10723396107",
-    Visuals = "rbxassetid://10734920149",
-    SkyBox = "rbxassetid://10709805477",
-    Misc = "rbxassetid://10723424838",
-    Whitelist = "rbxassetid://10747373194",
-    Avatar = "rbxassetid://10747372229",
-    ["Skin Changer"] = "rbxassetid://10747386840",
-    Theme = "rbxassetid://10734910430",
-    Settings = "rbxassetid://10734950309",
-    Configs = "rbxassetid://10734941499",
-    Session = "rbxassetid://10709768248",
+    -- v312: one consistent Lucide icon set (the widely-used standalone
+    -- decals), a fitting icon per tab:
+    --   Combat crosshair / Shop cart / Rage flame / Visuals eye /
+    --   SkyBox cloud-sun / Misc grid / Whitelist users / Avatar user /
+    --   Skin Changer shirt / Theme palette / Settings gear /
+    --   Configs folder / Session activity
+    Combat = "rbxassetid://7733765307",
+    Shop = "rbxassetid://7734056813",
+    Rage = "rbxassetid://7733798747",
+    Visuals = "rbxassetid://7733774602",
+    SkyBox = "rbxassetid://7733746880",
+    Misc = "rbxassetid://7733970390",
+    Whitelist = "rbxassetid://7743876054",
+    Avatar = "rbxassetid://7743875962",
+    ["Skin Changer"] = "rbxassetid://7734056672",
+    Theme = "rbxassetid://7734021595",
+    Settings = "rbxassetid://7734053495",
+    Configs = "rbxassetid://7733799185",
+    Session = "rbxassetid://7733655755",
 }
 
 task.spawn(function()
@@ -8634,8 +8637,9 @@ do
         local _picked = false
         -- v304: real assets only - ids from the proven old tab icon set
         local _gameIcons = {
-            DaHood = "rbxassetid://10734975692",
-            HoodCustoms = "rbxassetid://10723396107",
+            -- v312: target = Da Hood, shield = Hood Customs
+            DaHood = "rbxassetid://7743872758",
+            HoodCustoms = "rbxassetid://7734056411",
         }
         task.spawn(function()
             pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms }) end)
