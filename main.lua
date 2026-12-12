@@ -74,8 +74,12 @@ do
                             end
                         end)
                         pcall(VAVILON_LOG, "[Vavilon] storm: hooks temporarily removed (index/namecall/spread)")
-                        -- v227: re-arm hooks only if no NEW storm hit moved the
-                        -- pause forward while they were out (token check)
+                    end
+                    -- v301: re-arm on EVERY hit - the old first-hit-only rule left
+                    -- the hooks off forever when a second storm hit during the pause
+                    -- (its token check cancelled the first restore and no new one
+                    -- was ever scheduled - silent aim/AT stayed dead until re-inject)
+                    do
                         local _expectT = _stormEnv.t
                         task.delay(_pause + 5, function()
                             if _stormEnv.t ~= _expectT then return end
@@ -273,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v300"
+state.Version = "v301"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -282,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V300: AT 33Hz lock+fire, per-tool equip skip, AT no longer fights shop purchases, resolver = cluster + ping-backtrack, keybinds HUD lower + smaller + Row/Tab layout setting")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V301: storm breaker restores hooks on every hit (script no longer dies), Stepped noclip cached (less C-stack pressure), newest-tagged target attacks/stomped first, resolver Refresh clamped (0 = no-op before), custom menu cursor")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -460,7 +464,7 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", TabsLayout = "Side" },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -947,7 +951,10 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
     local rec = h[root]
     if not rec then rec = { entries = {}, times = {}, refresh = 0, scan = 0, pattern = nil } h[root] = rec end
     local nowT = os.clock()
-    if nowT - rec.refresh >= settings.Resolver.Refresh then
+    -- v301: Refresh 0 (user-set) cleared the history EVERY call - the resolver
+    -- never had 10 samples and silently did nothing. Clamp to a 0.1s minimum.
+    local _refr = math.max(tonumber(settings.Resolver.Refresh) or 1.5, 0.1)
+    if nowT - rec.refresh >= _refr then
         table.clear(rec.entries)
         table.clear(rec.times)
         rec.refresh = nowT
@@ -2607,6 +2614,72 @@ do
                 for _, fn in ipairs(hudRows) do pcall(fn) end
             end
         end)
+    end)))
+end
+
+-- =====================================================================
+-- v301: custom menu cursor - the aim crosshair ruins the system cursor
+-- over the menu ("unclear what to click"). While the menu is open the
+-- OS cursor is reset to the clean default arrow AND a crisp GUI arrow
+-- is drawn right under the pointer. Everything restores on close.
+-- Settings > Custom Cursor toggles the whole thing.
+-- =====================================================================
+do
+    local _cGui = Instance.new("ScreenGui")
+    _cGui.Name = "_vavilonCursor"
+    _cGui.IgnoreGuiInset = true
+    _cGui.ResetOnSpawn = false
+    _cGui.DisplayOrder = 50
+    _cGui.Parent = ScreenGui
+    local _cur = Instance.new("ImageLabel")
+    _cur.Name = "_cursor"
+    _cur.Size = UDim2.new(0, 22, 0, 22)
+    _cur.BackgroundTransparency = 1
+    _cur.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
+    _cur.ImageColor3 = themes["Dark"].Accent
+    _cur.Visible = false
+    _cur.ZIndex = 100
+    _cur.Parent = _cGui
+    local _shadow = Instance.new("ImageLabel")
+    _shadow.Name = "_cursorShadow"
+    _shadow.Size = UDim2.new(0, 22, 0, 22)
+    _shadow.BackgroundTransparency = 1
+    _shadow.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
+    _shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+    _shadow.Position = UDim2.fromOffset(1, 1)
+    _shadow.Visible = false
+    _shadow.ZIndex = 99
+    _shadow.Parent = _cGui
+    local _savedIcon = nil
+    table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
+        if state._killed then
+            if _savedIcon ~= nil then pcall(function() services.UIS.MouseIcon = _savedIcon end) _savedIcon = nil end
+            _cur.Visible = false
+            _shadow.Visible = false
+            return
+        end
+        local _want = _main.Visible and settings.Misc.CustomCursor ~= false
+        if _cur.Visible ~= _want then
+            _cur.Visible = _want
+            _shadow.Visible = _want
+            if _want then
+                if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
+                    _savedIcon = services.UIS.MouseIcon
+                    pcall(function() services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png" end)
+                end
+            else
+                pcall(function() services.UIS.MouseIcon = _savedIcon or "" end)
+                _savedIcon = nil
+            end
+        end
+        if _want then
+            if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
+                pcall(function() services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png" end)
+            end
+            local m = services.UIS:GetMouseLocation()
+            _cur.Position = UDim2.fromOffset(m.X, m.Y)
+            _shadow.Position = UDim2.fromOffset(m.X + 1, m.Y + 1)
+        end
     end)))
 end
 
@@ -5828,7 +5901,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
             if settings.Resolver.Enabled then
             _makeSlider(panel, yOff, "Forgiveness", "resolver_forg", settings.Resolver.Forgiveness, 0, 20, 0.1, function(v) settings.Resolver.Forgiveness = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Refresh Time (s)", "resolver_refr", settings.Resolver.Refresh, 0, 10, 0.5, function(v) settings.Resolver.Refresh = v end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Refresh Time (s)", "resolver_refr", settings.Resolver.Refresh, 0.1, 10, 0.1, function(v) settings.Resolver.Refresh = v end) yOff = yOff + 42
             end
 
             leftYOff = yOff
@@ -6316,8 +6389,12 @@ local function _buildPageContent(page, tabName)
                         state._tgtSel = { [v.UserId] = true }
                         if state.PlayerTags[v.UserId] == "autotarget" then
                             state.PlayerTags[v.UserId] = nil
+                            if state._atTagAt then state._atTagAt[v.UserId] = nil end
                         else
                             state.PlayerTags[v.UserId] = "autotarget"
+                            -- v301: remember WHEN it was tagged - newest selection attacks first
+                            state._atTagAt = state._atTagAt or {}
+                            state._atTagAt[v.UserId] = os.clock()
                         end
                         tgtRebuild()
                     end)
@@ -6408,6 +6485,8 @@ local function _buildPageContent(page, tabName)
                     if settings.AutoTarget.Enabled then
                         for _, pl in ipairs(selList()) do
                             state.PlayerTags[pl.UserId] = "autotarget"
+                            state._atTagAt = state._atTagAt or {}
+                            state._atTagAt[pl.UserId] = os.clock()
                         end
                     else
                         -- v153: OFF = stop everything immediately, no jumping to another player
@@ -6817,6 +6896,8 @@ local function _buildPageContent(page, tabName)
             _makeDropdown(panel, yOff, "HUD Layout", { "Row", "Tab" }, (settings.Misc.KeybindsHUDLayout == "Tab") and 2 or 1, function(i, v)
                 settings.Misc.KeybindsHUDLayout = v
             end) yOff = yOff + 42
+            -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
+            _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 38
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
@@ -7229,7 +7310,7 @@ _saveConfig = function(name)
             end)(),
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", TabsLayout = settings.Misc.TabsLayout },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", CustomCursor = settings.Misc.CustomCursor ~= false, TabsLayout = settings.Misc.TabsLayout },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -7444,6 +7525,7 @@ _loadConfig = function(name)
             if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
             if data.Misc.KeybindsHUDActive ~= nil then settings.Misc.KeybindsHUDActive = data.Misc.KeybindsHUDActive end
             if data.Misc.KeybindsHUDLayout ~= nil then settings.Misc.KeybindsHUDLayout = tostring(data.Misc.KeybindsHUDLayout) end
+            if data.Misc.CustomCursor ~= nil then settings.Misc.CustomCursor = data.Misc.CustomCursor end
             if data.Misc.KeybindsHUDTransparency ~= nil then settings.Misc.KeybindsHUDTransparency = data.Misc.KeybindsHUDTransparency end
             if data.Misc.KeybindsHUDScale ~= nil then settings.Misc.KeybindsHUDScale = math.clamp(tonumber(data.Misc.KeybindsHUDScale) or 1, 0.7, 2) end
             if data.Misc.TabsLayout ~= nil then
@@ -9749,7 +9831,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not main then return end
     -- Spam Stomp: finish any downed body right next to us (no teleport)
     if settings.AutoTarget.Enabled then
+        -- v301: NEWEST selection first - a freshly tagged knocked body is
+        -- stomped before older ones instead of waiting for join order
+        local _stompOrder = {}
         for _, plr in ipairs(services.Players:GetPlayers()) do
+            if plr ~= LocalPlayer and _atIsTarget(plr) then _stompOrder[#_stompOrder + 1] = plr end
+        end
+        table.sort(_stompOrder, function(a, b)
+            local ta = (state._atTagAt and state._atTagAt[a.UserId]) or 0
+            local tb = (state._atTagAt and state._atTagAt[b.UserId]) or 0
+            if ta ~= tb then return ta > tb end
+            return tostring(a.UserId) < tostring(b.UserId)
+        end)
+        for _, plr in ipairs(_stompOrder) do
             -- v176: stomp ONLY players the user tagged "Auto Target" (LMB in the
             -- player list) - the old loop finished ANY downed body standing next
             -- to us, including players we never selected
@@ -9901,7 +9995,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         -- BEFORE the stomp pass and AT never stomped. Pass 1 below must always run;
         -- pass 2 iterating an empty list is a harmless no-op.
         if #list == 0 then state._atAimOn = false end
-        table.sort(list, function(a, b) return a.dist < b.dist end)
+        -- v301: the NEWEST selection attacks first, distance is the tiebreak -
+        -- retargeting to a freshly tagged player no longer waits for the old one
+        table.sort(list, function(a, b)
+            local ta = (state._atTagAt and state._atTagAt[a.plr.UserId]) or 0
+            local tb = (state._atTagAt and state._atTagAt[b.plr.UserId]) or 0
+            if ta ~= tb then return ta > tb end
+            return a.dist < b.dist
+        end)
         -- v153 pass 1 (Cysense/MoonStand style): finish downed tagged bodies FIRST.
         -- Glue above the real torso every tick and Stomp until the body is finished.
         -- No Health/HRP requirement: the game often removes HumanoidRootPart from knocked
@@ -10225,7 +10326,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         VAVILON_LOG("[Vavilon] Auto Target error: " .. tostring(errAT))
     end
 end))
-table.insert(state.Connections, services.RunService.Stepped:Connect(function()
+-- v301: CTN-wrapped so a C stack overflow here feeds the storm breaker
+-- (the plain connection kept erroring at loadstring:10234 without pausing anything)
+table.insert(state.Connections, services.RunService.Stepped:Connect(CTN_NO_VIRTUALIZE(function()
     do
         -- v198: stay silent while a C stack overflow storm is active
         local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
@@ -10236,23 +10339,31 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(function()
     -- v297: the orbit flies THROUGH walls - while a flight is active the own
     -- character collision is stripped exactly like noclip (the orbit only sets
     -- CFrame, without this physics pushed the character back out of walls)
-    if settings.Misc.NoClip and settings.Misc.NoClipActive then
+    -- v301: the part list is cached (refreshed 2x/s or on respawn) - the old
+    -- GetDescendants ran EVERY Stepped (60Hz) and was a major metamethod-hook
+    -- consumer deepening the C stack (the 10234 storm)
+    local nowN = os.clock()
+    if char ~= state._ncChar or nowN >= (state._ncNext or 0) then
+        local _parts = {}
         for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = false end
+            if p:IsA("BasePart") then _parts[#_parts + 1] = p end
         end
+        state._ncParts = _parts
+        state._ncChar = char
+        state._ncNext = nowN + 0.5
+    end
+    local _partsN = state._ncParts or {}
+    if settings.Misc.NoClip and settings.Misc.NoClipActive then
+        for _, p in ipairs(_partsN) do p.CanCollide = false end
         _noClipOn = true
     elseif (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and (_strafeTarget or state._atOrbit) then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = false end
-        end
+        for _, p in ipairs(_partsN) do p.CanCollide = false end
         _noClipOn = true
     elseif _noClipOn then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = true end
-        end
+        for _, p in ipairs(_partsN) do p.CanCollide = true end
         _noClipOn = false
     end
-end))
+end)))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     -- v150: Auto Target reuses the orbit flight, so keep the loop alive while it is armed
