@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v303"
+state.Version = "v304"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V303: first-inject game select (Da Hood / Hood Customs, once per session), game profile with MainEvent fallback resolver, Settings > Game Profile dropdown")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V304: game select cards use real Roblox assets (no emoji), game profile unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -8228,7 +8228,14 @@ do
         _gsub.ZIndex = 202
         _gsub.Parent = _gcard
         local _picked = false
-        local _glyphs = { DaHood = "\u{1F52B}", HoodCustoms = "\u{1F3AF}" }
+        -- v304: real assets only - ids from the proven old tab icon set
+        local _gameIcons = {
+            DaHood = "rbxassetid://10734975692",
+            HoodCustoms = "rbxassetid://10723396107",
+        }
+        task.spawn(function()
+            pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms }) end)
+        end)
         for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
             local gdef = state.GameProfiles[gid]
             local card = Instance.new("TextButton")
@@ -8247,14 +8254,12 @@ do
             cst.Transparency = (state.GameProfile == gid) and 0.05 or 0.8
             cst.ZIndex = 203
             cst.Parent = card
-            local gIco = Instance.new("TextLabel")
-            gIco.Size = UDim2.new(1, 0, 0, 40)
-            gIco.Position = UDim2.new(0, 0, 0, 20)
+            local gIco = Instance.new("ImageLabel")
+            gIco.Size = UDim2.fromOffset(44, 44)
+            gIco.Position = UDim2.new(0.5, -22, 0, 18)
             gIco.BackgroundTransparency = 1
-            gIco.Text = _glyphs[gid]
-            gIco.TextSize = 30
-            gIco.Font = Enum.Font.GothamBold
-            gIco.TextColor3 = themes[state.Current].Text
+            gIco.Image = _gameIcons[gid]
+            gIco.ImageColor3 = themes[state.Current].Text
             gIco.ZIndex = 203
             gIco.Parent = card
             local gName = Instance.new("TextLabel")
