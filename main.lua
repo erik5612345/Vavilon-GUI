@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v304"
+state.Version = "v305"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V304: game select cards use real Roblox assets (no emoji), game profile unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V305: full UI redesign - expandable icon rail with sliding tab names, card-style controls, selected-tab chip, icon fallbacks; Hood Customs own silent path (GetMousePos + Spread fallback); menu locked until the game is picked")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1338,9 +1338,18 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             -- plus the v249 watch guard below
             if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) or _mth ~= "FireServer" then return _namecall(self, ...) end
             local args = { ... }
-            if (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped") and _silentOn() then
-                local npos = _silentAimPos()
-                if npos then args[2] = npos end
+            if _silentOn() then
+                if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
+                    -- Da Hood path (unchanged since v156)
+                    local npos = _silentAimPos()
+                    if npos then args[2] = npos end
+                elseif state.GameProfile == "HoodCustoms" and args[1] == "GetMousePos" then
+                    -- v305: Hood Customs path - its client reports the aim point
+                    -- through a separate GetMousePos packet; Da Hood never sends
+                    -- this command, so the Da Hood branch above is untouched
+                    local npos = _silentAimPos()
+                    if npos then args[2] = npos end
+                end
             end
             return _namecall(self, _unpack(args))
         end
@@ -1410,6 +1419,19 @@ pcall(function()
     local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
     _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
 end)
+if not _spreadLib and state.GameProfile == "HoodCustoms" then
+    -- v305: Hood Customs ships a different module tree - find its Spread
+    -- library by name instead of the Da Hood path (Da Hood resolved above)
+    pcall(function()
+        for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
+            if d:IsA("ModuleScript") and d.Name == "Spread" then
+                local okS, libS = pcall(require, d)
+                if okS and type(libS) == "table" then _spreadLib = libS end
+                break
+            end
+        end
+    end)
+end
 state._unhookSpread = function()
     pcall(function()
         if _spreadLib and _originalRoll and _spreadLib.roll == state._spreadHook then
@@ -2274,18 +2296,20 @@ end
 state._rowFx = function(row, title, body)
     pcall(function()
         if not row then return end
-        row.BackgroundColor3 = themes[state.Current].Panel
-        row.BackgroundTransparency = 1
+        -- v305: card look - every control sits on its own rounded inset card
+        row.BackgroundColor3 = themes[state.Current].Main
+        row.BackgroundTransparency = 0.3
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
         row.MouseEnter:Connect(function()
             _playHover()
             pcall(function()
-                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.72 }):Play()
+                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.05 }):Play()
             end)
             if body then state._tipShow(row, title, body) end
         end)
         row.MouseLeave:Connect(function()
             pcall(function()
-                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.3 }):Play()
             end)
             state._tipHide()
         end)
@@ -3791,7 +3815,7 @@ local function _makeButton(parent, y, text, cb)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
     btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
     table.insert(state.Elements, { type = "button", btn = btn })
     btn.MouseButton1Click:Connect(function()
         _playClick()
@@ -7350,6 +7374,7 @@ local function _showPage(name)
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
     end
+    pcall(function() if state._railChipUpdate then state._railChipUpdate() end end)
 end
 
 _configFile = "vavilon_config.json"
@@ -7945,9 +7970,35 @@ local _tabIcons = {
 }
 
 task.spawn(function()
-    local _preloadIcons = {}
-    for _, v in pairs(_tabIcons) do table.insert(_preloadIcons, v) end
-    pcall(function() services.ContentProvider:PreloadAsync(_preloadIcons) end)
+    -- v305: if a catalog icon fails to load, the tab falls back to its
+    -- first letter instead of showing an empty gap
+    local _idToTab = {}
+    for tn2, b2 in pairs(state.Buttons) do
+        local ic2 = b2:FindFirstChildOfClass("ImageLabel")
+        if ic2 then _idToTab[ic2.Image] = tn2 end
+    end
+    pcall(function()
+        services.ContentProvider:PreloadAsync(_tabIcons, function(contentId, status)
+            local tn3 = _idToTab[contentId]
+            if tn3 and status ~= Enum.AssetFetchStatus.Success then
+                local b3 = state.Buttons[tn3]
+                local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
+                if ic3 then
+                    local fb = Instance.new("TextLabel")
+                    fb.Name = "_icon"
+                    fb.Size = UDim2.fromOffset(18, 18)
+                    fb.BackgroundTransparency = 1
+                    fb.Text = string.sub(tn3, 1, 1)
+                    fb.TextSize = 14
+                    fb.Font = Enum.Font.GothamBold
+                    fb.TextColor3 = themes[state.Current].Text
+                    fb.LayoutOrder = 1
+                    fb.Parent = b3
+                    ic3.Visible = false
+                end
+            end
+        end)
+    end)
 end)
 
 local _tabDescriptions = {
@@ -8086,6 +8137,8 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
         end)
+        -- v305: rail buttons are icon-only - the name lives in the tooltip
+        pcall(function() state._tipShow(btn, tabName, _tabDescriptions[tabName]) end)
     end)
     btn.MouseLeave:Connect(function()
         pcall(function()
@@ -8094,6 +8147,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
         end)
+        pcall(function() state._tipHide() end)
     end)
     btn.MouseButton1Click:Connect(function()
         _playClick()
@@ -8117,25 +8171,42 @@ state._applyTabLayout = function(mode)
         _tabRowPad.PaddingBottom = UDim.new(0, 0)
         _content.Size = UDim2.new(1, -30, 1, -78)
         _content.Position = UDim2.new(0, 15, 0, 64)
+        -- v305: restore the wide header when Top layout is picked
+        state._railMode = false
+        _title.Text = "Vavilon"
+        _title.TextSize = 20
+        _brandTag.Visible = true
+        pcall(function() state._searchBtn.Position = UDim2.new(1, -36, 0, 12) end)
+        pcall(function() if state._railChip then state._railChip.Visible = false end end)
     else
-        _sidebar.Size = UDim2.new(0, 205, 1, 0)
-        _sidebarLine.Visible = true
-        _tabRow.Position = UDim2.new(0, 8, 0, 78)
-        _tabRow.Size = UDim2.new(1, -16, 1, -148)
+        -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
+        -- smoothly expands to 176px on hover, sliding the tab names out;
+        -- the selected tab keeps its name in a chip while collapsed
+        state._railMode = true
+        _sidebar.Size = UDim2.new(0, 60, 1, 0)
+        _sidebarLine.Visible = false
+        _title.Text = "V"
+        _title.TextSize = 22
+        _brandTag.Visible = false
+        pcall(function() state._searchBtn.Position = UDim2.new(0.5, -13, 0, 40) end)
+        _tabRow.Position = UDim2.new(0, 5, 0, 70)
+        _tabRow.Size = UDim2.new(1, -10, 1, -140)
         _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
         _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
         _tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
         _tabLayout.FillDirection = Enum.FillDirection.Vertical
+        _tabLayout.Padding = UDim.new(0, 5)
         _tabRowPad.PaddingBottom = UDim.new(0, 6)
-        _content.Size = UDim2.new(1, -229, 1, -60)
-        _content.Position = UDim2.new(0, 217, 0, 12)
+        _content.Size = UDim2.new(1, -84, 1, -60)
+        _content.Position = UDim2.new(0, 72, 0, 12)
     end
     -- v209: fixed-width pills with real gaps (AutomaticSize made them stretch
     -- and melt into each other); the footer avatar/name/fps hide in Top mode
     -- because the bottom-left area is page content there
     pcall(function()
-        _footerAvatar.Visible = not top
-        _footerName.Visible = not top
+        -- v305: the rail and the Top bar both have no room for the footer
+        _footerAvatar.Visible = false
+        _footerName.Visible = false
         if state._statsLineRef then state._statsLineRef.Visible = false end
     end)
     _tabLayout.Padding = top and UDim.new(0, 8) or UDim.new(0, 4)
@@ -8146,15 +8217,97 @@ state._applyTabLayout = function(mode)
                 -- v210: width fits the label so the text never overflows/runs
                 btn.AutomaticSize = Enum.AutomaticSize.None
                 btn.Size = UDim2.new(0, 44 + math.floor(string.len(_atlName) * 8.5), 0, 36)
+                btn.ClipsDescendants = false
+                local lbl = btn:FindFirstChild("_lbl")
+                if lbl then lbl.Visible = true end
+                local ic = btn:FindFirstChildOfClass("ImageLabel")
+                if ic then ic.Size = UDim2.fromOffset(16, 16) end
+                local lay = btn:FindFirstChildWhichIsA("UIListLayout")
+                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
             else
+                -- v305: rail buttons - icon only while collapsed; the label is
+                -- CLIPPED, not hidden, so expanding the rail slides it out
                 btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(1, 0, 0, 34)
+                btn.Size = UDim2.new(1, -10, 0, 42)
+                btn.ClipsDescendants = true
+                local lbl = btn:FindFirstChild("_lbl")
+                if lbl then lbl.Visible = true end
+                local ic = btn:FindFirstChildOfClass("ImageLabel")
+                if ic then ic.Size = UDim2.fromOffset(18, 18) end
+                local lay = btn:FindFirstChildWhichIsA("UIListLayout")
+                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
+                local pad = btn:FindFirstChildWhichIsA("UIPadding")
+                if pad then pad.PaddingLeft = UDim.new(0, 8) end
             end
         end
     end
     if state.CurrentTab then pcall(_showPage, state.CurrentTab) end
 end
-pcall(function() if settings.Misc.TabsLayout == "Top" then state._applyTabLayout("Top") end end)
+pcall(function() state._applyTabLayout(settings.Misc.TabsLayout == "Top" and "Top" or "Side") end)
+
+-- =====================================================================
+-- v305: EXPANDABLE RAIL - collapsed 60px icon strip; hovering the rail
+-- smoothly slides it out to 176px revealing the tab names. The selected
+-- tab keeps its name visible in a floating chip even while collapsed;
+-- the chip moves to the new tab on every switch and disappears only
+-- when the rail is expanded or the Top layout is used.
+-- =====================================================================
+do
+    local chip = Instance.new("TextLabel")
+    chip.Name = "_railChip"
+    chip.AutomaticSize = Enum.AutomaticSize.X
+    chip.Size = UDim2.new(0, 0, 0, 26)
+    chip.BackgroundColor3 = themes[state.Current].Select or themes[state.Current].Accent
+    chip.BackgroundTransparency = 0.15
+    chip.TextColor3 = Color3.fromRGB(255, 255, 255)
+    chip.Font = Enum.Font.GothamBold
+    chip.TextSize = 12
+    chip.Text = ""
+    chip.Visible = false
+    chip.ZIndex = 50
+    chip.Parent = _main
+    Instance.new("UICorner", chip).CornerRadius = UDim.new(0, 8)
+    local cst = Instance.new("UIStroke")
+    cst.Color = themes[state.Current].Accent
+    cst.Transparency = 0.6
+    cst.ZIndex = 50
+    cst.Parent = chip
+    state._railChip = chip
+    state._railExpanded = false
+    state._railChipUpdate = function()
+        pcall(function()
+            if state._railExpanded or not state._railMode then chip.Visible = false return end
+            local btn = state.Buttons[state.CurrentTab]
+            if not btn or not btn.Parent then chip.Visible = false return end
+            chip.Text = "  " .. state.CurrentTab .. "  "
+            chip.Position = UDim2.fromOffset(
+                btn.AbsolutePosition.X - _main.AbsolutePosition.X + btn.AbsoluteSize.X + 6,
+                btn.AbsolutePosition.Y - _main.AbsolutePosition.Y + math.floor((btn.AbsoluteSize.Y - 26) / 2))
+            chip.Visible = true
+        end)
+    end
+    local _railSet = function(wide)
+        pcall(function()
+            if state._railExpanded == wide then return end
+            state._railExpanded = wide
+            services.TweenService:Create(_sidebar, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Size = wide and UDim2.new(0, 176, 1, 0) or UDim2.new(0, 60, 1, 0)
+            }):Play()
+            if wide then
+                chip.Visible = false
+            else
+                task.delay(0.24, function() pcall(function() if state._railChipUpdate then state._railChipUpdate() end end) end)
+            end
+        end)
+    end
+    _sidebar.MouseEnter:Connect(function()
+        pcall(function() if state._railMode then _railSet(true) end end)
+    end)
+    _sidebar.MouseLeave:Connect(function()
+        pcall(function() if state._railMode then _railSet(false) end end)
+    end)
+    pcall(function() if state._railChipUpdate then state._railChipUpdate() end end)
+end
 pcall(function()
     for tn, tb in pairs(state.Buttons) do
         local tbar = tb:FindFirstChild("_tabbar")
@@ -8182,6 +8335,9 @@ do
     local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
     local _stGS = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
     if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
+        -- v305: the main menu stays hidden until a game is picked
+        state._gameSelectOpen = true
+        pcall(function() _main.Visible = false end)
         local _gs = Instance.new("Frame")
         _gs.Name = "_gameSelect"
         _gs.Size = UDim2.fromScale(1, 1)
@@ -8298,6 +8454,9 @@ do
                 _picked = true
                 _playClick()
                 state._applyGameProfile(gid)
+                state._gameSelectOpen = false
+                pcall(function() _main.Visible = true end)
+                pcall(function() if state._uiPop then state._uiPop() end end)
                 pcall(function()
                     if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
                 end)
@@ -10959,6 +11118,8 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
         if _stE and os.clock() < (_stE.t or 0) then return end
     end
+    -- v305: the game-select overlay must be answered first
+    if state._gameSelectOpen then return end
     if _keybindCapture then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
         local key = input.KeyCode.Name
