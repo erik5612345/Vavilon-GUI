@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v324"
+state.Version = "v325"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V324: whitelist restored, Post-Kill button removed from the dock, no letter peeking on icons, stronger outlines, gray accent")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V325: post-kill removed entirely - after a kill only Wait Respawn (orbit hold) applies")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -525,7 +525,7 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
     AutoArmor = { Enabled = false },
-    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, PostKillSpot = "Stay", Gun = "" },
+    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, Gun = "" },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
@@ -7876,7 +7876,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
-            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, PostKillSpot = settings.AutoTarget.PostKillSpot or "Stay", Gun = settings.AutoTarget.Gun or "" },
+            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
@@ -8043,7 +8043,6 @@ _loadConfig = function(name)
             if type(data.AutoTarget.Range) == "number" then settings.AutoTarget.Range = data.AutoTarget.Range end
             if data.AutoTarget.Retaliate ~= nil then settings.AutoTarget.Retaliate = data.AutoTarget.Retaliate end
             if data.AutoTarget.VoidHold ~= nil then settings.AutoTarget.VoidHold = data.AutoTarget.VoidHold end
-            if data.AutoTarget.PostKillSpot ~= nil then settings.AutoTarget.PostKillSpot = tostring(data.AutoTarget.PostKillSpot) end
             if data.AutoTarget.Gun ~= nil then settings.AutoTarget.Gun = tostring(data.AutoTarget.Gun) end
         end
         if type(data.SpamStomp) == "table" then
@@ -10599,51 +10598,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         local _rt = _atRetal and _atRetal[plr.UserId]
         return _rt ~= nil and _rt > nowAT
     end
-    -- v163: 3s pause after a body is finished (stomped) - lets the respawn
-    -- protection frame pass before hunting/attacking the next target
-    -- v165: during the wait we hold a hidden spot UNDER the map near the
-    -- finished body (re-TP every tick so we never fall into the void)
-    -- v196: the post-kill pause must never delay a NEW downed target - hold
-    -- under the map only while no tagged body is knocked; otherwise fall
-    -- through so the stomp passes run immediately (instant stomp request)
-    if nowAT < (state._atPause or 0) then
-        local _koNow = false
-        for _, plr in ipairs(services.Players:GetPlayers()) do
-            if plr ~= LocalPlayer and _atIsTarget(plr) then
-                local c = plr.Character
-                local be = c and c:FindFirstChild("BodyEffects")
-                local ko = be and be:FindFirstChild("K.O")
-                if ko and ko.Value then _koNow = true break end
-            end
-        end
-        if not _koNow then
-            -- v278: a newly tagged STANDING target interrupts the wait at once
-            local _standNow = false
-            for _, plr in ipairs(services.Players:GetPlayers()) do
-                if plr ~= LocalPlayer and _atIsTarget(plr) then
-                    local c = plr.Character
-                    local h = c and c:FindFirstChildOfClass("Humanoid")
-                    local be = c and c:FindFirstChild("BodyEffects")
-                    local ko = be and be:FindFirstChild("K.O")
-                    if c and h and h.Health > 0 and not (ko and ko.Value) and c:FindFirstChild("HumanoidRootPart") then
-                        _standNow = true
-                        break
-                    end
-                end
-            end
-            if _standNow then
-                state._atPause = 0
-            else
-            local chU = LocalPlayer.Character
-            local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
-            if settings.AutoTarget.Enabled and state._atUnderPos and hrU then
-                hrU.CFrame = CFrame.new(state._atUnderPos)
-                pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
-            end
-            return
-            end
-        end
-    end
     -- v277: orbit hold - after a body is finished, keep flying around the map
     -- (~60 speed) until EVERY finished target respawns (or a new body needs a
     -- stomp, or the 30s cap runs out)
@@ -10674,14 +10628,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 state._atHoldFor = nil
                 state._atHoldUntil = nil
             else
-                if state._atUnderPos then
-                    local chU = LocalPlayer.Character
-                    local hrU = chU and chU:FindFirstChild("HumanoidRootPart")
-                    if hrU then
-                        hrU.CFrame = CFrame.new(state._atUnderPos)
-                        pcall(function() hrU.AssemblyLinearVelocity = Vector3.zero end)
-                    end
-                end
                 return
             end
         elseif _hf then
@@ -10689,7 +10635,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             state._atHoldUntil = nil
         end
     end
-    state._atUnderPos = nil
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -10895,34 +10840,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     if state._stompTrySince then state._stompTrySince[plr.UserId] = nil end
                 end
                 if ko and not ko.Value then
-                    -- v163: body finished (K.O cleared after our stomps) - wait 3s
-                    -- before hunting the next target (respawn protection frame)
-                    -- v165: the wait happens hidden UNDER the map near the body
+                    -- v325: post-kill removed entirely - after a finished body
+                    -- only the orbit hold (Wait Respawn) can keep us flying
                     if (state._atStompCount[plr.UserId] or 0) > 0 then
-                        -- v296: post-kill retreat 1.5s -> 0.5s - leave the body
-                        -- faster (v201 had shortened 3s -> 1.5s)
-                        state._atPause = nowAT + 0.5
-                        -- v277: orbit hold - keep flying until this player respawns
                         if settings.AutoTarget.VoidHold ~= false then
                             state._atHoldFor = state._atHoldFor or {}
                             state._atHoldFor[plr.UserId] = true
                             state._atHoldUntil = nowAT + 30
-                        end
-                        local lpU = state._atLastPos[plr.UserId]
-                        -- v283: post-kill spot - Stay (default, hang above the kill
-                        -- spot) / Bank / Under Map / Off
-                        if settings.AutoTarget.PostKillSpot == "Bank" then
-                            state._atUnderPos = state._bankPos + Vector3.new(0, 3, 0)
-                        elseif settings.AutoTarget.PostKillSpot == "Off" then
-                            state._atUnderPos = nil
-                        elseif settings.AutoTarget.PostKillSpot == "Under Map" and lpU then
-                            state._atUnderPos = lpU + Vector3.new(0, -30, 0)
-                        elseif state._lastAliveCFrame then
-                            state._atUnderPos = state._lastAliveCFrame.Position + Vector3.new(0, 4, 0)
-                        elseif lpU then
-                            state._atUnderPos = lpU + Vector3.new(0, 4, 0)
-                        else
-                            state._atUnderPos = nil
                         end
                     end
                     state._atStompCount[plr.UserId] = nil
@@ -11045,9 +10969,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 state._pressReload()
             end
         end
-        -- v196: the 3s post-kill pause now only blocks the attack pass -
-        -- stomping a freshly downed target must never wait for it
-        if nowAT < (state._atPause or 0) then return end
         -- pass 2: attack the closest alive tagged target (orbit keeps its own flight)
         for _, e in ipairs(list) do
             do
