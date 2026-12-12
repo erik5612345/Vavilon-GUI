@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v320"
+state.Version = "v321"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V320: no strip on tabs, smaller icons and text, muted gray selected tab")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V321: icon-only dock tabs with visible outlines, no label clipping")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -8336,7 +8336,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         local _btnStroke = Instance.new("UIStroke")
         _btnStroke.Color = themes["Dark"].Outline
         _btnStroke.Thickness = 1
-        _btnStroke.Transparency = 0.85
+        _btnStroke.Transparency = 0.45
         _btnStroke.Parent = btn
         table.insert(state.Elements, { type = "stroke", label = _btnStroke })
     end
@@ -8494,9 +8494,8 @@ state._applyTabLayout = function(mode)
         -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
         -- smoothly expands to 176px on hover, sliding the tab names out;
         -- the selected tab keeps its name in a chip while collapsed
-        -- v319: bottom dock keeps the hover slide-out - the tab name slides
-        -- out on hover, the selected tab keeps its name out
-        state._railMode = true
+        -- v321: icon-only dock - no slide-out, rail mechanics disabled
+        state._railMode = false
         _sidebar.Position = UDim2.new(0, 10, 1, -66)
         _sidebar.Size = UDim2.new(1, -20, 0, 56)
         _sidebarLine.Visible = false
@@ -8550,19 +8549,19 @@ state._applyTabLayout = function(mode)
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
                 if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
             else
-                -- v319: collapsed icon tab - the name slides out on hover,
-                -- the selected tab stays expanded (rail sync)
+                -- v321: dock tabs are ICON-ONLY - no label at all, each
+                -- button is a square icon separated by its outline
                 btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(0, 44, 0, 40)
-                btn.ClipsDescendants = true
+                btn.Size = UDim2.new(0, 40, 0, 40)
+                btn.ClipsDescendants = false
                 local lbl = btn:FindFirstChild("_lbl")
-                if lbl then lbl.Visible = true end
+                if lbl then lbl.Visible = false end
                 local ic = btn:FindFirstChildOfClass("ImageLabel")
-                if ic then ic.Size = UDim2.fromOffset(14, 14) end
+                if ic then ic.Size = UDim2.fromOffset(16, 16) end
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
-                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
+                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Center end
                 local pad = btn:FindFirstChildWhichIsA("UIPadding")
-                if pad then pad.PaddingLeft = UDim.new(0, 13) end
+                if pad then pad.PaddingLeft = UDim.new(0, 0) end
             end
         end
     end
