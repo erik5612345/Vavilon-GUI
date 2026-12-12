@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v314"
+state.Version = "v315"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V314: removed the script tag next to the version, avatar and nickname back in the topbar")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V315: Avatar merged into Skin Changer (two-column tab), icons docked at the bottom center")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -2661,7 +2661,7 @@ local _SEARCH_INDEX = {
     { label = "World Visuals", tab = "Visuals", words = "fullbright no shadows ambient saturation" },
     { label = "Sky / Fog", tab = "SkyBox", words = "sky fog contrast atmosphere" },
     { label = "Whitelist / Priority", tab = "Whitelist", words = "whitelist priority players ignore" },
-    { label = "Avatar (Headless / Korblox)", tab = "Avatar", words = "headless korblox avatar leg" },
+    { label = "Headless / Korblox (Avatar)", tab = "Skin Changer", words = "headless korblox avatar leg accessories" },
     { label = "Skin Changer", tab = "Skin Changer", words = "skin changer texture weapon skins galaxy inferno matrix reddeath goldglory" },
     { label = "Theme", tab = "Theme", words = "theme accent color interface background" },
     { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
@@ -6235,7 +6235,7 @@ local function _buildPageContent(page, tabName)
                 end
             end
         end)
-        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
+        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
         local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 62), twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66))
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
@@ -6450,7 +6450,31 @@ local function _buildPageContent(page, tabName)
                 settings.Misc.ReturnDeath = v
             end, true) yOff = yOff + 38
         elseif tabName == "Skin Changer" then
+            -- v314: the Avatar tab merged in - avatar toggles sit in the left
+            -- column so they are visible immediately, skins stay on the right
+            _makeText(panel, yOff, "━━━ Avatar ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
+                settings.Avatar.Headless = v
+                if LocalPlayer.Character then
+                    local head = LocalPlayer.Character:FindFirstChild("Head")
+                    local face = LocalPlayer.Character:FindFirstChild("Face")
+                    if head then head.Transparency = v and 1 or 0 end
+                    if face then face.Transparency = v and 1 or 0 end
+                end
+            end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
+                settings.Avatar.NoAccessories = v
+                -- v152: reversible hide (transparency), Eject can fully restore it
+                if LocalPlayer.Character then
+                    state._accSetHidden(LocalPlayer.Character, v)
+                end
+            end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
+
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
+            leftYOff = yOff
+            panel = panelR
+            yOff = 0
             _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", _scTab and _scTab.Enabled or false, function(v)
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
                     shared.Saved.GunModifiers.SkinChanger.Enabled = v
@@ -7069,25 +7093,6 @@ local function _buildPageContent(page, tabName)
                     settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
                 end)
             end
-        elseif tabName == "Avatar" then
-            _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
-                settings.Avatar.Headless = v
-                if LocalPlayer.Character then
-                    local head = LocalPlayer.Character:FindFirstChild("Head")
-                    local face = LocalPlayer.Character:FindFirstChild("Face")
-                    if head then head.Transparency = v and 1 or 0 end
-                    if face then face.Transparency = v and 1 or 0 end
-                end
-            end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
-                settings.Avatar.NoAccessories = v
-                -- v152: reversible hide (transparency), Eject can fully restore it
-                if LocalPlayer.Character then
-                    state._accSetHidden(LocalPlayer.Character, v)
-                end
-            end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
-
         elseif tabName == "Session" then
             -- v202: live session dashboard (stats cards + event log)
             state._sessionCards = {}
@@ -8209,7 +8214,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
-    "Avatar", "Skin Changer",
+    "Skin Changer",
     "Theme", "Settings", "Configs", "Session"
 }
 
@@ -8227,7 +8232,6 @@ local _tabIcons = {
     SkyBox = "rbxassetid://7733746880",
     Misc = "rbxassetid://7733970390",
     Whitelist = "rbxassetid://7743876054",
-    Avatar = "rbxassetid://7743875962",
     ["Skin Changer"] = "rbxassetid://7734056672",
     Theme = "rbxassetid://7734021595",
     Settings = "rbxassetid://7734053495",
@@ -8275,8 +8279,7 @@ local _tabDescriptions = {
     SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
     Whitelist = "Whitelist and priority players",
-    Avatar = "Headless and Korblox leg",
-    ["Skin Changer"] = "Per-weapon skins (proven changer)",
+    ["Skin Changer"] = "Headless, Korblox, hide accessories and per-weapon skins",
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
