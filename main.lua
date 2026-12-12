@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v319"
+state.Version = "v320"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V319: hover slide-out on dock tabs is back (ripple stays removed)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V320: no strip on tabs, smaller icons and text, muted gray selected tab")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -7522,11 +7522,11 @@ _applyTheme = function(name)
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
         btn.BackgroundColor3 = selected and (t.Select or t.Accent) or t.AccentLight
         btn.BackgroundTransparency = selected and 0.35 or 1
-        btn.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text
+        btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
-        if lbl then lbl.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
+        if lbl then lbl.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
         local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
+        if icon then icon.ImageColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then tbar.BackgroundColor3 = t.Accent end
     end
@@ -7639,9 +7639,9 @@ local function _showPage(name)
             BackgroundColor3 = sel and (themes[state.Current].Select or themes[state.Current].Accent) or themes[state.Current].AccentLight,
             BackgroundTransparency = sel and 0.35 or 1
         }):Play()
-        btn.TextColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
+        btn.TextColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text
         local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text end
+        if icon then icon.ImageColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
     end
@@ -8314,7 +8314,7 @@ end
 
 local _tabLblW = function(name)
     local okW, wW = pcall(function()
-        return game:GetService("TextService"):GetTextSize(string.upper(name), 13, Enum.Font.GothamBold, Vector2.new(500, 20)).X
+        return game:GetService("TextService"):GetTextSize(string.upper(name), 12, Enum.Font.GothamBold, Vector2.new(500, 20)).X
     end)
     return okW and wW or (string.len(string.upper(name)) * 9)
 end
@@ -8352,7 +8352,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnLayout.Parent = btn
     local _btnIcon = Instance.new("ImageLabel")
     _btnIcon.BackgroundTransparency = 1
-    _btnIcon.Size = UDim2.fromOffset(16, 16)
+    _btnIcon.Size = UDim2.fromOffset(14, 14)
     _btnIcon.Image = _tabIcons[tabName]
     _btnIcon.ImageColor3 = themes["Dark"].Text
     _btnIcon.ZIndex = 6
@@ -8366,7 +8366,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnLbl.Text = string.upper(tabName)
     _btnLbl.TextColor3 = themes["Dark"].Text
     _btnLbl.Font = Enum.Font.GothamBold
-    _btnLbl.TextSize = 13
+    _btnLbl.TextSize = 12
     _btnLbl.ZIndex = 6
     _btnLbl.LayoutOrder = 2
     _btnLbl.Parent = btn
@@ -8379,6 +8379,8 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnBar.BackgroundTransparency = 1
     _btnBar.BorderSizePixel = 0
     _btnBar.ZIndex = 6
+    -- v320: the strip on tabs is gone
+    _btnBar.Visible = false
     _btnBar.Parent = btn
     Instance.new("UICorner", _btnBar).CornerRadius = UDim.new(1, 0)
     state.Buttons[tabName] = btn
@@ -8556,7 +8558,7 @@ state._applyTabLayout = function(mode)
                 local lbl = btn:FindFirstChild("_lbl")
                 if lbl then lbl.Visible = true end
                 local ic = btn:FindFirstChildOfClass("ImageLabel")
-                if ic then ic.Size = UDim2.fromOffset(18, 18) end
+                if ic then ic.Size = UDim2.fromOffset(14, 14) end
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
                 if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
                 local pad = btn:FindFirstChildWhichIsA("UIPadding")
