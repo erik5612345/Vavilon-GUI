@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v322"
+state.Version = "v323"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V322: hover slide-out back on icon tabs, RMB Auto Target = select only, bigger search box")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V323: custom menu cursor fixed - the cursor gui is now a sibling of the menu gui, so the arrow actually draws")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -3027,8 +3027,11 @@ do
     _cGui.Name = "_vavilonCursor"
     _cGui.IgnoreGuiInset = true
     _cGui.ResetOnSpawn = false
-    _cGui.DisplayOrder = 50
-    _cGui.Parent = ScreenGui
+    -- v323: a ScreenGui nested inside the menu ScreenGui never renders
+    -- (and the menu sits at DisplayOrder 999) - the cursor gui must be a
+    -- sibling of the menu gui, above it
+    _cGui.DisplayOrder = 1000
+    _cGui.Parent = services.CoreGui
     local _cur = Instance.new("ImageLabel")
     _cur.Name = "_cursor"
     _cur.Size = UDim2.new(0, 22, 0, 22)
