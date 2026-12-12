@@ -7206,8 +7206,8 @@ _applyTheme = function(name)
         btn.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
-        local icon = btn:FindFirstChild("_icon")
-        if icon then icon.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
+        local icon = btn:FindFirstChildOfClass("ImageLabel")
+        if icon then icon.ImageColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then tbar.BackgroundColor3 = t.Accent end
     end
@@ -7304,8 +7304,8 @@ local function _showPage(name)
             BackgroundTransparency = sel and 0 or 1
         }):Play()
         btn.TextColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
-        local icon = btn:FindFirstChild("_icon")
-        if icon then icon.TextColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text end
+        local icon = btn:FindFirstChildOfClass("ImageLabel")
+        if icon then icon.ImageColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
     end
@@ -7887,24 +7887,27 @@ local _tabList = {
     "Theme", "Settings", "Configs", "Session"
 }
 
--- v302: unique icon per tab. Catalog asset ids silently render blank when
--- an id is wrong or moderated, so the redesign uses built-in glyphs that
--- render on every client with zero loading risk.
-local _tabGlyphs = {
-    Combat = "⚔️",
-    Rage = "💀",
-    Shop = "🛒",
-    Visuals = "👁️",
-    SkyBox = "☁",
-    Misc = "🧰",
-    Whitelist = "📜",
-    Avatar = "🧍",
-    ["Skin Changer"] = "🎨",
-    Theme = "🌈",
-    Settings = "⚙️",
-    Configs = "💾",
-    Session = "📊",
+local _tabIcons = {
+    Combat = "rbxassetid://10734975692",
+    Shop = "rbxassetid://10734952273",
+    Rage = "rbxassetid://10723396107",
+    Visuals = "rbxassetid://10734920149",
+    SkyBox = "rbxassetid://10709805477",
+    Misc = "rbxassetid://10723424838",
+    Whitelist = "rbxassetid://10734920149",
+    Avatar = "rbxassetid://10734920149",
+    ["Skin Changer"] = "rbxassetid://10734920149",
+    Theme = "rbxassetid://10734910430",
+    Settings = "rbxassetid://10734950309",
+    Configs = "rbxassetid://10734941499",
+    Session = "rbxassetid://10723396107",
 }
+
+task.spawn(function()
+    local _preloadIcons = {}
+    for _, v in pairs(_tabIcons) do table.insert(_preloadIcons, v) end
+    pcall(function() services.ContentProvider:PreloadAsync(_preloadIcons) end)
+end)
 
 local _tabDescriptions = {
     Combat = "Silent aim, camlock and hitbox",
@@ -7966,14 +7969,11 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnLayout.Padding = UDim.new(0, 6)
     _btnLayout.SortOrder = Enum.SortOrder.LayoutOrder
     _btnLayout.Parent = btn
-    local _btnIcon = Instance.new("TextLabel")
-    _btnIcon.Name = "_icon"
+    local _btnIcon = Instance.new("ImageLabel")
     _btnIcon.BackgroundTransparency = 1
-    _btnIcon.Size = UDim2.fromOffset(20, 20)
-    _btnIcon.Text = _tabGlyphs[tabName] or "\u{2022}"
-    _btnIcon.TextColor3 = themes["Dark"].Text
-    _btnIcon.TextSize = 15
-    _btnIcon.Font = Enum.Font.GothamBold
+    _btnIcon.Size = UDim2.fromOffset(16, 16)
+    _btnIcon.Image = _tabIcons[tabName]
+    _btnIcon.ImageColor3 = themes["Dark"].Text
     _btnIcon.ZIndex = 6
     _btnIcon.LayoutOrder = 1
     _btnIcon.Parent = btn
@@ -8014,7 +8014,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     pTitle.Name = "_pageTitle"
     pTitle.Size = UDim2.new(1, 0, 0, 38)
     pTitle.BackgroundTransparency = 1
-    pTitle.Text = (_tabGlyphs[tabName] or "") .. "  " .. tabName
+    pTitle.Text = tabName
     pTitle.TextColor3 = themes["Dark"].Text
     pTitle.Font = Enum.Font.GothamBold
     pTitle.TextSize = 20
@@ -8043,7 +8043,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             if state.CurrentTab == tabName then return end
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.6, BackgroundColor3 = themes[state.Current].Accent }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
-            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
+            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
         end)
     end)
     btn.MouseLeave:Connect(function()
@@ -8051,7 +8051,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             if state.CurrentTab == tabName then return end
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
-            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
+            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
         end)
     end)
     btn.MouseButton1Click:Connect(function()
