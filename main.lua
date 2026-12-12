@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v321"
+state.Version = "v323"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V321: icon-only dock tabs with visible outlines, no label clipping")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V323: custom menu cursor fixed - the cursor gui is now a sibling of the menu gui, so the arrow actually draws")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -3027,8 +3027,11 @@ do
     _cGui.Name = "_vavilonCursor"
     _cGui.IgnoreGuiInset = true
     _cGui.ResetOnSpawn = false
-    _cGui.DisplayOrder = 50
-    _cGui.Parent = ScreenGui
+    -- v323: a ScreenGui nested inside the menu ScreenGui never renders
+    -- (and the menu sits at DisplayOrder 999) - the cursor gui must be a
+    -- sibling of the menu gui, above it
+    _cGui.DisplayOrder = 1000
+    _cGui.Parent = services.CoreGui
     local _cur = Instance.new("ImageLabel")
     _cur.Name = "_cursor"
     _cur.Size = UDim2.new(0, 22, 0, 22)
@@ -6793,7 +6796,7 @@ local function _buildPageContent(page, tabName)
             pcall(function()
                 local pd = page:FindFirstChild("_pageDesc")
                 if pd then
-                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate button below the list"
+                    pd.Text = "LMB - toggle Auto Target  |  RMB - select for Auto Target / priority / whitelist  |  press the Auto Target button below to attack the selection"
                     pd.TextSize = 11
                 end
             end)
@@ -6808,7 +6811,7 @@ local function _buildPageContent(page, tabName)
                 return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or cur == "autotarget" and "Auto Target" or "None"
             end
             local tgtSearch = Instance.new("TextBox")
-            tgtSearch.Size = UDim2.new(1, -20, 0, 30)
+            tgtSearch.Size = UDim2.new(1, -20, 0, 40)
             tgtSearch.Position = UDim2.new(0, 10, 0, yOff)
             tgtSearch.BackgroundColor3 = _inputColor()
             tgtSearch.BackgroundTransparency = 0.4
@@ -6816,7 +6819,7 @@ local function _buildPageContent(page, tabName)
             tgtSearch.PlaceholderColor3 = themes[state.Current].Text
             tgtSearch.Text = ""
             tgtSearch.TextColor3 = themes[state.Current].Text
-            tgtSearch.TextSize = 13
+            tgtSearch.TextSize = 15
             tgtSearch.Font = Enum.Font.Gotham
             tgtSearch.TextXAlignment = Enum.TextXAlignment.Left
             tgtSearch.ClearTextOnFocus = false
@@ -6824,7 +6827,7 @@ local function _buildPageContent(page, tabName)
             tgtSearch.Parent = panel
             Instance.new("UICorner", tgtSearch).CornerRadius = UDim.new(0, 6)
             table.insert(state.Elements, { type = "button", btn = tgtSearch })
-            yOff = yOff + 38
+            yOff = yOff + 48
             -- v281: the list is its own fixed-height ScrollingFrame below the search -
             -- rows can never overlap the toggles under it (the old absolute-position
             -- holder grew with the player count and slid under the panel content)
@@ -6956,11 +6959,20 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
+                            elseif m == "Auto Target" then
+                                -- v322: RMB only SELECTS the player (blue outline) -
+                                -- nobody is attacked until the Auto Target dock
+                                -- button below the list is pressed
+                                state._tgtSel = { [v.UserId] = true }
+                                if state.PlayerTags[v.UserId] == "autotarget" then
+                                    state.PlayerTags[v.UserId] = nil
+                                    if state._atTagAt then state._atTagAt[v.UserId] = nil end
+                                end
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
                             tgtRebuild()
-                        end, { "Priority", "None", "Whitelist" })
+                        end, { "Auto Target", "Priority", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
@@ -8456,7 +8468,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         end)
         pcall(function()
             if state._railMode and state.CurrentTab ~= tabName then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 44, 0, 40) }):Play()
+                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 40, 0, 40) }):Play()
             end
         end)
     end)
@@ -8494,8 +8506,9 @@ state._applyTabLayout = function(mode)
         -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
         -- smoothly expands to 176px on hover, sliding the tab names out;
         -- the selected tab keeps its name in a chip while collapsed
-        -- v321: icon-only dock - no slide-out, rail mechanics disabled
-        state._railMode = false
+        -- v322: icon-only dock - the name slides out on hover again,
+        -- the selected tab keeps its name out (rail sync)
+        state._railMode = true
         _sidebar.Position = UDim2.new(0, 10, 1, -66)
         _sidebar.Size = UDim2.new(1, -20, 0, 56)
         _sidebarLine.Visible = false
@@ -8549,19 +8562,19 @@ state._applyTabLayout = function(mode)
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
                 if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
             else
-                -- v321: dock tabs are ICON-ONLY - no label at all, each
-                -- button is a square icon separated by its outline
+                -- v322: 40x40 icon square - the label slides out on hover
+                -- (selected tab stays expanded via rail sync)
                 btn.AutomaticSize = Enum.AutomaticSize.None
                 btn.Size = UDim2.new(0, 40, 0, 40)
-                btn.ClipsDescendants = false
+                btn.ClipsDescendants = true
                 local lbl = btn:FindFirstChild("_lbl")
-                if lbl then lbl.Visible = false end
+                if lbl then lbl.Visible = true end
                 local ic = btn:FindFirstChildOfClass("ImageLabel")
                 if ic then ic.Size = UDim2.fromOffset(16, 16) end
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
-                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Center end
+                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
                 local pad = btn:FindFirstChildWhichIsA("UIPadding")
-                if pad then pad.PaddingLeft = UDim.new(0, 0) end
+                if pad then pad.PaddingLeft = UDim.new(0, 12) end
             end
         end
     end
@@ -8585,7 +8598,7 @@ do
             for tn, b in pairs(state.Buttons) do
                 if b and b.Parent then
                     local wide = (tn == state.CurrentTab)
-                    local w = wide and (48 + _tabLblW(tn)) or 44
+                    local w = wide and (48 + _tabLblW(tn)) or 40
                     if math.abs(b.Size.X.Offset - w) > 1 then
                         services.TweenService:Create(b, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, w, 0, 40) }):Play()
                     end
