@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v312"
+state.Version = "v315"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V312: proper icons everywhere - one consistent Lucide set, a fitting asset per tab, new search and game-select icons")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V315: Avatar merged into Skin Changer (two-column tab), icons docked at the bottom center")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1970,7 +1970,7 @@ do
     verTag.Size = UDim2.new(0, 120, 0, 16)
     verTag.Position = UDim2.new(0, 44, 0, 26)
     verTag.BackgroundTransparency = 1
-    verTag.Text = tostring(state.Version or "") .. "  ·  script"
+    verTag.Text = tostring(state.Version or "")
     verTag.TextColor3 = themes["Dark"].Text
     verTag.TextTransparency = 0.45
     verTag.Font = Enum.Font.Gotham
@@ -2012,6 +2012,14 @@ _sidebar.BackgroundColor3 = themes["Dark"].Sidebar
 _sidebar.BorderSizePixel = 0
 _sidebar.Parent = _main
 Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 12)
+do
+    local _sbStroke = Instance.new("UIStroke")
+    _sbStroke.Color = themes["Dark"].Outline
+    _sbStroke.Thickness = 1
+    _sbStroke.Transparency = 0.5
+    _sbStroke.Parent = _sidebar
+    table.insert(state.Elements, { type = "stroke", label = _sbStroke })
+end
 
 local _logoGlow = Instance.new("Frame")
 _logoGlow.Size = UDim2.new(0, 210, 0, 210)
@@ -2527,9 +2535,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
     container.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then toggle() end
     end)
-    thumb.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then toggle() end
-    end)
+
     if modes then
         element.mode = mode
         row.InputBegan:Connect(function(input)
@@ -2655,7 +2661,7 @@ local _SEARCH_INDEX = {
     { label = "World Visuals", tab = "Visuals", words = "fullbright no shadows ambient saturation" },
     { label = "Sky / Fog", tab = "SkyBox", words = "sky fog contrast atmosphere" },
     { label = "Whitelist / Priority", tab = "Whitelist", words = "whitelist priority players ignore" },
-    { label = "Avatar (Headless / Korblox)", tab = "Avatar", words = "headless korblox avatar leg" },
+    { label = "Headless / Korblox (Avatar)", tab = "Skin Changer", words = "headless korblox avatar leg accessories" },
     { label = "Skin Changer", tab = "Skin Changer", words = "skin changer texture weapon skins galaxy inferno matrix reddeath goldglory" },
     { label = "Theme", tab = "Theme", words = "theme accent color interface background" },
     { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
@@ -3355,7 +3361,6 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     end
 
     track.InputBegan:Connect(state._sfy(startDragging))
-    thumb.InputBegan:Connect(state._sfy(startDragging))
     services.UIS.InputEnded:Connect(state._sfy(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
@@ -6230,7 +6235,7 @@ local function _buildPageContent(page, tabName)
                 end
             end
         end)
-        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
+        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
         local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 62), twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66))
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
@@ -6445,7 +6450,31 @@ local function _buildPageContent(page, tabName)
                 settings.Misc.ReturnDeath = v
             end, true) yOff = yOff + 38
         elseif tabName == "Skin Changer" then
+            -- v314: the Avatar tab merged in - avatar toggles sit in the left
+            -- column so they are visible immediately, skins stay on the right
+            _makeText(panel, yOff, "━━━ Avatar ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
+                settings.Avatar.Headless = v
+                if LocalPlayer.Character then
+                    local head = LocalPlayer.Character:FindFirstChild("Head")
+                    local face = LocalPlayer.Character:FindFirstChild("Face")
+                    if head then head.Transparency = v and 1 or 0 end
+                    if face then face.Transparency = v and 1 or 0 end
+                end
+            end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
+                settings.Avatar.NoAccessories = v
+                -- v152: reversible hide (transparency), Eject can fully restore it
+                if LocalPlayer.Character then
+                    state._accSetHidden(LocalPlayer.Character, v)
+                end
+            end) yOff = yOff + 40
+            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
+
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
+            leftYOff = yOff
+            panel = panelR
+            yOff = 0
             _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", _scTab and _scTab.Enabled or false, function(v)
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
                     shared.Saved.GunModifiers.SkinChanger.Enabled = v
@@ -7064,25 +7093,6 @@ local function _buildPageContent(page, tabName)
                     settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
                 end)
             end
-        elseif tabName == "Avatar" then
-            _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
-                settings.Avatar.Headless = v
-                if LocalPlayer.Character then
-                    local head = LocalPlayer.Character:FindFirstChild("Head")
-                    local face = LocalPlayer.Character:FindFirstChild("Face")
-                    if head then head.Transparency = v and 1 or 0 end
-                    if face then face.Transparency = v and 1 or 0 end
-                end
-            end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
-                settings.Avatar.NoAccessories = v
-                -- v152: reversible hide (transparency), Eject can fully restore it
-                if LocalPlayer.Character then
-                    state._accSetHidden(LocalPlayer.Character, v)
-                end
-            end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
-
         elseif tabName == "Session" then
             -- v202: live session dashboard (stats cards + event log)
             state._sessionCards = {}
@@ -7516,7 +7526,7 @@ _applyTheme = function(name)
     end
     for _, page in pairs(state.Pages) do
         for _, pname in ipairs({ "_panel", "_panelR" }) do
-            local panel = page:FindFirstChild(pname)
+            local panel = page:FindFirstChild(pname, true)
             if panel then
                 panel.BackgroundColor3 = t.Panel
                 if panel:IsA("ScrollingFrame") then panel.ScrollBarImageColor3 = t.Accent end
@@ -7545,19 +7555,19 @@ local function _showPage(name)
     -- chain (that is exactly the 4127/4128 flood). Keep the existing panel.
     do
         local _stPg = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
-        if _stPg and newPage and os.clock() < (_stPg.t or 0) and newPage:FindFirstChild("_panel") then
+        if _stPg and newPage and os.clock() < (_stPg.t or 0) and newPage:FindFirstChild("_panel", true) then
             newPage.Visible = true
             return
         end
     end
     if newPage then
-        local oldPanel = newPage:FindFirstChild("_panel")
+        local oldPanel = newPage:FindFirstChild("_panel", true)
         local savedScroll = oldPanel and oldPanel.CanvasPosition or Vector2.new()
         local savedScrollR = Vector2.new()
         -- v214: keep the old panel VISIBLE while the new one builds - the tab
         -- used to sit empty for a couple of seconds on heavy pages
         if oldPanel then oldPanel.Name = "_panelOld" end
-        local oldPanelR = newPage:FindFirstChild("_panelR")
+        local oldPanelR = newPage:FindFirstChild("_panelR", true)
         if oldPanelR then savedScrollR = oldPanelR.CanvasPosition oldPanelR.Name = "_panelROld" end
         for i2 = #state.Elements, 1, -1 do
             local e2 = state.Elements[i2]
@@ -7565,8 +7575,8 @@ local function _showPage(name)
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
         local okBP, builtPanel = pcall(_buildPageContent, newPage, name)
-        local _oldP = newPage:FindFirstChild("_panelOld")
-        local _oldPR = newPage:FindFirstChild("_panelROld")
+        local _oldP = newPage:FindFirstChild("_panelOld", true)
+        local _oldPR = newPage:FindFirstChild("_panelROld", true)
         if okBP then
             -- v309: the old panels live inside v307 groupbox wrappers - if
             -- only the panel was destroyed the wrapper (and its header strip)
@@ -7583,13 +7593,13 @@ local function _showPage(name)
             -- v205: a failed build must not leave the page half-broken silently
             -- v214: restore the old panels, drop the broken partial build
             VAVILON_LOG("[Vavilon] page build error: " .. tostring(builtPanel):sub(1, 120))
-            local _badP = newPage:FindFirstChild("_panel")
+            local _badP = newPage:FindFirstChild("_panel", true)
             if _badP then
                 local bgp = _badP.Parent
                 _badP:Destroy()
                 pcall(function() if bgp and bgp.Name == "_groupbox" then bgp:Destroy() end end)
             end
-            local _badPR = newPage:FindFirstChild("_panelR")
+            local _badPR = newPage:FindFirstChild("_panelR", true)
             if _badPR then
                 local bgpR = _badPR.Parent
                 _badPR:Destroy()
@@ -7603,7 +7613,7 @@ local function _showPage(name)
             local lbl2 = e2 and e2.label
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
-        local rightPanel = newPage:FindFirstChild("_panelR")
+        local rightPanel = newPage:FindFirstChild("_panelR", true)
         pcall(function() if state._applyCollapse and builtPanel then state._applyCollapse(builtPanel) end end)
         pcall(function() if state._applyCollapse and rightPanel then state._applyCollapse(rightPanel) end end)
         if builtPanel then builtPanel.CanvasPosition = savedScroll end
@@ -8204,7 +8214,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
-    "Avatar", "Skin Changer",
+    "Skin Changer",
     "Theme", "Settings", "Configs", "Session"
 }
 
@@ -8222,7 +8232,6 @@ local _tabIcons = {
     SkyBox = "rbxassetid://7733746880",
     Misc = "rbxassetid://7733970390",
     Whitelist = "rbxassetid://7743876054",
-    Avatar = "rbxassetid://7743875962",
     ["Skin Changer"] = "rbxassetid://7734056672",
     Theme = "rbxassetid://7734021595",
     Settings = "rbxassetid://7734053495",
@@ -8270,8 +8279,7 @@ local _tabDescriptions = {
     SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, ESP, anti stomp",
     Whitelist = "Whitelist and priority players",
-    Avatar = "Headless and Korblox leg",
-    ["Skin Changer"] = "Per-weapon skins (proven changer)",
+    ["Skin Changer"] = "Headless, Korblox, hide accessories and per-weapon skins",
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
@@ -8318,6 +8326,14 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.TextSize = 12
     btn.Parent = _tabRow
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    do
+        local _btnStroke = Instance.new("UIStroke")
+        _btnStroke.Color = themes["Dark"].Outline
+        _btnStroke.Thickness = 1
+        _btnStroke.Transparency = 0.85
+        _btnStroke.Parent = btn
+        table.insert(state.Elements, { type = "stroke", label = _btnStroke })
+    end
     local _btnPad = Instance.new("UIPadding")
     _btnPad.PaddingLeft = UDim.new(0, 12)
     _btnPad.Parent = btn
@@ -8437,6 +8453,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         end)
     end)
     btn.MouseButton1Click:Connect(function()
+        if state.CurrentTab == tabName then return end
         _playClick()
         state._ripple(btn)
         _showPage(tabName)
@@ -8457,8 +8474,8 @@ state._applyTabLayout = function(mode)
         _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
         _tabLayout.FillDirection = Enum.FillDirection.Horizontal
         _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Size = UDim2.new(1, -30, 1, -78)
-        _content.Position = UDim2.new(0, 15, 0, 64)
+        _content.Size = UDim2.new(1, -30, 1, -120)
+        _content.Position = UDim2.new(0, 15, 0, 106)
         -- v306: Top layout keeps the wide header
         state._railMode = false
         _title.Text = "VAVILON"
@@ -8469,35 +8486,47 @@ state._applyTabLayout = function(mode)
         -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
         -- smoothly expands to 176px on hover, sliding the tab names out;
         -- the selected tab keeps its name in a chip while collapsed
+        -- v313: Side mode is a floating BOTTOM DOCK - icons live at the
+        -- bottom of the window with an outline; hovering a dock icon still
+        -- slides its name out (per-tab rail mechanics unchanged)
         state._railMode = true
-        _sidebar.Position = UDim2.new(0, 0, 0, 0)
-        _sidebar.Size = UDim2.new(0, 200, 1, 0)
+        _sidebar.Position = UDim2.new(0, 10, 1, -66)
+        _sidebar.Size = UDim2.new(1, -20, 0, 56)
         _sidebarLine.Visible = false
         _title.Text = "VAVILON"
         _title.TextSize = 18
         _brandTag.Visible = true
         pcall(function() state._searchBtn.Position = UDim2.new(1, -34, 0, 8) end)
-        _tabRow.Position = UDim2.new(0, 8, 0, 50)
-        _tabRow.Size = UDim2.new(1, -16, 1, -62)
-        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        _tabRow.Position = UDim2.new(0, 6, 0, 6)
+        _tabRow.Size = UDim2.new(1, -12, 0, 44)
+        _tabRow.ScrollBarThickness = 0
+        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
         _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
-        _tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
-        _tabLayout.FillDirection = Enum.FillDirection.Vertical
-        _tabLayout.Padding = UDim.new(0, 4)
-        _tabRowPad.PaddingBottom = UDim.new(0, 6)
-        _content.Size = UDim2.new(1, -224, 1, -60)
-        _content.Position = UDim2.new(0, 212, 0, 12)
+        _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
+        _tabLayout.FillDirection = Enum.FillDirection.Horizontal
+        _tabLayout.Padding = UDim.new(0, 6)
+        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+        _tabRowPad.PaddingBottom = UDim.new(0, 0)
+        _content.Size = UDim2.new(1, -24, 1, -100)
+        _content.Position = UDim2.new(0, 12, 0, 50)
     end
-    -- v209: fixed-width pills with real gaps (AutomaticSize made them stretch
-    -- and melt into each other); the footer avatar/name/fps hide in Top mode
-    -- because the bottom-left area is page content there
     pcall(function()
-        -- v305: the rail and the Top bar both have no room for the footer
-        _footerAvatar.Visible = false
-        _footerName.Visible = false
+        -- v314: the sidebar became a bottom dock, so the avatar and the
+        -- nickname moved into the topbar next to the hide button
+        _footerAvatar.Size = UDim2.fromOffset(30, 30)
+        _footerAvatar.Position = UDim2.new(1, -124, 0, 6)
+        _footerAvatar.Parent = state._topbar or _main
+        _footerAvatar.ZIndex = 10
+        _footerAvatar.Visible = true
+        _footerName.Size = UDim2.new(0, 110, 1, 0)
+        _footerName.Position = UDim2.new(1, -240, 0, 0)
+        _footerName.TextXAlignment = Enum.TextXAlignment.Right
+        _footerName.Parent = state._topbar or _main
+        _footerName.ZIndex = 10
+        _footerName.Visible = true
         if state._statsLineRef then state._statsLineRef.Visible = false end
     end)
-    _tabLayout.Padding = top and UDim.new(0, 8) or UDim.new(0, 4)
+    _tabLayout.Padding = top and UDim.new(0, 8) or UDim.new(0, 6)
     for _atli, _atlName in ipairs(_tabList) do
         local btn = state.Buttons[_atlName]
         if btn then
@@ -8593,7 +8622,7 @@ do
         _gs.Name = "_gameSelect"
         _gs.Size = UDim2.fromScale(1, 1)
         _gs.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
-        _gs.BackgroundTransparency = 0.1
+        _gs.BackgroundTransparency = 1
         _gs.BorderSizePixel = 0
         _gs.ZIndex = 200
         _gs.Parent = ScreenGui
