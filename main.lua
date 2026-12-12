@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v307"
+state.Version = "v308"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V307: external shell rebuild - window top bar (logo mark, version tag, hide button), sidebar as pure tab list under the bar, uppercase tabs with full-height accent bar, titled groupbox strips above every content panel")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V308: removed the dark card behind control rows - transparent rows with soft hover highlight")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -2389,20 +2389,22 @@ end
 state._rowFx = function(row, title, body)
     pcall(function()
         if not row then return end
-        -- v305: card look - every control sits on its own rounded inset card
+        -- v308: no card behind controls - rows are transparent and only get
+        -- a soft highlight while hovered (v305's dark card read as a black
+        -- box around every function inside the groupbox panels)
         row.BackgroundColor3 = themes[state.Current].Main
-        row.BackgroundTransparency = 0.3
+        row.BackgroundTransparency = 1
         Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
         row.MouseEnter:Connect(function()
             _playHover()
             pcall(function()
-                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.05 }):Play()
+                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.78 }):Play()
             end)
             if body then state._tipShow(row, title, body) end
         end)
         row.MouseLeave:Connect(function()
             pcall(function()
-                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.3 }):Play()
+                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
             end)
             state._tipHide()
         end)
