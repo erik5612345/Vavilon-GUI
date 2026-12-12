@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v317"
+state.Version = "v318"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V317: removed the click ripple on tabs (it made the label disappear)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V318: eject no longer resets the FPS cap to 60 - the user cap is restored")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -4734,7 +4734,8 @@ local function _killAll()
             atm.Decay = DAHOOD_DEFAULT_FOG.Atmosphere.Decay
         end
         services.Lighting.Brightness = 2
-        pcall(function() if setfpscap then setfpscap(60) end end)
+        -- v318: eject must not lower the FPS cap - restore the user's cap
+        pcall(function() if setfpscap and settings.FPS.Unlock then setfpscap(settings.FPS.Cap) end end)
         -- v148/v159/v174: restore ONLY players we actually modified, and ONLY when
         -- the body is STABLE (state._hbStable). The old eject path Size-wrote every
         -- cached body at once - including ones mid-ragdoll (just thrown/knocked,
