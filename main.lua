@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v323"
+state.Version = "v324"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V323: custom menu cursor fixed - the cursor gui is now a sibling of the menu gui, so the arrow actually draws")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V324: whitelist restored, Post-Kill button removed from the dock, no letter peeking on icons, stronger outlines, gray accent")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -336,7 +336,7 @@ local themes = {
     ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
     -- v311: Allusive-style palette (deep navy surfaces, blue-violet accent)
-    Allusive = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(124, 132, 255), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
+    Allusive = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(150, 154, 164), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
 
 }
 
@@ -6796,7 +6796,7 @@ local function _buildPageContent(page, tabName)
             pcall(function()
                 local pd = page:FindFirstChild("_pageDesc")
                 if pd then
-                    pd.Text = "LMB - toggle Auto Target  |  RMB - select for Auto Target / priority / whitelist  |  press the Auto Target button below to attack the selection"
+                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate button below the list"
                     pd.TextSize = 11
                 end
             end)
@@ -6959,20 +6959,11 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
                                 state.PlayerTags[v.UserId] = "priority"
-                            elseif m == "Auto Target" then
-                                -- v322: RMB only SELECTS the player (blue outline) -
-                                -- nobody is attacked until the Auto Target dock
-                                -- button below the list is pressed
-                                state._tgtSel = { [v.UserId] = true }
-                                if state.PlayerTags[v.UserId] == "autotarget" then
-                                    state.PlayerTags[v.UserId] = nil
-                                    if state._atTagAt then state._atTagAt[v.UserId] = nil end
-                                end
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
                             tgtRebuild()
-                        end, { "Auto Target", "Priority", "None", "Whitelist" })
+                        end, { "Priority", "None", "Whitelist" })
                     end)
                     ry = ry + 50
                 end
@@ -7081,13 +7072,6 @@ local function _buildPageContent(page, tabName)
                 end, function()
                     settings.AutoTarget.VoidHold = not (settings.AutoTarget.VoidHold ~= false)
                 end)
-                atBtn(270, 138, function()
-                    return "Post-Kill: " .. (settings.AutoTarget.PostKillSpot or "Stay")
-                end, function()
-                    local opts = { "Stay", "Bank", "Under Map", "Off" }
-                    local cur = table.find(opts, settings.AutoTarget.PostKillSpot or "Stay") or 1
-                    settings.AutoTarget.PostKillSpot = opts[(cur % #opts) + 1]
-                end)
                 -- v288: gun picker - click cycles All -> your guns -> All
                 local _gunList = { "All" }
                 do
@@ -7103,7 +7087,7 @@ local function _buildPageContent(page, tabName)
                     if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
                     if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
                 end
-                atBtn(414, 126, function()
+                atBtn(270, 126, function()
                     return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
                 end, function()
                     local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
@@ -8347,8 +8331,8 @@ for _tabIdx, tabName in ipairs(_tabList) do
     do
         local _btnStroke = Instance.new("UIStroke")
         _btnStroke.Color = themes["Dark"].Outline
-        _btnStroke.Thickness = 1
-        _btnStroke.Transparency = 0.45
+        _btnStroke.Thickness = 1.5
+        _btnStroke.Transparency = 0.3
         _btnStroke.Parent = btn
         table.insert(state.Elements, { type = "stroke", label = _btnStroke })
     end
@@ -8560,7 +8544,10 @@ state._applyTabLayout = function(mode)
                 local ic = btn:FindFirstChildOfClass("ImageLabel")
                 if ic then ic.Size = UDim2.fromOffset(16, 16) end
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
-                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
+                if lay then
+                    lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
+                    lay.Padding = UDim.new(0, 6)
+                end
             else
                 -- v322: 40x40 icon square - the label slides out on hover
                 -- (selected tab stays expanded via rail sync)
@@ -8572,7 +8559,12 @@ state._applyTabLayout = function(mode)
                 local ic = btn:FindFirstChildOfClass("ImageLabel")
                 if ic then ic.Size = UDim2.fromOffset(16, 16) end
                 local lay = btn:FindFirstChildWhichIsA("UIListLayout")
-                if lay then lay.HorizontalAlignment = Enum.HorizontalAlignment.Left end
+                if lay then
+                    lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
+                    -- v324: the label starts at x=40 - fully hidden while
+                    -- collapsed, slides out with the button on hover
+                    lay.Padding = UDim.new(0, 12)
+                end
                 local pad = btn:FindFirstChildWhichIsA("UIPadding")
                 if pad then pad.PaddingLeft = UDim.new(0, 12) end
             end
