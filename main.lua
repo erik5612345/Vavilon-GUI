@@ -196,7 +196,7 @@ local DAHOOD_DEFAULT_FOG = {
 }
 
 local state = {
-    Current = "Dark",
+    Current = "Allusive",
     Values = {},
     Elements = {},
     Pages = {},
@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v309"
+state.Version = "v312"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V309: fixed tab/config page doubling (stale groupbox wrappers now destroyed on rebuild), distinct icon per tab, external tag removed, Allusive-style corner/tone polish")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V312: proper icons everywhere - one consistent Lucide set, a fitting asset per tab, new search and game-select icons")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -334,6 +334,9 @@ local themes = {
     ["Dark Pink"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 120, 180), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
     ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
+
+    -- v311: Allusive-style palette (deep navy surfaces, blue-violet accent)
+    Allusive = { Main = Color3.fromRGB(10, 11, 16), Sidebar = Color3.fromRGB(14, 16, 23), Content = Color3.fromRGB(17, 19, 27), Panel = Color3.fromRGB(24, 27, 38), Accent = Color3.fromRGB(124, 132, 255), AccentLight = Color3.fromRGB(36, 39, 56), Select = Color3.fromRGB(124, 132, 255), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(40, 43, 58), Outline = Color3.fromRGB(54, 58, 78) },
 
 }
 
@@ -469,6 +472,33 @@ state._applyGameProfile = function(gid, silent)
     return gdef
 end
 pcall(function() state._applyGameProfile(state.GameProfile, true) end)
+
+-- v310: the Hood Customs FEATURE LAYER is a separate script
+-- (hoodcustoms.lua in this repo). It is fetched and run ONLY after
+-- Hood Customs is picked (game-select card or the Settings dropdown);
+-- Da Hood never downloads it. It chains its own silent-aim hook for the
+-- HC "GetMousePos" packet on top of the hook installed below.
+state._loadHcLayer = function()
+    if state._hcLayerLoaded or state._hcLayerLoading then return end
+    if state.GameProfile ~= "HoodCustoms" then return end
+    state._hcLayerLoading = true
+    task.spawn(function()
+        local ok, err = pcall(function()
+            getgenv().VAVILON_BRIDGE = { state = state, services = services, settings = settings }
+            local src = game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/hoodcustoms.lua?v=" .. tostring(state.Version or "dev"))
+            local fn = loadstring(src)
+            if not fn then error("loadstring returned nil") end
+            fn()
+        end)
+        state._hcLayerLoading = false
+        if ok then
+            state._hcLayerLoaded = true
+        else
+            VAVILON_LOG("[Vavilon] HC layer load failed:", tostring(err):sub(1, 140))
+            pcall(function() if state._toast then state._toast("Hood Customs layer failed to load", Color3.fromRGB(255, 80, 80)) end end)
+        end
+    end)
+end
 
 local function _defaultSettings()
     return {
@@ -2795,7 +2825,7 @@ do
     sb.Size = UDim2.new(0, 26, 0, 26)
     sb.Position = UDim2.new(1, -34, 0, 8)
     sb.BackgroundTransparency = 1
-    sb.Image = "rbxassetid://10734943674"
+    sb.Image = "rbxassetid://7734052925"
     sb.ImageColor3 = themes["Dark"].Text
     sb.AutoButtonColor = true
     sb.ZIndex = 10
@@ -3244,7 +3274,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     track.Size = UDim2.new(1, 0, 0.3, 0)
     track.Position = UDim2.new(0, 0, 0.5, -0.15)
     track.BackgroundColor3 = Color3.fromRGB(82, 82, 94)
-    track.BackgroundTransparency = 0.5
+    track.BackgroundTransparency = 0.65
     track.BorderSizePixel = 0
     track.Active = true
     track.Parent = trackC
@@ -3255,7 +3285,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new(p, 0, 1, 0)
     fill.BackgroundColor3 = themes[state.Current].Accent
-    fill.BackgroundTransparency = 0.3
+    fill.BackgroundTransparency = 0
     fill.BorderSizePixel = 0
     fill.Parent = track
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
@@ -3382,6 +3412,19 @@ local function _makeDropdown(parent, y, text, items, def, cb)
     main.ZIndex = 5
     main.Parent = row
     Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
+    -- v311: chevron on the dropdown value chip
+    local chev = Instance.new("TextLabel")
+    chev.Size = UDim2.new(0, 14, 1, 0)
+    chev.Position = UDim2.new(1, -18, 0, 0)
+    chev.BackgroundTransparency = 1
+    chev.Text = ">"
+    chev.TextColor3 = themes[state.Current].Text
+    chev.TextTransparency = 0.4
+    chev.Font = Enum.Font.GothamBold
+    chev.TextSize = 12
+    chev.Rotation = 90
+    chev.ZIndex = 6
+    chev.Parent = main
 
     local scroll = Instance.new("ScrollingFrame")
     scroll.Size = UDim2.new(0, 160, 0, math.min(#items * 28, 120))
@@ -3470,6 +3513,13 @@ local function _makeKeybind(parent, y, text, def, cb)
     btn.TextSize = 13
     btn.Parent = row
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    do
+        local kst = Instance.new("UIStroke")
+        kst.Color = themes[state.Current].Outline
+        kst.Thickness = 1
+        kst.Transparency = 0.5
+        kst.Parent = btn
+    end
 
     table.insert(state.Elements, { type = "keybind", label = label, btn = btn })
 
@@ -3920,7 +3970,14 @@ local function _makeButton(parent, y, text, cb)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
     btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    do
+        local bst = Instance.new("UIStroke")
+        bst.Color = themes[state.Current].Outline
+        bst.Thickness = 1
+        bst.Transparency = 0.55
+        bst.Parent = btn
+    end
     table.insert(state.Elements, { type = "button", btn = btn })
     btn.MouseButton1Click:Connect(function()
         _playClick()
@@ -7359,6 +7416,7 @@ local function _buildPageContent(page, tabName)
             -- v303: game profile (Da Hood / Hood Customs)
             _makeDropdown(panel, yOff, "Game Profile", { "Da Hood", "Hood Customs" }, (state.GameProfile == "HoodCustoms") and 2 or 1, function(i, v)
                 state._applyGameProfile((v == "Hood Customs") and "HoodCustoms" or "DaHood")
+                pcall(function() state._loadHcLayer() end)
             end) yOff = yOff + 46
 
             -- v207: where the tab bar lives
@@ -8151,22 +8209,25 @@ local _tabList = {
 }
 
 local _tabIcons = {
-    -- v309: a distinct asset per tab; the ones shared before (Whitelist,
-    -- Avatar, Skin Changer, Session) now use their own Lucide-set ids -
-    -- if any fails to load the first-letter fallback from v305 covers it
-    Combat = "rbxassetid://10734975692",
-    Shop = "rbxassetid://10734952273",
-    Rage = "rbxassetid://10723396107",
-    Visuals = "rbxassetid://10734920149",
-    SkyBox = "rbxassetid://10709805477",
-    Misc = "rbxassetid://10723424838",
-    Whitelist = "rbxassetid://10747373194",
-    Avatar = "rbxassetid://10747372229",
-    ["Skin Changer"] = "rbxassetid://10747386840",
-    Theme = "rbxassetid://10734910430",
-    Settings = "rbxassetid://10734950309",
-    Configs = "rbxassetid://10734941499",
-    Session = "rbxassetid://10709768248",
+    -- v312: one consistent Lucide icon set (the widely-used standalone
+    -- decals), a fitting icon per tab:
+    --   Combat crosshair / Shop cart / Rage flame / Visuals eye /
+    --   SkyBox cloud-sun / Misc grid / Whitelist users / Avatar user /
+    --   Skin Changer shirt / Theme palette / Settings gear /
+    --   Configs folder / Session activity
+    Combat = "rbxassetid://7733765307",
+    Shop = "rbxassetid://7734056813",
+    Rage = "rbxassetid://7733798747",
+    Visuals = "rbxassetid://7733774602",
+    SkyBox = "rbxassetid://7733746880",
+    Misc = "rbxassetid://7733970390",
+    Whitelist = "rbxassetid://7743876054",
+    Avatar = "rbxassetid://7743875962",
+    ["Skin Changer"] = "rbxassetid://7734056672",
+    Theme = "rbxassetid://7734021595",
+    Settings = "rbxassetid://7734053495",
+    Configs = "rbxassetid://7733799185",
+    Session = "rbxassetid://7733655755",
 }
 
 task.spawn(function()
@@ -8315,7 +8376,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     pTitle.Text = string.upper(tabName)
     pTitle.TextColor3 = themes["Dark"].Text
     pTitle.Font = Enum.Font.GothamBold
-    pTitle.TextSize = 20
+    pTitle.TextSize = 22
     pTitle.TextXAlignment = Enum.TextXAlignment.Left
     pTitle.Parent = page
 
@@ -8540,11 +8601,11 @@ do
         _gcard.Size = UDim2.fromOffset(504, 262)
         _gcard.Position = UDim2.fromScale(0.5, 0.5)
         _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gcard.BackgroundColor3 = themes[state.Current].Sidebar
+        _gcard.BackgroundColor3 = themes[state.Current].Main
         _gcard.BorderSizePixel = 0
         _gcard.ZIndex = 201
         _gcard.Parent = _gs
-        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 14)
+        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 12)
         local _gst = Instance.new("UIStroke")
         _gst.Color = themes[state.Current].Accent
         _gst.Thickness = 1
@@ -8555,7 +8616,7 @@ do
         _gttl.Size = UDim2.new(1, -28, 0, 28)
         _gttl.Position = UDim2.new(0, 18, 0, 14)
         _gttl.BackgroundTransparency = 1
-        _gttl.Text = "Vavilon " .. tostring(state.Version)
+        _gttl.Text = "VAVILON  " .. tostring(state.Version)
         _gttl.TextColor3 = themes[state.Current].Accent
         _gttl.Font = Enum.Font.GothamBold
         _gttl.TextSize = 20
@@ -8576,8 +8637,9 @@ do
         local _picked = false
         -- v304: real assets only - ids from the proven old tab icon set
         local _gameIcons = {
-            DaHood = "rbxassetid://10734975692",
-            HoodCustoms = "rbxassetid://10723396107",
+            -- v312: target = Da Hood, shield = Hood Customs
+            DaHood = "rbxassetid://7743872758",
+            HoodCustoms = "rbxassetid://7734056411",
         }
         task.spawn(function()
             pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms }) end)
@@ -8644,6 +8706,7 @@ do
                 _picked = true
                 _playClick()
                 state._applyGameProfile(gid)
+                pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function() _main.Visible = true end)
                 pcall(function() if state._uiPop then state._uiPop() end end)
