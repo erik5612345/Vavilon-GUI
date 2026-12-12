@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v306"
+state.Version = "v307"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V306: external-style shell - fixed tab column with per-tab hover slide-out (selected tab stays expanded), stroked groupbox panels, accent-bar section headers, page title underline, pill checkboxes")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V307: external shell rebuild - window top bar (logo mark, version tag, hide button), sidebar as pure tab list under the bar, uppercase tabs with full-height accent bar, titled groupbox strips above every content panel")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1884,6 +1884,97 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(funct
     end
 end)))
 
+-- =====================================================================
+-- v307: EXTERNAL-STYLE TOP BAR - accent logo mark, wordmark, version tag
+-- and a hide button. The sidebar underneath becomes a pure tab list.
+-- =====================================================================
+do
+    local tb = Instance.new("Frame")
+    tb.Name = "_topbar"
+    tb.Size = UDim2.new(1, 0, 0, 42)
+    tb.BackgroundColor3 = themes["Dark"].Panel
+    tb.BorderSizePixel = 0
+    tb.ZIndex = 8
+    tb.Parent = _main
+    table.insert(state.Elements, { type = "panelbg", label = tb })
+    Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 14)
+    do
+        local sq = Instance.new("Frame")
+        sq.Size = UDim2.new(1, 0, 0, 16)
+        sq.Position = UDim2.new(0, 0, 1, -16)
+        sq.BackgroundColor3 = themes["Dark"].Panel
+        sq.BorderSizePixel = 0
+        sq.ZIndex = 8
+        sq.Parent = tb
+        table.insert(state.Elements, { type = "panelbg", label = sq })
+    end
+    local tsep = Instance.new("Frame")
+    tsep.Name = "_topbarSep"
+    tsep.Size = UDim2.new(1, -24, 0, 1)
+    tsep.Position = UDim2.new(0, 12, 1, -1)
+    tsep.BackgroundColor3 = themes["Dark"].Outline
+    tsep.BackgroundTransparency = 0.6
+    tsep.BorderSizePixel = 0
+    tsep.ZIndex = 9
+    tsep.Parent = tb
+    table.insert(state.Elements, { type = "line", label = tsep })
+    local mark = Instance.new("Frame")
+    mark.Size = UDim2.fromOffset(24, 24)
+    mark.Position = UDim2.new(0, 12, 0.5, -12)
+    mark.BackgroundColor3 = themes["Dark"].Accent
+    mark.BorderSizePixel = 0
+    mark.ZIndex = 9
+    mark.Parent = tb
+    Instance.new("UICorner", mark).CornerRadius = UDim.new(0, 7)
+    table.insert(state.Elements, { type = "accentline", label = mark })
+    local markTxt = Instance.new("TextLabel")
+    markTxt.Size = UDim2.new(1, 0, 1, 0)
+    markTxt.BackgroundTransparency = 1
+    markTxt.Text = "V"
+    markTxt.TextColor3 = Color3.fromRGB(15, 15, 18)
+    markTxt.Font = Enum.Font.GothamBold
+    markTxt.TextSize = 15
+    markTxt.ZIndex = 10
+    markTxt.Parent = mark
+    local verTag = Instance.new("TextLabel")
+    verTag.Size = UDim2.new(0, 120, 0, 16)
+    verTag.Position = UDim2.new(0, 44, 0, 26)
+    verTag.BackgroundTransparency = 1
+    verTag.Text = tostring(state.Version or "") .. "  ·  external"
+    verTag.TextColor3 = themes["Dark"].Text
+    verTag.TextTransparency = 0.45
+    verTag.Font = Enum.Font.Gotham
+    verTag.TextSize = 10
+    verTag.TextXAlignment = Enum.TextXAlignment.Left
+    verTag.ZIndex = 10
+    verTag.Parent = tb
+    table.insert(state.Elements, { type = "text", label = verTag })
+    local hideBtn = Instance.new("TextButton")
+    hideBtn.Name = "_hideBtn"
+    hideBtn.Size = UDim2.fromOffset(26, 26)
+    hideBtn.Position = UDim2.new(1, -66, 0.5, -13)
+    hideBtn.BackgroundTransparency = 1
+    hideBtn.Text = "–"
+    hideBtn.TextColor3 = themes["Dark"].Text
+    hideBtn.TextSize = 18
+    hideBtn.Font = Enum.Font.GothamBold
+    hideBtn.ZIndex = 10
+    hideBtn.Parent = tb
+    table.insert(state.Elements, { type = "text", label = hideBtn })
+    hideBtn.MouseEnter:Connect(function()
+        _playHover()
+        pcall(function() services.TweenService:Create(hideBtn, TweenInfo.new(0.12), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play() end)
+    end)
+    hideBtn.MouseLeave:Connect(function()
+        pcall(function() services.TweenService:Create(hideBtn, TweenInfo.new(0.12), { TextColor3 = themes[state.Current].Text }):Play() end)
+    end)
+    hideBtn.MouseButton1Click:Connect(function()
+        _playClick()
+        pcall(function() _main.Visible = false end)
+    end)
+    state._topbar = tb
+end
+
 local _sidebar = Instance.new("Frame")
 _sidebar.Name = "_sidebar"
 _sidebar.Size = UDim2.new(0, 205, 1, 0)
@@ -1931,17 +2022,17 @@ pcall(function()
 end)
 
 local _title = Instance.new("TextLabel")
-_title.Size = UDim2.new(1, -84, 0, 40)
-_title.Position = UDim2.new(0, 16, 0, 8)
+_title.Size = UDim2.new(0, 240, 1, 0)
+_title.Position = UDim2.new(0, 44, 0, 0)
 _title.BackgroundTransparency = 1
 _title.Text = "Vavilon"
 _title.TextColor3 = themes["Dark"].Text
 _title.TextXAlignment = Enum.TextXAlignment.Left
 _title.TextYAlignment = Enum.TextYAlignment.Center
 _title.Font = Enum.Font.GothamBold
-_title.TextSize = 20
-_title.ZIndex = 5
-_title.Parent = _sidebar
+_title.TextSize = 18
+_title.ZIndex = 10
+_title.Parent = state._topbar or _sidebar
 
 task.spawn(function()
     -- v239: this cosmetic loop is not CTN-wrapped, so while the C stack was
@@ -1964,16 +2055,18 @@ task.spawn(function()
     end)
 end)
 local _brandTag = Instance.new("TextLabel")
-_brandTag.Size = UDim2.new(1, -24, 0, 14)
-_brandTag.Position = UDim2.new(0, 16, 0, 46)
+_brandTag.Size = UDim2.new(0, 180, 1, 0)
+_brandTag.Position = UDim2.new(0, 128, 0, 0)
+_brandTag.TextYAlignment = Enum.TextYAlignment.Center
 _brandTag.BackgroundTransparency = 1
 _brandTag.Text = "MadeByVibeRonix"
 _brandTag.TextColor3 = themes["Dark"].Text
+_brandTag.TextTransparency = 0.35
 _brandTag.Font = Enum.Font.Gotham
-_brandTag.TextSize = 11
+_brandTag.TextSize = 10
 _brandTag.TextXAlignment = Enum.TextXAlignment.Left
-_brandTag.ZIndex = 5
-_brandTag.Parent = _sidebar
+_brandTag.ZIndex = 10
+_brandTag.Parent = state._topbar or _sidebar
 
 local _sidebarLine = Instance.new("Frame")
 _sidebarLine.Size = UDim2.new(1, -24, 0, 1)
@@ -2698,13 +2791,13 @@ do
     local sb = Instance.new("ImageButton")
     sb.Name = "_searchBtn"
     sb.Size = UDim2.new(0, 26, 0, 26)
-    sb.Position = UDim2.new(1, -36, 0, 12)
+    sb.Position = UDim2.new(1, -34, 0, 8)
     sb.BackgroundTransparency = 1
     sb.Image = "rbxassetid://10734943674"
     sb.ImageColor3 = themes["Dark"].Text
     sb.AutoButtonColor = true
-    sb.ZIndex = 6
-    sb.Parent = _sidebar
+    sb.ZIndex = 10
+    sb.Parent = state._topbar or _sidebar
     state._searchBtn = sb
     sb.MouseEnter:Connect(function() _playHover() end)
     sb.MouseButton1Click:Connect(function() _playClick() pcall(_openSearchPanel) end)
@@ -4244,6 +4337,8 @@ local function _updateUITheme()
             e.label.BackgroundColor3 = t.Outline
         elseif e.type == "accentline" then
             e.label.BackgroundColor3 = t.Accent
+        elseif e.type == "panelbg" then
+            e.label.BackgroundColor3 = t.Panel
         elseif e.type == "stroke" then
             pcall(function() e.label.Color = t.Outline end)
         elseif e.type == "textbox" then
@@ -6023,19 +6118,63 @@ state.SkinWeaponConfigs = {
     ['[Knife]'] = { name = "Knife", skins = { "Default", "Golden", "Golden Age Tanto", "GPO-Knife", "GPO-Knife Prestige", "Heaven", "Love Kukri", "Purple Dagger", "Blue Dagger", "Green Dagger", "Red Dagger", "Portal", "Emerald Butterfly", "Boy", "Girl", "Dragon", "Void", "Wild West", "Iced Out", "Reptile", "Emerald" } },
 }
 
+-- v307: external-style groupbox - a titled strip above each content panel
+local function _groupbox(parent, title, pos, size)
+    local box = Instance.new("Frame")
+    box.Name = "_groupbox"
+    box.Position = pos
+    box.Size = size
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = 0
+    box.Parent = parent
+    local hdr = Instance.new("Frame")
+    hdr.Name = "_gboxHdr"
+    hdr.Size = UDim2.new(1, 0, 0, 26)
+    hdr.BackgroundColor3 = themes["Dark"].Panel
+    hdr.BackgroundTransparency = 0.35
+    hdr.BorderSizePixel = 0
+    hdr.ZIndex = 3
+    hdr.Parent = box
+    Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 8)
+    table.insert(state.Elements, { type = "panelbg", label = hdr })
+    local dot = Instance.new("Frame")
+    dot.Size = UDim2.fromOffset(6, 6)
+    dot.Position = UDim2.new(0, 10, 0.5, -3)
+    dot.BackgroundColor3 = themes["Dark"].Accent
+    dot.BorderSizePixel = 0
+    dot.ZIndex = 4
+    dot.Parent = hdr
+    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+    table.insert(state.Elements, { type = "accentline", label = dot })
+    local htxt = Instance.new("TextLabel")
+    htxt.Size = UDim2.new(1, -30, 1, 0)
+    htxt.Position = UDim2.new(0, 24, 0, 0)
+    htxt.BackgroundTransparency = 1
+    htxt.Text = string.upper(title)
+    htxt.TextColor3 = themes["Dark"].Text
+    htxt.TextSize = 11
+    htxt.Font = Enum.Font.GothamBold
+    htxt.TextXAlignment = Enum.TextXAlignment.Left
+    htxt.ZIndex = 4
+    htxt.Parent = hdr
+    table.insert(state.Elements, { type = "text", label = htxt })
+    return box
+end
+
 local function _buildPageContent(page, tabName)
         local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
+        local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 62), twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66))
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
-        panel.Size = twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66)
-        panel.Position = UDim2.new(0, 0, 0, 62)
+        panel.Size = UDim2.new(1, 0, 1, -26)
+        panel.Position = UDim2.new(0, 0, 0, 26)
         panel.BackgroundColor3 = themes["Dark"].Panel
         panel.BorderSizePixel = 0
         panel.ScrollBarThickness = 3
         panel.ScrollBarImageColor3 = themes["Dark"].Accent
         panel.CanvasSize = UDim2.new(0, 0, 0, 0)
         panel.ScrollingDirection = Enum.ScrollingDirection.Y
-        panel.Parent = page
+        panel.Parent = _gbL
         Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
         do
             local pst = Instance.new("UIStroke")
@@ -6048,17 +6187,18 @@ local function _buildPageContent(page, tabName)
 
         local panelR = nil
         if twoCol then
+            local _gbR = _groupbox(page, "Extra", UDim2.new(0.5, 8, 0, 62), UDim2.new(0.5, -8, 1, -66))
             panelR = Instance.new("ScrollingFrame")
             panelR.Name = "_panelR"
-            panelR.Size = UDim2.new(0.5, -8, 1, -66)
-            panelR.Position = UDim2.new(0.5, 8, 0, 62)
+            panelR.Size = UDim2.new(1, 0, 1, -26)
+            panelR.Position = UDim2.new(0, 0, 0, 26)
             panelR.BackgroundColor3 = themes["Dark"].Panel
             panelR.BorderSizePixel = 0
             panelR.ScrollBarThickness = 3
             panelR.ScrollBarImageColor3 = themes["Dark"].Accent
             panelR.CanvasSize = UDim2.new(0, 0, 0, 0)
             panelR.ScrollingDirection = Enum.ScrollingDirection.Y
-            panelR.Parent = page
+            panelR.Parent = _gbR
             Instance.new("UICorner", panelR).CornerRadius = UDim.new(0, 12)
             do
                 local pstR = Instance.new("UIStroke")
@@ -8068,9 +8208,9 @@ end
 
 local _tabLblW = function(name)
     local okW, wW = pcall(function()
-        return game:GetService("TextService"):GetTextSize(name, 13, Enum.Font.GothamBold, Vector2.new(500, 20)).X
+        return game:GetService("TextService"):GetTextSize(string.upper(name), 13, Enum.Font.GothamBold, Vector2.new(500, 20)).X
     end)
-    return okW and wW or (string.len(name) * 8)
+    return okW and wW or (string.len(string.upper(name)) * 9)
 end
 for _tabIdx, tabName in ipairs(_tabList) do
     local btn = Instance.new("TextButton")
@@ -8109,7 +8249,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnLbl.BackgroundTransparency = 1
     _btnLbl.Size = UDim2.new(0, 0, 1, 0)
     _btnLbl.AutomaticSize = Enum.AutomaticSize.X
-    _btnLbl.Text = tabName
+    _btnLbl.Text = string.upper(tabName)
     _btnLbl.TextColor3 = themes["Dark"].Text
     _btnLbl.Font = Enum.Font.GothamBold
     _btnLbl.TextSize = 13
@@ -8119,8 +8259,8 @@ for _tabIdx, tabName in ipairs(_tabList) do
     -- v302: accent indicator on the active tab
     local _btnBar = Instance.new("Frame")
     _btnBar.Name = "_tabbar"
-    _btnBar.Size = UDim2.new(0, 3, 0, 18)
-    _btnBar.Position = UDim2.new(0, 2, 0.5, -9)
+    _btnBar.Size = UDim2.new(0, 3, 1, 0)
+    _btnBar.Position = UDim2.new(0, 0, 0, 0)
     _btnBar.BackgroundColor3 = themes["Dark"].Accent
     _btnBar.BackgroundTransparency = 1
     _btnBar.BorderSizePixel = 0
@@ -8141,7 +8281,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     pTitle.Name = "_pageTitle"
     pTitle.Size = UDim2.new(1, 0, 0, 38)
     pTitle.BackgroundTransparency = 1
-    pTitle.Text = tabName
+    pTitle.Text = string.upper(tabName)
     pTitle.TextColor3 = themes["Dark"].Text
     pTitle.Font = Enum.Font.GothamBold
     pTitle.TextSize = 20
@@ -8215,6 +8355,7 @@ end
 state._applyTabLayout = function(mode)
     local top = (mode == "Top")
     if top then
+        _sidebar.Position = UDim2.new(0, 0, 0, 42)
         _sidebar.Size = UDim2.new(1, 0, 0, 52)
         _sidebarLine.Visible = false
         _tabRow.Position = UDim2.new(0, 200, 0, 8)
@@ -8231,20 +8372,21 @@ state._applyTabLayout = function(mode)
         _title.Text = "VAVILON"
         _title.TextSize = 18
         _brandTag.Visible = true
-        pcall(function() state._searchBtn.Position = UDim2.new(1, -36, 0, 12) end)
+        pcall(function() state._searchBtn.Position = UDim2.new(1, -34, 0, 8) end)
     else
         -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
         -- smoothly expands to 176px on hover, sliding the tab names out;
         -- the selected tab keeps its name in a chip while collapsed
         state._railMode = true
+        _sidebar.Position = UDim2.new(0, 0, 0, 0)
         _sidebar.Size = UDim2.new(0, 200, 1, 0)
-        _sidebarLine.Visible = true
+        _sidebarLine.Visible = false
         _title.Text = "VAVILON"
         _title.TextSize = 18
         _brandTag.Visible = true
-        pcall(function() state._searchBtn.Position = UDim2.new(1, -36, 0, 12) end)
-        _tabRow.Position = UDim2.new(0, 8, 0, 78)
-        _tabRow.Size = UDim2.new(1, -16, 1, -148)
+        pcall(function() state._searchBtn.Position = UDim2.new(1, -34, 0, 8) end)
+        _tabRow.Position = UDim2.new(0, 8, 0, 50)
+        _tabRow.Size = UDim2.new(1, -16, 1, -62)
         _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
         _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
         _tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
@@ -8270,7 +8412,7 @@ state._applyTabLayout = function(mode)
             if top then
                 -- v210: width fits the label so the text never overflows/runs
                 btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(0, 44 + math.floor(string.len(_atlName) * 8.5), 0, 36)
+                btn.Size = UDim2.new(0, 48 + math.floor(string.len(string.upper(_atlName)) * 9), 0, 36)
                 btn.ClipsDescendants = false
                 local lbl = btn:FindFirstChild("_lbl")
                 if lbl then lbl.Visible = true end
