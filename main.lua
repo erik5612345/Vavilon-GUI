@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v308"
+state.Version = "v309"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V308: removed the dark card behind control rows - transparent rows with soft hover highlight")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V309: fixed tab/config page doubling (stale groupbox wrappers now destroyed on rebuild), distinct icon per tab, external tag removed, Allusive-style corner/tone polish")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1581,7 +1581,7 @@ _main.AnchorPoint = Vector2.new(0.5, 0.5)
 _main.BackgroundColor3 = themes["Dark"].Main
 _main.BorderSizePixel = 0
 _main.Parent = ScreenGui
-Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 10)
 local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
@@ -1897,7 +1897,7 @@ do
     tb.ZIndex = 8
     tb.Parent = _main
     table.insert(state.Elements, { type = "panelbg", label = tb })
-    Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 14)
+    Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 10)
     do
         local sq = Instance.new("Frame")
         sq.Size = UDim2.new(1, 0, 0, 16)
@@ -1940,7 +1940,7 @@ do
     verTag.Size = UDim2.new(0, 120, 0, 16)
     verTag.Position = UDim2.new(0, 44, 0, 26)
     verTag.BackgroundTransparency = 1
-    verTag.Text = tostring(state.Version or "") .. "  ·  external"
+    verTag.Text = tostring(state.Version or "") .. "  ·  script"
     verTag.TextColor3 = themes["Dark"].Text
     verTag.TextTransparency = 0.45
     verTag.Font = Enum.Font.Gotham
@@ -6133,7 +6133,7 @@ local function _groupbox(parent, title, pos, size)
     hdr.Name = "_gboxHdr"
     hdr.Size = UDim2.new(1, 0, 0, 26)
     hdr.BackgroundColor3 = themes["Dark"].Panel
-    hdr.BackgroundTransparency = 0.35
+    hdr.BackgroundTransparency = 0.2
     hdr.BorderSizePixel = 0
     hdr.ZIndex = 3
     hdr.Parent = box
@@ -6164,6 +6164,15 @@ local function _groupbox(parent, title, pos, size)
 end
 
 local function _buildPageContent(page, tabName)
+        -- v309: sweep stale empty groupbox wrappers left by earlier builds
+        pcall(function()
+            for _, c in ipairs(page:GetChildren()) do
+                if c.Name == "_groupbox" and not c:FindFirstChild("_panel") and not c:FindFirstChild("_panelR")
+                    and not c:FindFirstChild("_panelOld") and not c:FindFirstChild("_panelROld") then
+                    c:Destroy()
+                end
+            end
+        end)
         local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox")
         local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 62), twoCol and UDim2.new(0.5, -8, 1, -66) or UDim2.new(1, 0, 1, -66))
         local panel = Instance.new("ScrollingFrame")
@@ -6177,7 +6186,7 @@ local function _buildPageContent(page, tabName)
         panel.CanvasSize = UDim2.new(0, 0, 0, 0)
         panel.ScrollingDirection = Enum.ScrollingDirection.Y
         panel.Parent = _gbL
-        Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
+        Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 8)
         do
             local pst = Instance.new("UIStroke")
             pst.Color = themes["Dark"].Outline
@@ -6201,7 +6210,7 @@ local function _buildPageContent(page, tabName)
             panelR.CanvasSize = UDim2.new(0, 0, 0, 0)
             panelR.ScrollingDirection = Enum.ScrollingDirection.Y
             panelR.Parent = _gbR
-            Instance.new("UICorner", panelR).CornerRadius = UDim.new(0, 12)
+            Instance.new("UICorner", panelR).CornerRadius = UDim.new(0, 8)
             do
                 local pstR = Instance.new("UIStroke")
                 pstR.Color = themes["Dark"].Outline
@@ -7501,16 +7510,33 @@ local function _showPage(name)
         local _oldP = newPage:FindFirstChild("_panelOld")
         local _oldPR = newPage:FindFirstChild("_panelROld")
         if okBP then
-            if _oldP then _oldP:Destroy() end
-            if _oldPR then _oldPR:Destroy() end
+            -- v309: the old panels live inside v307 groupbox wrappers - if
+            -- only the panel was destroyed the wrapper (and its header strip)
+            -- stacked on every rebuild, which looked like the tab doubling
+            if _oldP then
+                local gp = _oldP.Parent
+                if gp and gp.Name == "_groupbox" then gp:Destroy() else _oldP:Destroy() end
+            end
+            if _oldPR then
+                local gpR = _oldPR.Parent
+                if gpR and gpR.Name == "_groupbox" then gpR:Destroy() else _oldPR:Destroy() end
+            end
         else
             -- v205: a failed build must not leave the page half-broken silently
             -- v214: restore the old panels, drop the broken partial build
             VAVILON_LOG("[Vavilon] page build error: " .. tostring(builtPanel):sub(1, 120))
             local _badP = newPage:FindFirstChild("_panel")
-            if _badP then _badP:Destroy() end
+            if _badP then
+                local bgp = _badP.Parent
+                _badP:Destroy()
+                pcall(function() if bgp and bgp.Name == "_groupbox" then bgp:Destroy() end end)
+            end
             local _badPR = newPage:FindFirstChild("_panelR")
-            if _badPR then _badPR:Destroy() end
+            if _badPR then
+                local bgpR = _badPR.Parent
+                _badPR:Destroy()
+                pcall(function() if bgpR and bgpR.Name == "_groupbox" then bgpR:Destroy() end end)
+            end
             if _oldP then _oldP.Name = "_panel" builtPanel = _oldP end
             if _oldPR then _oldPR.Name = "_panelR" end
         end
@@ -8125,19 +8151,22 @@ local _tabList = {
 }
 
 local _tabIcons = {
+    -- v309: a distinct asset per tab; the ones shared before (Whitelist,
+    -- Avatar, Skin Changer, Session) now use their own Lucide-set ids -
+    -- if any fails to load the first-letter fallback from v305 covers it
     Combat = "rbxassetid://10734975692",
     Shop = "rbxassetid://10734952273",
     Rage = "rbxassetid://10723396107",
     Visuals = "rbxassetid://10734920149",
     SkyBox = "rbxassetid://10709805477",
     Misc = "rbxassetid://10723424838",
-    Whitelist = "rbxassetid://10734920149",
-    Avatar = "rbxassetid://10734920149",
-    ["Skin Changer"] = "rbxassetid://10734920149",
+    Whitelist = "rbxassetid://10747373194",
+    Avatar = "rbxassetid://10747372229",
+    ["Skin Changer"] = "rbxassetid://10747386840",
     Theme = "rbxassetid://10734910430",
     Settings = "rbxassetid://10734950309",
     Configs = "rbxassetid://10734941499",
-    Session = "rbxassetid://10723396107",
+    Session = "rbxassetid://10709768248",
 }
 
 task.spawn(function()
