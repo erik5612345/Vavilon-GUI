@@ -273,7 +273,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v299"
+state.Version = "v300"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -282,7 +282,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V299: C stack overflow hardening - gun Activates and stomp remotes fire outside the Heartbeat tick stack; getAim never stacks wrappers across re-injects in one session")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V300: AT 33Hz lock+fire, per-tool equip skip, AT no longer fights shop purchases, resolver = cluster + ping-backtrack, keybinds HUD lower + smaller + Row/Tab layout setting")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -460,7 +460,7 @@ local function _defaultSettings()
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 1, TabsLayout = "Side" },
+    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -932,22 +932,33 @@ local function _silentWallClear(part)
     return workspace:Raycast(origin, part.Position - origin, _wallParams) == nil
 end
 
+-- v300 resolver: two techniques combined (the classic public Da Hood methods).
+-- 1) CLUSTER - the old spot-clustering: a desyncer jiggling around one point
+--    gets hit at the point the cluster keeps returning to (best vs stationary AA).
+-- 2) PING BACKTRACK - the server sees the target ~one-way ping in the past
+--    (GetNetworkPing), so against a MOVER we aim at the history sample that
+--    existed one ping ago instead of the rendered position (best vs runners).
+-- Auto pick: cluster while the target barely moves, backtrack while it runs,
+-- cluster as the fallback when no clean backtrack sample exists.
 state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
     if not root or not root.Parent then return fallback end
     local h = state.ResolverHist
     if not h then h = setmetatable({}, { __mode = "k" }) state.ResolverHist = h end
     local rec = h[root]
-    if not rec then rec = { entries = {}, refresh = 0, scan = 0, pattern = nil } h[root] = rec end
+    if not rec then rec = { entries = {}, times = {}, refresh = 0, scan = 0, pattern = nil } h[root] = rec end
     local nowT = os.clock()
     if nowT - rec.refresh >= settings.Resolver.Refresh then
         table.clear(rec.entries)
+        table.clear(rec.times)
         rec.refresh = nowT
         rec.pattern = nil
     end
     local cur = root.Position
     local entries = rec.entries
+    local times = rec.times
     entries[#entries + 1] = cur
-    if #entries > 80 then table.remove(entries, 1) end
+    times[#times + 1] = nowT
+    if #entries > 80 then table.remove(entries, 1) table.remove(times, 1) end
     if #entries < 10 then return fallback end
     local tol = settings.Resolver.Forgiveness
     local voidDist = math.abs(cur.X) + math.abs(cur.Z)
@@ -975,6 +986,28 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
             local cand = entries[bestIdx]
             if (cand - cur).Magnitude <= 25 then rec.pattern = cand end
         end
+    end
+    -- rendered speed of the target - the Auto pick signal
+    local vel = 0
+    do
+        local v1 = entries[#entries - 1]
+        local dt = nowT - (times[#times - 1] or nowT)
+        if dt > 0.001 and v1 then vel = (cur - v1).Magnitude / dt end
+    end
+    if rec.pattern and vel < 16 then return rec.pattern end
+    local _ping = 0
+    pcall(function()
+        local plr = services.Players:GetPlayerFromCharacter(root.Parent)
+        if plr then _ping = math.clamp(plr:GetNetworkPing(), 0, 0.35) end
+    end)
+    if _ping > 0.01 then
+        local want = nowT - _ping
+        local bestI, bestD = nil, math.huge
+        for i = #times, 1, -1 do
+            local d = math.abs(times[i] - want)
+            if d < bestD then bestD = d bestI = i end
+        end
+        if bestI and bestD <= 0.05 and entries[bestI] then return entries[bestI] end
     end
     return rec.pattern or fallback
 end)
@@ -2424,7 +2457,8 @@ do
     hud.Size = UDim2.new(0, 0, 0, 0)
     -- v283: default sits bottom-left, just above Da Hood's own HUD (mic/cash)
     hud.AnchorPoint = Vector2.new(0, 1)
-    hud.Position = UDim2.new(0, 8, 1, -130)
+    -- v300: a bit lower, closer to the bottom key area
+    hud.Position = UDim2.new(0, 8, 1, -95)
     hud.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
     hud.BackgroundTransparency = 0.25
     hud.BorderSizePixel = 0
@@ -2433,7 +2467,7 @@ do
     Instance.new("UICorner", hud).CornerRadius = UDim.new(0, 10)
     -- v281: live-resizable HUD (Settings > HUD Size)
     local hudScale = Instance.new("UIScale")
-    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 1, 0.7, 2)
+    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
     hudScale.Parent = hud
     local hudSt = Instance.new("UIStroke")
     hudSt.Color = themes["Dark"].Stroke
@@ -2561,6 +2595,15 @@ do
                 -- v281: live HUD size
                 local _hsc = tonumber(settings.Misc.KeybindsHUDScale)
                 if _hsc then hudScale.Scale = math.clamp(_hsc, 0.7, 2) end
+                -- v300: HUD layout - "Row" = one horizontal line, "Tab" = vertical list
+                if settings.Misc.KeybindsHUDLayout == "Tab" then
+                    hudList.FillDirection = Enum.FillDirection.Vertical
+                    hudList.HorizontalAlignment = Enum.HorizontalAlignment.Left
+                    hudList.VerticalAlignment = Enum.VerticalAlignment.Top
+                else
+                    hudList.FillDirection = Enum.FillDirection.Horizontal
+                    hudList.VerticalAlignment = Enum.VerticalAlignment.Center
+                end
                 for _, fn in ipairs(hudRows) do pcall(fn) end
             end
         end)
@@ -6769,7 +6812,11 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Only Active Binds", "set_kbhudactive", settings.Misc.KeybindsHUDActive ~= false, function(v) settings.Misc.KeybindsHUDActive = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "HUD Transparency", "set_kbhudtr", settings.Misc.KeybindsHUDTransparency or 0.25, 0, 0.9, 0.05, function(v) settings.Misc.KeybindsHUDTransparency = v end) yOff = yOff + 46
             -- v281: HUD size slider - same live-apply pattern as transparency
-            _makeSlider(panel, yOff, "HUD Size", "set_kbhudsize", settings.Misc.KeybindsHUDScale or 1, 0.7, 2, 0.05, function(v) settings.Misc.KeybindsHUDScale = v end) yOff = yOff + 46
+            _makeSlider(panel, yOff, "HUD Size", "set_kbhudsize", settings.Misc.KeybindsHUDScale or 0.85, 0.7, 2, 0.05, function(v) settings.Misc.KeybindsHUDScale = v end) yOff = yOff + 46
+            -- v300: HUD layout - Row = horizontal line, Tab = vertical top-down list
+            _makeDropdown(panel, yOff, "HUD Layout", { "Row", "Tab" }, (settings.Misc.KeybindsHUDLayout == "Tab") and 2 or 1, function(i, v)
+                settings.Misc.KeybindsHUDLayout = v
+            end) yOff = yOff + 42
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
@@ -7182,7 +7229,7 @@ _saveConfig = function(name)
             end)(),
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, TabsLayout = settings.Misc.TabsLayout },
+            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", TabsLayout = settings.Misc.TabsLayout },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -7396,6 +7443,7 @@ _loadConfig = function(name)
             -- v203: keybinds HUD visibility
             if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
             if data.Misc.KeybindsHUDActive ~= nil then settings.Misc.KeybindsHUDActive = data.Misc.KeybindsHUDActive end
+            if data.Misc.KeybindsHUDLayout ~= nil then settings.Misc.KeybindsHUDLayout = tostring(data.Misc.KeybindsHUDLayout) end
             if data.Misc.KeybindsHUDTransparency ~= nil then settings.Misc.KeybindsHUDTransparency = data.Misc.KeybindsHUDTransparency end
             if data.Misc.KeybindsHUDScale ~= nil then settings.Misc.KeybindsHUDScale = math.clamp(tonumber(data.Misc.KeybindsHUDScale) or 1, 0.7, 2) end
             if data.Misc.TabsLayout ~= nil then
@@ -9582,10 +9630,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         local _stAT = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
         if _stAT and os.clock() < (_stAT.t or 0) then return end
     end
+    -- v300: a shop purchase (Auto Armor / ammo restock) is teleporting us right
+    -- now - the AT pin/hold must not drag us away mid-purchase ("buys sometimes")
+    if state._shopBusy then return end
     if state._atBusy then return end
     local nowAT = os.clock()
     if nowAT < (state._atNext or 0) then return end
-    state._atNext = nowAT + 0.05
+    -- v300: 20Hz -> 33Hz - lock and fire react one third faster
+    state._atNext = nowAT + 0.03
     -- v277: target check = user-tagged Auto Target players PLUS retaliation
     -- marks (players who shot me while AT was armed, 15s TTL)
     local _atRetal = state._atRetaliate
@@ -10066,6 +10118,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                         if t.Parent ~= char then
                                             pcall(function() hum:EquipTool(t) end)
                                         end
+                                        -- v300: per-tool just-equipped clock - the fire pass
+                                        -- used to wait a whole tick after arming any gun
+                                        state._armedAt = state._armedAt or setmetatable({}, { __mode = "k" })
+                                        state._armedAt[t] = os.clock()
                                         _armed = true
                                     end
                                 end
@@ -10125,7 +10181,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 -- C stack (loadstring:10105). Deferred = same frame, shallow stack.
                 local _fireQ = {}
                 for _, tool2 in ipairs(char:GetChildren()) do
-                    if tool2:IsA("Tool") and not state._atJustEquipped then
+                    if tool2:IsA("Tool") then
                         local _wkey2 = weaponConfigs[tool2.Name] and tool2.Name or ("[" .. tool2.Name:gsub("%[", ""):gsub("%]", "") .. "]")
                         -- v284: gun picker - fire only the chosen gun (empty = all)
                         if _wkey2 ~= "[Knife]" and weaponConfigs[_wkey2] and ((settings.AutoTarget.Gun or "") == "" or tool2.Name == settings.AutoTarget.Gun) then
@@ -10133,15 +10189,18 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             -- v196/v199: empty gun (0/40) = reload inside Auto
                             -- Target - retries every 0.4s; one shared reload key
                             -- press per pass covers every empty gun in hand
+                            local _armT2 = state._armedAt and state._armedAt[tool2] or nil
                             if _am2 and _am2 <= 0 then
                                 if os.clock() >= (state._atReloadCd or 0) then
                                     state._atReloadCd = os.clock() + 0.4
                                     state._pressReload()
                                 end
-                            else
+                            elseif not (_armT2 and (os.clock() - _armT2) < 0.12) then
                                 -- nil ammo = unknown (Da Hood backpack guns can
                                 -- report nil) - fire anyway, the old truthy check
                                 -- silently skipped those guns entirely
+                                -- v300: only a freshly armed tool waits ~2 ticks for
+                                -- its Activated binding; every other gun fires at once
                                 table.insert(_fireQ, tool2)
                             end
                         end
