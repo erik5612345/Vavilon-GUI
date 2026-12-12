@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v301"
+state.Version = "v304"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V301: storm breaker restores hooks on every hit (script no longer dies), Stepped noclip cached (less C-stack pressure), newest-tagged target attacks/stomped first, resolver Refresh clamped (0 = no-op before), custom menu cursor")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V304: game select cards use real Roblox assets (no emoji), game profile unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -432,6 +432,43 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "_ui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
+
+-- =====================================================================
+-- v303: game profiles - Da Hood and Hood Customs. Both drive the same
+-- MainEvent remote ("Shoot" / "Stomp"), so the resolver only needs a
+-- fallback if the remote is renamed or nested. The first-inject picker
+-- (below, after the UI is built) sets the profile; the Settings tab
+-- can switch it live.
+-- =====================================================================
+state.GameProfiles = {
+    DaHood = { name = "Da Hood", place = 2788229376 },
+    HoodCustoms = { name = "Hood Customs", place = 9825515356 },
+}
+state.GameProfile = "DaHood"
+for _gid, _gdef in pairs(state.GameProfiles) do
+    if tonumber(game.PlaceId) == _gdef.place then state.GameProfile = _gid end
+end
+state._mainRemoteOf = function()
+    local rs = services.ReplicatedStorage
+    local rem = rs:FindFirstChild("MainEvent")
+    if rem then return rem end
+    for _, c in ipairs(rs:GetChildren()) do
+        if c:IsA("RemoteEvent") and c.Name:lower():find("main", 1, true) then return c end
+    end
+    return nil
+end
+state._applyGameProfile = function(gid, silent)
+    local gdef = state.GameProfiles[gid]
+    if not gdef then return end
+    state.GameProfile = gid
+    state.GameRemote = state._mainRemoteOf()
+    if not silent and state._toast then
+        state._toast("Game: " .. gdef.name, themes[state.Current].Accent)
+    end
+    VAVILON_LOG("[Vavilon] game profile:", gdef.name, "(place " .. tostring(game.PlaceId) .. ")")
+    return gdef
+end
+pcall(function() state._applyGameProfile(state.GameProfile, true) end)
 
 local function _defaultSettings()
     return {
@@ -614,7 +651,7 @@ state._releaseGrabs = function()
                     -- client desynced the carried assembly (it split locally and kept
                     -- fighting replication = "plasticine"). The server must break it.
                     pcall(function()
-                        local m = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                        local m = state._mainRemoteOf()
                         if m then m:FireServer("Grabbing", false) end
                     end)
                 end
@@ -1522,7 +1559,7 @@ _main.AnchorPoint = Vector2.new(0.5, 0.5)
 _main.BackgroundColor3 = themes["Dark"].Main
 _main.BorderSizePixel = 0
 _main.Parent = ScreenGui
-Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 14)
 local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
@@ -1715,7 +1752,7 @@ _bgFrame.BorderSizePixel = 0
 _bgFrame.ZIndex = 0
 _bgFrame.Visible = false
 _bgFrame.Parent = _main
-Instance.new("UICorner", _bgFrame).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", _bgFrame).CornerRadius = UDim.new(0, 14)
 local _bgGrad = Instance.new("UIGradient")
 _bgGrad.Rotation = 90
 _bgGrad.Parent = _bgFrame
@@ -2106,6 +2143,155 @@ _hint.Parent = _main
 local _showPageFn = nil
 local _makeModeMenu = nil
 
+-- =====================================================================
+-- v302 UI REDESIGN: hover layer. Control descriptions no longer sit
+-- permanently under every function - they live in a tooltip that only
+-- appears while the cursor is over the control, together with a soft
+-- row highlight. Everything hangs off state (no new chunk locals).
+-- =====================================================================
+state.Tips = {
+    ["Wall Check"] = "Skips targets behind walls - locks only through visible surfaces.",
+    ["Knock Check"] = "Never locks onto knocked (downed) players.",
+    ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
+    ["Show FOV Circle"] = "Draws the working radius as an on-screen circle.",
+    ["Auto Prediction (ping)"] = "Predicts lead from your live ping instead of a fixed value.",
+    ["Auto Lead (adapts to target speed)"] = "Leads moving targets by their real velocity.",
+    ["Void Targeting (adaptive - hidden targets)"] = "Keeps working on targets below the map or in the void.",
+    ["Silent Prediction"] = "Manual prediction offset applied to every shot.",
+    ["Bullet Spread"] = "Random deviation around the locked part. 0 = laser.",
+    ["Aim Part"] = "Body part the bullets snap to.",
+    ["Only Priority Targets"] = "Locks only on whitelisted / priority players.",
+    ["Trigger Bot"] = "Fires automatically when the crosshair is over a target. Right-click the row for Always / Toggle / Hold.",
+    ["Trigger FOV"] = "Activation radius of the trigger bot.",
+    ["Trigger Delay"] = "Reaction delay before the shot fires.",
+    ["Rapid Fire"] = "Removes the fire-rate cap on guns.",
+    ["Fire Rate Floor (s)"] = "Minimum delay between shots. Lower = faster.",
+    ["Camlock FOV Radius"] = "Camera lock activation radius in studs.",
+    ["Max Distance"] = "Targets farther than this are ignored. 0 = unlimited.",
+    ["Smoothness"] = "Camera easing. 0 = instant snap, higher = smoother follow.",
+    ["Prediction"] = "Enables camlock prediction offsets.",
+    ["Prediction Value"] = "Prediction strength of the camlock.",
+    ["Sticky Aim"] = "Camlock keeps its target until it dies, even outside the FOV.",
+    ["Orbit"] = "Flies your character around the selected target. Right-click the row for Always / Toggle / Hold.",
+    ["Orbit Select Distance"] = "Maximum distance to grab an orbit target.",
+    ["Orbit Radius"] = "Circle radius around the target.",
+    ["Orbit Speed"] = "Orbiting speed in studs per second.",
+    ["Resolver"] = "Corrects desynced (fake-lag) targets before aiming. Works vs desyncers and runners.",
+    ["Forgiveness"] = "How far a target may teleport before it counts as desync.",
+    ["Refresh Time (s)"] = "How often the position history re-samples. Minimum 0.1.",
+    ["Auto Target"] = "Attacks and stomps whitelisted players automatically.",
+    ["Auto Armor"] = "Buys armor automatically when it breaks or is missing.",
+    ["ESP"] = "Draws boxes, names, health and tracers through walls.",
+    ["No Clip"] = "Walk through walls. Use the bind to toggle while moving.",
+    ["Anti Stomp"] = "Force-resets you the moment you are knocked so nobody can stomp you.",
+    ["Hit Sounds"] = "Plays a sound on every hit you land.",
+    ["Hit Effect"] = "Flash effect and color on hit.",
+    ["Custom Cursor"] = "Clean arrow cursor plus a drawn pointer while the menu is open.",
+    ["HUD Layout"] = "Row = one horizontal line, Tab = vertical list.",
+    ["Menu Toggle"] = "Key that shows and hides the menu. Ctrl+F opens the settings search while the menu is open.",
+}
+
+state._tipHide = function()
+    pcall(function()
+        local tip = state._tipRef
+        if tip and tip.Visible then tip.Visible = false end
+    end)
+end
+
+state._tipShow = function(anchor, title, body)
+    pcall(function()
+        if not (anchor and anchor.Parent and body and body ~= "") then return end
+        local tip = state._tipRef
+        if not tip or not tip.Parent then
+            tip = Instance.new("Frame")
+            tip.Name = "_vavilonTip"
+            tip.BorderSizePixel = 0
+            tip.Visible = false
+            tip.ZIndex = 95
+            tip.Parent = _main
+            Instance.new("UICorner", tip).CornerRadius = UDim.new(0, 8)
+            local tst = Instance.new("UIStroke")
+            tst.Name = "_tst"
+            tst.Thickness = 1
+            tst.Transparency = 0.65
+            tst.ZIndex = 95
+            tst.Parent = tip
+            local ttl = Instance.new("TextLabel")
+            ttl.Name = "_ttl"
+            ttl.Size = UDim2.new(1, -16, 0, 15)
+            ttl.Position = UDim2.new(0, 8, 0, 5)
+            ttl.BackgroundTransparency = 1
+            ttl.Font = Enum.Font.GothamBold
+            ttl.TextSize = 12
+            ttl.TextXAlignment = Enum.TextXAlignment.Left
+            ttl.TextTruncate = Enum.TextTruncate.AtEnd
+            ttl.ZIndex = 96
+            ttl.Parent = tip
+            local tbody = Instance.new("TextLabel")
+            tbody.Name = "_tbody"
+            tbody.Size = UDim2.new(1, -16, 1, -22)
+            tbody.Position = UDim2.new(0, 8, 0, 20)
+            tbody.BackgroundTransparency = 1
+            tbody.Font = Enum.Font.Gotham
+            tbody.TextSize = 11
+            tbody.TextXAlignment = Enum.TextXAlignment.Left
+            tbody.TextYAlignment = Enum.TextYAlignment.Top
+            tbody.TextWrapped = true
+            tbody.ZIndex = 96
+            tbody.Parent = tip
+            state._tipRef = tip
+        end
+        local th = themes[state.Current]
+        tip.BackgroundColor3 = th.Panel
+        tip.BackgroundTransparency = 0.05
+        local tst2 = tip:FindFirstChild("_tst")
+        if tst2 then tst2.Color = th.Accent end
+        local ttl = tip:FindFirstChild("_ttl")
+        local tbody = tip:FindFirstChild("_tbody")
+        if not (ttl and tbody) then return end
+        ttl.TextColor3 = th.Accent
+        tbody.TextColor3 = th.Text
+        ttl.Text = tostring(title or "")
+        tbody.Text = tostring(body)
+        local mw = _main.AbsoluteSize.X
+        local mh = _main.AbsoluteSize.Y
+        local h = math.clamp(26 + math.ceil(#tostring(body) / 34) * 14, 44, 96)
+        tip.Size = UDim2.new(0, 236, 0, h)
+        local ax = anchor.AbsolutePosition.X - _main.AbsolutePosition.X
+        local ay = anchor.AbsolutePosition.Y - _main.AbsolutePosition.Y
+        local px = math.clamp(ax + 6, 4, math.max(4, mw - 242))
+        local py = ay + anchor.AbsoluteSize.Y + 4
+        if py + h > mh - 4 then py = math.max(4, ay - h - 4) end
+        tip.Position = UDim2.fromOffset(px, py)
+        if not tip.Visible then
+            tip.Visible = true
+            tip.BackgroundTransparency = 0.35
+            services.TweenService:Create(tip, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.05 }):Play()
+        end
+    end)
+end
+
+state._rowFx = function(row, title, body)
+    pcall(function()
+        if not row then return end
+        row.BackgroundColor3 = themes[state.Current].Panel
+        row.BackgroundTransparency = 1
+        row.MouseEnter:Connect(function()
+            _playHover()
+            pcall(function()
+                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.72 }):Play()
+            end)
+            if body then state._tipShow(row, title, body) end
+        end)
+        row.MouseLeave:Connect(function()
+            pcall(function()
+                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+            end)
+            state._tipHide()
+        end)
+    end)
+end
+
 local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, onMode)
     state.Values[key] = val
     local row = Instance.new("Frame")
@@ -2143,7 +2329,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
     local thumb = Instance.new("Frame")
     thumb.Size = UDim2.new(0, 18, 0, 18)
     thumb.Position = val and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
-    thumb.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+    thumb.BackgroundColor3 = val and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(18, 18, 22)
     thumb.BorderSizePixel = 0
     thumb.Parent = container
     Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
@@ -2157,7 +2343,8 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
             BackgroundTransparency = t and 0 or 0.35
         }):Play()
         services.TweenService:Create(thumb, TweenInfo.new(0.2), {
-            Position = t and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+            Position = t and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9),
+            BackgroundColor3 = t and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(18, 18, 22)
         }):Play()
         pcall(function() services.TweenService:Create(cstroke, TweenInfo.new(0.2), { Transparency = t and 0.2 or 0.8 }):Play() end)
     end
@@ -2207,6 +2394,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
             end
         end)
     end
+    state._rowFx(row, text, state.Tips[text])
     return row
 end
 
@@ -2287,6 +2475,7 @@ local function _closeSearchPanel()
 end
 state._closeTopPopups = function()
     _closeSearchPanel()
+    state._tipHide()
 end
 
 local function _fmtSessionTime()
@@ -2323,6 +2512,16 @@ local _SEARCH_INDEX = {
     { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
     { label = "Configs", tab = "Configs", words = "config save load delete setup" },
     { label = "Session Dashboard", tab = "Session", words = "session stats fps ping uptime stomps log" },
+    { label = "Click TP", tab = "Misc", words = "click tp teleport point" },
+    { label = "Infinite Jump", tab = "Misc", words = "inf jump infinite jump fly" },
+    { label = "Save Character (Reset)", tab = "Misc", words = "save reset character respawn" },
+    { label = "Fog", tab = "SkyBox", words = "fog color intensity distance remove" },
+    { label = "Hitbox Expander", tab = "Combat", words = "hitbox head expand size rage" },
+    { label = "Auto Stomp", tab = "Rage", words = "auto stomp spam stomp knock" },
+    { label = "Keybinds HUD", tab = "Settings", words = "keybinds hud overlay binds list" },
+    { label = "UI Scale", tab = "Settings", words = "ui scale size interface zoom" },
+    { label = "UI Sounds", tab = "Settings", words = "ui sound click hover volume preset" },
+    { label = "Background", tab = "Theme", words = "background galaxy nebula aurora gradient" },
 }
 
 local function _openSearchPanel()
@@ -2377,33 +2576,63 @@ local function _openSearchPanel()
             if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
         end
         q = string.lower(tostring(q or ""))
-        local n = 0
-        for _, e in ipairs(_SEARCH_INDEX) do
-            local hay = string.lower(e.label .. " " .. e.tab .. " " .. (e.words or ""))
-            if q == "" or string.find(hay, q, 1, true) then
-                local b = Instance.new("TextButton")
-                b.Size = UDim2.new(1, -6, 0, 30)
-                b.Position = UDim2.new(0, 3, 0, n * 32)
-                b.BackgroundColor3 = themes[state.Current].Main
-                b.BackgroundTransparency = 0.4
-                b.Text = "  " .. e.label .. "   ->  " .. e.tab
-                b.TextColor3 = themes[state.Current].Text
-                b.TextSize = 11
-                b.Font = Enum.Font.Gotham
-                b.TextXAlignment = Enum.TextXAlignment.Left
-                b.ZIndex = 62
-                b.Parent = sf
-                Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-                b.MouseEnter:Connect(function() _playHover() end)
-                b.MouseButton1Click:Connect(function()
-                    _playClick()
-                    _closeSearchPanel()
-                    if _showPageFn then pcall(_showPageFn, e.tab) end
-                    pcall(function() if state._toast then state._toast("Opened: " .. e.label, themes[state.Current].Accent) end end)
-                end)
-                n = n + 1
-                if n >= 14 then break end
+        -- v302: scored matching - exact prefix of the label first, then
+        -- substring, then keywords, then a fuzzy subsequence pass so even
+        -- "slent" finds "Silent Aim". Enter opens the first (best) result.
+        local hits = {}
+        if q ~= "" then
+            for _, e in ipairs(_SEARCH_INDEX) do
+                local hay = string.lower(e.label .. " " .. e.tab .. " " .. (e.words or ""))
+                local score
+                local lpos = string.find(string.lower(e.label), q, 1, true)
+                if lpos == 1 then score = 0
+                elseif lpos then score = 1
+                elseif string.find(hay, q, 1, true) then score = 2
+                else
+                    local pi, okF = 1, true
+                    for ci = 1, #q do
+                        local fp = string.find(hay, q:sub(ci, ci), pi, true)
+                        if not fp then okF = false break end
+                        pi = fp + 1
+                    end
+                    if okF then score = 3 end
+                end
+                if score then table.insert(hits, { e = e, s = score }) end
             end
+            table.sort(hits, function(a, b)
+                if a.s ~= b.s then return a.s < b.s end
+                return a.e.label < b.e.label
+            end)
+        else
+            for _, e in ipairs(_SEARCH_INDEX) do table.insert(hits, { e = e, s = 0 }) end
+        end
+        local n = 0
+        state._searchFirst = nil
+        for _, h in ipairs(hits) do
+            local e = h.e
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(1, -6, 0, 30)
+            b.Position = UDim2.new(0, 3, 0, n * 32)
+            b.BackgroundColor3 = themes[state.Current].Main
+            b.BackgroundTransparency = 0.4
+            b.Text = "  " .. e.label .. "   ->  " .. e.tab
+            b.TextColor3 = themes[state.Current].Text
+            b.TextSize = 11
+            b.Font = Enum.Font.Gotham
+            b.TextXAlignment = Enum.TextXAlignment.Left
+            b.ZIndex = 62
+            b.Parent = sf
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+            b.MouseEnter:Connect(function() _playHover() end)
+            b.MouseButton1Click:Connect(function()
+                _playClick()
+                _closeSearchPanel()
+                if _showPageFn then pcall(_showPageFn, e.tab) end
+                pcall(function() if state._toast then state._toast("Opened: " .. e.label, themes[state.Current].Accent) end end)
+            end)
+            if not state._searchFirst then state._searchFirst = e end
+            n = n + 1
+            if n >= 30 then break end
         end
         if n == 0 then
             local nf = Instance.new("TextLabel")
@@ -2421,8 +2650,16 @@ local function _openSearchPanel()
         sf.CanvasSize = UDim2.new(0, 0, 0, n * 32 + 6)
     end
     box:GetPropertyChangedSignal("Text"):Connect(function() pcall(_render, box.Text) end)
+    box.FocusLost:Connect(function(enter)
+        if enter and state._searchFirst then
+            _playClick()
+            _closeSearchPanel()
+            if _showPageFn then pcall(_showPageFn, state._searchFirst.tab) end
+        end
+    end)
     state._searchPanel = pop
     pcall(_render, "")
+    pcall(function() box:CaptureFocus() end)
     -- v201-style fade-in
     pcall(function()
         pop.BackgroundTransparency = 1
@@ -2430,6 +2667,7 @@ local function _openSearchPanel()
         services.TweenService:Create(pst, TweenInfo.new(0.16), { Transparency = 0.5 }):Play()
     end)
 end
+state._openSearch = _openSearchPanel
 
 -- ---------------------------- sidebar top buttons
 do
@@ -2992,6 +3230,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         local entered = tonumber(cleaned)
         if entered ~= nil then setValue(entered) else valBox.Text = formatValue(state.Values[key]) end
     end))
+    state._rowFx(row, text, state.Tips[text])
     return row
 end
 
@@ -3077,6 +3316,7 @@ local function _makeDropdown(parent, y, text, items, def, cb)
             end)
         end
     end)
+    state._rowFx(row, text, state.Tips[text])
     return row
 end
 
@@ -3140,6 +3380,7 @@ local function _makeKeybind(parent, y, text, def, cb)
             if cb then cb(input.KeyCode.Name) end
         end
     end)
+    state._rowFx(row, text, state.Tips[text])
     return row
 end
 
@@ -3555,6 +3796,19 @@ local function _makeButton(parent, y, text, cb)
     btn.MouseButton1Click:Connect(function()
         _playClick()
         if cb then cb() end
+    end)
+    btn.MouseEnter:Connect(function()
+        _playHover()
+        pcall(function()
+            services.TweenService:Create(btn, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.1 }):Play()
+        end)
+        if state.Tips[text] then state._tipShow(btn, text, state.Tips[text]) end
+    end)
+    btn.MouseLeave:Connect(function()
+        pcall(function()
+            services.TweenService:Create(btn, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.35 }):Play()
+        end)
+        state._tipHide()
     end)
     return btn
 end
@@ -6898,6 +7152,10 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 42
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
             _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 38
+            -- v303: game profile (Da Hood / Hood Customs)
+            _makeDropdown(panel, yOff, "Game Profile", { "Da Hood", "Hood Customs" }, (state.GameProfile == "HoodCustoms") and 2 or 1, function(i, v)
+                state._applyGameProfile((v == "Hood Customs") and "HoodCustoms" or "DaHood")
+            end) yOff = yOff + 46
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
@@ -6991,6 +7249,8 @@ _applyTheme = function(name)
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
         local icon = btn:FindFirstChildOfClass("ImageLabel")
         if icon then icon.ImageColor3 = selected and Color3.fromRGB(255, 255, 255) or t.Text end
+        local tbar = btn:FindFirstChild("_tabbar")
+        if tbar then tbar.BackgroundColor3 = t.Accent end
     end
     for _, page in pairs(state.Pages) do
         for _, pname in ipairs({ "_panel", "_panelR" }) do
@@ -7087,6 +7347,8 @@ local function _showPage(name)
         btn.TextColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text
         local icon = btn:FindFirstChildOfClass("ImageLabel")
         if icon then icon.ImageColor3 = sel and Color3.fromRGB(255, 255, 255) or themes[state.Current].Text end
+        local tbar = btn:FindFirstChild("_tabbar")
+        if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
     end
 end
 
@@ -7768,6 +8030,17 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnLbl.ZIndex = 6
     _btnLbl.LayoutOrder = 2
     _btnLbl.Parent = btn
+    -- v302: accent indicator on the active tab
+    local _btnBar = Instance.new("Frame")
+    _btnBar.Name = "_tabbar"
+    _btnBar.Size = UDim2.new(0, 3, 0, 18)
+    _btnBar.Position = UDim2.new(0, 2, 0.5, -9)
+    _btnBar.BackgroundColor3 = themes["Dark"].Accent
+    _btnBar.BackgroundTransparency = 1
+    _btnBar.BorderSizePixel = 0
+    _btnBar.ZIndex = 6
+    _btnBar.Parent = btn
+    Instance.new("UICorner", _btnBar).CornerRadius = UDim.new(1, 0)
     state.Buttons[tabName] = btn
 
     local page = Instance.new("Frame")
@@ -7882,6 +8155,12 @@ state._applyTabLayout = function(mode)
     if state.CurrentTab then pcall(_showPage, state.CurrentTab) end
 end
 pcall(function() if settings.Misc.TabsLayout == "Top" then state._applyTabLayout("Top") end end)
+pcall(function()
+    for tn, tb in pairs(state.Buttons) do
+        local tbar = tb:FindFirstChild("_tabbar")
+        if tbar then tbar.BackgroundTransparency = (tn == state.CurrentTab) and 0.1 or 1 end
+    end
+end)
 
 -- v201: welcome feedback once the whole UI is up
 pcall(function()
@@ -7892,6 +8171,145 @@ pcall(function()
         end)
     end
 end)
+
+-- =====================================================================
+-- v303: FIRST-INJECT GAME SELECT - Da Hood / Hood Customs. Shown once
+-- per executor session (VAVILON_GAME_SEEN); re-injects skip it. The
+-- card of the detected place is pre-highlighted; picking a card applies
+-- the game profile live. Settings > Game Profile can change it later.
+-- =====================================================================
+do
+    local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
+    local _stGS = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
+        local _gs = Instance.new("Frame")
+        _gs.Name = "_gameSelect"
+        _gs.Size = UDim2.fromScale(1, 1)
+        _gs.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+        _gs.BackgroundTransparency = 0.1
+        _gs.BorderSizePixel = 0
+        _gs.ZIndex = 200
+        _gs.Parent = ScreenGui
+        local _gcard = Instance.new("Frame")
+        _gcard.Size = UDim2.fromOffset(504, 262)
+        _gcard.Position = UDim2.fromScale(0.5, 0.5)
+        _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
+        _gcard.BackgroundColor3 = themes[state.Current].Sidebar
+        _gcard.BorderSizePixel = 0
+        _gcard.ZIndex = 201
+        _gcard.Parent = _gs
+        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 14)
+        local _gst = Instance.new("UIStroke")
+        _gst.Color = themes[state.Current].Accent
+        _gst.Thickness = 1
+        _gst.Transparency = 0.55
+        _gst.ZIndex = 201
+        _gst.Parent = _gcard
+        local _gttl = Instance.new("TextLabel")
+        _gttl.Size = UDim2.new(1, -28, 0, 28)
+        _gttl.Position = UDim2.new(0, 18, 0, 14)
+        _gttl.BackgroundTransparency = 1
+        _gttl.Text = "Vavilon " .. tostring(state.Version)
+        _gttl.TextColor3 = themes[state.Current].Accent
+        _gttl.Font = Enum.Font.GothamBold
+        _gttl.TextSize = 20
+        _gttl.TextXAlignment = Enum.TextXAlignment.Left
+        _gttl.ZIndex = 202
+        _gttl.Parent = _gcard
+        local _gsub = Instance.new("TextLabel")
+        _gsub.Size = UDim2.new(1, -28, 0, 16)
+        _gsub.Position = UDim2.new(0, 18, 0, 42)
+        _gsub.BackgroundTransparency = 1
+        _gsub.Text = "Select your game - the profile adapts the remote setup"
+        _gsub.TextColor3 = themes[state.Current].Text
+        _gsub.Font = Enum.Font.Gotham
+        _gsub.TextSize = 12
+        _gsub.TextXAlignment = Enum.TextXAlignment.Left
+        _gsub.ZIndex = 202
+        _gsub.Parent = _gcard
+        local _picked = false
+        -- v304: real assets only - ids from the proven old tab icon set
+        local _gameIcons = {
+            DaHood = "rbxassetid://10734975692",
+            HoodCustoms = "rbxassetid://10723396107",
+        }
+        task.spawn(function()
+            pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms }) end)
+        end)
+        for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
+            local gdef = state.GameProfiles[gid]
+            local card = Instance.new("TextButton")
+            card.Size = UDim2.fromOffset(216, 148)
+            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
+            card.BackgroundColor3 = themes[state.Current].Panel
+            card.BorderSizePixel = 0
+            card.Text = ""
+            card.AutoButtonColor = false
+            card.ZIndex = 202
+            card.Parent = _gcard
+            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+            local cst = Instance.new("UIStroke")
+            cst.Color = themes[state.Current].Accent
+            cst.Thickness = (state.GameProfile == gid) and 2 or 1
+            cst.Transparency = (state.GameProfile == gid) and 0.05 or 0.8
+            cst.ZIndex = 203
+            cst.Parent = card
+            local gIco = Instance.new("ImageLabel")
+            gIco.Size = UDim2.fromOffset(44, 44)
+            gIco.Position = UDim2.new(0.5, -22, 0, 18)
+            gIco.BackgroundTransparency = 1
+            gIco.Image = _gameIcons[gid]
+            gIco.ImageColor3 = themes[state.Current].Text
+            gIco.ZIndex = 203
+            gIco.Parent = card
+            local gName = Instance.new("TextLabel")
+            gName.Size = UDim2.new(1, -16, 0, 20)
+            gName.Position = UDim2.new(0, 8, 0, 68)
+            gName.BackgroundTransparency = 1
+            gName.Text = gdef.name
+            gName.TextColor3 = themes[state.Current].Text
+            gName.Font = Enum.Font.GothamBold
+            gName.TextSize = 16
+            gName.ZIndex = 203
+            gName.Parent = card
+            local gSub = Instance.new("TextLabel")
+            gSub.Size = UDim2.new(1, -16, 0, 16)
+            gSub.Position = UDim2.new(0, 8, 0, 90)
+            gSub.BackgroundTransparency = 1
+            gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(gdef.place) .. ")") or "Place " .. tostring(gdef.place)
+            gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
+            gSub.Font = Enum.Font.Gotham
+            gSub.TextSize = 11
+            gSub.ZIndex = 203
+            gSub.Parent = card
+            card.MouseEnter:Connect(function()
+                _playHover()
+                pcall(function()
+                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].AccentLight }):Play()
+                end)
+            end)
+            card.MouseLeave:Connect(function()
+                pcall(function()
+                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].Panel }):Play()
+                end)
+            end)
+            card.MouseButton1Click:Connect(function()
+                if _picked then return end
+                _picked = true
+                _playClick()
+                state._applyGameProfile(gid)
+                pcall(function()
+                    if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
+                end)
+                pcall(function()
+                    services.TweenService:Create(_gs, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                    services.TweenService:Create(_gcard, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                end)
+                task.delay(0.22, function() pcall(function() _gs:Destroy() end) end)
+            end)
+        end
+    end
+end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
@@ -9525,7 +9943,7 @@ state._pressReload = function()
         end)
     end)
     pcall(function()
-        local mainAR = services.ReplicatedStorage:FindFirstChild("MainEvent")
+        local mainAR = state._mainRemoteOf()
         if mainAR then mainAR:FireServer("Reload") end
     end)
 end
@@ -9827,7 +10245,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     local koSelf = beSelf and beSelf:FindFirstChild("K.O")
     if koSelf and koSelf.Value then return end
     if state._shopBusy then return end
-    local main = services.ReplicatedStorage:FindFirstChild("MainEvent")
+    local main = state._mainRemoteOf()
     if not main then return end
     -- Spam Stomp: finish any downed body right next to us (no teleport)
     if settings.AutoTarget.Enabled then
@@ -10544,9 +10962,20 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     if _keybindCapture then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
         local key = input.KeyCode.Name
+        -- v302: Ctrl+F opens the settings search while the menu is open
+        if _main.Visible and key == "F" and (services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) or services.UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
+            pcall(function() if state._openSearch then state._openSearch() end end)
+            return
+        end
         if key == settings.MenuKey then
-            _main.Visible = not _main.Visible
             if _main.Visible then
+                -- v302: closing shrinks the window instead of vanishing it
+                pcall(function()
+                    services.TweenService:Create(_uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = settings.UIScale * 0.88 }):Play()
+                end)
+                task.delay(0.12, function() pcall(function() _main.Visible = false end) end)
+            else
+                _main.Visible = true
                 -- v210: after several deaths the window could stop coming back
                 -- (ScreenGui disabled/re-parented underneath us) - force
                 -- recover the container state every time the menu is shown
