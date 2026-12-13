@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v336"
+state.Version = "v337"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V336: HC silent also writes predicted aim into own BodyEffects.MousePos (this game replicates aim through it, no aim packet exists), FFA subplace detected, gun-module dump in F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V337: hit sounds/effects work on the HC silent lock, Mouse.Hit+UnitRay spoof, Shoot packet dump in F9 (the aim rides inside Shoot)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -518,6 +518,8 @@ state._loadHcLayer = function()
 
         dbg("layer loading (place " .. tostring(game.PlaceId) .. ")")
 
+        local _lastTarget = nil
+
         local function getPing()
             local okP, v = pcall(function()
                 local stats = game:GetService("Stats")
@@ -573,7 +575,7 @@ state._loadHcLayer = function()
             local cam = workspace.CurrentCamera
             if not cam then return nil end
 
-            local bestPart, bestDist
+            local bestPart, bestDist, bestPlr
             for _, plr in ipairs(players:GetPlayers()) do
                 if plr ~= lp then
                     local okT = pcall(function()
@@ -613,12 +615,14 @@ state._loadHcLayer = function()
                         if not bestDist or d < bestDist then
                             bestDist = d
                             bestPart = part
+                            bestPlr = plr
                         end
                     end)
                     if not okT then dbg("target scan error") end
                 end
             end
-            if not bestPart then return nil end
+            if not bestPart then _lastTarget = nil return nil end
+            _lastTarget = bestPlr
 
             local pred = s.Prediction or 0
             if s.AutoPrediction then
@@ -645,6 +649,7 @@ state._loadHcLayer = function()
         end
 
         local _cmdSeen = {}
+        local _shootDumps = 0
         local _hooksFresh = not genv.VAVILON_HC_HOOKS_DONE
         if not _hooksFresh then
             dbg("hooks already installed this session - skipping re-install")
@@ -664,6 +669,27 @@ state._loadHcLayer = function()
                         if type(cmd) == "string" and not _cmdSeen[cmd] then
                             _cmdSeen[cmd] = true
                             pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
+                        end
+                        if cmd == "Shoot" and _shootDumps < 3 then
+                            _shootDumps = _shootDumps + 1
+                            pcall(function()
+                                local parts = {}
+                                for i = 1, _n do
+                                    local v = args[i]
+                                    local t = typeof(v)
+                                    if t == "Vector3" then
+                                        parts[#parts + 1] = "arg" .. i .. "=Vector3(" .. string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z) .. ")"
+                                    elseif t == "CFrame" then
+                                        local p2 = v.Position
+                                        parts[#parts + 1] = "arg" .. i .. "=CFrame(" .. string.format("%.1f,%.1f,%.1f", p2.X, p2.Y, p2.Z) .. ")"
+                                    elseif t == "Instance" then
+                                        parts[#parts + 1] = "arg" .. i .. "=Instance(" .. v.Name .. ")"
+                                    else
+                                        parts[#parts + 1] = "arg" .. i .. "=" .. t .. "(" .. tostring(v) .. ")"
+                                    end
+                                end
+                                print("[Vavilon HC] Shoot packet dump #" .. _shootDumps .. ": " .. table.concat(parts, ", "))
+                            end)
                         end
                         if cmd == "GetMousePos" or cmd == "UpdateMousePos" or cmd == "UpdateMousePosUnscoped" then
                             local _n = select("#", ...)
@@ -720,6 +746,7 @@ state._loadHcLayer = function()
                     _scanPos = (okP and pos) or nil
                     _scanAt = os.clock()
                     _writeOwnMousePos(_scanPos)
+                    hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
                 end
                 task.spawn(function()
                     while hcState._hcLayerGen == _camGen and not hcState._killed do
@@ -729,8 +756,20 @@ state._loadHcLayer = function()
                 end)
                 local oldIndex
                 local _idxImpl = function(self, idx)
-                    if self == hcMouse and idx == "Hit" and _scanPos and os.clock() - _scanAt < 0.2 then
-                        return CFrame.new(_scanPos)
+                    if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.2 then
+                        if idx == "Hit" then
+                            return CFrame.new(_scanPos)
+                        elseif idx == "UnitRay" then
+                            local cam = workspace.CurrentCamera
+                            if cam then
+                                local origin = cam.CFrame.Position
+                                local dir = _scanPos - origin
+                                local m = dir.Magnitude
+                                if m > 0.001 then
+                                    return Ray.new(origin, dir / m)
+                                end
+                            end
+                        end
                     end
                     return oldIndex(self, idx)
                 end
@@ -5373,6 +5412,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         if not tgt and settings.Silent.Enabled then
             local _, stp = _silentAimData()
             if stp and stp.Parent then tgt = stp.Parent end
+        end
+        if not tgt then
+            local hct = state._hcHitTarget
+            if hct and hct.plr and hct.plr.Parent and nowHS - (hct.t or 0) <= 2 then tgt = hct.plr end
         end
         if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS end
     end)
