@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v361"
+state.Version = "v362"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V361: HC silent lead is now tunable - removed the automatic speed-based lead boost (it over-leads in Hood Customs and causes misses), added a Lead Scale slider in Silent (100% = plain prediction x velocity)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V362: hitbox expander target filter - enter comma-separated nicknames and the expander only applies to them; empty field applies to everyone")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1170,7 +1170,7 @@ local function _defaultSettings()
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
-    Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
+    Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, Gun = "" },
     SpamStomp = { Enabled = false },
@@ -7170,6 +7170,9 @@ local function _buildPageContent(page, tabName)
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
+            _makeHexInput(panel, yOff, "Only these players (empty = all)", settings.Hitbox.Targets or "", function(text)
+                settings.Hitbox.Targets = text
+            end) yOff = yOff + 38
             end
 
             if state.GameProfile ~= "HoodCustoms" then
@@ -8601,7 +8604,7 @@ _saveConfig = function(name)
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
-            Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
+            Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
@@ -8759,6 +8762,7 @@ _loadConfig = function(name)
         end
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
+            if data.Hitbox.Targets ~= nil then settings.Hitbox.Targets = tostring(data.Hitbox.Targets) end
             if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
@@ -9850,7 +9854,21 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 -- and the prime remaining "plasticine" trigger when nearby players
                 -- get grabbed and thrown.
                 local grabbed = _camIsGrabbed(v)
-                if not grabbed and settings.Hitbox.Enabled and _tagOf(v) ~= "whitelist" then
+                local _hbT = settings.Hitbox.Targets
+                local _hbMatch = true
+                if _hbT and _hbT ~= "" then
+                    _hbMatch = false
+                    local _lname = string.lower(v.Name)
+                    local _ldisp = string.lower(v.DisplayName or v.Name)
+                    for _tok in string.gmatch(string.lower(_hbT), "[^,;]+") do
+                        _tok = _tok:gsub("^%s+", ""):gsub("%s+$", "")
+                        if _tok ~= "" and (_lname == _tok or _ldisp == _tok or _lname:find(_tok, 1, true) or _ldisp:find(_tok, 1, true)) then
+                            _hbMatch = true
+                            break
+                        end
+                    end
+                end
+                if not grabbed and settings.Hitbox.Enabled and _hbMatch and _tagOf(v) ~= "whitelist" then
                     local hum = v.Character:FindFirstChildOfClass("Humanoid")
                     local hbe = v.Character:FindFirstChild("BodyEffects")
                     local hko = hbe and (hbe:FindFirstChild("K.O") or hbe:FindFirstChild("KO"))
