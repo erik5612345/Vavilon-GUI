@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v371"
+state.Version = "v372"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V371: HC Anti Stomp void dive now RETURNS the body to where you were knocked once the knock clears (HC knock auto-wakes at full HP - the old form left you stranded under the map) and gives up after 20s max")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V372: with VAVILON_DEBUG the F9 now says when the silent is inert (toggle off / Hold bind not held) - the v371 logs showed shots with zero silent scan lines, meaning the silent was not active at all")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -706,8 +706,22 @@ state._loadHcLayer = function()
         local _hcScanAt = 0
         local function getHcAimPos()
             local s = hcSettings.Silent
-            if not s or not s.Enabled then return nil end
-            if s.Mode == "Hold" and not s.Active then return nil end
+            if not s or not s.Enabled then
+                local _nowI = os.clock()
+                if _nowI - (hcState._hcInertDbgAt or 0) > 5 then
+                    hcState._hcInertDbgAt = _nowI
+                    VAVILON_LOG("[Vavilon HC] silent inert: Enabled=" .. tostring(s and s.Enabled) .. " (toggle is OFF in the Silent tab)")
+                end
+                return nil
+            end
+            if s.Mode == "Hold" and not s.Active then
+                local _nowI = os.clock()
+                if _nowI - (hcState._hcInertDbgAt or 0) > 5 then
+                    hcState._hcInertDbgAt = _nowI
+                    VAVILON_LOG("[Vavilon HC] silent inert: Mode=Hold and the bind (" .. tostring(s.Bind) .. ") is not held")
+                end
+                return nil
+            end
             local nowG = os.clock()
             if not (nowG - _hcScanAt > 0.15 or not (_lastTarget and _lastTarget.Parent)) then
                 local c = _lastTarget and _lastTarget.Character
