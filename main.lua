@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v350"
+state.Version = "v351"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V350: HITS MODEL field now swapped to the silent target character (the real damage root cause), screen Y compensates gui inset, mouse X/Y spoof disabled while camlock is active")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V351: HC silent now spoof-only like the proven reference (no packet rewriting at all - the game builds its own Shoot packet from the spoofed mouse), NaN position guard, anti stomp sets CAN_RESPAWN before resetting")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -635,6 +635,8 @@ state._loadHcLayer = function()
                     if vel then pos = pos + (vel * pred) end
                 end)
             end
+            if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
+            if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
             return pos
         end
 
@@ -747,7 +749,7 @@ state._loadHcLayer = function()
                                     local _cp = aimPartOf(_lastTarget.Character)
                                     if _cp then _curPart = _cp _curPos = _cp.Position end
                                 end
-                                if type(pkt.HITS) == "table" then
+                                if false and type(pkt.HITS) == "table" then
                                     if next(pkt.HITS) ~= nil then
                                         if not hcState._hcHitsSample then
                                             local function _copy(t)
@@ -836,7 +838,7 @@ state._loadHcLayer = function()
                                     end
                                 end
                                 local _tgtPos = _curPos or (okA and pos) or nil
-                                if _tgtPos and pkt.AIM then
+                                if false and _tgtPos and pkt.AIM then
                                     if _shootDumps <= 3 then
                                         pcall(function()
                                             print("[Vavilon HC] Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", _tgtPos.X, _tgtPos.Y, _tgtPos.Z))
@@ -875,7 +877,7 @@ state._loadHcLayer = function()
                         if cmd == "GetMousePos" or cmd == "UpdateMousePos" or cmd == "UpdateMousePosUnscoped" then
                             local _n = select("#", ...)
                             local okA, pos = pcall(getHcAimPos)
-                            if okA and pos then
+                            if false and okA and pos then
                                 args[2] = pos
                                 _writeOwnMousePos(pos)
                             end
@@ -933,7 +935,7 @@ state._loadHcLayer = function()
                     local okP, pos = pcall(getHcAimPos)
                     _scanPos = (okP and pos) or nil
                     _scanAt = os.clock()
-                    _writeOwnMousePos(_scanPos)
+                    if false then _writeOwnMousePos(_scanPos) end
                     hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
                     _scanScreenX, _scanScreenY = nil, nil
                     if _scanPos and _lastTarget and _lastTarget.Character then
@@ -957,6 +959,8 @@ state._loadHcLayer = function()
                 local _idxImpl = function(self, idx)
                     if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.2 then
                         if idx == "Hit" then
+                            local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
+                            if _hp then return _hp.CFrame.Rotation + _scanPos end
                             return CFrame.new(_scanPos)
                         elseif idx == "X" and _scanScreenX and not hcState._camlockActive then
                             return _scanScreenX
@@ -9467,6 +9471,7 @@ state._asEngage = function(char, via)
             if _be then
                 local _ko = _be:FindFirstChild("K.O") if _ko then _ko.Value = false end
                 local _d = _be:FindFirstChild("Dead") if _d then _d.Value = false end
+                local _cr = _be:FindFirstChild("CAN_RESPAWN") if _cr then _cr.Value = true end
             end
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
@@ -9483,7 +9488,17 @@ state._asEngage = function(char, via)
                 if not _still then break end
                 pcall(function()
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    if _ev then _ev:FireServer("ResetCharacter") end
+                    local _be2 = char:FindFirstChild("BodyEffects")
+                    if _be2 then
+                        local _ko2 = _be2:FindFirstChild("K.O") if _ko2 then _ko2.Value = false end
+                        local _d2 = _be2:FindFirstChild("Dead") if _d2 then _d2.Value = false end
+                        local _cr2 = _be2:FindFirstChild("CAN_RESPAWN") if _cr2 then _cr2.Value = true end
+                    end
+                    if _ev then
+                        _ev:FireServer("RequestKOUpdate")
+                        task.wait(0.2)
+                        _ev:FireServer("ResetCharacter")
+                    end
                     print("[Vavilon HC] AntiStomp: retry ResetCharacter #" .. _i)
                 end)
             end
