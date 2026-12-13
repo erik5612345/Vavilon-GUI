@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v355"
+state.Version = "v356"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V355: performance - removed the every-remote diagnostics firehose (IsA recursion + GetFullName per packet), target scan is cached for 150ms with a cheap per-read position recompute, mouse refresh is re-entrancy guarded (was recursing through its own X/Y reads)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V356: fix - the mouse refresh re-entrancy flag never reset, so the silent spoof went stale half a second after load; the flag now resets after every refresh")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -950,22 +950,25 @@ state._loadHcLayer = function()
                 local function _refreshPos()
                     if _inRefresh then return end
                     _inRefresh = true
-                    _scanAt = os.clock()
-                    local okP, pos = pcall(getHcAimPos)
-                    _scanPos = (okP and pos) or nil
-                    if false then _writeOwnMousePos(_scanPos) end
-                    hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
-                    _scanScreenX, _scanScreenY = nil, nil
-                    if _scanPos and _lastTarget and _lastTarget.Character then
-                        local _sp = aimPartOf(_lastTarget.Character)
-                        local _cam = workspace.CurrentCamera
-                        if _sp and _cam then
-                            local _vp = _cam:WorldToViewportPoint(_sp.Position)
-                            if _vp and _vp.Z > 0 then
-                                _scanScreenX, _scanScreenY = _vp.X, _vp.Y
+                    pcall(function()
+                        _scanAt = os.clock()
+                        local okP, pos = pcall(getHcAimPos)
+                        _scanPos = (okP and pos) or nil
+                        if false then _writeOwnMousePos(_scanPos) end
+                        hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
+                        _scanScreenX, _scanScreenY = nil, nil
+                        if _scanPos and _lastTarget and _lastTarget.Character then
+                            local _sp = aimPartOf(_lastTarget.Character)
+                            local _cam = workspace.CurrentCamera
+                            if _sp and _cam then
+                                local _vp = _cam:WorldToViewportPoint(_sp.Position)
+                                if _vp and _vp.Z > 0 then
+                                    _scanScreenX, _scanScreenY = _vp.X, _vp.Y
+                                end
                             end
                         end
-                    end
+                    end)
+                    _inRefresh = false
                 end
                 task.spawn(function()
                     while hcState._hcLayerGen == _camGen and not hcState._killed do
