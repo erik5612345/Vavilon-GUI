@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v383"
+state.Version = "v384"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V383: hit sound/effect now follow the HC silent target itself (state._hcHitTarget) instead of the DH-style crosshair picker - without camlock the picker resolved from the REAL crosshair and missed the player the silent actually hit, so the sounds never fired even though damage landed")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V384: FPS micro-optimizations - the hit-sound heartbeat runs at 10Hz instead of 20Hz, fully skips the all-players HP loop when no target was aimed at recently, caches each character BodyEffects.Health ref (no FindFirstChild spam every tick) and the Mouse.Hit hook does a single os.clock() per read")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1162,8 +1162,14 @@ state._loadHcLayer = function()
                 end)
                 local oldIndex
                 local _idxImpl = function(self, idx)
-                    if self == hcMouse and os.clock() - _scanAt > 0.05 then pcall(_refreshPos) end
-                    if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.5 then
+                    -- v384: a single clock read per hook call (this hook runs
+                    -- for every property read on any instance)
+                    local _nowIdx
+                    if self == hcMouse then
+                        _nowIdx = os.clock()
+                        if _nowIdx - _scanAt > 0.05 then pcall(_refreshPos) end
+                    end
+                    if self == hcMouse and _scanPos and (_nowIdx or os.clock()) - _scanAt < 0.5 then
                         if idx == "Hit" then
                             local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
                             if _hp then return _hp.CFrame.Rotation + _scanPos end
@@ -5860,7 +5866,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then return end
     local nowHS = os.clock()
     if nowHS < _hitNext then return end
-    _hitNext = nowHS + 0.05
+    _hitNext = nowHS + 0.1
     pcall(function()
         local tgt
         if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tgt = _Camlock.Target end
@@ -5877,21 +5883,33 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             local _, stp = _silentAimData()
             if stp and stp.Parent then tgt = stp.Parent end
         end
-        if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS end
+        if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS state._hitTgtFreshUntil = nowHS + 2.5 end
     end)
+    if nowHS > (state._hitTgtFreshUntil or 0) then return end
+    local hsCache = state._hsRefCache
+    if not hsCache then hsCache = setmetatable({}, { __mode = "k" }) state._hsRefCache = hsCache end
     for _, plr in ipairs(services.Players:GetPlayers()) do
         if plr ~= LocalPlayer then
             local c = plr.Character
-            local hum = c and c:FindFirstChildOfClass("Humanoid")
-            local _key = hum or c
-            if _key and c.Parent then
+            if c and c.Parent then
                 local curr
-                local _beH = c:FindFirstChild("BodyEffects")
-                _beH = _beH and _beH:FindFirstChild("Health")
-                if _beH and (_beH:IsA("NumberValue") or _beH:IsA("IntValue")) then
-                    curr = math.floor(_beH.Value + 0.5)
+                local ce = hsCache[c]
+                if not ce or nowHS - ce.at > 2 then
+                    local _be = c:FindFirstChild("BodyEffects")
+                    local _beH = _be and _be:FindFirstChild("Health")
+                    local _hum = c:FindFirstChildOfClass("Humanoid")
+                    ce = {
+                        h = (_beH and (_beH:IsA("NumberValue") or _beH:IsA("IntValue"))) and _beH or false,
+                        u = _hum or false,
+                        at = nowHS
+                    }
+                    hsCache[c] = ce
+                end
+                local _key = ce.u or c
+                if ce.h then
+                    curr = math.floor(ce.h.Value + 0.5)
                 else
-                    curr = hum and math.floor(hum.Health + 0.5) or nil
+                    curr = ce.u and math.floor(ce.u.Health + 0.5) or nil
                 end
                 local prev = _hitBase[_key]
                 _hitBase[_key] = curr
