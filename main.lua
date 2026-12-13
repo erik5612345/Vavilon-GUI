@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v356"
+state.Version = "v358"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V356: fix - the mouse refresh re-entrancy flag never reset, so the silent spoof went stale half a second after load; the flag now resets after every refresh")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V358: HC silent on the Da Hood math (ping table, velocity tracking, FastLead, y-damp, full aim parts) + anti-stomp now sends ResetNewChar - the real Da Hood respawn packet - instead of the ignored ResetCharacter")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -553,13 +553,109 @@ state._loadHcLayer = function()
             return true
         end
 
+        local function _hcClosestPart(char)
+            local okM, m = pcall(function() return lp:GetMouse() end)
+            if not okM or not m then return nil end
+            local inset = 36
+            pcall(function() inset = hcServices.GuiService:GetGuiInset().Y end)
+            local mx, my = m.X, m.Y + inset
+            local cam = workspace.CurrentCamera
+            if not cam then return nil end
+            local closest, shortest = nil, math.huge
+            for _, pName in ipairs({ "Head", "HumanoidRootPart", "UpperTorso", "Torso", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand" }) do
+                local p = char:FindFirstChild(pName)
+                if p then
+                    local okV, vp = pcall(function() return cam:WorldToViewportPoint(p.Position) end)
+                    if okV and vp and vp.Z > 0 then
+                        local d = math.sqrt((vp.X - mx) ^ 2 + (vp.Y - my) ^ 2)
+                        if d < shortest then shortest = d closest = p end
+                    end
+                end
+            end
+            return closest
+        end
+
         local function aimPartOf(char)
             local okA, part = pcall(function()
                 local want = (hcSettings.Silent and hcSettings.Silent.AimPart) or "Head"
+                if want == "Closest Part" then
+                    return _hcClosestPart(char) or char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+                elseif want == "Body" then
+                    return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+                elseif want == "Left Leg" then
+                    return char:FindFirstChild("LeftUpperLeg") or char:FindFirstChild("LeftLeg")
+                elseif want == "Right Leg" then
+                    return char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("RightLeg")
+                elseif want == "Left Arm" then
+                    return char:FindFirstChild("LeftUpperArm") or char:FindFirstChild("LeftArm")
+                elseif want == "Right Arm" then
+                    return char:FindFirstChild("RightUpperArm") or char:FindFirstChild("RightArm")
+                end
                 return char:FindFirstChild(want) or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
             end)
             if okA and part then return part end
             return nil
+        end
+
+        local _hcPingTable = {
+            { 200, 300, 0.18742 }, { 180, 195, 0.16779 }, { 140, 180, 0.16 }, { 110, 140, 0.15934 },
+            { 105, 110, 0.138 }, { 90, 105, 0.136 }, { 80, 90, 0.134 }, { 70, 80, 0.131 },
+            { 60, 70, 0.1229 }, { 50, 60, 0.1225 }, { 0, 50, 0.1256 },
+        }
+        local function _hcPrediction(s)
+            if not s.AutoPrediction then return s.Prediction or 0 end
+            local okP, ping = pcall(function()
+                return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+            end)
+            if not okP or type(ping) ~= "number" then return s.Prediction or 0 end
+            for _, e in ipairs(_hcPingTable) do
+                if ping >= e[1] and ping < e[2] then return e[3] end
+            end
+            return 0.1256
+        end
+        local _hcTrackRoot, _hcTrackPos, _hcTrackTime, _hcTrackVel = nil, nil, 0, Vector3.new()
+        local function _hcTrackUpdate(root)
+            if root ~= _hcTrackRoot or not root or not root.Parent then
+                if root and root.Parent then
+                    _hcTrackRoot = root
+                    _hcTrackPos = root.Position
+                    _hcTrackTime = os.clock()
+                    _hcTrackVel = root.Velocity or Vector3.new()
+                    if _hcTrackVel.Magnitude > 600 then _hcTrackVel = _hcTrackVel.Unit * 600 end
+                    if _hcTrackVel.X ~= _hcTrackVel.X then _hcTrackVel = Vector3.new() end
+                else
+                    _hcTrackRoot = nil
+                    _hcTrackVel = Vector3.new()
+                end
+                return _hcTrackVel
+            end
+            local now = os.clock()
+            local dt = now - _hcTrackTime
+            if dt >= 0.05 then
+                local mv = (root.Position - _hcTrackPos) / dt
+                if mv.Magnitude > 600 then mv = mv.Unit * 600 end
+                if mv.X ~= mv.X then mv = Vector3.new() end
+                _hcTrackVel = _hcTrackVel + (mv - _hcTrackVel) * math.clamp(dt * 8, 0.2, 1)
+                _hcTrackPos = root.Position
+                _hcTrackTime = now
+            end
+            return _hcTrackVel
+        end
+        local function _hcLeadPos(part, s)
+            local pred = _hcPrediction(s)
+            local root = (part.Parent and part.Parent:FindFirstChild("HumanoidRootPart")) or part
+            local vel = _hcTrackUpdate(root)
+            if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+            if not pred or pred == 0 then return part.Position end
+            local lead = pred
+            if s.FastLead then
+                lead = pred * (1 + math.min(vel.Magnitude, 600) / 200)
+            elseif vel.Magnitude > 90 then
+                lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
+            end
+            local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
+            local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
+            return part.Position + leadVel * lead
         end
 
         local _hcScanAt = 0
@@ -573,17 +669,7 @@ state._loadHcLayer = function()
                 if not c or not c.Parent then return nil end
                 local part = aimPartOf(c)
                 if not part then return nil end
-                local pred = s.Prediction or 0
-                if s.AutoPrediction then
-                    pred = math.clamp(getPing() / 1000, 0, 0.35)
-                end
-                local pos = part.Position
-                if pred and pred > 0 then
-                    pcall(function()
-                        local vel = part.AssemblyLinearVelocity or part.Velocity
-                        if vel then pos = pos + (vel * pred) end
-                    end)
-                end
+                local pos = _hcLeadPos(part, s)
                 if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
                 if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
                 return pos
@@ -647,17 +733,7 @@ state._loadHcLayer = function()
             if not bestPart then _lastTarget = nil return nil end
             _lastTarget = bestPlr
 
-            local pred = s.Prediction or 0
-            if s.AutoPrediction then
-                pred = math.clamp(getPing() / 1000, 0, 0.35)
-            end
-            local pos = bestPart.Position
-            if pred and pred > 0 then
-                pcall(function()
-                    local vel = bestPart.AssemblyLinearVelocity or bestPart.Velocity
-                    if vel then pos = pos + (vel * pred) end
-                end)
-            end
+            local pos = _hcLeadPos(bestPart, s)
             if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
             if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
             return pos
@@ -9487,10 +9563,10 @@ state._asEngage = function(char, via)
             end
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
-                _ev:FireServer("ResetCharacter")
+                _ev:FireServer("ResetNewChar")
                 _ev:FireServer("RequestKOUpdate")
             end
-            print("[Vavilon HC] AntiStomp: K.O cleared client-side, ResetCharacter + RequestKOUpdate sent")
+            print("[Vavilon HC] AntiStomp: K.O cleared client-side, ResetNewChar + RequestKOUpdate sent")
         end)
         task.spawn(function()
             for _i = 1, 3 do
@@ -9509,15 +9585,15 @@ state._asEngage = function(char, via)
                     if _ev then
                         _ev:FireServer("RequestKOUpdate")
                         task.wait(0.2)
-                        _ev:FireServer("ResetCharacter")
+                        _ev:FireServer("ResetNewChar")
                     end
-                    print("[Vavilon HC] AntiStomp: retry ResetCharacter #" .. _i)
+                    print("[Vavilon HC] AntiStomp: retry ResetNewChar #" .. _i)
                 end)
             end
             task.wait(4)
             pcall(function()
                 if char.Parent and LocalPlayer.Character == char then
-                    print("[Vavilon HC] AntiStomp: still not respawned - respawn manually through the game UI once with VAVILON_DEBUG=true and send the F9 log, so we can see the game own respawn command")
+                    print("[Vavilon HC] AntiStomp: still not respawned - respawn manually through the game UI once and send the F9 log: the real respawn command will show up as a 'cmd: ...' line")
                 end
             end)
         end)
