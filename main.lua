@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v357"
+state.Version = "v358"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V357: HC silent now uses the Da Hood math - tuned ping-to-prediction table, smoothed velocity tracking, FastLead adaptive lead, vertical damp for grounded targets, Closest Part / Body / limb aim parts")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V358: HC silent on the Da Hood math (ping table, velocity tracking, FastLead, y-damp, full aim parts) + anti-stomp now sends ResetNewChar - the real Da Hood respawn packet - instead of the ignored ResetCharacter")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9563,10 +9563,10 @@ state._asEngage = function(char, via)
             end
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
-                _ev:FireServer("ResetCharacter")
+                _ev:FireServer("ResetNewChar")
                 _ev:FireServer("RequestKOUpdate")
             end
-            print("[Vavilon HC] AntiStomp: K.O cleared client-side, ResetCharacter + RequestKOUpdate sent")
+            print("[Vavilon HC] AntiStomp: K.O cleared client-side, ResetNewChar + RequestKOUpdate sent")
         end)
         task.spawn(function()
             for _i = 1, 3 do
@@ -9585,15 +9585,15 @@ state._asEngage = function(char, via)
                     if _ev then
                         _ev:FireServer("RequestKOUpdate")
                         task.wait(0.2)
-                        _ev:FireServer("ResetCharacter")
+                        _ev:FireServer("ResetNewChar")
                     end
-                    print("[Vavilon HC] AntiStomp: retry ResetCharacter #" .. _i)
+                    print("[Vavilon HC] AntiStomp: retry ResetNewChar #" .. _i)
                 end)
             end
             task.wait(4)
             pcall(function()
                 if char.Parent and LocalPlayer.Character == char then
-                    print("[Vavilon HC] AntiStomp: still not respawned - respawn manually through the game UI once with VAVILON_DEBUG=true and send the F9 log, so we can see the game own respawn command")
+                    print("[Vavilon HC] AntiStomp: still not respawned - respawn manually through the game UI once and send the F9 log: the real respawn command will show up as a 'cmd: ...' line")
                 end
             end)
         end)
