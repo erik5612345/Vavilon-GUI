@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v375"
+state.Version = "v379"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V375: deeper silent probes - the DEBUG F9 now logs the refresh pcall result and the full-scan entry so we can see exactly where the scan dies (enabled=true but zero scan lines in the v374 pulse log)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V379: the toggle switches no longer turn white when ON - the ON track is now the same neutral gray as the selected tab, so the white thumb always stands out")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -340,6 +340,9 @@ local themes = {
 
 }
 
+
+-- v379: shared neutral-gray highlight (selected tab + toggle ON track)
+local _tabSelectColor = Color3.fromRGB(72, 72, 80)
 
 local function _darken(color, amount)
     return Color3.new(
@@ -1104,8 +1107,8 @@ state._loadHcLayer = function()
             while hcState._hcLayerGen == _camGen and not hcState._killed do
                 pcall(function()
                     if not camera.Parent then camera = workspace.CurrentCamera end
-                    local _ix, _iy = hcServices.GuiService:GetGuiInset()
-                    hcState._hcInsetY = _iy or 36
+                    local _ix = hcServices.GuiService:GetGuiInset()
+                    hcState._hcInsetY = (_ix and _ix.Y) or 36
                 end)
                 task.wait(2)
             end
@@ -1121,7 +1124,10 @@ state._loadHcLayer = function()
                 local _scanPos, _scanAt = nil, 0
                 local _scanScreenX, _scanScreenY = nil, nil
                 local _scanInset = 36
-                pcall(function() _scanInset = hcServices.GuiService:GetGuiInset() end)
+                pcall(function()
+                    local _gi = hcServices.GuiService:GetGuiInset()
+                    _scanInset = (_gi and _gi.Y) or 36
+                end)
                 local _inRefresh = false
                 local function _refreshPos()
                     if _inRefresh then return end
@@ -1278,7 +1284,7 @@ local function _defaultSettings()
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
-    ModDetect = { Enabled = false, AutoLeave = false, Names = "" },
+    ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
@@ -2497,7 +2503,7 @@ state._modSeen = state._modSeen or {}
 task.spawn(function()
     while not state._killed do
         pcall(function()
-            if settings.ModDetect.Enabled then
+            do
                 local _names = string.lower(settings.ModDetect.Names or "")
                 local _hc = (state.GameProfile == "HoodCustoms")
                 for _, plr in ipairs(services.Players:GetPlayers()) do
@@ -3335,14 +3341,14 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
     local container = Instance.new("Frame")
     container.Size = UDim2.new(0, 44, 0, 24)
     container.Position = UDim2.new(1, -52, 0.5, -12)
-    container.BackgroundColor3 = val and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94)
+        container.BackgroundColor3 = val and _tabSelectColor or Color3.fromRGB(82, 82, 94)
     container.BackgroundTransparency = val and 0 or 0.35
     container.BorderSizePixel = 0
     container.Parent = row
     Instance.new("UICorner", container).CornerRadius = UDim.new(1, 0)
     -- v201: accent ring around the switch (bright when ON, faint when OFF)
     local cstroke = Instance.new("UIStroke")
-    cstroke.Color = themes[state.Current].Accent
+    cstroke.Color = _tabSelectColor
     cstroke.Thickness = 1
     cstroke.Transparency = val and 0.2 or 0.8
     cstroke.Parent = container
@@ -3360,7 +3366,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
 
     local function anim(t)
         services.TweenService:Create(container, TweenInfo.new(0.2), {
-            BackgroundColor3 = t and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94),
+            BackgroundColor3 = t and _tabSelectColor or Color3.fromRGB(82, 82, 94),
             BackgroundTransparency = t and 0 or 0.35
         }):Play()
         services.TweenService:Create(thumb, TweenInfo.new(0.2), {
@@ -5235,7 +5241,7 @@ local function _updateUITheme()
     for _, e in pairs(state.Elements) do
         if e.type == "toggle" then
             e.label.TextColor3 = t.Text
-            e.container.BackgroundColor3 = e.isOn and t.Accent or Color3.fromRGB(82, 82, 94)
+            e.container.BackgroundColor3 = e.isOn and _tabSelectColor or Color3.fromRGB(82, 82, 94)
         elseif e.type == "check" then
             e.label.TextColor3 = t.Text
             e.box.BackgroundColor3 = e.isOn and t.Accent or t.Panel
@@ -7656,16 +7662,6 @@ local function _buildPageContent(page, tabName)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 38
 
-            _makeText(panel, yOff, "━━━ Mod Detector ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Mod Detector", "moddet_enabled", settings.ModDetect.Enabled, function(v)
-                settings.ModDetect.Enabled = v
-                if v then state._modSeen = {} end
-            end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Leave On Mod", "moddet_leave", settings.ModDetect.AutoLeave, function(v) settings.ModDetect.AutoLeave = v end) yOff = yOff + 38
-            _makeHexInput(panel, yOff, "Extra mod names (optional)", settings.ModDetect.Names or "", function(text)
-                settings.ModDetect.Names = text
-            end, true) yOff = yOff + 38
-
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Auto Reset", "misc_savereset", settings.Misc.SaveReset, function(v) settings.Misc.SaveReset = v end) yOff = yOff + 42
@@ -8407,7 +8403,7 @@ _applyTheme = function(name)
     _footerName.TextColor3 = t.Text
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and (t.Select or t.Accent) or t.AccentLight
+        btn.BackgroundColor3 = selected and _tabSelectColor or t.AccentLight
         btn.BackgroundTransparency = selected and 0.35 or 1
         btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
@@ -8523,7 +8519,7 @@ local function _showPage(name)
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and (themes[state.Current].Select or themes[state.Current].Accent) or themes[state.Current].AccentLight,
+            BackgroundColor3 = sel and _tabSelectColor or themes[state.Current].AccentLight,
             BackgroundTransparency = sel and 0.35 or 1
         }):Play()
         btn.TextColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text
@@ -9200,6 +9196,14 @@ task.spawn(function()
                     fb.TextColor3 = themes[state.Current].Text
                     fb.LayoutOrder = 1
                     fb.Parent = b3
+                    do
+                        local fbStroke = Instance.new("UIStroke")
+                        fbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+                        fbStroke.Color = Color3.fromRGB(0, 0, 0)
+                        fbStroke.Thickness = 1.2
+                        fbStroke.Transparency = 0.15
+                        fbStroke.Parent = fb
+                    end
                     ic3.Visible = false
                 end
             end
@@ -9253,7 +9257,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.Name = tabName .. "_btn"
     btn.LayoutOrder = _tabIdx
     btn.Size = UDim2.new(1, 0, 0, 34)
-    btn.BackgroundColor3 = themes["Dark"].Select or themes["Dark"].Accent
+    btn.BackgroundColor3 = _tabSelectColor
     btn.BackgroundTransparency = 1
     btn.BorderSizePixel = 0
     btn.Text = ""
@@ -9288,6 +9292,14 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnIcon.ZIndex = 6
     _btnIcon.LayoutOrder = 1
     _btnIcon.Parent = btn
+    do
+        local _iconStroke = Instance.new("UIStroke")
+        _iconStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+        _iconStroke.Color = Color3.fromRGB(0, 0, 0)
+        _iconStroke.Thickness = 1.2
+        _iconStroke.Transparency = 0.15
+        _iconStroke.Parent = _btnIcon
+    end
     local _btnLbl = Instance.new("TextLabel")
     _btnLbl.Name = "_lbl"
     _btnLbl.BackgroundTransparency = 1
@@ -9505,7 +9517,31 @@ state._applyTabLayout = function(mode)
         end
     end
     if state.CurrentTab then pcall(_showPage, state.CurrentTab) end
+    if state._syncTabIconScale then pcall(state._syncTabIconScale) end
 end
+
+-- v378: tab icons scale with the window so stretching the menu keeps them in proportion
+state._syncTabIconScale = function()
+    pcall(function()
+        local h = _main.AbsoluteSize.Y
+        local s = math.clamp(h / 520, 0.85, 1.6)
+        local sz = math.floor(16 * s + 0.5)
+        for _, b in pairs(state.Buttons) do
+            if b and b.Parent then
+                local ic = b:FindFirstChildOfClass("ImageLabel")
+                if ic then ic.Size = UDim2.fromOffset(sz, sz) end
+                local fb = b:FindFirstChild("_icon")
+                if fb and fb:IsA("TextLabel") then
+                    fb.Size = UDim2.fromOffset(sz, sz)
+                    fb.TextSize = math.floor(14 * s + 0.5)
+                end
+            end
+        end
+    end)
+end
+table.insert(state.Connections, _main:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    pcall(function() state._syncTabIconScale() end)
+end))
 pcall(function() state._applyTabLayout(settings.Misc.TabsLayout == "Top" and "Top" or "Side") end)
 
 -- =====================================================================
