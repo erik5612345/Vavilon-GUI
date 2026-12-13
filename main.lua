@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v332"
+state.Version = "v333"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V332: Rage tab back in Hood Customs, Bullet Spread finds/keeps the HC Spread module, HC silent spoofs Mouse.Hit (Matcha-style)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V333: HC hook forwards non-aim packets untouched (no more RemoteEvent incorrect-arguments spam), aim packets only are rewritten")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -645,19 +645,21 @@ state._loadHcLayer = function()
                     local okC, method = pcall(getnamecallmethod)
                     local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and (self.Name == "MainEvent" or (self:IsA("RemoteEvent") and self.Name:lower():find("main", 1, true) ~= nil))
                     if _isMain then
-                        local _n = select("#", ...)
                         local args = { ... }
-                        if type(args[1]) == "string" and not _cmdSeen[args[1]] then
-                            _cmdSeen[args[1]] = true
-                            pcall(function() print("[Vavilon HC] cmd:", args[1], "(" .. tostring(typeof(args[2])) .. ")") end)
+                        local cmd = args[1]
+                        if type(cmd) == "string" and not _cmdSeen[cmd] then
+                            _cmdSeen[cmd] = true
+                            pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
                         end
-                        if args[1] == "GetMousePos" or args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
+                        if cmd == "GetMousePos" or cmd == "UpdateMousePos" or cmd == "UpdateMousePosUnscoped" then
+                            local _n = select("#", ...)
                             local okA, pos = pcall(getHcAimPos)
                             if okA and pos then
                                 args[2] = pos
                             end
+                            return old(self, unpack(args, 1, _n))
                         end
-                        return old(self, unpack(args, 1, _n))
+                        return old(self, ...)
                     end
                     return old(self, ...)
                 end
