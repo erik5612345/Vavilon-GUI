@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v345"
+state.Version = "v346"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V345: empty HITS lists are filled with a claimed hit on the silent target (the server ignores shots with empty HITS), anti stomp retries the reset")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V346: HITS fill now preserves the hit normal and only swaps the part and position, anti stomp no longer force-holds Da Hood death flags in this clone")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -738,17 +738,40 @@ state._loadHcLayer = function()
                                                 return c
                                             end
                                             hcState._hcHitsSample = _copy(pkt.HITS)
-                                            pcall(function() print("[Vavilon HC] HITS sample captured (" .. tostring(next(pkt.HITS)) .. " first key)") end)
+                                            pcall(function()
+                                                local _s1 = pkt.HITS[1]
+                                                if typeof(_s1) == "table" then
+                                                    local _partKey, _partPos
+                                                    for k, v in pairs(_s1) do
+                                                        if typeof(v) == "Instance" and v:IsA("BasePart") then _partKey = k _partPos = v.Position end
+                                                    end
+                                                    if _partKey then
+                                                        local _posKeys = {}
+                                                        for k, v in pairs(_s1) do
+                                                            if typeof(v) == "Vector3" and (v - _partPos).Magnitude < 4 then _posKeys[#_posKeys + 1] = k end
+                                                        end
+                                                        hcState._hcHitsPartKey = _partKey
+                                                        hcState._hcHitsPosKeys = _posKeys
+                                                    end
+                                                end
+                                                print("[Vavilon HC] HITS sample captured (part=" .. tostring(hcState._hcHitsPartKey) .. ", posKeys=" .. tostring(hcState._hcHitsPosKeys and #hcState._hcHitsPosKeys or 0) .. ")")
+                                            end)
                                         end
                                     elseif okA and pos and _curPart and _curPos then
                                         local _srcS = hcState._hcHitsSample
                                         if _srcS then
+                                            local function _isPosKey(k)
+                                                local _pk = hcState._hcHitsPosKeys
+                                                if not _pk then return false end
+                                                for _, _n in ipairs(_pk) do if _n == k then return true end end
+                                                return false
+                                            end
                                             local function _fill(t)
                                                 local c = {}
                                                 for k, v in pairs(t) do
                                                     if typeof(v) == "table" then c[k] = _fill(v)
-                                                    elseif typeof(v) == "Vector3" then c[k] = _curPos
-                                                    elseif typeof(v) == "Instance" then c[k] = _curPart
+                                                    elseif typeof(v) == "Instance" and v:IsA("BasePart") then c[k] = _curPart
+                                                    elseif typeof(v) == "Vector3" and _isPosKey(k) then c[k] = _curPos
                                                     else c[k] = v end
                                                 end
                                                 return c
@@ -9452,7 +9475,7 @@ state._asPoll = function(char)
     -- v191: enforcement, same as the C++ source re-writing every 20ms -
     -- while the body is in K.O keep the death flags asserted every Heartbeat
     -- so nothing (regen, Framework races) un-kills it before respawn.
-    if state._asEngaged and _ako and _ako.Value == true and _ase then
+    if state._asEngaged and state.GameProfile ~= "HoodCustoms" and _ako and _ako.Value == true and _ase then
         pcall(function()
             local _dead = _ase:FindFirstChild("Dead")
             if _dead and _dead.Value ~= true then _dead.Value = true end
