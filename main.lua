@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v374"
+state.Version = "v375"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V374: the HC silent scan loop now pulses its real state into the DEBUG F9 every 5s (alive / silent enabled / mode / active / aim captured) - the v371 log showed shots with zero scan lines, which should be impossible with the silent on")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V375: deeper silent probes - the DEBUG F9 now logs the refresh pcall result and the full-scan entry so we can see exactly where the scan dies (enabled=true but zero scan lines in the v374 pulse log)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -747,8 +747,18 @@ state._loadHcLayer = function()
                 _hcScanAt = 0
             end
             _hcScanAt = nowG
+            do
+                local _nowE = os.clock()
+                if _nowE - (hcState._hcEntryDbgAt or 0) > 5 then
+                    hcState._hcEntryDbgAt = _nowE
+                    dbg("full scan entry: players=" .. #players:GetPlayers())
+                end
+            end
             local okM, mouse = pcall(function() return lp:GetMouse() end)
-            if not okM or not mouse then return nil end
+            if not okM or not mouse then
+                dbg("full scan exit: GetMouse pcall failed")
+                return nil
+            end
             local mx, my = mouse.X, mouse.Y + (hcState._hcInsetY or 36)
             local fov = (s.FOV or 1000)
             local cam = workspace.CurrentCamera
@@ -1120,6 +1130,11 @@ state._loadHcLayer = function()
                         _scanAt = os.clock()
                         local okP, pos = pcall(getHcAimPos)
                         _scanPos = (okP and pos) or nil
+                        local _nowR = os.clock()
+                        if _nowR - (hcState._hcRefDbgAt or 0) > 5 then
+                            hcState._hcRefDbgAt = _nowR
+                            dbg("refresh: ok=" .. tostring(okP) .. " posSet=" .. tostring(pos ~= nil) .. " err=" .. (okP and "-" or tostring(pos):sub(1, 120)))
+                        end
                         if false then _writeOwnMousePos(_scanPos) end
                         hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
                         _scanScreenX, _scanScreenY = nil, nil
