@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v370"
+state.Version = "v371"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V370: the HC wall check no longer counts fully transparent parts (invisible map barriers made the scan think far visible targets were behind walls and silently dropped them); with VAVILON_DEBUG the F9 logs which part blocked a target")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V371: HC Anti Stomp void dive now RETURNS the body to where you were knocked once the knock clears (HC knock auto-wakes at full HP - the old form left you stranded under the map) and gives up after 20s max")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9732,9 +9732,11 @@ state._asEngage = function(char, via)
             if _hum then _hum:UnequipTools() end
         end)
         local _voidPos
+        local _homePos
         pcall(function()
             local _hrp = char:FindFirstChild("HumanoidRootPart")
             if _hrp then
+                _homePos = _hrp.Position
                 _voidPos = Vector3.new(_hrp.Position.X, -450, _hrp.Position.Z)
                 char:PivotTo(CFrame.new(_voidPos))
             end
@@ -9744,23 +9746,46 @@ state._asEngage = function(char, via)
                 _hum:ChangeState(Enum.HumanoidStateType.Dead)
             end
         end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: Void Dive - body dropped below the map, waiting for the respawn")
+        VAVILON_LOG("[Vavilon] Anti Stomp: Void Dive - body dropped below the map for the knock window")
         task.spawn(function()
-            for _i = 1, 600 do
+            local _returned = false
+            for _i = 1, 100 do
                 task.wait(0.2)
-                if char.Parent == nil or LocalPlayer.Character ~= char then break end
-                local _hold = true
+                if char.Parent == nil or LocalPlayer.Character ~= char then return end
+                local _koOn, _alive = false, false
                 pcall(function()
                     local _be = char:FindFirstChild("BodyEffects")
                     local _ko = _be and (_be:FindFirstChild("K.O") or _be:FindFirstChild("KO"))
                     local _hum2 = char:FindFirstChildOfClass("Humanoid")
-                    if (_ko == nil or _ko.Value ~= true) and (_hum2 == nil or _hum2.Health > 0) then _hold = false end
+                    _koOn = (_ko ~= nil and _ko.Value == true)
+                    _alive = (_hum2 ~= nil and _hum2.Health > 0)
                 end)
-                if not _hold then break end
+                if not _koOn and _alive then
+                    -- v371: the knock auto-wakes in HC (K.O clears at full HP) -
+                    -- bring the body straight back to where it was knocked
+                    pcall(function()
+                        local _hrp2 = char:FindFirstChild("HumanoidRootPart")
+                        if _hrp2 and _homePos then
+                            char:PivotTo(CFrame.new(_homePos + Vector3.new(0, 3, 0)))
+                            _returned = true
+                        end
+                    end)
+                    break
+                end
                 pcall(function()
                     local _hrp2 = char:FindFirstChild("HumanoidRootPart")
                     if _hrp2 and _voidPos and _hrp2.Position.Y > _voidPos.Y + 2 then
                         char:PivotTo(CFrame.new(Vector3.new(_hrp2.Position.X, _voidPos.Y, _hrp2.Position.Z)))
+                    end
+                end)
+            end
+            if not _returned then
+                -- v371: never strand the body below the map - after 20s bring it
+                -- back even if the knock somehow still holds
+                pcall(function()
+                    local _hrp2 = char:FindFirstChild("HumanoidRootPart")
+                    if _hrp2 and _homePos and LocalPlayer.Character == char then
+                        char:PivotTo(CFrame.new(_homePos + Vector3.new(0, 3, 0)))
                     end
                 end)
             end
