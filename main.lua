@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v373"
+state.Version = "v374"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V373: Auto Armor no longer runs in Hood Customs (the game has no armor at all - the shop is empty, so the 0.5s ticks only spammed the F9 log)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V374: the HC silent scan loop now pulses its real state into the DEBUG F9 every 5s (alive / silent enabled / mode / active / aim captured) - the v371 log showed shots with zero scan lines, which should be impossible with the silent on")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -710,7 +710,7 @@ state._loadHcLayer = function()
                 local _nowI = os.clock()
                 if _nowI - (hcState._hcInertDbgAt or 0) > 5 then
                     hcState._hcInertDbgAt = _nowI
-                    VAVILON_LOG("[Vavilon HC] silent inert: Enabled=" .. tostring(s and s.Enabled) .. " (toggle is OFF in the Silent tab)")
+                    dbg("silent inert: Enabled=" .. tostring(s and s.Enabled) .. " (toggle is OFF in the Silent tab)")
                 end
                 return nil
             end
@@ -718,7 +718,7 @@ state._loadHcLayer = function()
                 local _nowI = os.clock()
                 if _nowI - (hcState._hcInertDbgAt or 0) > 5 then
                     hcState._hcInertDbgAt = _nowI
-                    VAVILON_LOG("[Vavilon HC] silent inert: Mode=Hold and the bind (" .. tostring(s.Bind) .. ") is not held")
+                    dbg("silent inert: Mode=Hold and the bind (" .. tostring(s.Bind) .. ") is not held")
                 end
                 return nil
             end
@@ -778,7 +778,7 @@ state._loadHcLayer = function()
                             local _nowW = os.clock()
                             if _nowW - (hcState._hcWallDbgAt or 0) > 1 then
                                 hcState._hcWallDbgAt = _nowW
-                                VAVILON_LOG("[Vavilon HC] wall check blocked " .. plr.Name .. " on part " .. tostring(hcState._hcLastBlock))
+                                dbg("wall check blocked " .. plr.Name .. " on part " .. tostring(hcState._hcLastBlock))
                             end
                             return
                         end
@@ -795,7 +795,7 @@ state._loadHcLayer = function()
                 local _nowN = os.clock()
                 if _nowN - (hcState._hcNoneDbgAt or 0) > 2 then
                     hcState._hcNoneDbgAt = _nowN
-                    VAVILON_LOG("[Vavilon HC] silent scan: no target - FOV=" .. tostring(fov) .. " maxDist=" .. tostring(s.MaxDist or 0) .. " wall=" .. tostring(s.Wall) .. " knock=" .. tostring(s.Knock) .. " prioOnly=" .. tostring(s.PriorityOnly))
+                    dbg("silent scan: no target - FOV=" .. tostring(fov) .. " maxDist=" .. tostring(s.MaxDist or 0) .. " wall=" .. tostring(s.Wall) .. " knock=" .. tostring(s.Knock) .. " prioOnly=" .. tostring(s.PriorityOnly))
                 end
                 _lastTarget = nil return nil
             end
@@ -804,7 +804,7 @@ state._loadHcLayer = function()
                 local _nowP = os.clock()
                 if _nowP - (hcState._hcPickDbgAt or 0) > 1 then
                     hcState._hcPickDbgAt = _nowP
-                    VAVILON_LOG("[Vavilon HC] silent target: " .. bestPlr.Name .. " dist=" .. string.format("%.0f", (bestPart.Position - cam.CFrame.Position).Magnitude) .. " fovPx=" .. string.format("%.0f", bestDist) .. " FOV=" .. tostring(fov) .. " maxDist=" .. tostring(s.MaxDist or 0))
+                    dbg("silent target: " .. bestPlr.Name .. " dist=" .. string.format("%.0f", (bestPart.Position - cam.CFrame.Position).Magnitude) .. " fovPx=" .. string.format("%.0f", bestDist) .. " FOV=" .. tostring(fov) .. " maxDist=" .. tostring(s.MaxDist or 0))
                 end
             end
 
@@ -1137,9 +1137,16 @@ state._loadHcLayer = function()
                     _inRefresh = false
                 end
                 task.spawn(function()
+                    local _loopDbgAt = 0
                     while hcState._hcLayerGen == _camGen and not hcState._killed do
                         task.wait(0.05)
                         pcall(_refreshPos)
+                        local _nowL = os.clock()
+                        if _nowL - _loopDbgAt > 5 then
+                            _loopDbgAt = _nowL
+                            local _sL = hcSettings.Silent
+                            dbg("scan loop alive: enabled=" .. tostring(_sL and _sL.Enabled) .. " mode=" .. tostring(_sL and _sL.Mode) .. " active=" .. tostring(_sL and _sL.Active) .. " aimCaptured=" .. tostring(_scanPos ~= nil))
+                        end
                     end
                 end)
                 local oldIndex
