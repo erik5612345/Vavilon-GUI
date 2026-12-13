@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v325"
+state.Version = "v326"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V325: post-kill removed entirely - after a kill only Wait Respawn (orbit hold) applies")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V326: HC layer inlined into main.lua, fixed hit sound/effect detection, HC menu hides Da Hood-only tabs")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -473,31 +473,205 @@ state._applyGameProfile = function(gid, silent)
 end
 pcall(function() state._applyGameProfile(state.GameProfile, true) end)
 
--- v310: the Hood Customs FEATURE LAYER is a separate script
--- (hoodcustoms.lua in this repo). It is fetched and run ONLY after
--- Hood Customs is picked (game-select card or the Settings dropdown);
--- Da Hood never downloads it. It chains its own silent-aim hook for the
--- HC "GetMousePos" packet on top of the hook installed below.
+-- v326: the Hood Customs FEATURE LAYER is INLINED below - nothing is
+-- fetched from GitHub anymore, so obfuscated builds keep working. It
+-- runs ONLY after Hood Customs is picked (game-select card or the
+-- Settings dropdown); Da Hood never runs it. It chains its own
+-- silent-aim hook for the HC "GetMousePos" packet on top of the hook
+-- installed below.
 state._loadHcLayer = function()
     if state._hcLayerLoaded or state._hcLayerLoading then return end
     if state.GameProfile ~= "HoodCustoms" then return end
     state._hcLayerLoading = true
-    task.spawn(function()
-        local ok, err = pcall(function()
-            getgenv().VAVILON_BRIDGE = { state = state, services = services, settings = settings }
-            local src = game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/hoodcustoms.lua?v=" .. tostring(state.Version or "dev"))
-            local fn = loadstring(src)
-            if not fn then error("loadstring returned nil") end
-            fn()
+    local ok, err = pcall(function()
+        getgenv().VAVILON_BRIDGE = { state = state, services = services, settings = settings }
+
+        local okEnv, genv = pcall(function() return getgenv() end)
+        if not okEnv or type(genv) ~= "table" then return end
+        local BR = genv.VAVILON_BRIDGE
+        if type(BR) ~= "table" or type(BR.state) ~= "table" or type(BR.services) ~= "table" or type(BR.settings) ~= "table" then
+            pcall(function() print("[Vavilon HC] bridge missing - layer not loaded") end)
+            return
+        end
+
+        local hcState = BR.state
+        local hcServices = BR.services
+        local hcSettings = BR.settings
+        local players = hcServices.Players
+        local lp = players.LocalPlayer
+        local camera = workspace.CurrentCamera
+
+        local function dbg(...)
+            if getgenv().VAVILON_DEBUG then
+                pcall(function() print("[Vavilon HC]", ...) end)
+            end
+        end
+
+        dbg("layer loading (place " .. tostring(game.PlaceId) .. ")")
+
+        local function getPing()
+            local okP, v = pcall(function()
+                local stats = game:GetService("Stats")
+                local net = stats:FindFirstChild("Network")
+                local item = net and net:FindFirstChild("ServerStatsItem")
+                local ping = item and item:FindFirstChild("Data Ping")
+                if ping then return math.max(ping:GetValue(), 0) end
+                return 60
+            end)
+            if okP and type(v) == "number" then return v end
+            return 60
+        end
+
+        local function isDowned(char)
+            if not char then return true end
+            local okD, res = pcall(function()
+                local ko = char:FindFirstChild("K.O")
+                if ko and ko:IsA("BoolValue") then return ko.Value end
+                local be = char:FindFirstChild("BodyEffects")
+                if be then
+                    local k2 = be:FindFirstChild("K.O")
+                    if k2 and k2:IsA("BoolValue") then return k2.Value end
+                    local d = be:FindFirstChild("Dead")
+                    if d and d:IsA("BoolValue") then return d.Value end
+                end
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then return hum.Health <= 0 end
+                return true
+            end)
+            if okD then return res end
+            return true
+        end
+
+        local function aimPartOf(char)
+            local okA, part = pcall(function()
+                local want = (hcSettings.Silent and hcSettings.Silent.AimPart) or "Head"
+                return char:FindFirstChild(want) or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+            end)
+            if okA and part then return part end
+            return nil
+        end
+
+        local function getHcAimPos()
+            local s = hcSettings.Silent
+            if not s or not s.Enabled then return nil end
+            if s.Mode == "Hold" and not s.Active then return nil end
+            local okM, mouse = pcall(function() return lp:GetMouse() end)
+            if not okM or not mouse then return nil end
+            local inset = 36
+            pcall(function() inset = hcServices.GuiService:GetGuiInset().Y end)
+            local mx, my = mouse.X, mouse.Y + inset
+            local fov = (s.FOV or 1000)
+            local cam = workspace.CurrentCamera
+            if not cam then return nil end
+
+            local bestPart, bestDist
+            for _, plr in ipairs(players:GetPlayers()) do
+                if plr ~= lp then
+                    local okT = pcall(function()
+                        local c = plr.Character
+                        if not (c and c.Parent) then return end
+                        local hum = c:FindFirstChildOfClass("Humanoid")
+                        if not hum or hum.Health <= 0 then return end
+                        if s.Knock and isDowned(c) then return end
+                        local part = aimPartOf(c)
+                        if not part then return end
+                        local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+                        if not onScreen then return end
+                        local d = math.sqrt((sp.X - mx) ^ 2 + (sp.Y - my) ^ 2)
+                        if d > fov then return end
+                        if s.Wall then
+                            local rParams = RaycastParams.new()
+                            rParams.FilterType = Enum.RaycastFilterType.Exclude
+                            local mine = lp.Character
+                            local filter = { camera }
+                            if mine then table.insert(filter, mine) end
+                            rParams.FilterDescendantsInstances = filter
+                            local hit = workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, rParams)
+                            if hit and not hit.Instance:IsDescendantOf(c) then return end
+                        end
+                        if not bestDist or d < bestDist then
+                            bestDist = d
+                            bestPart = part
+                        end
+                    end)
+                    if not okT then dbg("target scan error") end
+                end
+            end
+            if not bestPart then return nil end
+
+            local pred = s.Prediction or 0
+            if s.AutoPrediction then
+                pred = math.clamp(getPing() / 1000, 0, 0.35)
+            end
+            local pos = bestPart.Position
+            if pred and pred > 0 then
+                pcall(function()
+                    local vel = bestPart.AssemblyLinearVelocity or bestPart.Velocity
+                    if vel then pos = pos + (vel * pred) end
+                end)
+            end
+            return pos
+        end
+
+        if not hcState._hcSilentHooked then
+            pcall(function()
+                local mt = getrawmetatable(game)
+                local old = mt.__namecall
+                setreadonly(mt, false)
+                mt.__namecall = function(self, ...)
+                    local okC, method = pcall(getnamecallmethod)
+                    if okC and method == "FireServer" and typeof(self) == "Instance" and self.Name == "MainEvent" then
+                        local args = { ... }
+                        if args[1] == "GetMousePos" then
+                            local okA, pos = pcall(getHcAimPos)
+                            if okA and pos then
+                                args[2] = pos
+                            end
+                        end
+                        return old(self, unpack(args))
+                    end
+                    return old(self, ...)
+                end
+                setreadonly(mt, true)
+                hcState._hcSilentHooked = true
+                getgenv().VAVILON_HC_UNHOOK = function()
+                    pcall(function()
+                        setreadonly(mt, false)
+                        mt.__namecall = old
+                        setreadonly(mt, true)
+                    end)
+                    hcState._hcSilentHooked = false
+                end
+                dbg("GetMousePos hook installed (chained)")
+            end)
+            if not hcState._hcSilentHooked then
+                dbg("namecall hook FAILED - executor without metatable access?")
+            end
+        end
+
+        hcState.HcLayer = true
+        local _camGen = (hcState._hcLayerGen or 0) + 1
+        hcState._hcLayerGen = _camGen
+        task.spawn(function()
+            while hcState._hcLayerGen == _camGen and not hcState._killed do
+                pcall(function()
+                    if not camera.Parent then camera = workspace.CurrentCamera end
+                end)
+                task.wait(2)
+            end
         end)
-        state._hcLayerLoading = false
-        if ok then
-            state._hcLayerLoaded = true
-        else
-            VAVILON_LOG("[Vavilon] HC layer load failed:", tostring(err):sub(1, 140))
-            pcall(function() if state._toast then state._toast("Hood Customs layer failed to load", Color3.fromRGB(255, 80, 80)) end end)
+        dbg("Hood Customs layer loaded")
+        if hcState._toast then
+            pcall(function() hcState._toast("Hood Customs layer loaded") end)
         end
     end)
+    state._hcLayerLoading = false
+    if ok then
+        state._hcLayerLoaded = true
+    else
+        VAVILON_LOG("[Vavilon] HC layer error:", tostring(err):sub(1, 140))
+        pcall(function() if state._toast then state._toast("Hood Customs layer error", Color3.fromRGB(255, 80, 80)) end end)
+    end
 end
 
 local function _defaultSettings()
@@ -2770,6 +2944,8 @@ local function _openSearchPanel()
         state._searchFirst = nil
         for _, h in ipairs(hits) do
             local e = h.e
+            -- v326: entries for tabs hidden by the game profile are skipped
+            if state.Pages[e.tab] then
             local b = Instance.new("TextButton")
             b.Size = UDim2.new(1, -6, 0, 30)
             b.Position = UDim2.new(0, 3, 0, n * 32)
@@ -2793,6 +2969,7 @@ local function _openSearchPanel()
             if not state._searchFirst then state._searchFirst = e end
             n = n + 1
             if n >= 30 then break end
+            end
         end
         if n == 0 then
             local nf = Instance.new("TextLabel")
@@ -4994,62 +5171,55 @@ local function _playHitSound()
         task.delay(4, function() pcall(function() clone:Destroy() end) end)
     end)
 end
-local _hitLastHealth, _hitLastChar = nil, nil
-local _hitNext, _hitTgtChar = 0, nil
+local _hitNext = 0
+-- v326: per-character health baselines - the old single-target snapshot
+-- missed hits whenever the aim target switched or the character respawned
+local _hitBase = setmetatable({}, { __mode = "k" })
+local _hitRecent = {}
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-    if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then
-        _hitLastChar = nil
-        _hitLastHealth = nil
-        return
-    end
+    if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then return end
     local nowHS = os.clock()
-    if nowHS >= _hitNext then
-        _hitNext = nowHS + 0.08
-        local tcharHS = nil
-        pcall(function()
-            if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tcharHS = _Camlock.Target.Character end
-            if not tcharHS and _strafeTarget and _strafeTarget.Character then tcharHS = _strafeTarget.Character end
-            if not tcharHS and settings.Silent.Enabled then
-                local _, stp = _silentAimData()
-                if stp and stp.Parent then tcharHS = stp.Parent end
-            end
-        end)
-        _hitTgtChar = tcharHS
-    end
-    local tc = _hitTgtChar
-    if not (tc and tc.Parent) then
-        _hitLastChar = nil
-        _hitLastHealth = nil
-        return
-    end
-    local hum = tc:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    local curr = math.round(hum.Health)
-    if _hitLastChar ~= tc then
-        _hitLastChar = tc
-        _hitLastHealth = curr
-        return
-    end
-    local prev = _hitLastHealth
-    _hitLastHealth = curr
-    if prev ~= nil and curr < prev then
-        _playHitSound()
-        if settings.HitEffect.Enabled then
-            pcall(function()
-                if not tc:FindFirstChild("_vavilonHitFx") then
-                    local hl = Instance.new("Highlight")
-                    hl.Name = "_vavilonHitFx"
-                    hl.FillColor = settings.HitEffect.Color
-                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-                    hl.FillTransparency = 0.35
-                    hl.OutlineTransparency = 0.1
-                    hl.Parent = tc
-                    local tw = services.TweenService:Create(hl, TweenInfo.new(settings.HitEffect.Time, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
-                    tw:Play()
-                    tw.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
-                    task.delay(settings.HitEffect.Time + 0.5, function() pcall(function() hl:Destroy() end) end)
+    if nowHS < _hitNext then return end
+    _hitNext = nowHS + 0.05
+    pcall(function()
+        local tgt
+        if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tgt = _Camlock.Target end
+        if not tgt and _strafeTarget then tgt = _strafeTarget end
+        if not tgt and settings.Silent.Enabled then
+            local _, stp = _silentAimData()
+            if stp and stp.Parent then tgt = stp.Parent end
+        end
+        if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS end
+    end)
+    for _, plr in ipairs(services.Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local c = plr.Character
+            local hum = c and c:FindFirstChildOfClass("Humanoid")
+            if hum and c.Parent then
+                local curr = math.floor(hum.Health + 0.5)
+                local prev = _hitBase[hum]
+                _hitBase[hum] = curr
+                if prev ~= nil and curr < prev and nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2 then
+                    _playHitSound()
+                    if settings.HitEffect.Enabled then
+                        pcall(function()
+                            if not c:FindFirstChild("_vavilonHitFx") then
+                                local hl = Instance.new("Highlight")
+                                hl.Name = "_vavilonHitFx"
+                                hl.FillColor = settings.HitEffect.Color
+                                hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                                hl.FillTransparency = 0.35
+                                hl.OutlineTransparency = 0.1
+                                hl.Parent = c
+                                local tw = services.TweenService:Create(hl, TweenInfo.new(settings.HitEffect.Time, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
+                                tw:Play()
+                                tw.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
+                                task.delay(settings.HitEffect.Time + 0.5, function() pcall(function() hl:Destroy() end) end)
+                            end
+                        end)
+                    end
                 end
-            end)
+            end
         end
     end
 end)))
@@ -8218,6 +8388,16 @@ local _tabList = {
     "Skin Changer",
     "Theme", "Settings", "Configs", "Session"
 }
+-- v326: Hood Customs has no Da Hood shops, resolvers or skin modules -
+-- those tabs disappear from the menu when the HC profile is active
+if state.GameProfile == "HoodCustoms" then
+    local _hcList = {}
+    local _hcHide = { Shop = true, Rage = true, ["Skin Changer"] = true }
+    for _, tn in ipairs(_tabList) do
+        if not _hcHide[tn] then table.insert(_hcList, tn) end
+    end
+    _tabList = _hcList
+end
 
 local _tabIcons = {
     -- v312: one consistent Lucide icon set (the widely-used standalone
