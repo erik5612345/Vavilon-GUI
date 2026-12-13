@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v378"
+state.Version = "v379"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V378: the selected tab color is now a neutral gray instead of the purple Select accent, every tab icon got a black outline and the icons scale with the window when you stretch it")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V379: the toggle switches no longer turn white when ON - the ON track is now the same neutral gray as the selected tab, so the white thumb always stands out")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -340,6 +340,9 @@ local themes = {
 
 }
 
+
+-- v379: shared neutral-gray highlight (selected tab + toggle ON track)
+local _tabSelectColor = Color3.fromRGB(72, 72, 80)
 
 local function _darken(color, amount)
     return Color3.new(
@@ -3338,14 +3341,14 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
     local container = Instance.new("Frame")
     container.Size = UDim2.new(0, 44, 0, 24)
     container.Position = UDim2.new(1, -52, 0.5, -12)
-    container.BackgroundColor3 = val and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94)
+        container.BackgroundColor3 = val and _tabSelectColor or Color3.fromRGB(82, 82, 94)
     container.BackgroundTransparency = val and 0 or 0.35
     container.BorderSizePixel = 0
     container.Parent = row
     Instance.new("UICorner", container).CornerRadius = UDim.new(1, 0)
     -- v201: accent ring around the switch (bright when ON, faint when OFF)
     local cstroke = Instance.new("UIStroke")
-    cstroke.Color = themes[state.Current].Accent
+    cstroke.Color = _tabSelectColor
     cstroke.Thickness = 1
     cstroke.Transparency = val and 0.2 or 0.8
     cstroke.Parent = container
@@ -3363,7 +3366,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
 
     local function anim(t)
         services.TweenService:Create(container, TweenInfo.new(0.2), {
-            BackgroundColor3 = t and themes[state.Current].Accent or Color3.fromRGB(82, 82, 94),
+            BackgroundColor3 = t and _tabSelectColor or Color3.fromRGB(82, 82, 94),
             BackgroundTransparency = t and 0 or 0.35
         }):Play()
         services.TweenService:Create(thumb, TweenInfo.new(0.2), {
@@ -5238,7 +5241,7 @@ local function _updateUITheme()
     for _, e in pairs(state.Elements) do
         if e.type == "toggle" then
             e.label.TextColor3 = t.Text
-            e.container.BackgroundColor3 = e.isOn and t.Accent or Color3.fromRGB(82, 82, 94)
+            e.container.BackgroundColor3 = e.isOn and _tabSelectColor or Color3.fromRGB(82, 82, 94)
         elseif e.type == "check" then
             e.label.TextColor3 = t.Text
             e.box.BackgroundColor3 = e.isOn and t.Accent or t.Panel
@@ -8384,9 +8387,6 @@ local function _buildPageContent(page, tabName)
         end
     return panel
 end
-
--- v378: the selected-tab highlight is a neutral gray for every theme
-local _tabSelectColor = Color3.fromRGB(72, 72, 80)
 
 _applyTheme = function(name)
     local t = themes[name]
