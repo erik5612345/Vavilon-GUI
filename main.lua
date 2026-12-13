@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v377"
+state.Version = "v378"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V377: the moderator detector is now built in - it always runs (staff group ranks + name list) with the red toast and the Mod ESP color; the Misc-tab toggles and inputs are gone (AutoLeave and extra names stay settable through the config file only)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V378: the selected tab color is now a neutral gray instead of the purple Select accent, every tab icon got a black outline and the icons scale with the window when you stretch it")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -8385,6 +8385,9 @@ local function _buildPageContent(page, tabName)
     return panel
 end
 
+-- v378: the selected-tab highlight is a neutral gray for every theme
+local _tabSelectColor = Color3.fromRGB(72, 72, 80)
+
 _applyTheme = function(name)
     local t = themes[name]
     if not t then return end
@@ -8400,7 +8403,7 @@ _applyTheme = function(name)
     _footerName.TextColor3 = t.Text
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and (t.Select or t.Accent) or t.AccentLight
+        btn.BackgroundColor3 = selected and _tabSelectColor or t.AccentLight
         btn.BackgroundTransparency = selected and 0.35 or 1
         btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
@@ -8516,7 +8519,7 @@ local function _showPage(name)
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and (themes[state.Current].Select or themes[state.Current].Accent) or themes[state.Current].AccentLight,
+            BackgroundColor3 = sel and _tabSelectColor or themes[state.Current].AccentLight,
             BackgroundTransparency = sel and 0.35 or 1
         }):Play()
         btn.TextColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text
@@ -9193,6 +9196,14 @@ task.spawn(function()
                     fb.TextColor3 = themes[state.Current].Text
                     fb.LayoutOrder = 1
                     fb.Parent = b3
+                    do
+                        local fbStroke = Instance.new("UIStroke")
+                        fbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+                        fbStroke.Color = Color3.fromRGB(0, 0, 0)
+                        fbStroke.Thickness = 1.2
+                        fbStroke.Transparency = 0.15
+                        fbStroke.Parent = fb
+                    end
                     ic3.Visible = false
                 end
             end
@@ -9246,7 +9257,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.Name = tabName .. "_btn"
     btn.LayoutOrder = _tabIdx
     btn.Size = UDim2.new(1, 0, 0, 34)
-    btn.BackgroundColor3 = themes["Dark"].Select or themes["Dark"].Accent
+    btn.BackgroundColor3 = _tabSelectColor
     btn.BackgroundTransparency = 1
     btn.BorderSizePixel = 0
     btn.Text = ""
@@ -9281,6 +9292,14 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnIcon.ZIndex = 6
     _btnIcon.LayoutOrder = 1
     _btnIcon.Parent = btn
+    do
+        local _iconStroke = Instance.new("UIStroke")
+        _iconStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+        _iconStroke.Color = Color3.fromRGB(0, 0, 0)
+        _iconStroke.Thickness = 1.2
+        _iconStroke.Transparency = 0.15
+        _iconStroke.Parent = _btnIcon
+    end
     local _btnLbl = Instance.new("TextLabel")
     _btnLbl.Name = "_lbl"
     _btnLbl.BackgroundTransparency = 1
@@ -9498,7 +9517,31 @@ state._applyTabLayout = function(mode)
         end
     end
     if state.CurrentTab then pcall(_showPage, state.CurrentTab) end
+    if state._syncTabIconScale then pcall(state._syncTabIconScale) end
 end
+
+-- v378: tab icons scale with the window so stretching the menu keeps them in proportion
+state._syncTabIconScale = function()
+    pcall(function()
+        local h = _main.AbsoluteSize.Y
+        local s = math.clamp(h / 520, 0.85, 1.6)
+        local sz = math.floor(16 * s + 0.5)
+        for _, b in pairs(state.Buttons) do
+            if b and b.Parent then
+                local ic = b:FindFirstChildOfClass("ImageLabel")
+                if ic then ic.Size = UDim2.fromOffset(sz, sz) end
+                local fb = b:FindFirstChild("_icon")
+                if fb and fb:IsA("TextLabel") then
+                    fb.Size = UDim2.fromOffset(sz, sz)
+                    fb.TextSize = math.floor(14 * s + 0.5)
+                end
+            end
+        end
+    end)
+end
+table.insert(state.Connections, _main:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    pcall(function() state._syncTabIconScale() end)
+end))
 pcall(function() state._applyTabLayout(settings.Misc.TabsLayout == "Top" and "Top" or "Side") end)
 
 -- =====================================================================
