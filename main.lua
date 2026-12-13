@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v365"
+state.Version = "v366"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V365: moderator detection for Da Hood and Hood Customs (staff group ranks + custom name list, toast + log, optional auto-leave) plus FPS micro-optimizations (cached GuiInset and mouse in the HC layer, hitbox name filter parsed once per frame)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V366: detected moderators get their own ESP color (default magenta, not affected by configs) and configs now live in the workspace/Vavilon.cfg folder instead of loose files in workspace")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1186,7 +1186,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
-    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, RenderDist = 500, ForceFrames = false, Color = Color3.fromRGB(255, 0, 0) },
+    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, RenderDist = 500, ForceFrames = false, Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
@@ -7557,6 +7557,9 @@ local function _buildPageContent(page, tabName)
             _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
                 settings.ESP.Color = color
             end) yOff = yOff + 44
+            _makeColorPicker(panel, yOff, "Mod ESP Color", settings.ESP.ModColor, function(color)
+                settings.ESP.ModColor = color
+            end) yOff = yOff + 44
             end
 
             leftYOff = yOff
@@ -8599,17 +8602,26 @@ end
 _getConfigPath = function(name)
     if name and name ~= "" then
         local safe = name:lower():gsub("[^%w%-_]", "")
-        if safe ~= "" then return "vavilon_config_" .. safe .. ".json", safe end
+        if safe ~= "" then return "Vavilon.cfg/" .. safe .. ".cfg", safe end
     end
-    return _configFile, nil
+    return "Vavilon.cfg/default.cfg", nil
 end
 
 _listSavedConfigs = function()
     local res = {}
     if listfiles then
-        local lok, files = pcall(listfiles, "")
-        if lok and type(files) == "table" then
-            for _, f in ipairs(files) do
+        if isfolder and isfolder("Vavilon.cfg") then
+            local lok, files = pcall(listfiles, "Vavilon.cfg")
+            if lok and type(files) == "table" then
+                for _, f in ipairs(files) do
+                    local nm = tostring(f):match("([^/\\]+)%.cfg$")
+                    if nm and nm ~= "default" then table.insert(res, nm) end
+                end
+            end
+        end
+        local lok2, files2 = pcall(listfiles, "")
+        if lok2 and type(files2) == "table" then
+            for _, f in ipairs(files2) do
                 local nm = tostring(f):match("vavilon%_config%_([^/\\]+)%.json$")
                 if nm then table.insert(res, nm) end
             end
@@ -8685,7 +8697,10 @@ _saveConfig = function(name)
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
         }
-        if writefile then writefile(_cfgPath, services.HttpService:JSONEncode(data)) end
+        if writefile then
+            if makefolder and isfolder and not isfolder("Vavilon.cfg") then pcall(makefolder, "Vavilon.cfg") end
+            writefile(_cfgPath, services.HttpService:JSONEncode(data))
+        end
     end)
     if _hint and _hint.Parent then
         if _cfgOk then _hint.Text = "Saved: " .. (name and name ~= "" and name or "default")
@@ -8698,7 +8713,11 @@ _loadConfig = function(name)
     local _cfgPath = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
         if not isfile or not readfile then return end
-        if not isfile(_cfgPath) then return end
+        if not isfile(_cfgPath) then
+            local _safe = select(2, _getConfigPath(name))
+            local _legacy = _safe and ("vavilon_config_" .. _safe .. ".json") or "vavilon_config.json"
+            if isfile(_legacy) then _cfgPath = _legacy else return end
+        end
         local data = services.HttpService:JSONDecode(readfile(_cfgPath))
         if type(data) ~= "table" then return end
         local function col2(c, def)
@@ -10441,7 +10460,9 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 if root then
                     local tag = _tagOf(v)
                     local espColor = settings.ESP.Color
-                    if tag == "priority" then
+                    if state._modSeen and state._modSeen[v.UserId] then
+                        espColor = settings.ESP.ModColor
+                    elseif tag == "priority" then
                         espColor = Color3.fromRGB(255, 200, 90)
                     elseif tag == "whitelist" then
                         espColor = Color3.fromRGB(80, 255, 180)
