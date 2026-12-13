@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v375"
+state.Version = "v376"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V375: deeper silent probes - the DEBUG F9 now logs the refresh pcall result and the full-scan entry so we can see exactly where the scan dies (enabled=true but zero scan lines in the v374 pulse log)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V376: ROOT CAUSE FIXED - since v365 the cached GUI inset stored a whole Vector2 instead of its Y number, so every silent scan died on mouse.Y + inset with 'invalid argument #1 (Vector2 expected, got number)' and no target was ever captured; the Mouse.X/Y spoof inset had the same bug")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1104,8 +1104,8 @@ state._loadHcLayer = function()
             while hcState._hcLayerGen == _camGen and not hcState._killed do
                 pcall(function()
                     if not camera.Parent then camera = workspace.CurrentCamera end
-                    local _ix, _iy = hcServices.GuiService:GetGuiInset()
-                    hcState._hcInsetY = _iy or 36
+                    local _ix = hcServices.GuiService:GetGuiInset()
+                    hcState._hcInsetY = (_ix and _ix.Y) or 36
                 end)
                 task.wait(2)
             end
@@ -1121,7 +1121,10 @@ state._loadHcLayer = function()
                 local _scanPos, _scanAt = nil, 0
                 local _scanScreenX, _scanScreenY = nil, nil
                 local _scanInset = 36
-                pcall(function() _scanInset = hcServices.GuiService:GetGuiInset() end)
+                pcall(function()
+                    local _gi = hcServices.GuiService:GetGuiInset()
+                    _scanInset = (_gi and _gi.Y) or 36
+                end)
                 local _inRefresh = false
                 local function _refreshPos()
                     if _inRefresh then return end
