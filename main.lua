@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v381"
+state.Version = "v382"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V381: the HC silent no longer spoofs Mouse.X/Y - the crosshair stays where YOUR hand puts it; only the shot ray (Mouse.Hit / UnitRay) is silently redirected to the target")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V382: HC Anti Stomp is now Sky Bounce - the knocked body is kept airborne until the knock auto-wakes (~10-15s) and is then returned home; a client-side kill can NEVER respawn in HC (the server never learns about it), so the script no longer kills the body - no more stuck-in-the-void")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9779,29 +9779,68 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v380: Sky Drop - back to the v367 Sky Flee launch (a single
-        -- PivotTo 400 studs up, out of every stomp reach check), but the
-        -- body is then RELEASED: no hold loop, no return, no second
-        -- teleport. It falls on its own through the map into the void and
-        -- dies from the fall, so the game's own server-side death/respawn
-        -- cycle runs normally (the direct y=-450 dive parked the body
-        -- below the map - stuck, no respawn, no reset).
+        -- v382: Sky Bounce. A client-side kill (Health=0 + Dead) can never
+        -- produce a respawn in Hood Customs: the server never learns about
+        -- client-side deaths, its own auto-wake just clears K.O at full HP
+        -- (~10-15s, proven by the K.O logs), and a body killed + dropped
+        -- into the void simply strands there - the exact no-respawn report.
+        -- So the body is NOT killed anymore. It is launched 400 studs up
+        -- and re-launched every time it falls back under 200 - always out
+        -- of every stomp reach check for the whole knock window - and the
+        -- moment the knock auto-wakes (K.O clears, alive) it is returned
+        -- to the knock spot and stands up. 25s hard cap.
         pcall(function()
             local _hum = char:FindFirstChildOfClass("Humanoid")
             if _hum then _hum:UnequipTools() end
         end)
+        local _homePos
         pcall(function()
             local _hrp = char:FindFirstChild("HumanoidRootPart")
             if _hrp then
+                _homePos = _hrp.Position
                 char:PivotTo(CFrame.new(_hrp.Position + Vector3.new(0, 400, 0)))
             end
-            local _hum = char:FindFirstChildOfClass("Humanoid")
-            if _hum then
-                _hum.Health = 0
-                _hum:ChangeState(Enum.HumanoidStateType.Dead)
-            end
         end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: Sky Drop - body launched up and released, the falling death handles the rest")
+        VAVILON_LOG("[Vavilon] Anti Stomp: Sky Bounce - body kept airborne until the knock auto-wakes, then returned home")
+        task.spawn(function()
+            for _i = 1, 160 do
+                task.wait(0.15)
+                if char.Parent == nil or LocalPlayer.Character ~= char then return end
+                local _koOn, _alive = false, false
+                pcall(function()
+                    local _be = char:FindFirstChild("BodyEffects")
+                    local _ko = _be and (_be:FindFirstChild("K.O") or _be:FindFirstChild("KO"))
+                    local _hum2 = char:FindFirstChildOfClass("Humanoid")
+                    _koOn = (_ko ~= nil and _ko.Value == true)
+                    _alive = (_hum2 ~= nil and _hum2.Health > 0)
+                end)
+                if not _koOn and _alive then
+                    pcall(function()
+                        local _hrp2 = char:FindFirstChild("HumanoidRootPart")
+                        if _hrp2 and _homePos then
+                            char:PivotTo(CFrame.new(_homePos + Vector3.new(0, 3, 0)))
+                        end
+                    end)
+                    return
+                end
+                pcall(function()
+                    local _hrp2 = char:FindFirstChild("HumanoidRootPart")
+                    if _hrp2 and _hrp2.Position.Y < 200 then
+                        if _homePos then
+                            char:PivotTo(CFrame.new(_homePos.X, _homePos.Y + 400, _homePos.Z))
+                        else
+                            char:PivotTo(CFrame.new(_hrp2.Position.X, 400, _hrp2.Position.Z))
+                        end
+                    end
+                end)
+            end
+            pcall(function()
+                local _hrp2 = char:FindFirstChild("HumanoidRootPart")
+                if _hrp2 and _homePos and LocalPlayer.Character == char then
+                    char:PivotTo(CFrame.new(_homePos + Vector3.new(0, 3, 0)))
+                end
+            end)
+        end)
         pcall(function()
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
