@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v351"
+state.Version = "v352"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V351: HC silent now spoof-only like the proven reference (no packet rewriting at all - the game builds its own Shoot packet from the spoofed mouse), NaN position guard, anti stomp sets CAN_RESPAWN before resetting")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V352: mouse spoof recomputes the target live on every read (no stale cache, like the working reference), namecall hook no longer swallows game packets, anti stomp no longer kills own humanoid")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -883,11 +883,7 @@ state._loadHcLayer = function()
                             end
                             return old(self, unpack(args, 1, _n))
                         end
-                        local okF = pcall(old, self, ...)
-                        if not okF and getgenv().VAVILON_DEBUG then
-                            print("[Vavilon HC] swallowed a bad packet from a game script (wrong args)")
-                        end
-                        return
+                        return old(self, ...)
                     end
                     return old(self, ...)
                 end
@@ -957,7 +953,8 @@ state._loadHcLayer = function()
                 end)
                 local oldIndex
                 local _idxImpl = function(self, idx)
-                    if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.2 then
+                    if self == hcMouse and os.clock() - _scanAt > 0.05 then pcall(_refreshPos) end
+                    if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.5 then
                         if idx == "Hit" then
                             local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
                             if _hp then return _hp.CFrame.Rotation + _scanPos end
@@ -9463,11 +9460,7 @@ state._asEngage = function(char, via)
         pcall(function()
             local _be = char:FindFirstChild("BodyEffects")
             local _hum = char:FindFirstChildOfClass("Humanoid")
-            if _hum then
-                _hum:UnequipTools()
-                _hum.Health = 0
-                _hum:ChangeState(Enum.HumanoidStateType.Dead)
-            end
+            if _hum then _hum:UnequipTools() end
             if _be then
                 local _ko = _be:FindFirstChild("K.O") if _ko then _ko.Value = false end
                 local _d = _be:FindFirstChild("Dead") if _d then _d.Value = false end
@@ -9502,6 +9495,12 @@ state._asEngage = function(char, via)
                     print("[Vavilon HC] AntiStomp: retry ResetCharacter #" .. _i)
                 end)
             end
+            task.wait(4)
+            pcall(function()
+                if char.Parent and LocalPlayer.Character == char then
+                    print("[Vavilon HC] AntiStomp: still not respawned - respawn manually through the game UI once with VAVILON_DEBUG=true and send the F9 log, so we can see the game own respawn command")
+                end
+            end)
         end)
         return
     end
