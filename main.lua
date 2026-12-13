@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v368"
+state.Version = "v369"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V368: Hood Customs Anti Stomp switched from Sky Flee to Void Dive - the knocked body is dropped below the map and killed locally so the void guard + reset finish the respawn instead of parking you in the sky")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V369: new Silent Max Distance slider (0 = off) - the HC target scan had NO world-distance cap (FOV 1000 = whole screen, so far players won by screen pixels); with VAVILON_DEBUG the F9 now logs which target silent picks and why the scan finds none")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -699,7 +699,7 @@ state._loadHcLayer = function()
                         local m0 = lp:GetMouse()
                         local d0 = m0 and math.sqrt((sp.X - m0.X) ^ 2 + (sp.Y - (m0.Y + (hcState._hcInsetY or 36))) ^ 2) or 0
                         local fov0 = s.FOV or 1000
-                        if d0 <= fov0 and (not s.Wall or _hcWallClear(part, c)) then
+                        if d0 <= fov0 and ((s.MaxDist or 0) <= 0 or (part.Position - cam.CFrame.Position).Magnitude <= s.MaxDist) and (not s.Wall or _hcWallClear(part, c)) then
                             local pos = _hcLeadPos(part, s)
                             if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
                             if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
@@ -736,6 +736,8 @@ state._loadHcLayer = function()
                         if not onScreen then return end
                         local d = math.sqrt((sp.X - mx) ^ 2 + (sp.Y - my) ^ 2)
                         if d > fov then return end
+                        local _md = s.MaxDist or 0
+                        if _md > 0 and (part.Position - cam.CFrame.Position).Magnitude > _md then return end
                         if s.Wall and not _hcWallClear(part, c) then return end
                         if not bestDist or d < bestDist then
                             bestDist = d
@@ -746,8 +748,22 @@ state._loadHcLayer = function()
                     if not okT then dbg("target scan error") end
                 end
             end
-            if not bestPart then _lastTarget = nil return nil end
+            if not bestPart then
+                local _nowN = os.clock()
+                if _nowN - (hcState._hcNoneDbgAt or 0) > 2 then
+                    hcState._hcNoneDbgAt = _nowN
+                    VAVILON_LOG("[Vavilon HC] silent scan: no target - FOV=" .. tostring(fov) .. " maxDist=" .. tostring(s.MaxDist or 0) .. " wall=" .. tostring(s.Wall) .. " knock=" .. tostring(s.Knock) .. " prioOnly=" .. tostring(s.PriorityOnly))
+                end
+                _lastTarget = nil return nil
+            end
             _lastTarget = bestPlr
+            do
+                local _nowP = os.clock()
+                if _nowP - (hcState._hcPickDbgAt or 0) > 1 then
+                    hcState._hcPickDbgAt = _nowP
+                    VAVILON_LOG("[Vavilon HC] silent target: " .. bestPlr.Name .. " dist=" .. string.format("%.0f", (bestPart.Position - cam.CFrame.Position).Magnitude) .. " fovPx=" .. string.format("%.0f", bestDist) .. " FOV=" .. tostring(fov) .. " maxDist=" .. tostring(s.MaxDist or 0))
+                end
+            end
 
             local pos = _hcLeadPos(bestPart, s)
             if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
@@ -1169,7 +1185,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -3086,6 +3102,7 @@ state.Tips = {
     ["Wall Check"] = "Skips targets behind walls - locks only through visible surfaces.",
     ["Knock Check"] = "Never locks onto knocked (downed) players.",
     ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
+    ["Silent Max Distance"] = "Ignore targets farther than this many studs. 0 = off. Use ~300-500 so far players never win the pick.",
     ["Show FOV Circle"] = "Draws the working radius as an on-screen circle.",
     ["Auto Prediction (ping)"] = "Predicts lead from your live ping instead of a fixed value.",
     ["Lead Scale (HC)"] = "Multiplies the lead offset. Bullets land behind a moving target - raise it; land in front of them - lower it.",
@@ -7116,6 +7133,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 40
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 38
+            _makeSlider(panel, yOff, "Silent Max Distance", "silent_maxdist", settings.Silent.MaxDist or 0, 0, 2000, 10, function(v) settings.Silent.MaxDist = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
@@ -8654,7 +8672,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -8737,6 +8755,7 @@ _loadConfig = function(name)
         if type(data.Silent) == "table" then
             if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
+            if type(data.Silent.MaxDist) == "number" then settings.Silent.MaxDist = data.Silent.MaxDist end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
