@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v346"
+state.Version = "v347"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V346: HITS fill now preserves the hit normal and only swaps the part and position, anti stomp no longer force-holds Da Hood death flags in this clone")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V347: HITS entry structure and Stomp packet dumped, victim name strings swapped to the silent target, anti stomp sets death flags plus CAN_RESPAWN before resetting, Auto Armor and Return After Death hidden in Hood Customs")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -718,6 +718,26 @@ state._loadHcLayer = function()
                                 end
                             end)
                         end
+                        if cmd == "Stomp" and (hcState._stompDumps or 0) < 2 then
+                            hcState._stompDumps = (hcState._stompDumps or 0) + 1
+                            local _nS = select("#", ...)
+                            local _stompArgs = { ... }
+                            pcall(function()
+                                local _parts = {}
+                                for i = 1, _nS do
+                                    local v = _stompArgs[i]
+                                    local t = typeof(v)
+                                    if t == "Vector3" then _parts[#_parts + 1] = "arg" .. i .. "=Vector3(" .. string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z) .. ")"
+                                    elseif t == "Instance" then _parts[#_parts + 1] = "arg" .. i .. "=Instance(" .. v.Name .. ")"
+                                    elseif t == "table" then
+                                        local _f = {}
+                                        for k2, v2 in pairs(v) do _f[#_f + 1] = tostring(k2) .. "=" .. tostring(v2) end
+                                        _parts[#_parts + 1] = "arg" .. i .. "=table[" .. table.concat(_f, ", ") .. "]"
+                                    else _parts[#_parts + 1] = "arg" .. i .. "=" .. t .. "(" .. tostring(v) .. ")" end
+                                end
+                                print("[Vavilon HC] Stomp packet dump: " .. table.concat(_parts, ", "))
+                            end)
+                        end
                         if cmd == "Shoot" and typeof(args[2]) == "table" then
                             pcall(function()
                                 local pkt = args[2]
@@ -754,6 +774,18 @@ state._loadHcLayer = function()
                                                         hcState._hcHitsPosKeys = _posKeys
                                                     end
                                                 end
+                                                local _fmt1 = function(v)
+                                                    local t = typeof(v)
+                                                    if t == "Vector3" then return string.format("Vector3(%.1f,%.1f,%.1f)", v.X, v.Y, v.Z)
+                                                    elseif t == "Instance" then return "Instance(" .. v.Name .. ")"
+                                                    elseif t == "table" then return "table"
+                                                    else return t .. "(" .. tostring(v) .. ")" end
+                                                end
+                                                if typeof(_s1) == "table" then
+                                                    local _fields = {}
+                                                    for k, v in pairs(_s1) do _fields[#_fields + 1] = tostring(k) .. "=" .. _fmt1(v) end
+                                                    print("[Vavilon HC] HITS entry: [" .. (#_fields > 0 and table.concat(_fields, ", ") or "empty") .. "]")
+                                                end
                                                 print("[Vavilon HC] HITS sample captured (part=" .. tostring(hcState._hcHitsPartKey) .. ", posKeys=" .. tostring(hcState._hcHitsPosKeys and #hcState._hcHitsPosKeys or 0) .. ")")
                                             end)
                                         end
@@ -772,6 +804,7 @@ state._loadHcLayer = function()
                                                     if typeof(v) == "table" then c[k] = _fill(v)
                                                     elseif typeof(v) == "Instance" and v:IsA("BasePart") then c[k] = _curPart
                                                     elseif typeof(v) == "Vector3" and _isPosKey(k) then c[k] = _curPos
+                                                    elseif type(v) == "string" and players:FindFirstChild(v) then c[k] = _lastTarget.Name
                                                     else c[k] = v end
                                                 end
                                                 return c
@@ -6996,6 +7029,7 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 44
             end
 
+            if state.GameProfile ~= "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
                 settings.AutoArmor.Enabled = v
@@ -7007,6 +7041,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
                 settings.Misc.ReturnDeath = v
             end, true) yOff = yOff + 38
+            end
         elseif tabName == "Skin Changer" then
             -- v314: the Avatar tab merged in - avatar toggles sit in the left
             -- column so they are visible immediately, skins stay on the right
@@ -9387,16 +9422,49 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
+        pcall(function()
+            local _be = char:FindFirstChild("BodyEffects")
+            local _hum = char:FindFirstChildOfClass("Humanoid")
+            if _hum then
+                _hum:UnequipTools()
+                _hum.Health = 0
+                _hum:ChangeState(Enum.HumanoidStateType.Dead)
+            end
+            if _be then
+                local _d = _be:FindFirstChild("Dead") if _d then _d.Value = true end
+                local _ko = _be:FindFirstChild("K.O") if _ko then _ko.Value = true end
+                local _cr = _be:FindFirstChild("CAN_RESPAWN") if _cr then _cr.Value = true end
+            end
+            local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
+            if _ev then _ev:FireServer("ResetCharacter") end
+            print("[Vavilon HC] AntiStomp: flags set (Dead/K.O=true, CAN_RESPAWN=true, health=0) + ResetCharacter sent")
+        end)
+        task.spawn(function()
+            local _t0 = os.clock()
+            while os.clock() - _t0 < 5 and char.Parent do
+                pcall(function()
+                    local _be = char:FindFirstChild("BodyEffects")
+                    if _be then
+                        local _d = _be:FindFirstChild("Dead") if _d and _d.Value ~= true then _d.Value = true end
+                        local _ko = _be:FindFirstChild("K.O") if _ko and _ko.Value ~= true then _ko.Value = true end
+                    end
+                    local _hum = char:FindFirstChildOfClass("Humanoid")
+                    if _hum and _hum.Health > 0 then _hum.Health = 0 end
+                end)
+                task.wait(0.1)
+            end
+        end)
         task.spawn(function()
             for _i = 1, 3 do
+                task.wait(1)
+                local _still = false
+                pcall(function() if char.Parent and LocalPlayer.Character == char then _still = true end end)
+                if not _still then break end
                 pcall(function()
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
                     if _ev then _ev:FireServer("ResetCharacter") end
+                    print("[Vavilon HC] AntiStomp: retry ResetCharacter #" .. _i)
                 end)
-                task.wait(1)
-                local _gone = true
-                pcall(function() if char.Parent and LocalPlayer.Character == char then _gone = false end end)
-                if _gone then break end
             end
         end)
         return
@@ -9502,6 +9570,15 @@ state._asWatch = function(char)
             if type(getgenv) == "function" and getgenv().VAVILON_GEN ~= state._gen then
                 pcall(function() _koConn:Disconnect() end)
                 return
+            end
+            if state.GameProfile == "HoodCustoms" then
+                pcall(function()
+                    local _be2 = char:FindFirstChild("BodyEffects")
+                    local _d2 = _be2 and _be2:FindFirstChild("Dead")
+                    local _cr2 = _be2 and _be2:FindFirstChild("CAN_RESPAWN")
+                    local _h2 = char:FindFirstChildOfClass("Humanoid")
+                    print("[Vavilon HC] K.O -> " .. tostring(ko.Value) .. " (Dead=" .. tostring(_d2 and _d2.Value) .. ", CAN_RESPAWN=" .. tostring(_cr2 and _cr2.Value) .. ", hum=" .. tostring(_h2 and math.floor(_h2.Health + 0.5)) .. ")")
+                end)
             end
             if ko.Value == true then
                 if settings.AntiStomp.Enabled then
