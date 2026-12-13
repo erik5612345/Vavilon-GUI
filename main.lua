@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v338"
+state.Version = "v339"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V338: HC diagnostics run right after a config load (Load Config button), hit sounds/effects on the HC silent lock, Mouse.Hit+UnitRay spoof, Shoot packet dump")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V339: bad packets from game scripts no longer spam the F9 console, HC diagnostics run right after a config load, hit sounds/effects on the HC silent lock")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -700,7 +700,11 @@ state._loadHcLayer = function()
                             end
                             return old(self, unpack(args, 1, _n))
                         end
-                        return old(self, ...)
+                        local okF = pcall(old, self, ...)
+                        if not okF and getgenv().VAVILON_DEBUG then
+                            print("[Vavilon HC] swallowed a bad packet from a game script (wrong args)")
+                        end
+                        return
                     end
                     return old(self, ...)
                 end
