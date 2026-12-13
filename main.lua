@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v383"
+state.Version = "v385"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V383: hit sound/effect now follow the HC silent target itself (state._hcHitTarget) instead of the DH-style crosshair picker - without camlock the picker resolved from the REAL crosshair and missed the player the silent actually hit, so the sounds never fired even though damage landed")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V385: the F9 console and the Roblox output are now fully quiet - every HC diagnostic print is gated behind getgenv().VAVILON_DEBUG; the only thing that still shows is a red toast when Anti Stomp is OFF while knocked")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -501,7 +501,7 @@ state._loadHcLayer = function()
         if not okEnv or type(genv) ~= "table" then return end
         local BR = genv.VAVILON_BRIDGE
         if type(BR) ~= "table" or type(BR.state) ~= "table" or type(BR.services) ~= "table" or type(BR.settings) ~= "table" then
-            pcall(function() print("[Vavilon HC] bridge missing - layer not loaded") end)
+            dbg("bridge missing - layer not loaded")
             return
         end
 
@@ -866,12 +866,12 @@ state._loadHcLayer = function()
                                     for _ai = 1, math.min(#args, 6) do
                                         _parts[_ai] = typeof(args[_ai]) .. "(" .. tostring(args[_ai]) .. ")"
                                     end
-                                    print("[Vavilon HC] ResetNewChar packet [" .. method .. "]: " .. table.concat(_parts, ", "))
+                                    dbg("ResetNewChar packet [" .. method .. "]: " .. table.concat(_parts, ", "))
                                 end)
                             end
                             if not _cmdSeen[cmd] then
                                 _cmdSeen[cmd] = true
-                                pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
+                                dbg("cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")")
                             end
                         end
                         if cmd == "Shoot" and _shootDumps < 3 then
@@ -899,14 +899,14 @@ state._loadHcLayer = function()
                                 for i = 1, _nD do
                                     parts[#parts + 1] = "arg" .. i .. "=" .. _one(args[i])
                                 end
-                                print("[Vavilon HC] Shoot packet dump #" .. _shootDumps .. ": " .. table.concat(parts, ", "))
+                                dbg("Shoot packet dump #" .. _shootDumps .. ": " .. table.concat(parts, ", "))
                                 local function _dumpTbl(t, path, depth)
                                     if depth > 3 then return end
                                     local entries = {}
                                     for k, v in pairs(t) do
                                         entries[#entries + 1] = tostring(k) .. "=" .. _one(v)
                                     end
-                                    print("[Vavilon HC] Shoot " .. path .. " table [" .. (#entries > 0 and table.concat(entries, ", ") or "empty") .. "]")
+                                    dbg("Shoot " .. path .. " table [" .. (#entries > 0 and table.concat(entries, ", ") or "empty") .. "]")
                                     if depth < 3 then
                                         for k, v in pairs(t) do
                                             if typeof(v) == "table" then
@@ -939,7 +939,7 @@ state._loadHcLayer = function()
                                         _parts[#_parts + 1] = "arg" .. i .. "=table[" .. table.concat(_f, ", ") .. "]"
                                     else _parts[#_parts + 1] = "arg" .. i .. "=" .. t .. "(" .. tostring(v) .. ")" end
                                 end
-                                print("[Vavilon HC] Stomp packet dump: " .. table.concat(_parts, ", "))
+                                dbg("Stomp packet dump: " .. table.concat(_parts, ", "))
                             end)
                         end
                         if cmd == "Shoot" and typeof(args[2]) == "table" then
@@ -988,9 +988,9 @@ state._loadHcLayer = function()
                                                 if typeof(_s1) == "table" then
                                                     local _fields = {}
                                                     for k, v in pairs(_s1) do _fields[#_fields + 1] = tostring(k) .. "=" .. _fmt1(v) end
-                                                    print("[Vavilon HC] HITS entry: [" .. (#_fields > 0 and table.concat(_fields, ", ") or "empty") .. "]")
+                                                    dbg("HITS entry: [" .. (#_fields > 0 and table.concat(_fields, ", ") or "empty") .. "]")
                                                 end
-                                                print("[Vavilon HC] HITS sample captured (part=" .. tostring(hcState._hcHitsPartKey) .. ", posKeys=" .. tostring(hcState._hcHitsPosKeys and #hcState._hcHitsPosKeys or 0) .. ")")
+                                                dbg("HITS sample captured (part=" .. tostring(hcState._hcHitsPartKey) .. ", posKeys=" .. tostring(hcState._hcHitsPosKeys and #hcState._hcHitsPosKeys or 0) .. ")")
                                             end)
                                         end
                                     elseif okA and pos and _curPart and _curPos then
@@ -1028,13 +1028,13 @@ state._loadHcLayer = function()
                                                             _f2[#_f2 + 1] = tostring(k2) .. "=" .. tostring(v2)
                                                         end
                                                     end
-                                                    print("[Vavilon HC] HITS sample structure: [" .. table.concat(_f2, ", ") .. "]")
+                                                    dbg("HITS sample structure: [" .. table.concat(_f2, ", ") .. "]")
                                                 end)
                                             end
                                         else
                                             pkt.HITS[1] = { PART = _curPart, POSITION = _curPos, MODEL = _lastTarget.Character, PELLET = 1 }
                                             if _shootDumps <= 5 then
-                                                pcall(function() print("[Vavilon HC] HITS filled (guessed structure) for " .. _lastTarget.Name) end)
+                                                dbg("HITS filled (guessed structure) for " .. _lastTarget.Name)
                                             end
                                         end
                                     end
@@ -1043,7 +1043,7 @@ state._loadHcLayer = function()
                                 if false and _tgtPos and pkt.AIM then
                                     if _shootDumps <= 3 then
                                         pcall(function()
-                                            print("[Vavilon HC] Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", _tgtPos.X, _tgtPos.Y, _tgtPos.Z))
+                                            dbg("Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", _tgtPos.X, _tgtPos.Y, _tgtPos.Z))
                                         end)
                                     end
                                     pkt.AIM = _tgtPos
@@ -1070,7 +1070,7 @@ state._loadHcLayer = function()
                                             if type(pkt.HITS) == "table" then
                                                 hitsEmpty = (next(pkt.HITS) == nil) and "EMPTY" or "filled"
                                             end
-                                            print("[Vavilon HC] Shoot ray check: " .. (hit and ("would hit " .. hit.Instance.Name .. " plr=" .. (wplr and wplr.Name or "none")) or "MISS") .. " | HITS=" .. hitsEmpty .. " | silentTarget=" .. (_lastTarget and _lastTarget.Name or "none"))
+                                            dbg("Shoot ray check: " .. (hit and ("would hit " .. hit.Instance.Name .. " plr=" .. (wplr and wplr.Name or "none")) or "MISS") .. " | HITS=" .. hitsEmpty .. " | silentTarget=" .. (_lastTarget and _lastTarget.Name or "none"))
                                         end)
                                     end
                                 end
@@ -1162,8 +1162,14 @@ state._loadHcLayer = function()
                 end)
                 local oldIndex
                 local _idxImpl = function(self, idx)
-                    if self == hcMouse and os.clock() - _scanAt > 0.05 then pcall(_refreshPos) end
-                    if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.5 then
+                    -- v384: a single clock read per hook call (this hook runs
+                    -- for every property read on any instance)
+                    local _nowIdx
+                    if self == hcMouse then
+                        _nowIdx = os.clock()
+                        if _nowIdx - _scanAt > 0.05 then pcall(_refreshPos) end
+                    end
+                    if self == hcMouse and _scanPos and (_nowIdx or os.clock()) - _scanAt < 0.5 then
                         if idx == "Hit" then
                             local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
                             if _hp then return _hp.CFrame.Rotation + _scanPos end
@@ -1194,10 +1200,10 @@ state._loadHcLayer = function()
                     hcState._hcMouseHooked = false
                     if _prevUnhook then pcall(_prevUnhook) end
                 end
-                pcall(function() print("[Vavilon HC] Mouse.Hit hook installed") end)
+                dbg("Mouse.Hit hook installed")
             end)
             if not hcState._hcMouseHooked then
-                pcall(function() print("[Vavilon HC] Mouse.Hit hook FAILED") end)
+                dbg("Mouse.Hit hook FAILED")
             end
         end
         if _hooksFresh and (hcState._hcSilentHooked or hcState._hcMouseHooked) then
@@ -1205,7 +1211,7 @@ state._loadHcLayer = function()
         end
 
         dbg("Hood Customs layer loaded")
-        pcall(function() print("[Vavilon HC] layer loaded (place " .. tostring(game.PlaceId) .. ") - diagnostics ON") end)
+        dbg("layer loaded (place " .. tostring(game.PlaceId) .. ") - diagnostics ON")
         hcState._hcDiagSelfDump = function()
             pcall(function()
                 local c = lp.Character
@@ -1217,14 +1223,14 @@ state._loadHcLayer = function()
                         table.insert(names, v.Name .. (v:IsA("BoolValue") and ("=" .. tostring(v.Value)) or ""))
                     end
                 end
-                print("[Vavilon HC] self dump: BodyEffects " .. (be and ("[" .. table.concat(names, ", ") .. "]") or "MISSING"))
+                dbg("self dump: BodyEffects " .. (be and ("[" .. table.concat(names, ", ") .. "]") or "MISSING"))
             end)
             pcall(function()
                 local re = {}
                 for _, v in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
                     if v:IsA("RemoteEvent") and #re < 30 then table.insert(re, v:GetFullName()) end
                 end
-                print("[Vavilon HC] remotes: " .. (#re > 0 and table.concat(re, " | ") or "none"))
+                dbg("remotes: " .. (#re > 0 and table.concat(re, " | ") or "none"))
             end)
         end
         task.delay(10, function()
@@ -2329,13 +2335,13 @@ if state.GameProfile == "HoodCustoms" then
     state._hcDiagSpread = function()
         pcall(function()
             if state._spreadHook and _spreadLib then
-                print("[Vavilon HC] Spread module hooked")
+                VAVILON_LOG("[Vavilon HC] Spread module hooked")
             else
                 local found = nil
                 for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
                     if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then found = d:GetFullName() break end
                 end
-                print("[Vavilon HC] Spread module NOT hooked" .. (found and (" (candidate: " .. found .. ")") or " (no spread-named module found)"))
+                VAVILON_LOG("[Vavilon HC] Spread module NOT hooked" .. (found and (" (candidate: " .. found .. ")") or " (no spread-named module found)"))
             end
             pcall(function()
                 local mods = {}
@@ -2347,7 +2353,7 @@ if state.GameProfile == "HoodCustoms" then
                         end
                     end
                 end
-                print("[Vavilon HC] gun modules: " .. (#mods > 0 and table.concat(mods, " | ") or "none"))
+                VAVILON_LOG("[Vavilon HC] gun modules: " .. (#mods > 0 and table.concat(mods, " | ") or "none"))
             end)
         end)
     end
@@ -5860,7 +5866,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then return end
     local nowHS = os.clock()
     if nowHS < _hitNext then return end
-    _hitNext = nowHS + 0.05
+    _hitNext = nowHS + 0.1
     pcall(function()
         local tgt
         if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tgt = _Camlock.Target end
@@ -5877,26 +5883,38 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             local _, stp = _silentAimData()
             if stp and stp.Parent then tgt = stp.Parent end
         end
-        if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS end
+        if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS state._hitTgtFreshUntil = nowHS + 2.5 end
     end)
+    if nowHS > (state._hitTgtFreshUntil or 0) then return end
+    local hsCache = state._hsRefCache
+    if not hsCache then hsCache = setmetatable({}, { __mode = "k" }) state._hsRefCache = hsCache end
     for _, plr in ipairs(services.Players:GetPlayers()) do
         if plr ~= LocalPlayer then
             local c = plr.Character
-            local hum = c and c:FindFirstChildOfClass("Humanoid")
-            local _key = hum or c
-            if _key and c.Parent then
+            if c and c.Parent then
                 local curr
-                local _beH = c:FindFirstChild("BodyEffects")
-                _beH = _beH and _beH:FindFirstChild("Health")
-                if _beH and (_beH:IsA("NumberValue") or _beH:IsA("IntValue")) then
-                    curr = math.floor(_beH.Value + 0.5)
+                local ce = hsCache[c]
+                if not ce or nowHS - ce.at > 2 then
+                    local _be = c:FindFirstChild("BodyEffects")
+                    local _beH = _be and _be:FindFirstChild("Health")
+                    local _hum = c:FindFirstChildOfClass("Humanoid")
+                    ce = {
+                        h = (_beH and (_beH:IsA("NumberValue") or _beH:IsA("IntValue"))) and _beH or false,
+                        u = _hum or false,
+                        at = nowHS
+                    }
+                    hsCache[c] = ce
+                end
+                local _key = ce.u or c
+                if ce.h then
+                    curr = math.floor(ce.h.Value + 0.5)
                 else
-                    curr = hum and math.floor(hum.Health + 0.5) or nil
+                    curr = ce.u and math.floor(ce.u.Health + 0.5) or nil
                 end
                 local prev = _hitBase[_key]
                 _hitBase[_key] = curr
                 if curr ~= nil and prev ~= nil and curr ~= prev and tgt == plr then
-                    pcall(function() print("[Vavilon HC] locked target HP: " .. tostring(prev) .. " -> " .. tostring(curr)) end)
+                    pcall(function() VAVILON_LOG("[Vavilon HC] locked target HP: " .. tostring(prev) .. " -> " .. tostring(curr)) end)
                 end
                 if curr ~= nil and prev ~= nil and curr < prev and nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2 then
                     _playHitSound()
@@ -9060,7 +9078,7 @@ _loadConfig = function(name)
     if state.GameProfile == "HoodCustoms" then
         task.spawn(function()
             pcall(function()
-                print("[Vavilon HC] config loaded - running diagnostics")
+                VAVILON_LOG("[Vavilon HC] config loaded - running diagnostics")
                 if state._hcDiagSelfDump then state._hcDiagSelfDump() end
                 if state._hcDiagSpread then state._hcDiagSpread() end
             end)
@@ -9962,7 +9980,7 @@ state._asWatch = function(char)
                     local _d2 = _be2 and _be2:FindFirstChild("Dead")
                     local _cr2 = _be2 and _be2:FindFirstChild("CAN_RESPAWN")
                     local _h2 = char:FindFirstChildOfClass("Humanoid")
-                    print("[Vavilon HC] K.O -> " .. tostring(ko.Value) .. " (Dead=" .. tostring(_d2 and _d2.Value) .. ", CAN_RESPAWN=" .. tostring(_cr2 and _cr2.Value) .. ", hum=" .. tostring(_h2 and math.floor(_h2.Health + 0.5)) .. ", AntiStomp=" .. tostring(settings.AntiStomp.Enabled) .. ")")
+                    VAVILON_LOG("[Vavilon HC] K.O -> " .. tostring(ko.Value) .. " (Dead=" .. tostring(_d2 and _d2.Value) .. ", CAN_RESPAWN=" .. tostring(_cr2 and _cr2.Value) .. ", hum=" .. tostring(_h2 and math.floor(_h2.Health + 0.5)) .. ", AntiStomp=" .. tostring(settings.AntiStomp.Enabled) .. ")")
                 end)
             end
             if ko.Value == true then
@@ -9970,7 +9988,8 @@ state._asWatch = function(char)
                     state._asEngage(char, "event")
                 elseif not state._asKoWarned then
                     state._asKoWarned = true
-                    print("[Vavilon HC] Anti Stomp: K.O detected but the Anti Stomp toggle is OFF - turn it on in Misc")
+                    VAVILON_LOG("[Vavilon HC] Anti Stomp: K.O detected but the Anti Stomp toggle is OFF - turn it on in Misc")
+                    pcall(function() if state._toast then state._toast("Anti Stomp is OFF - enable it in Misc", Color3.fromRGB(255, 120, 120)) end end)
                 end
             else
                 state._asEngaged = nil
@@ -10006,7 +10025,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 pcall(function()
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
                     if _ev then _ev:FireServer("ResetCharacter") end
-                    print("[Vavilon HC] void guard: body below y -300 for 3s - ResetCharacter sent")
+                    VAVILON_LOG("[Vavilon HC] void guard: body below y -300 for 3s - ResetCharacter sent")
                 end)
             end
         else
