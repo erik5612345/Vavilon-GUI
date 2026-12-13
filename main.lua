@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v341"
+state.Version = "v342"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V341: Shoot AIM rewritten straight to the silent target, HITS table dumped - shots should land every time now")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V342: Shoot ray check on the first shots - shows where the packet geometry lands and whether HITS is empty")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -728,6 +728,31 @@ state._loadHcLayer = function()
                                     end
                                     pkt.AIM = pos
                                     _writeOwnMousePos(pos)
+                                    if _shootDumps <= 3 then
+                                        pcall(function()
+                                            local rp = RaycastParams.new()
+                                            rp.FilterType = Enum.RaycastFilterType.Exclude
+                                            local mine = lp.Character
+                                            if mine then rp.FilterDescendantsInstances = { mine } end
+                                            local dir = pkt.AIM - pkt.ORIGIN
+                                            local hit = workspace:Raycast(pkt.ORIGIN, dir, rp)
+                                            local wplr = nil
+                                            if hit then
+                                                local wp = hit.Instance
+                                                for _i = 1, 5 do
+                                                    if not wp then break end
+                                                    wplr = players:GetPlayerFromCharacter(wp)
+                                                    if wplr then break end
+                                                    wp = wp.Parent
+                                                end
+                                            end
+                                            local hitsEmpty = "n/a"
+                                            if type(pkt.HITS) == "table" then
+                                                hitsEmpty = (next(pkt.HITS) == nil) and "EMPTY" or "filled"
+                                            end
+                                            print("[Vavilon HC] Shoot ray check: " .. (hit and ("would hit " .. hit.Instance.Name .. " plr=" .. (wplr and wplr.Name or "none")) or "MISS") .. " | HITS=" .. hitsEmpty)
+                                        end)
+                                    end
                                 end
                             end)
                         end
