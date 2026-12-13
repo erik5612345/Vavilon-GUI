@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v349"
+state.Version = "v350"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V349: Mouse.X/Y spoofed to the target screen position so the game own hit raycast lands on the silent target, anti stomp un-KOs before resetting, void guard below y -300")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V350: HITS MODEL field now swapped to the silent target character (the real damage root cause), screen Y compensates gui inset, mouse X/Y spoof disabled while camlock is active")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -803,6 +803,7 @@ state._loadHcLayer = function()
                                                 for k, v in pairs(t) do
                                                     if typeof(v) == "table" then c[k] = _fill(v)
                                                     elseif typeof(v) == "Instance" and v:IsA("BasePart") then c[k] = _curPart
+                                                    elseif typeof(v) == "Instance" and v:IsA("Model") then c[k] = _lastTarget.Character
                                                     elseif typeof(v) == "Vector3" and _isPosKey(k) then c[k] = _curPos
                                                     elseif type(v) == "string" and players:FindFirstChild(v) then c[k] = _lastTarget.Name
                                                     else c[k] = v end
@@ -827,7 +828,7 @@ state._loadHcLayer = function()
                                                 end)
                                             end
                                         else
-                                            pkt.HITS[1] = { PART = _curPart, POS = _curPos, NORMAL = Vector3.new(0, 1, 0) }
+                                            pkt.HITS[1] = { PART = _curPart, POSITION = _curPos, MODEL = _lastTarget.Character, PELLET = 1 }
                                             if _shootDumps <= 5 then
                                                 pcall(function() print("[Vavilon HC] HITS filled (guessed structure) for " .. _lastTarget.Name) end)
                                             end
@@ -926,6 +927,8 @@ state._loadHcLayer = function()
                 local hcMouse = lp:GetMouse()
                 local _scanPos, _scanAt = nil, 0
                 local _scanScreenX, _scanScreenY = nil, nil
+                local _scanInset = 36
+                pcall(function() _scanInset = hcServices.GuiService:GetGuiInset() end)
                 local function _refreshPos()
                     local okP, pos = pcall(getHcAimPos)
                     _scanPos = (okP and pos) or nil
@@ -955,10 +958,10 @@ state._loadHcLayer = function()
                     if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.2 then
                         if idx == "Hit" then
                             return CFrame.new(_scanPos)
-                        elseif idx == "X" and _scanScreenX then
+                        elseif idx == "X" and _scanScreenX and not hcState._camlockActive then
                             return _scanScreenX
-                        elseif idx == "Y" and _scanScreenY then
-                            return _scanScreenY
+                        elseif idx == "Y" and _scanScreenY and not hcState._camlockActive then
+                            return _scanScreenY - _scanInset
                         elseif idx == "UnitRay" then
                             local cam = workspace.CurrentCamera
                             if cam then
@@ -1399,6 +1402,7 @@ end
 local _Camlock = { Target = nil, Active = false, Connection = nil }
 
 local _camUpdate = CTN_NO_VIRTUALIZE(function()
+    state._camlockActive = _Camlock.Active
     if not settings.Camlock.Enabled then
         _Camlock.Active = false
         _Camlock.Target = nil
