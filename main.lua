@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v376"
+state.Version = "v377"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V376: ROOT CAUSE FIXED - since v365 the cached GUI inset stored a whole Vector2 instead of its Y number, so every silent scan died on mouse.Y + inset with 'invalid argument #1 (Vector2 expected, got number)' and no target was ever captured; the Mouse.X/Y spoof inset had the same bug")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V377: the moderator detector is now built in - it always runs (staff group ranks + name list) with the red toast and the Mod ESP color; the Misc-tab toggles and inputs are gone (AutoLeave and extra names stay settable through the config file only)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1281,7 +1281,7 @@ local function _defaultSettings()
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
-    ModDetect = { Enabled = false, AutoLeave = false, Names = "" },
+    ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
@@ -2500,7 +2500,7 @@ state._modSeen = state._modSeen or {}
 task.spawn(function()
     while not state._killed do
         pcall(function()
-            if settings.ModDetect.Enabled then
+            do
                 local _names = string.lower(settings.ModDetect.Names or "")
                 local _hc = (state.GameProfile == "HoodCustoms")
                 for _, plr in ipairs(services.Players:GetPlayers()) do
@@ -7658,16 +7658,6 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 38
-
-            _makeText(panel, yOff, "━━━ Mod Detector ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Mod Detector", "moddet_enabled", settings.ModDetect.Enabled, function(v)
-                settings.ModDetect.Enabled = v
-                if v then state._modSeen = {} end
-            end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Leave On Mod", "moddet_leave", settings.ModDetect.AutoLeave, function(v) settings.ModDetect.AutoLeave = v end) yOff = yOff + 38
-            _makeHexInput(panel, yOff, "Extra mod names (optional)", settings.ModDetect.Names or "", function(text)
-                settings.ModDetect.Names = text
-            end, true) yOff = yOff + 38
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
