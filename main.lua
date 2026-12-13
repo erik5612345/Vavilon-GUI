@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v330"
+state.Version = "v332"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V330: HC layer respects whitelist/PriorityOnly, anti-stomp works without BodyEffects K.O, HC packet diagnostics in F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V332: Rage tab back in Hood Customs, Bullet Spread finds/keeps the HC Spread module, HC silent spoofs Mouse.Hit (Matcha-style)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -643,14 +643,15 @@ state._loadHcLayer = function()
                 setreadonly(mt, false)
                 mt.__namecall = function(self, ...)
                     local okC, method = pcall(getnamecallmethod)
-                    if okC and method == "FireServer" and typeof(self) == "Instance" and self.Name == "MainEvent" then
+                    local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and (self.Name == "MainEvent" or (self:IsA("RemoteEvent") and self.Name:lower():find("main", 1, true) ~= nil))
+                    if _isMain then
                         local _n = select("#", ...)
                         local args = { ... }
                         if type(args[1]) == "string" and not _cmdSeen[args[1]] then
                             _cmdSeen[args[1]] = true
                             pcall(function() print("[Vavilon HC] cmd:", args[1], "(" .. tostring(typeof(args[2])) .. ")") end)
                         end
-                        if args[1] == "GetMousePos" then
+                        if args[1] == "GetMousePos" or args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                             local okA, pos = pcall(getHcAimPos)
                             if okA and pos then
                                 args[2] = pos
@@ -688,6 +689,46 @@ state._loadHcLayer = function()
                 task.wait(2)
             end
         end)
+
+        -- Mouse.Hit spoof: the proven Hood Customs silent method - the
+        -- game reads Mouse.Hit client-side and builds its own packet, so
+        -- spoofing the read covers every packet name (GetMousePos,
+        -- UpdateMousePos, anything else).
+        if not hcState._hcMouseHooked and type(hookmetamethod) == "function" then
+            pcall(function()
+                local hcMouse = lp:GetMouse()
+                local _scanPos, _scanAt = nil, 0
+                local function _refreshPos()
+                    local okP, pos = pcall(getHcAimPos)
+                    _scanPos = (okP and pos) or nil
+                    _scanAt = os.clock()
+                end
+                task.spawn(function()
+                    while hcState._hcLayerGen == _camGen and not hcState._killed do
+                        task.wait(0.05)
+                        pcall(_refreshPos)
+                    end
+                end)
+                local oldIndex = hookmetamethod(game, "__index", function(self, idx)
+                    if self == hcMouse and idx == "Hit" and _scanPos and os.clock() - _scanAt < 0.2 then
+                        return CFrame.new(_scanPos)
+                    end
+                    return oldIndex(self, idx)
+                end)
+                hcState._hcMouseHooked = true
+                local _prevUnhook = getgenv().VAVILON_HC_UNHOOK
+                getgenv().VAVILON_HC_UNHOOK = function()
+                    pcall(function() hookmetamethod(game, "__index", oldIndex) end)
+                    hcState._hcMouseHooked = false
+                    if _prevUnhook then pcall(_prevUnhook) end
+                end
+                pcall(function() print("[Vavilon HC] Mouse.Hit hook installed") end)
+            end)
+            if not hcState._hcMouseHooked then
+                pcall(function() print("[Vavilon HC] Mouse.Hit hook FAILED") end)
+            end
+        end
+
         dbg("Hood Customs layer loaded")
         pcall(function() print("[Vavilon HC] layer loaded (place " .. tostring(game.PlaceId) .. ") - diagnostics ON") end)
         task.delay(10, function()
@@ -702,6 +743,22 @@ state._loadHcLayer = function()
                     end
                 end
                 print("[Vavilon HC] self dump: BodyEffects " .. (be and ("[" .. table.concat(names, ", ") .. "]") or "MISSING"))
+            end)
+            pcall(function()
+                local re = {}
+                for _, v in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+                    if v:IsA("RemoteEvent") and #re < 30 then table.insert(re, v:GetFullName()) end
+                end
+                print("[Vavilon HC] remotes: " .. (#re > 0 and table.concat(re, " | ") or "none"))
+            end)
+        end)
+        task.delay(60, function()
+            pcall(function()
+                if not _cmdSeen["GetMousePos"] and not _cmdSeen["UpdateMousePos"] and not _cmdSeen["UpdateMousePosUnscoped"] then
+                    local seen = {}
+                    for k in pairs(_cmdSeen) do table.insert(seen, k) end
+                    print("[Vavilon HC] WARNING: no aim packet seen in 60s. Commands observed: " .. (#seen > 0 and table.concat(seen, ", ") or "none") .. " - send this F9 log")
+                end
             end)
         end)
         if hcState._toast then
@@ -1672,9 +1729,9 @@ if not _spreadLib and state.GameProfile == "HoodCustoms" then
     -- library by name instead of the Da Hood path (Da Hood resolved above)
     pcall(function()
         for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
-            if d:IsA("ModuleScript") and d.Name == "Spread" then
+            if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then
                 local okS, libS = pcall(require, d)
-                if okS and type(libS) == "table" then _spreadLib = libS end
+                if okS and type(libS) == "table" and type(libS.roll) == "function" then _spreadLib = libS end
                 break
             end
         end
@@ -1763,7 +1820,55 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             end
         end
     end)
+    if not state._spreadHook then
+        pcall(function()
+            for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then
+                    local lib = require(d)
+                    if type(lib) == "table" and type(lib.roll) == "function" then
+                        _spreadLib = lib
+                        _originalRoll = lib.roll
+                        local function _scaleVec2(v)
+                            local tv = typeof(v)
+                            if tv == "Vector3" or tv == "number" then
+                                return v * (settings.Silent.Spread / 100)
+                            end
+                            return v
+                        end
+                        state._spreadHook = CTN_NO_VIRTUALIZE(function(...)
+                            if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
+                            local result = _originalRoll(...)
+                            if typeof(result) == "table" then
+                                local scaled = table.create(#result)
+                                for i = 1, #result do scaled[i] = _scaleVec2(result[i]) end
+                                return scaled
+                            end
+                            return _scaleVec2(result)
+                        end)
+                        lib.roll = state._spreadHook
+                    end
+                    break
+                end
+            end
+        end)
+    end
 end))
+
+if state.GameProfile == "HoodCustoms" then
+    task.delay(15, function()
+        pcall(function()
+            if state._spreadHook and _spreadLib then
+                print("[Vavilon HC] Spread module hooked")
+            else
+                local found = nil
+                for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                    if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then found = d:GetFullName() break end
+                end
+                print("[Vavilon HC] Spread module NOT hooked" .. (found and (" (candidate: " .. found .. ")") or " (no spread-named module found)"))
+            end
+        end)
+    end)
+end
 
 local function _applyContrast(value)
     local atm = services.Lighting:FindFirstChildOfClass("Atmosphere")
@@ -8436,7 +8541,7 @@ local _tabList = {
 -- those tabs disappear from the menu when the HC profile is active
 if state.GameProfile == "HoodCustoms" then
     local _hcList = {}
-    local _hcHide = { Shop = true, Rage = true, ["Skin Changer"] = true }
+    local _hcHide = { Shop = true, ["Skin Changer"] = true }
     for _, tn in ipairs(_tabList) do
         if not _hcHide[tn] then table.insert(_hcList, tn) end
     end
