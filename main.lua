@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v358"
+state.Version = "v360"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V358: HC silent on the Da Hood math (ping table, velocity tracking, FastLead, y-damp, full aim parts) + anti-stomp now sends ResetNewChar - the real Da Hood respawn packet - instead of the ignored ResetCharacter")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V360: anti-stomp without client flag tampering + full ResetNewChar packet dump (and InvokeServer logging) so a single manual respawn reveals the exact respawn packet the game sends")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -766,13 +766,25 @@ state._loadHcLayer = function()
                     local _restore = function()
                         if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
                     end
-                    local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and self.Name == "MainEvent"
+                    local _isMain = okC and (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" and self.Name == "MainEvent"
                     if _isMain then
                         local args = { ... }
                         local cmd = args[1]
-                        if type(cmd) == "string" and not _cmdSeen[cmd] then
-                            _cmdSeen[cmd] = true
-                            pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
+                        if type(cmd) == "string" then
+                            if cmd == "ResetNewChar" and (hcState._rnDumps or 0) < 6 then
+                                hcState._rnDumps = (hcState._rnDumps or 0) + 1
+                                pcall(function()
+                                    local _parts = {}
+                                    for _ai = 1, math.min(#args, 6) do
+                                        _parts[_ai] = typeof(args[_ai]) .. "(" .. tostring(args[_ai]) .. ")"
+                                    end
+                                    print("[Vavilon HC] ResetNewChar packet [" .. method .. "]: " .. table.concat(_parts, ", "))
+                                end)
+                            end
+                            if not _cmdSeen[cmd] then
+                                _cmdSeen[cmd] = true
+                                pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
+                            end
                         end
                         if cmd == "Shoot" and _shootDumps < 3 then
                             _shootDumps = _shootDumps + 1
@@ -9553,20 +9565,14 @@ state._asEngage = function(char, via)
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
         pcall(function()
-            local _be = char:FindFirstChild("BodyEffects")
             local _hum = char:FindFirstChildOfClass("Humanoid")
             if _hum then _hum:UnequipTools() end
-            if _be then
-                local _ko = _be:FindFirstChild("K.O") if _ko then _ko.Value = false end
-                local _d = _be:FindFirstChild("Dead") if _d then _d.Value = false end
-                local _cr = _be:FindFirstChild("CAN_RESPAWN") if _cr then _cr.Value = true end
-            end
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
                 _ev:FireServer("ResetNewChar")
                 _ev:FireServer("RequestKOUpdate")
             end
-            print("[Vavilon HC] AntiStomp: K.O cleared client-side, ResetNewChar + RequestKOUpdate sent")
+            print("[Vavilon HC] AntiStomp: ResetNewChar + RequestKOUpdate sent")
         end)
         task.spawn(function()
             for _i = 1, 3 do
@@ -9576,12 +9582,6 @@ state._asEngage = function(char, via)
                 if not _still then break end
                 pcall(function()
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    local _be2 = char:FindFirstChild("BodyEffects")
-                    if _be2 then
-                        local _ko2 = _be2:FindFirstChild("K.O") if _ko2 then _ko2.Value = false end
-                        local _d2 = _be2:FindFirstChild("Dead") if _d2 then _d2.Value = false end
-                        local _cr2 = _be2:FindFirstChild("CAN_RESPAWN") if _cr2 then _cr2.Value = true end
-                    end
                     if _ev then
                         _ev:FireServer("RequestKOUpdate")
                         task.wait(0.2)
