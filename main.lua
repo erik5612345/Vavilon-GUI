@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v347"
+state.Version = "v349"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V347: HITS entry structure and Stomp packet dumped, victim name strings swapped to the silent target, anti stomp sets death flags plus CAN_RESPAWN before resetting, Auto Armor and Return After Death hidden in Hood Customs")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V349: Mouse.X/Y spoofed to the target screen position so the game own hit raycast lands on the silent target, anti stomp un-KOs before resetting, void guard below y -300")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -810,8 +810,21 @@ state._loadHcLayer = function()
                                                 return c
                                             end
                                             pkt.HITS[1] = _fill(_srcS)
-                                            if _shootDumps <= 5 then
-                                                pcall(function() print("[Vavilon HC] HITS filled from sample for " .. _lastTarget.Name) end)
+                                            hcState._hcFillPrints = (hcState._hcFillPrints or 0) + 1
+                                            if hcState._hcFillPrints <= 3 then
+                                                pcall(function()
+                                                    local _f2 = {}
+                                                    for k2, v2 in pairs(_srcS) do
+                                                        if typeof(v2) == "table" then
+                                                            local _f3 = {}
+                                                            for k3, v3 in pairs(v2) do _f3[#_f3 + 1] = tostring(k3) .. "=" .. tostring(v3) end
+                                                            _f2[#_f2 + 1] = tostring(k2) .. "=table[" .. table.concat(_f3, ", ") .. "]"
+                                                        else
+                                                            _f2[#_f2 + 1] = tostring(k2) .. "=" .. tostring(v2)
+                                                        end
+                                                    end
+                                                    print("[Vavilon HC] HITS sample structure: [" .. table.concat(_f2, ", ") .. "]")
+                                                end)
                                             end
                                         else
                                             pkt.HITS[1] = { PART = _curPart, POS = _curPos, NORMAL = Vector3.new(0, 1, 0) }
@@ -821,14 +834,15 @@ state._loadHcLayer = function()
                                         end
                                     end
                                 end
-                                if okA and pos and pkt.AIM then
+                                local _tgtPos = _curPos or (okA and pos) or nil
+                                if _tgtPos and pkt.AIM then
                                     if _shootDumps <= 3 then
                                         pcall(function()
-                                            print("[Vavilon HC] Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", pos.X, pos.Y, pos.Z))
+                                            print("[Vavilon HC] Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", _tgtPos.X, _tgtPos.Y, _tgtPos.Z))
                                         end)
                                     end
-                                    pkt.AIM = pos
-                                    _writeOwnMousePos(pos)
+                                    pkt.AIM = _tgtPos
+                                    _writeOwnMousePos(_tgtPos)
                                     if _shootDumps <= 5 then
                                         pcall(function()
                                             local rp = RaycastParams.new()
@@ -911,12 +925,24 @@ state._loadHcLayer = function()
             pcall(function()
                 local hcMouse = lp:GetMouse()
                 local _scanPos, _scanAt = nil, 0
+                local _scanScreenX, _scanScreenY = nil, nil
                 local function _refreshPos()
                     local okP, pos = pcall(getHcAimPos)
                     _scanPos = (okP and pos) or nil
                     _scanAt = os.clock()
                     _writeOwnMousePos(_scanPos)
                     hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
+                    _scanScreenX, _scanScreenY = nil, nil
+                    if _scanPos and _lastTarget and _lastTarget.Character then
+                        local _sp = aimPartOf(_lastTarget.Character)
+                        local _cam = workspace.CurrentCamera
+                        if _sp and _cam then
+                            local _vp = _cam:WorldToViewportPoint(_sp.Position)
+                            if _vp and _vp.Z > 0 then
+                                _scanScreenX, _scanScreenY = _vp.X, _vp.Y
+                            end
+                        end
+                    end
                 end
                 task.spawn(function()
                     while hcState._hcLayerGen == _camGen and not hcState._killed do
@@ -929,6 +955,10 @@ state._loadHcLayer = function()
                     if self == hcMouse and _scanPos and os.clock() - _scanAt < 0.2 then
                         if idx == "Hit" then
                             return CFrame.new(_scanPos)
+                        elseif idx == "X" and _scanScreenX then
+                            return _scanScreenX
+                        elseif idx == "Y" and _scanScreenY then
+                            return _scanScreenY
                         elseif idx == "UnitRay" then
                             local cam = workspace.CurrentCamera
                             if cam then
@@ -9431,28 +9461,15 @@ state._asEngage = function(char, via)
                 _hum:ChangeState(Enum.HumanoidStateType.Dead)
             end
             if _be then
-                local _d = _be:FindFirstChild("Dead") if _d then _d.Value = true end
-                local _ko = _be:FindFirstChild("K.O") if _ko then _ko.Value = true end
-                local _cr = _be:FindFirstChild("CAN_RESPAWN") if _cr then _cr.Value = true end
+                local _ko = _be:FindFirstChild("K.O") if _ko then _ko.Value = false end
+                local _d = _be:FindFirstChild("Dead") if _d then _d.Value = false end
             end
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-            if _ev then _ev:FireServer("ResetCharacter") end
-            print("[Vavilon HC] AntiStomp: flags set (Dead/K.O=true, CAN_RESPAWN=true, health=0) + ResetCharacter sent")
-        end)
-        task.spawn(function()
-            local _t0 = os.clock()
-            while os.clock() - _t0 < 5 and char.Parent do
-                pcall(function()
-                    local _be = char:FindFirstChild("BodyEffects")
-                    if _be then
-                        local _d = _be:FindFirstChild("Dead") if _d and _d.Value ~= true then _d.Value = true end
-                        local _ko = _be:FindFirstChild("K.O") if _ko and _ko.Value ~= true then _ko.Value = true end
-                    end
-                    local _hum = char:FindFirstChildOfClass("Humanoid")
-                    if _hum and _hum.Health > 0 then _hum.Health = 0 end
-                end)
-                task.wait(0.1)
+            if _ev then
+                _ev:FireServer("ResetCharacter")
+                _ev:FireServer("RequestKOUpdate")
             end
+            print("[Vavilon HC] AntiStomp: K.O cleared client-side, ResetCharacter + RequestKOUpdate sent")
         end)
         task.spawn(function()
             for _i = 1, 3 do
@@ -9577,7 +9594,7 @@ state._asWatch = function(char)
                     local _d2 = _be2 and _be2:FindFirstChild("Dead")
                     local _cr2 = _be2 and _be2:FindFirstChild("CAN_RESPAWN")
                     local _h2 = char:FindFirstChildOfClass("Humanoid")
-                    print("[Vavilon HC] K.O -> " .. tostring(ko.Value) .. " (Dead=" .. tostring(_d2 and _d2.Value) .. ", CAN_RESPAWN=" .. tostring(_cr2 and _cr2.Value) .. ", hum=" .. tostring(_h2 and math.floor(_h2.Health + 0.5)) .. ")")
+                    print("[Vavilon HC] K.O -> " .. tostring(ko.Value) .. " (Dead=" .. tostring(_d2 and _d2.Value) .. ", CAN_RESPAWN=" .. tostring(_cr2 and _cr2.Value) .. ", hum=" .. tostring(_h2 and math.floor(_h2.Health + 0.5)) .. ", AntiStomp=" .. tostring(settings.AntiStomp.Enabled) .. ")")
                 end)
             end
             if ko.Value == true then
@@ -9585,7 +9602,7 @@ state._asWatch = function(char)
                     state._asEngage(char, "event")
                 elseif not state._asKoWarned then
                     state._asKoWarned = true
-                    VAVILON_LOG("[Vavilon] Anti Stomp: K.O detected but Anti Stomp is disabled")
+                    print("[Vavilon HC] Anti Stomp: K.O detected but the Anti Stomp toggle is OFF - turn it on in Misc")
                 end
             else
                 state._asEngaged = nil
@@ -9610,6 +9627,23 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- v186: the poll is only a fallback now - the real trigger is the
         -- event hook below (BodyEffects["K.O"].GetPropertyChangedSignal).
         state._asPoll(LocalPlayer.Character)
+        -- v349: void guard - a body far below the map (the old CanCollide sink
+        -- or a fall) never dies on its own in this clone, reset it
+        local _vc = LocalPlayer.Character
+        local _vhrp = _vc and _vc:FindFirstChild("HumanoidRootPart")
+        if _vhrp and _vhrp.Position.Y < -300 then
+            state._asVoidT = (state._asVoidT or 0) + 0.033
+            if state._asVoidT > 3 then
+                state._asVoidT = 0
+                pcall(function()
+                    local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                    if _ev then _ev:FireServer("ResetCharacter") end
+                    print("[Vavilon HC] void guard: body below y -300 for 3s - ResetCharacter sent")
+                end)
+            end
+        else
+            state._asVoidT = 0
+        end
     end
 
     if settings.Speed.Enabled and settings.Speed.Active then
