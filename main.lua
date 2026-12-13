@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v334"
+state.Version = "v335"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V334: HC hooks install once per executor session (no stacking on re-inject), __index hook wrapped in newcclosure")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V335: critical fix - Mouse.Hit __index hook called a nil upvalue for every index in the game (the attempt-to-call-nil flood); scope corrected")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -715,16 +715,14 @@ state._loadHcLayer = function()
                         pcall(_refreshPos)
                     end
                 end)
+                local oldIndex
                 local _idxImpl = function(self, idx)
                     if self == hcMouse and idx == "Hit" and _scanPos and os.clock() - _scanAt < 0.2 then
                         return CFrame.new(_scanPos)
                     end
                     return oldIndex(self, idx)
                 end
-                local oldIndex
-                local _idxHook = (type(newcclosure) == "function") and newcclosure(function(self, idx)
-                    return _idxImpl(self, idx)
-                end) or _idxImpl
+                local _idxHook = (type(newcclosure) == "function") and newcclosure(_idxImpl) or _idxImpl
                 oldIndex = hookmetamethod(game, "__index", _idxHook)
                 hcState._hcMouseHooked = true
                 local _prevUnhook = getgenv().VAVILON_HC_UNHOOK
