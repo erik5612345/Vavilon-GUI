@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v337"
+state.Version = "v338"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V337: hit sounds/effects work on the HC silent lock, Mouse.Hit+UnitRay spoof, Shoot packet dump in F9 (the aim rides inside Shoot)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V338: HC diagnostics run right after a config load (Load Config button), hit sounds/effects on the HC silent lock, Mouse.Hit+UnitRay spoof, Shoot packet dump")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -794,7 +794,7 @@ state._loadHcLayer = function()
 
         dbg("Hood Customs layer loaded")
         pcall(function() print("[Vavilon HC] layer loaded (place " .. tostring(game.PlaceId) .. ") - diagnostics ON") end)
-        task.delay(10, function()
+        hcState._hcDiagSelfDump = function()
             pcall(function()
                 local c = lp.Character
                 if not c then return end
@@ -814,6 +814,9 @@ state._loadHcLayer = function()
                 end
                 print("[Vavilon HC] remotes: " .. (#re > 0 and table.concat(re, " | ") or "none"))
             end)
+        end
+        task.delay(10, function()
+            pcall(function() if hcState._hcDiagSelfDump then hcState._hcDiagSelfDump() end end)
         end)
         task.delay(60, function()
             pcall(function()
@@ -1918,7 +1921,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
 end))
 
 if state.GameProfile == "HoodCustoms" then
-    task.delay(15, function()
+    state._hcDiagSpread = function()
         pcall(function()
             if state._spreadHook and _spreadLib then
                 print("[Vavilon HC] Spread module hooked")
@@ -1942,6 +1945,9 @@ if state.GameProfile == "HoodCustoms" then
                 print("[Vavilon HC] gun modules: " .. (#mods > 0 and table.concat(mods, " | ") or "none"))
             end)
         end)
+    end
+    task.delay(15, function()
+        pcall(function() if state._hcDiagSpread then state._hcDiagSpread() end end)
     end)
 end
 
@@ -8550,6 +8556,15 @@ _loadConfig = function(name)
         end
         if state.CurrentTab then _showPage(state.CurrentTab) end
     end)
+    if state.GameProfile == "HoodCustoms" then
+        task.spawn(function()
+            pcall(function()
+                print("[Vavilon HC] config loaded - running diagnostics")
+                if state._hcDiagSelfDump then state._hcDiagSelfDump() end
+                if state._hcDiagSpread then state._hcDiagSpread() end
+            end)
+        end)
+    end
     if _hint and _hint.Parent then
         if _cfgOk then _hint.Text = "Loaded: " .. (name and name ~= "" and name or "default")
         else _hint.Text = "Load error: " .. tostring(_cfgErr) end
