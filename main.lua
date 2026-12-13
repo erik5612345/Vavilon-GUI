@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v342"
+state.Version = "v343"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V342: Shoot ray check on the first shots - shows where the packet geometry lands and whether HITS is empty")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V343: hit detection reads BodyEffects.Health (this clone keeps damage there, not on the Humanoid), ray check names the silent target")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -728,7 +728,7 @@ state._loadHcLayer = function()
                                     end
                                     pkt.AIM = pos
                                     _writeOwnMousePos(pos)
-                                    if _shootDumps <= 3 then
+                                    if _shootDumps <= 5 then
                                         pcall(function()
                                             local rp = RaycastParams.new()
                                             rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -750,7 +750,7 @@ state._loadHcLayer = function()
                                             if type(pkt.HITS) == "table" then
                                                 hitsEmpty = (next(pkt.HITS) == nil) and "EMPTY" or "filled"
                                             end
-                                            print("[Vavilon HC] Shoot ray check: " .. (hit and ("would hit " .. hit.Instance.Name .. " plr=" .. (wplr and wplr.Name or "none")) or "MISS") .. " | HITS=" .. hitsEmpty)
+                                            print("[Vavilon HC] Shoot ray check: " .. (hit and ("would hit " .. hit.Instance.Name .. " plr=" .. (wplr and wplr.Name or "none")) or "MISS") .. " | HITS=" .. hitsEmpty .. " | silentTarget=" .. (_lastTarget and _lastTarget.Name or "none"))
                                         end)
                                     end
                                 end
@@ -5498,11 +5498,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         if plr ~= LocalPlayer then
             local c = plr.Character
             local hum = c and c:FindFirstChildOfClass("Humanoid")
-            if hum and c.Parent then
-                local curr = math.floor(hum.Health + 0.5)
-                local prev = _hitBase[hum]
-                _hitBase[hum] = curr
-                if prev ~= nil and curr < prev and nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2 then
+            local _key = hum or c
+            if _key and c.Parent then
+                local curr
+                local _beH = c:FindFirstChild("BodyEffects")
+                _beH = _beH and _beH:FindFirstChild("Health")
+                if _beH and (_beH:IsA("NumberValue") or _beH:IsA("IntValue")) then
+                    curr = math.floor(_beH.Value + 0.5)
+                else
+                    curr = hum and math.floor(hum.Health + 0.5) or nil
+                end
+                local prev = _hitBase[_key]
+                _hitBase[_key] = curr
+                if curr ~= nil and prev ~= nil and curr < prev and nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2 then
                     _playHitSound()
                     if settings.HitEffect.Enabled then
                         pcall(function()
