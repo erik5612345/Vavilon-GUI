@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v344"
+state.Version = "v345"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V344: anti stomp resets through the clone own ResetCharacter flow (no more stuck knocked), HITS entry structure dumped 3 levels deep")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V345: empty HITS lists are filled with a claimed hit on the silent target (the server ignores shots with empty HITS), anti stomp retries the reset")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -722,6 +722,49 @@ state._loadHcLayer = function()
                             pcall(function()
                                 local pkt = args[2]
                                 local okA, pos = pcall(getHcAimPos)
+                                local _curPart, _curPos
+                                if _lastTarget and _lastTarget.Character then
+                                    local _cp = aimPartOf(_lastTarget.Character)
+                                    if _cp then _curPart = _cp _curPos = _cp.Position end
+                                end
+                                if type(pkt.HITS) == "table" then
+                                    if next(pkt.HITS) ~= nil then
+                                        if not hcState._hcHitsSample then
+                                            local function _copy(t)
+                                                local c = {}
+                                                for k, v in pairs(t) do
+                                                    if typeof(v) == "table" then c[k] = _copy(v) else c[k] = v end
+                                                end
+                                                return c
+                                            end
+                                            hcState._hcHitsSample = _copy(pkt.HITS)
+                                            pcall(function() print("[Vavilon HC] HITS sample captured (" .. tostring(next(pkt.HITS)) .. " first key)") end)
+                                        end
+                                    elseif okA and pos and _curPart and _curPos then
+                                        local _srcS = hcState._hcHitsSample
+                                        if _srcS then
+                                            local function _fill(t)
+                                                local c = {}
+                                                for k, v in pairs(t) do
+                                                    if typeof(v) == "table" then c[k] = _fill(v)
+                                                    elseif typeof(v) == "Vector3" then c[k] = _curPos
+                                                    elseif typeof(v) == "Instance" then c[k] = _curPart
+                                                    else c[k] = v end
+                                                end
+                                                return c
+                                            end
+                                            pkt.HITS[1] = _fill(_srcS)
+                                            if _shootDumps <= 5 then
+                                                pcall(function() print("[Vavilon HC] HITS filled from sample for " .. _lastTarget.Name) end)
+                                            end
+                                        else
+                                            pkt.HITS[1] = { PART = _curPart, POS = _curPos, NORMAL = Vector3.new(0, 1, 0) }
+                                            if _shootDumps <= 5 then
+                                                pcall(function() print("[Vavilon HC] HITS filled (guessed structure) for " .. _lastTarget.Name) end)
+                                            end
+                                        end
+                                    end
+                                end
                                 if okA and pos and pkt.AIM then
                                     if _shootDumps <= 3 then
                                         pcall(function()
@@ -9321,9 +9364,17 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        pcall(function()
-            local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-            if _ev then _ev:FireServer("ResetCharacter") end
+        task.spawn(function()
+            for _i = 1, 3 do
+                pcall(function()
+                    local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                    if _ev then _ev:FireServer("ResetCharacter") end
+                end)
+                task.wait(1)
+                local _gone = true
+                pcall(function() if char.Parent and LocalPlayer.Character == char then _gone = false end end)
+                if _gone then break end
+            end
         end)
         return
     end
