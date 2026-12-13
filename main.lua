@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v380"
+state.Version = "v381"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V380: HC Anti Stomp is now Sky Drop - one launch 400 studs up, then the body is released and falls on its own into the void and dies from the fall (no direct void teleport, no hold, no strand)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V381: the HC silent no longer spoofs Mouse.X/Y - the crosshair stays where YOUR hand puts it; only the shot ray (Mouse.Hit / UnitRay) is silently redirected to the target")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1144,16 +1144,6 @@ state._loadHcLayer = function()
                         if false then _writeOwnMousePos(_scanPos) end
                         hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
                         _scanScreenX, _scanScreenY = nil, nil
-                        if _scanPos and _lastTarget and _lastTarget.Character then
-                            local _sp = aimPartOf(_lastTarget.Character)
-                            local _cam = workspace.CurrentCamera
-                            if _sp and _cam then
-                                local _vp = _cam:WorldToViewportPoint(_sp.Position)
-                                if _vp and _vp.Z > 0 then
-                                    _scanScreenX, _scanScreenY = _vp.X, _vp.Y
-                                end
-                            end
-                        end
                     end)
                     _inRefresh = false
                 end
@@ -1178,10 +1168,9 @@ state._loadHcLayer = function()
                             local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
                             if _hp then return _hp.CFrame.Rotation + _scanPos end
                             return CFrame.new(_scanPos)
-                        elseif idx == "X" and _scanScreenX and not hcState._camlockActive then
-                            return _scanScreenX
-                        elseif idx == "Y" and _scanScreenY and not hcState._camlockActive then
-                            return _scanScreenY - _scanInset
+                        -- v381: Mouse.X/Y are NOT spoofed anymore - that dragged
+                        -- the crosshair onto the target (visible aimbot). The
+                        -- shot itself is covered by the Hit/UnitRay spoof below.
                         elseif idx == "UnitRay" then
                             local cam = workspace.CurrentCamera
                             if cam then
