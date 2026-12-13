@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v340"
+state.Version = "v341"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V340: fixed Shoot packet dump (arg count bug) with full table contents - send the dump lines to rewrite the aim inside Shoot")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V341: Shoot AIM rewritten straight to the silent target, HITS table dumped - shots should land every time now")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -703,7 +703,31 @@ state._loadHcLayer = function()
                                             inner[#inner + 1] = tostring(k) .. "=" .. _one(v)
                                         end
                                         print("[Vavilon HC] Shoot arg" .. i .. " table [" .. (#inner > 0 and table.concat(inner, ", ") or "empty") .. "]")
+                                        for k, v in pairs(args[i]) do
+                                            if typeof(v) == "table" then
+                                                local deep = {}
+                                                for k2, v2 in pairs(v) do
+                                                    deep[#deep + 1] = tostring(k2) .. "=" .. _one(v2)
+                                                end
+                                                print("[Vavilon HC] Shoot arg" .. i .. "." .. tostring(k) .. " table [" .. (#deep > 0 and table.concat(deep, ", ") or "empty") .. "]")
+                                            end
+                                        end
                                     end
+                                end
+                            end)
+                        end
+                        if cmd == "Shoot" and typeof(args[2]) == "table" then
+                            pcall(function()
+                                local pkt = args[2]
+                                local okA, pos = pcall(getHcAimPos)
+                                if okA and pos and pkt.AIM then
+                                    if _shootDumps <= 3 then
+                                        pcall(function()
+                                            print("[Vavilon HC] Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", pos.X, pos.Y, pos.Z))
+                                        end)
+                                    end
+                                    pkt.AIM = pos
+                                    _writeOwnMousePos(pos)
                                 end
                             end)
                         end
