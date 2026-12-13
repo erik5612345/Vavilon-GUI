@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v372"
+state.Version = "v373"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V372: with VAVILON_DEBUG the F9 now says when the silent is inert (toggle off / Hold bind not held) - the v371 logs showed shots with zero silent scan lines, meaning the silent was not active at all")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V373: Auto Armor no longer runs in Hood Customs (the game has no armor at all - the shop is empty, so the 0.5s ticks only spammed the F9 log)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -10810,6 +10810,9 @@ end))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.AutoArmor.Enabled then return end
+    -- v373: Hood Customs has no armor at all (empty shop, no Armor value) -
+    -- every tick was a pointless scan plus F9 spam
+    if state.GameProfile == "HoodCustoms" then return end
     -- v211: stand down during a C stack overflow storm - shop teleports plus
     -- hooks were feeding the saturation (storms clustered around armor spam)
     do
