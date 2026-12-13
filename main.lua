@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v343"
+state.Version = "v344"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V343: hit detection reads BodyEffects.Health (this clone keeps damage there, not on the Humanoid), ray check names the silent target")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V344: anti stomp resets through the clone own ResetCharacter flow (no more stuck knocked), HITS entry structure dumped 3 levels deep")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -696,22 +696,24 @@ state._loadHcLayer = function()
                                     parts[#parts + 1] = "arg" .. i .. "=" .. _one(args[i])
                                 end
                                 print("[Vavilon HC] Shoot packet dump #" .. _shootDumps .. ": " .. table.concat(parts, ", "))
-                                for i = 1, _nD do
-                                    if typeof(args[i]) == "table" then
-                                        local inner = {}
-                                        for k, v in pairs(args[i]) do
-                                            inner[#inner + 1] = tostring(k) .. "=" .. _one(v)
-                                        end
-                                        print("[Vavilon HC] Shoot arg" .. i .. " table [" .. (#inner > 0 and table.concat(inner, ", ") or "empty") .. "]")
-                                        for k, v in pairs(args[i]) do
+                                local function _dumpTbl(t, path, depth)
+                                    if depth > 3 then return end
+                                    local entries = {}
+                                    for k, v in pairs(t) do
+                                        entries[#entries + 1] = tostring(k) .. "=" .. _one(v)
+                                    end
+                                    print("[Vavilon HC] Shoot " .. path .. " table [" .. (#entries > 0 and table.concat(entries, ", ") or "empty") .. "]")
+                                    if depth < 3 then
+                                        for k, v in pairs(t) do
                                             if typeof(v) == "table" then
-                                                local deep = {}
-                                                for k2, v2 in pairs(v) do
-                                                    deep[#deep + 1] = tostring(k2) .. "=" .. _one(v2)
-                                                end
-                                                print("[Vavilon HC] Shoot arg" .. i .. "." .. tostring(k) .. " table [" .. (#deep > 0 and table.concat(deep, ", ") or "empty") .. "]")
+                                                _dumpTbl(v, path .. "." .. tostring(k), depth + 1)
                                             end
                                         end
+                                    end
+                                end
+                                for i = 1, _nD do
+                                    if typeof(args[i]) == "table" then
+                                        _dumpTbl(args[i], "arg" .. i, 1)
                                     end
                                 end
                             end)
@@ -9318,6 +9320,13 @@ state._asEngage = function(char, via)
     if not ((_ako and _ako.Value == true) or (_ahum and _ahum.Health <= 0)) then return end
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
+    if state.GameProfile == "HoodCustoms" then
+        pcall(function()
+            local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
+            if _ev then _ev:FireServer("ResetCharacter") end
+        end)
+        return
+    end
     pcall(function()
         if _ahum then
             _ahum:UnequipTools()
