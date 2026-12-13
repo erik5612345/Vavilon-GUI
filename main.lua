@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v362"
+state.Version = "v363"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V362: hitbox expander target filter - enter comma-separated nicknames and the expander only applies to them; empty field applies to everyone")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V363: hitbox expander target filter + the SelectionBox outline is gone - at 100% transparency the expanded hitbox is now fully invisible")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9893,19 +9893,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             root.Color = settings.Hitbox.Color
                             root.Material = Enum.Material.Neon
                         end
-                        local ol = c.ol
-                        if ol == false then
-                            ol = root:FindFirstChild("_vavilonOutline")
-                            if not ol then
-                                ol = Instance.new("SelectionBox")
-                                ol.Name = "_vavilonOutline"
-                                ol.Adornee = root
-                                ol.LineThickness = 0.05
-                                ol.Color3 = Color3.fromRGB(0, 0, 0)
-                                ol.Parent = root
-                            end
-                            c.ol = ol
-                        end
+                        c.ol = true
                     else
                         -- v173: dead/knocked - RESTORE the original HRP immediately
                         -- instead of the v164 drop-only. Leaving the GIANT expanded
