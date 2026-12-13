@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v353"
+state.Version = "v354"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V353: diagnostics - every FireServer is logged (any remote, first sighting per remote+command), BodyEffects.MousePos writes are watched, locked target HP changes are printed - this will show the real damage channel")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V354: ROOT CAUSE fix - method calls inside the namecall hook (IsA, FindFirstChild, Raycast) overwrote the pending method name, so old(self, ...) sent packets as the wrong method and every Shoot was dropped; the hook now restores the namecall method before every passthrough")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -664,6 +664,9 @@ state._loadHcLayer = function()
                 setreadonly(mt, false)
                 mt.__namecall = function(self, ...)
                     local okC, method = pcall(getnamecallmethod)
+                    local _restore = function()
+                        if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
+                    end
                     local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and self:IsA("RemoteEvent")
                     if _isMain then
                         local args = { ... }
@@ -884,8 +887,10 @@ state._loadHcLayer = function()
                                 end
                             end)
                         end
+                        _restore()
                         return old(self, ...)
                     end
+                    _restore()
                     return old(self, ...)
                 end
                 setreadonly(mt, true)
