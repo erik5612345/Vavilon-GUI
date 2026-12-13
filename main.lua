@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v354"
+state.Version = "v355"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V354: ROOT CAUSE fix - method calls inside the namecall hook (IsA, FindFirstChild, Raycast) overwrote the pending method name, so old(self, ...) sent packets as the wrong method and every Shoot was dropped; the hook now restores the namecall method before every passthrough")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V355: performance - removed the every-remote diagnostics firehose (IsA recursion + GetFullName per packet), target scan is cached for 150ms with a cheap per-read position recompute, mouse refresh is re-entrancy guarded (was recursing through its own X/Y reads)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -562,10 +562,33 @@ state._loadHcLayer = function()
             return nil
         end
 
+        local _hcScanAt = 0
         local function getHcAimPos()
             local s = hcSettings.Silent
             if not s or not s.Enabled then return nil end
             if s.Mode == "Hold" and not s.Active then return nil end
+            local nowG = os.clock()
+            if not (nowG - _hcScanAt > 0.15 or not (_lastTarget and _lastTarget.Parent)) then
+                local c = _lastTarget and _lastTarget.Character
+                if not c or not c.Parent then return nil end
+                local part = aimPartOf(c)
+                if not part then return nil end
+                local pred = s.Prediction or 0
+                if s.AutoPrediction then
+                    pred = math.clamp(getPing() / 1000, 0, 0.35)
+                end
+                local pos = part.Position
+                if pred and pred > 0 then
+                    pcall(function()
+                        local vel = part.AssemblyLinearVelocity or part.Velocity
+                        if vel then pos = pos + (vel * pred) end
+                    end)
+                end
+                if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
+                if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
+                return pos
+            end
+            _hcScanAt = nowG
             local okM, mouse = pcall(function() return lp:GetMouse() end)
             if not okM or not mouse then return nil end
             local inset = 36
@@ -667,23 +690,13 @@ state._loadHcLayer = function()
                     local _restore = function()
                         if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
                     end
-                    local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and self:IsA("RemoteEvent")
+                    local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and self.Name == "MainEvent"
                     if _isMain then
                         local args = { ... }
                         local cmd = args[1]
-                        if type(cmd) == "string" then
-                            hcState._hcRemoteNames = hcState._hcRemoteNames or setmetatable({}, { __mode = "k" })
-                            local _rn = hcState._hcRemoteNames[self]
-                            if _rn == nil then
-                                pcall(function() _rn = self:GetFullName() end)
-                                _rn = _rn or self.Name
-                                hcState._hcRemoteNames[self] = _rn
-                            end
-                            local _ck = _rn .. "|" .. cmd
-                            if not _cmdSeen[_ck] then
-                                _cmdSeen[_ck] = true
-                                pcall(function() print("[Vavilon HC] FireServer " .. _rn .. " -> " .. cmd .. " (" .. tostring(typeof(args[2])) .. ")") end)
-                            end
+                        if type(cmd) == "string" and not _cmdSeen[cmd] then
+                            _cmdSeen[cmd] = true
+                            pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
                         end
                         if cmd == "Shoot" and _shootDumps < 3 then
                             _shootDumps = _shootDumps + 1
@@ -910,30 +923,6 @@ state._loadHcLayer = function()
             end
         end
 
-        if _hooksFresh and not hcState._hcMousePosWatched then
-            hcState._hcMousePosWatched = true
-            task.spawn(function()
-                while not hcState._killed do
-                    local c = lp.Character
-                    local be = c and c:FindFirstChild("BodyEffects")
-                    local mp = be and be:FindFirstChild("MousePos")
-                    if mp and mp:IsA("Vector3Value") then
-                        local _n = 0
-                        mp.Changed:Connect(function(v)
-                            _n = _n + 1
-                            if _n <= 3 then
-                                pcall(function() print("[Vavilon HC] MousePos write #" .. _n .. ": " .. tostring(v)) end)
-                            elseif _n == 4 then
-                                pcall(function() print("[Vavilon HC] MousePos is being written (by the game or a script) - further write logs suppressed") end)
-                            end
-                        end)
-                        break
-                    end
-                    task.wait(0.5)
-                end
-            end)
-        end
-
         hcState.HcLayer = true
         local _camGen = (hcState._hcLayerGen or 0) + 1
         hcState._hcLayerGen = _camGen
@@ -957,10 +946,13 @@ state._loadHcLayer = function()
                 local _scanScreenX, _scanScreenY = nil, nil
                 local _scanInset = 36
                 pcall(function() _scanInset = hcServices.GuiService:GetGuiInset() end)
+                local _inRefresh = false
                 local function _refreshPos()
+                    if _inRefresh then return end
+                    _inRefresh = true
+                    _scanAt = os.clock()
                     local okP, pos = pcall(getHcAimPos)
                     _scanPos = (okP and pos) or nil
-                    _scanAt = os.clock()
                     if false then _writeOwnMousePos(_scanPos) end
                     hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
                     _scanScreenX, _scanScreenY = nil, nil
@@ -1051,15 +1043,6 @@ state._loadHcLayer = function()
         end
         task.delay(10, function()
             pcall(function() if hcState._hcDiagSelfDump then hcState._hcDiagSelfDump() end end)
-        end)
-        task.delay(60, function()
-            pcall(function()
-                if not _cmdSeen["GetMousePos"] and not _cmdSeen["UpdateMousePos"] and not _cmdSeen["UpdateMousePosUnscoped"] then
-                    local seen = {}
-                    for k in pairs(_cmdSeen) do table.insert(seen, k) end
-                    print("[Vavilon HC] WARNING: no aim packet seen in 60s. Commands observed: " .. (#seen > 0 and table.concat(seen, ", ") or "none") .. " - send this F9 log")
-                end
-            end)
         end)
         if hcState._toast then
             pcall(function() hcState._toast("Hood Customs layer loaded") end)
