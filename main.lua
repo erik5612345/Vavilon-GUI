@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v352"
+state.Version = "v353"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V352: mouse spoof recomputes the target live on every read (no stale cache, like the working reference), namecall hook no longer swallows game packets, anti stomp no longer kills own humanoid")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V353: diagnostics - every FireServer is logged (any remote, first sighting per remote+command), BodyEffects.MousePos writes are watched, locked target HP changes are printed - this will show the real damage channel")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -664,13 +664,23 @@ state._loadHcLayer = function()
                 setreadonly(mt, false)
                 mt.__namecall = function(self, ...)
                     local okC, method = pcall(getnamecallmethod)
-                    local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and (self.Name == "MainEvent" or (self:IsA("RemoteEvent") and self.Name:lower():find("main", 1, true) ~= nil))
+                    local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and self:IsA("RemoteEvent")
                     if _isMain then
                         local args = { ... }
                         local cmd = args[1]
-                        if type(cmd) == "string" and not _cmdSeen[cmd] then
-                            _cmdSeen[cmd] = true
-                            pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
+                        if type(cmd) == "string" then
+                            hcState._hcRemoteNames = hcState._hcRemoteNames or setmetatable({}, { __mode = "k" })
+                            local _rn = hcState._hcRemoteNames[self]
+                            if _rn == nil then
+                                pcall(function() _rn = self:GetFullName() end)
+                                _rn = _rn or self.Name
+                                hcState._hcRemoteNames[self] = _rn
+                            end
+                            local _ck = _rn .. "|" .. cmd
+                            if not _cmdSeen[_ck] then
+                                _cmdSeen[_ck] = true
+                                pcall(function() print("[Vavilon HC] FireServer " .. _rn .. " -> " .. cmd .. " (" .. tostring(typeof(args[2])) .. ")") end)
+                            end
                         end
                         if cmd == "Shoot" and _shootDumps < 3 then
                             _shootDumps = _shootDumps + 1
@@ -874,15 +884,6 @@ state._loadHcLayer = function()
                                 end
                             end)
                         end
-                        if cmd == "GetMousePos" or cmd == "UpdateMousePos" or cmd == "UpdateMousePosUnscoped" then
-                            local _n = select("#", ...)
-                            local okA, pos = pcall(getHcAimPos)
-                            if false and okA and pos then
-                                args[2] = pos
-                                _writeOwnMousePos(pos)
-                            end
-                            return old(self, unpack(args, 1, _n))
-                        end
                         return old(self, ...)
                     end
                     return old(self, ...)
@@ -902,6 +903,30 @@ state._loadHcLayer = function()
             if not hcState._hcSilentHooked then
                 dbg("namecall hook FAILED - executor without metatable access?")
             end
+        end
+
+        if _hooksFresh and not hcState._hcMousePosWatched then
+            hcState._hcMousePosWatched = true
+            task.spawn(function()
+                while not hcState._killed do
+                    local c = lp.Character
+                    local be = c and c:FindFirstChild("BodyEffects")
+                    local mp = be and be:FindFirstChild("MousePos")
+                    if mp and mp:IsA("Vector3Value") then
+                        local _n = 0
+                        mp.Changed:Connect(function(v)
+                            _n = _n + 1
+                            if _n <= 3 then
+                                pcall(function() print("[Vavilon HC] MousePos write #" .. _n .. ": " .. tostring(v)) end)
+                            elseif _n == 4 then
+                                pcall(function() print("[Vavilon HC] MousePos is being written (by the game or a script) - further write logs suppressed") end)
+                            end
+                        end)
+                        break
+                    end
+                    task.wait(0.5)
+                end
+            end)
         end
 
         hcState.HcLayer = true
@@ -5646,6 +5671,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 end
                 local prev = _hitBase[_key]
                 _hitBase[_key] = curr
+                if curr ~= nil and prev ~= nil and curr ~= prev and tgt == plr then
+                    pcall(function() print("[Vavilon HC] locked target HP: " .. tostring(prev) .. " -> " .. tostring(curr)) end)
+                end
                 if curr ~= nil and prev ~= nil and curr < prev and nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2 then
                     _playHitSound()
                     if settings.HitEffect.Enabled then
