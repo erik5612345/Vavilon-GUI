@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v331"
+state.Version = "v332"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V331: HC silent now spoofs Mouse.Hit (packet-name independent, Matcha-style), remote scan + no-aim-packet watchdog in F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V332: Rage tab back in Hood Customs, Bullet Spread finds/keeps the HC Spread module, HC silent spoofs Mouse.Hit (Matcha-style)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1729,9 +1729,9 @@ if not _spreadLib and state.GameProfile == "HoodCustoms" then
     -- library by name instead of the Da Hood path (Da Hood resolved above)
     pcall(function()
         for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
-            if d:IsA("ModuleScript") and d.Name == "Spread" then
+            if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then
                 local okS, libS = pcall(require, d)
-                if okS and type(libS) == "table" then _spreadLib = libS end
+                if okS and type(libS) == "table" and type(libS.roll) == "function" then _spreadLib = libS end
                 break
             end
         end
@@ -1820,7 +1820,55 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             end
         end
     end)
+    if not state._spreadHook then
+        pcall(function()
+            for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then
+                    local lib = require(d)
+                    if type(lib) == "table" and type(lib.roll) == "function" then
+                        _spreadLib = lib
+                        _originalRoll = lib.roll
+                        local function _scaleVec2(v)
+                            local tv = typeof(v)
+                            if tv == "Vector3" or tv == "number" then
+                                return v * (settings.Silent.Spread / 100)
+                            end
+                            return v
+                        end
+                        state._spreadHook = CTN_NO_VIRTUALIZE(function(...)
+                            if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
+                            local result = _originalRoll(...)
+                            if typeof(result) == "table" then
+                                local scaled = table.create(#result)
+                                for i = 1, #result do scaled[i] = _scaleVec2(result[i]) end
+                                return scaled
+                            end
+                            return _scaleVec2(result)
+                        end)
+                        lib.roll = state._spreadHook
+                    end
+                    break
+                end
+            end
+        end)
+    end
 end))
+
+if state.GameProfile == "HoodCustoms" then
+    task.delay(15, function()
+        pcall(function()
+            if state._spreadHook and _spreadLib then
+                print("[Vavilon HC] Spread module hooked")
+            else
+                local found = nil
+                for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                    if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then found = d:GetFullName() break end
+                end
+                print("[Vavilon HC] Spread module NOT hooked" .. (found and (" (candidate: " .. found .. ")") or " (no spread-named module found)"))
+            end
+        end)
+    end)
+end
 
 local function _applyContrast(value)
     local atm = services.Lighting:FindFirstChildOfClass("Atmosphere")
@@ -8493,7 +8541,7 @@ local _tabList = {
 -- those tabs disappear from the menu when the HC profile is active
 if state.GameProfile == "HoodCustoms" then
     local _hcList = {}
-    local _hcHide = { Shop = true, Rage = true, ["Skin Changer"] = true }
+    local _hcHide = { Shop = true, ["Skin Changer"] = true }
     for _, tn in ipairs(_tabList) do
         if not _hcHide[tn] then table.insert(_hcList, tn) end
     end
