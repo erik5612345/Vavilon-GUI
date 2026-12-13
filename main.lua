@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v363"
+state.Version = "v364"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V363: hitbox expander target filter + the SelectionBox outline is gone - at 100% transparency the expanded hitbox is now fully invisible")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V364: the cached silent target is now re-validated every read (FOV + wall check) so it can no longer fire sideways or through walls, and the hitbox name filter applies without pressing Enter and matches the start of a nick")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -597,6 +597,32 @@ state._loadHcLayer = function()
             return nil
         end
 
+        local function _hcWallClear(part, c)
+            local okW, res = pcall(function()
+                local cam = workspace.CurrentCamera
+                if not cam then return false end
+                local rParams = RaycastParams.new()
+                rParams.FilterType = Enum.RaycastFilterType.Exclude
+                local mine = lp.Character
+                local filter = { cam }
+                if mine then table.insert(filter, mine) end
+                rParams.FilterDescendantsInstances = filter
+                local hit = workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, rParams)
+                if hit and not hit.Instance:IsDescendantOf(c) then return false end
+                if hit then
+                    local _wp = hit.Instance
+                    for _i = 1, 4 do
+                        if not _wp then break end
+                        local _wplr = players:GetPlayerFromCharacter(_wp)
+                        if _wplr and hcState.PlayerTags and hcState.PlayerTags[_wplr.UserId] == "whitelist" then return false end
+                        _wp = _wp.Parent
+                    end
+                end
+                return true
+            end)
+            return okW and res or false
+        end
+
         local _hcPingTable = {
             { 200, 300, 0.18742 }, { 180, 195, 0.16779 }, { 140, 180, 0.16 }, { 110, 140, 0.15934 },
             { 105, 110, 0.138 }, { 90, 105, 0.136 }, { 80, 90, 0.134 }, { 70, 80, 0.131 },
@@ -665,13 +691,28 @@ state._loadHcLayer = function()
             local nowG = os.clock()
             if not (nowG - _hcScanAt > 0.15 or not (_lastTarget and _lastTarget.Parent)) then
                 local c = _lastTarget and _lastTarget.Character
-                if not c or not c.Parent then return nil end
-                local part = aimPartOf(c)
-                if not part then return nil end
-                local pos = _hcLeadPos(part, s)
-                if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
-                if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
-                return pos
+                local part = c and c.Parent and aimPartOf(c) or nil
+                if part then
+                    local okV, sp = pcall(function()
+                        local cam = workspace.CurrentCamera
+                        return cam and cam:WorldToViewportPoint(part.Position) or nil
+                    end)
+                    if okV and sp and sp.Z > 0 then
+                        local okM0, m0 = pcall(function() return lp:GetMouse() end)
+                        local inset0 = 36
+                        pcall(function() inset0 = select(2, hcServices.GuiService:GetGuiInset()) end)
+                        local d0 = (okM0 and m0) and math.sqrt((sp.X - m0.X) ^ 2 + (sp.Y - (m0.Y + inset0)) ^ 2) or 0
+                        local fov0 = s.FOV or 1000
+                        if d0 <= fov0 and (not s.Wall or _hcWallClear(part, c)) then
+                            local pos = _hcLeadPos(part, s)
+                            if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
+                            if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
+                            return pos
+                        end
+                    end
+                end
+                _lastTarget = nil
+                _hcScanAt = 0
             end
             _hcScanAt = nowG
             local okM, mouse = pcall(function() return lp:GetMouse() end)
@@ -701,25 +742,7 @@ state._loadHcLayer = function()
                         if not onScreen then return end
                         local d = math.sqrt((sp.X - mx) ^ 2 + (sp.Y - my) ^ 2)
                         if d > fov then return end
-                        if s.Wall then
-                            local rParams = RaycastParams.new()
-                            rParams.FilterType = Enum.RaycastFilterType.Exclude
-                            local mine = lp.Character
-                            local filter = { camera }
-                            if mine then table.insert(filter, mine) end
-                            rParams.FilterDescendantsInstances = filter
-                            local hit = workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, rParams)
-                            if hit and not hit.Instance:IsDescendantOf(c) then return end
-                            if hit then
-                                local _wp = hit.Instance
-                                for _i = 1, 4 do
-                                    if not _wp then break end
-                                    local _wplr = players:GetPlayerFromCharacter(_wp)
-                                    if _wplr and hcState.PlayerTags and hcState.PlayerTags[_wplr.UserId] == "whitelist" then return end
-                                    _wp = _wp.Parent
-                                end
-                            end
-                        end
+                        if s.Wall and not _hcWallClear(part, c) then return end
                         if not bestDist or d < bestDist then
                             bestDist = d
                             bestPart = part
@@ -4333,7 +4356,7 @@ local function _makeText(parent, y, text, height)
     return lbl
 end
 
-local function _makeHexInput(parent, y, placeholder, defaultValue, cb)
+local function _makeHexInput(parent, y, placeholder, defaultValue, cb, applyOnBlur)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -20, 0, 34)
     row.Position = UDim2.new(0, 10, 0, y)
@@ -4368,7 +4391,7 @@ local function _makeHexInput(parent, y, placeholder, defaultValue, cb)
     table.insert(state.Elements, { type = "textbox", label = label, box = box })
 
     box.FocusLost:Connect(function(enterPressed)
-        if not enterPressed then return end
+        if not enterPressed and not applyOnBlur then return end
         local hex = box.Text:gsub("#", "")
         if #hex == 6 and hex:match("^[%x]+$") then
             local r = tonumber(hex:sub(1, 2), 16)
@@ -7172,7 +7195,7 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 44
             _makeHexInput(panel, yOff, "Only these players (empty = all)", settings.Hitbox.Targets or "", function(text)
                 settings.Hitbox.Targets = text
-            end) yOff = yOff + 38
+            end, true) yOff = yOff + 38
             end
 
             if state.GameProfile ~= "HoodCustoms" then
