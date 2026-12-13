@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v366"
+state.Version = "v367"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V366: detected moderators get their own ESP color (default magenta, not affected by configs) and configs now live in the workspace/Vavilon.cfg folder instead of loose files in workspace")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V367: Orbit no longer drags you into the ground when the target is airborne (ground snap only within 15 studs, Y clamped above the floor, new Orbit Height slider in Rage) and Hood Customs Anti Stomp is now Sky Flee: the knocked body is parked high above the map (HC respawns server-side, packets are ignored - proven by the packet log)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -2424,8 +2424,8 @@ task.spawn(function()
                         local _why = nil
                         local _ln = string.lower(plr.Name)
                         local _ld = string.lower(plr.DisplayName or plr.Name)
-                        for _tok in string.gmatch(_names, "[^,;]+") do
-                            _tok = _tok:gsub("^%s+", ""):gsub("%s+$", "")
+                        for _rawTok in string.gmatch(_names, "[^,;]+") do
+                            local _tok = _rawTok:gsub("^%s+", ""):gsub("%s+$", "")
                             if _tok ~= "" and (_ln == _tok or _ld == _tok or _ln:find(_tok, 1, true) or _ld:find(_tok, 1, true)) then
                                 _why = "name list"
                                 break
@@ -3110,6 +3110,7 @@ state.Tips = {
     ["Orbit Select Distance"] = "Maximum distance to grab an orbit target.",
     ["Orbit Radius"] = "Circle radius around the target.",
     ["Orbit Speed"] = "Orbiting speed in studs per second.",
+    ["Orbit Height"] = "Height of the orbit above the target.",
     ["Resolver"] = "Corrects desynced (fake-lag) targets before aiming. Works vs desyncers and runners.",
     ["Forgiveness"] = "How far a target may teleport before it counts as desync.",
     ["Refresh Time (s)"] = "How often the position history re-samples. Minimum 0.1.",
@@ -7212,7 +7213,8 @@ local function _buildPageContent(page, tabName)
                 _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
                 _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
                 _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 500, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 42
+                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 500, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 38
+                _makeSlider(panel, yOff, "Orbit Height", "strafe_height", settings.Strafe.Height, 0, 200, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 42
             end
             _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
@@ -9668,38 +9670,51 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
+        -- v367: the packet log proved Hood Customs respawns fully server-side -
+        -- a natural respawn fires NOTHING on MainEvent, so ResetNewChar /
+        -- ResetCharacter / RequestKOUpdate are all ignored by the server. Sky
+        -- Flee instead: our own character position is client-authoritative and
+        -- replicates, so park the knocked body high above the map - out of every
+        -- stomp reach check - and hold it there until the server respawns us.
         pcall(function()
             local _hum = char:FindFirstChildOfClass("Humanoid")
             if _hum then _hum:UnequipTools() end
+        end)
+        local _skyPos
+        pcall(function()
+            local _hrp = char:FindFirstChild("HumanoidRootPart")
+            if _hrp then
+                _skyPos = Vector3.new(_hrp.Position.X, _hrp.Position.Y + 400, _hrp.Position.Z)
+                char:PivotTo(CFrame.new(_skyPos))
+            end
+        end)
+        VAVILON_LOG("[Vavilon] Anti Stomp: Sky Flee - body parked up, waiting for the server respawn")
+        task.spawn(function()
+            for _i = 1, 600 do
+                task.wait(0.2)
+                if char.Parent == nil or LocalPlayer.Character ~= char then break end
+                local _hold = true
+                pcall(function()
+                    local _be = char:FindFirstChild("BodyEffects")
+                    local _ko = _be and (_be:FindFirstChild("K.O") or _be:FindFirstChild("KO"))
+                    local _hum2 = char:FindFirstChildOfClass("Humanoid")
+                    if (_ko == nil or _ko.Value ~= true) and (_hum2 == nil or _hum2.Health > 0) then _hold = false end
+                end)
+                if not _hold then break end
+                pcall(function()
+                    local _hrp2 = char:FindFirstChild("HumanoidRootPart")
+                    if _hrp2 and _skyPos and _hrp2.Position.Y < _skyPos.Y - 2 then
+                        char:PivotTo(CFrame.new(Vector3.new(_hrp2.Position.X, _skyPos.Y, _hrp2.Position.Z)))
+                    end
+                end)
+            end
+        end)
+        pcall(function()
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
                 _ev:FireServer("ResetNewChar")
                 _ev:FireServer("RequestKOUpdate")
             end
-            print("[Vavilon HC] AntiStomp: ResetNewChar + RequestKOUpdate sent")
-        end)
-        task.spawn(function()
-            for _i = 1, 3 do
-                task.wait(1)
-                local _still = false
-                pcall(function() if char.Parent and LocalPlayer.Character == char then _still = true end end)
-                if not _still then break end
-                pcall(function()
-                    local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    if _ev then
-                        _ev:FireServer("RequestKOUpdate")
-                        task.wait(0.2)
-                        _ev:FireServer("ResetNewChar")
-                    end
-                    print("[Vavilon HC] AntiStomp: retry ResetNewChar #" .. _i)
-                end)
-            end
-            task.wait(4)
-            pcall(function()
-                if char.Parent and LocalPlayer.Character == char then
-                    print("[Vavilon HC] AntiStomp: still not respawned - respawn manually through the game UI once and send the F9 log: the real respawn command will show up as a 'cmd: ...' line")
-                end
-            end)
         end)
         return
     end
@@ -9945,8 +9960,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         local _hbT = settings.Hitbox.Targets
         if _hbT and _hbT ~= "" then
             _hbToks = {}
-            for _tok in string.gmatch(string.lower(_hbT), "[^,;]+") do
-                _tok = _tok:gsub("^%s+", ""):gsub("%s+$", "")
+            for _rawTok in string.gmatch(string.lower(_hbT), "[^,;]+") do
+                local _tok = _rawTok:gsub("^%s+", ""):gsub("%s+$", "")
                 if _tok ~= "" then _hbToks[#_hbToks + 1] = _tok end
             end
         end
@@ -12147,10 +12162,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- v127: built-in 3D motion - vertical bob + gentle radius pulse (no extra settings)
         local bob = math.sin(nowS * 1.6) * 3
         local rad = settings.Strafe.Radius * (1 + 0.15 * math.sin(nowS * 0.9))
-        -- v200: ground-adaptive height - Da Hood sky-parks damaged/knocked models,
-        -- the old formula blindly added Height to the target's (possibly airborne)
-        -- Y and flew straight up / drifted randomly. Raycast down from the target
-        -- and clamp the orbit base to the ground under them.
+        -- v200/v367: ground-adaptive height. The v200 form took math.min(target Y,
+        -- ground hit Y) with NO distance limit: when the target was airborne
+        -- (jump pad, fling, another flyer) the ray found the street far below and
+        -- the orbit followed the target's XZ while glued to the ground Y - the
+        -- own character was driven into/through the terrain. Now the ray hit is
+        -- only trusted when it is the floor directly under the target (<= 15
+        -- studs); otherwise the orbit keeps the target's own Y. The final Y is
+        -- additionally clamped never below the ground + 2.
         local baseY = sroot.Position.Y
         do
             local rp = state._orbitParams
@@ -12164,10 +12183,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 return workspace:Raycast(Vector3.new(sroot.Position.X, sroot.Position.Y + 50, sroot.Position.Z), Vector3.new(0, -1200, 0), rp)
             end)
             if okH and hit and hit.Position then
-                baseY = math.min(baseY, hit.Position.Y)
+                local dy = sroot.Position.Y - hit.Position.Y
+                if dy >= 0 and dy <= 15 then baseY = hit.Position.Y end
             end
         end
-        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, baseY + settings.Strafe.Height + bob, sroot.Position.Z + math.sin(angle) * rad)
+        local posY = baseY + settings.Strafe.Height + bob
+        if baseY ~= sroot.Position.Y and posY < baseY + 2 then posY = baseY + 2 end
+        local pos = Vector3.new(sroot.Position.X + math.cos(angle) * rad, posY, sroot.Position.Z + math.sin(angle) * rad)
         lroot.CFrame = CFrame.new(pos, sroot.Position)
     end
 end)))
