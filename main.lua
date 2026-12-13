@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v347"
+state.Version = "v348"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V347: HITS entry structure and Stomp packet dumped, victim name strings swapped to the silent target, anti stomp sets death flags plus CAN_RESPAWN before resetting, Auto Armor and Return After Death hidden in Hood Customs")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V348: AIM and MousePos written to the target current position (no prediction - the server raycasts toward the replicated MousePos), K.O log shows the Anti Stomp toggle state")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -810,8 +810,21 @@ state._loadHcLayer = function()
                                                 return c
                                             end
                                             pkt.HITS[1] = _fill(_srcS)
-                                            if _shootDumps <= 5 then
-                                                pcall(function() print("[Vavilon HC] HITS filled from sample for " .. _lastTarget.Name) end)
+                                            hcState._hcFillPrints = (hcState._hcFillPrints or 0) + 1
+                                            if hcState._hcFillPrints <= 3 then
+                                                pcall(function()
+                                                    local _f2 = {}
+                                                    for k2, v2 in pairs(_srcS) do
+                                                        if typeof(v2) == "table" then
+                                                            local _f3 = {}
+                                                            for k3, v3 in pairs(v2) do _f3[#_f3 + 1] = tostring(k3) .. "=" .. tostring(v3) end
+                                                            _f2[#_f2 + 1] = tostring(k2) .. "=table[" .. table.concat(_f3, ", ") .. "]"
+                                                        else
+                                                            _f2[#_f2 + 1] = tostring(k2) .. "=" .. tostring(v2)
+                                                        end
+                                                    end
+                                                    print("[Vavilon HC] HITS sample structure: [" .. table.concat(_f2, ", ") .. "]")
+                                                end)
                                             end
                                         else
                                             pkt.HITS[1] = { PART = _curPart, POS = _curPos, NORMAL = Vector3.new(0, 1, 0) }
@@ -821,14 +834,15 @@ state._loadHcLayer = function()
                                         end
                                     end
                                 end
-                                if okA and pos and pkt.AIM then
+                                local _tgtPos = _curPos or (okA and pos) or nil
+                                if _tgtPos and pkt.AIM then
                                     if _shootDumps <= 3 then
                                         pcall(function()
-                                            print("[Vavilon HC] Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", pos.X, pos.Y, pos.Z))
+                                            print("[Vavilon HC] Shoot AIM rewrite: " .. string.format("%.1f,%.1f,%.1f", pkt.AIM.X, pkt.AIM.Y, pkt.AIM.Z) .. " -> " .. string.format("%.1f,%.1f,%.1f", _tgtPos.X, _tgtPos.Y, _tgtPos.Z))
                                         end)
                                     end
-                                    pkt.AIM = pos
-                                    _writeOwnMousePos(pos)
+                                    pkt.AIM = _tgtPos
+                                    _writeOwnMousePos(_tgtPos)
                                     if _shootDumps <= 5 then
                                         pcall(function()
                                             local rp = RaycastParams.new()
@@ -9577,7 +9591,7 @@ state._asWatch = function(char)
                     local _d2 = _be2 and _be2:FindFirstChild("Dead")
                     local _cr2 = _be2 and _be2:FindFirstChild("CAN_RESPAWN")
                     local _h2 = char:FindFirstChildOfClass("Humanoid")
-                    print("[Vavilon HC] K.O -> " .. tostring(ko.Value) .. " (Dead=" .. tostring(_d2 and _d2.Value) .. ", CAN_RESPAWN=" .. tostring(_cr2 and _cr2.Value) .. ", hum=" .. tostring(_h2 and math.floor(_h2.Health + 0.5)) .. ")")
+                    print("[Vavilon HC] K.O -> " .. tostring(ko.Value) .. " (Dead=" .. tostring(_d2 and _d2.Value) .. ", CAN_RESPAWN=" .. tostring(_cr2 and _cr2.Value) .. ", hum=" .. tostring(_h2 and math.floor(_h2.Health + 0.5)) .. ", AntiStomp=" .. tostring(settings.AntiStomp.Enabled) .. ")")
                 end)
             end
             if ko.Value == true then
@@ -9585,7 +9599,7 @@ state._asWatch = function(char)
                     state._asEngage(char, "event")
                 elseif not state._asKoWarned then
                     state._asKoWarned = true
-                    VAVILON_LOG("[Vavilon] Anti Stomp: K.O detected but Anti Stomp is disabled")
+                    print("[Vavilon HC] Anti Stomp: K.O detected but the Anti Stomp toggle is OFF - turn it on in Misc")
                 end
             else
                 state._asEngaged = nil
