@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v364"
+state.Version = "v365"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V364: the cached silent target is now re-validated every read (FOV + wall check) so it can no longer fire sideways or through walls, and the hitbox name filter applies without pressing Enter and matches the start of a nick")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V365: moderator detection for Da Hood and Hood Customs (staff group ranks + custom name list, toast + log, optional auto-leave) plus FPS micro-optimizations (cached GuiInset and mouse in the HC layer, hitbox name filter parsed once per frame)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -554,11 +554,9 @@ state._loadHcLayer = function()
         end
 
         local function _hcClosestPart(char)
-            local okM, m = pcall(function() return lp:GetMouse() end)
-            if not okM or not m then return nil end
-            local inset = 36
-            pcall(function() inset = hcServices.GuiService:GetGuiInset().Y end)
-            local mx, my = m.X, m.Y + inset
+            local m = lp:GetMouse()
+            if not m then return nil end
+            local mx, my = m.X, m.Y + (hcState._hcInsetY or 36)
             local cam = workspace.CurrentCamera
             if not cam then return nil end
             local closest, shortest = nil, math.huge
@@ -698,10 +696,8 @@ state._loadHcLayer = function()
                         return cam and cam:WorldToViewportPoint(part.Position) or nil
                     end)
                     if okV and sp and sp.Z > 0 then
-                        local okM0, m0 = pcall(function() return lp:GetMouse() end)
-                        local inset0 = 36
-                        pcall(function() inset0 = select(2, hcServices.GuiService:GetGuiInset()) end)
-                        local d0 = (okM0 and m0) and math.sqrt((sp.X - m0.X) ^ 2 + (sp.Y - (m0.Y + inset0)) ^ 2) or 0
+                        local m0 = lp:GetMouse()
+                        local d0 = m0 and math.sqrt((sp.X - m0.X) ^ 2 + (sp.Y - (m0.Y + (hcState._hcInsetY or 36))) ^ 2) or 0
                         local fov0 = s.FOV or 1000
                         if d0 <= fov0 and (not s.Wall or _hcWallClear(part, c)) then
                             local pos = _hcLeadPos(part, s)
@@ -717,9 +713,7 @@ state._loadHcLayer = function()
             _hcScanAt = nowG
             local okM, mouse = pcall(function() return lp:GetMouse() end)
             if not okM or not mouse then return nil end
-            local inset = 36
-            pcall(function() inset = hcServices.GuiService:GetGuiInset().Y end)
-            local mx, my = mouse.X, mouse.Y + inset
+            local mx, my = mouse.X, mouse.Y + (hcState._hcInsetY or 36)
             local fov = (s.FOV or 1000)
             local cam = workspace.CurrentCamera
             if not cam then return nil end
@@ -1037,9 +1031,12 @@ state._loadHcLayer = function()
         local _camGen = (hcState._hcLayerGen or 0) + 1
         hcState._hcLayerGen = _camGen
         task.spawn(function()
+            hcState._hcInsetY = 36
             while hcState._hcLayerGen == _camGen and not hcState._killed do
                 pcall(function()
                     if not camera.Parent then camera = workspace.CurrentCamera end
+                    local _ix, _iy = hcServices.GuiService:GetGuiInset()
+                    hcState._hcInsetY = _iy or 36
                 end)
                 task.wait(2)
             end
@@ -1200,6 +1197,7 @@ local function _defaultSettings()
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
+    ModDetect = { Enabled = false, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
@@ -2414,6 +2412,48 @@ do
     state._toastHolderRef = _toastHolder
 end
 
+state._modSeen = state._modSeen or {}
+task.spawn(function()
+    while not state._killed do
+        pcall(function()
+            if settings.ModDetect.Enabled then
+                local _names = string.lower(settings.ModDetect.Names or "")
+                local _hc = (state.GameProfile == "HoodCustoms")
+                for _, plr in ipairs(services.Players:GetPlayers()) do
+                    if plr ~= LocalPlayer and not state._modSeen[plr.UserId] then
+                        local _why = nil
+                        local _ln = string.lower(plr.Name)
+                        local _ld = string.lower(plr.DisplayName or plr.Name)
+                        for _tok in string.gmatch(_names, "[^,;]+") do
+                            _tok = _tok:gsub("^%s+", ""):gsub("%s+$", "")
+                            if _tok ~= "" and (_ln == _tok or _ld == _tok or _ln:find(_tok, 1, true) or _ld:find(_tok, 1, true)) then
+                                _why = "name list"
+                                break
+                            end
+                        end
+                        if not _why then
+                            local _gid = _hc and 15018995 or 10604500
+                            local _minRank = _hc and 250 or 1
+                            local okR, rank = pcall(function() return plr:GetRankInGroup(_gid) end)
+                            if okR and type(rank) == "number" and rank >= _minRank then
+                                _why = "staff group rank " .. rank
+                            end
+                        end
+                        if _why then
+                            state._modSeen[plr.UserId] = true
+                            VAVILON_LOG("[Vavilon] MOD DETECTED: " .. plr.Name .. " (" .. _why .. ")")
+                            pcall(function() state._toast("MOD: " .. plr.Name .. " - " .. _why, Color3.fromRGB(255, 80, 80)) end)
+                            if settings.ModDetect.AutoLeave then
+                                pcall(function() LocalPlayer:Kick("Vavilon: moderator detected - " .. plr.Name) end)
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+        task.wait(10)
+    end
+end)
 state._toast = function(text, accent)
     pcall(function()
         state._toastSeq = (state._toastSeq or 0) + 1
@@ -7528,6 +7568,16 @@ local function _buildPageContent(page, tabName)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 38
 
+            _makeText(panel, yOff, "━━━ Mod Detector ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Mod Detector", "moddet_enabled", settings.ModDetect.Enabled, function(v)
+                settings.ModDetect.Enabled = v
+                if v then state._modSeen = {} end
+            end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Auto Leave On Mod", "moddet_leave", settings.ModDetect.AutoLeave, function(v) settings.ModDetect.AutoLeave = v end) yOff = yOff + 38
+            _makeHexInput(panel, yOff, "Extra mod names (optional)", settings.ModDetect.Names or "", function(text)
+                settings.ModDetect.Names = text
+            end, true) yOff = yOff + 38
+
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Auto Reset", "misc_savereset", settings.Misc.SaveReset, function(v) settings.Misc.SaveReset = v end) yOff = yOff + 42
@@ -8616,6 +8666,7 @@ _saveConfig = function(name)
                 return nil
             end)(),
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
+            ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
             Sticky = { Enabled = settings.Sticky.Enabled },
             Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", CustomCursor = settings.Misc.CustomCursor ~= false, TabsLayout = settings.Misc.TabsLayout },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
@@ -8726,6 +8777,11 @@ _loadConfig = function(name)
         end
         if type(data.AntiStomp) == "table" then
             if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
+            if type(data.ModDetect) == "table" then
+                if data.ModDetect.Enabled ~= nil then settings.ModDetect.Enabled = data.ModDetect.Enabled and true or false end
+                if data.ModDetect.AutoLeave ~= nil then settings.ModDetect.AutoLeave = data.ModDetect.AutoLeave and true or false end
+                if data.ModDetect.Names ~= nil then settings.ModDetect.Names = tostring(data.ModDetect.Names) end
+            end
         end
         if type(data.Sky) == "table" then
             if type(data.Sky.Preset) == "string" then settings.Sky.Preset = data.Sky.Preset end
@@ -9865,6 +9921,17 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not settings.Hitbox.Enabled and not next(state.HitboxCache) then return end
     _hbFrame = _hbFrame + 1
     if _hbFrame % 2 ~= 0 then return end
+    local _hbToks = nil
+    do
+        local _hbT = settings.Hitbox.Targets
+        if _hbT and _hbT ~= "" then
+            _hbToks = {}
+            for _tok in string.gmatch(string.lower(_hbT), "[^,;]+") do
+                _tok = _tok:gsub("^%s+", ""):gsub("%s+$", "")
+                if _tok ~= "" then _hbToks[#_hbToks + 1] = _tok end
+            end
+        end
+    end
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and v.Character then
             local root = v.Character:FindFirstChild("HumanoidRootPart")
@@ -9877,15 +9944,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 -- and the prime remaining "plasticine" trigger when nearby players
                 -- get grabbed and thrown.
                 local grabbed = _camIsGrabbed(v)
-                local _hbT = settings.Hitbox.Targets
                 local _hbMatch = true
-                if _hbT and _hbT ~= "" then
+                if _hbToks then
                     _hbMatch = false
                     local _lname = string.lower(v.Name)
                     local _ldisp = string.lower(v.DisplayName or v.Name)
-                    for _tok in string.gmatch(string.lower(_hbT), "[^,;]+") do
-                        _tok = _tok:gsub("^%s+", ""):gsub("%s+$", "")
-                        if _tok ~= "" and (_lname == _tok or _ldisp == _tok or _lname:find(_tok, 1, true) or _ldisp:find(_tok, 1, true)) then
+                    for _ti = 1, #_hbToks do
+                        local _tok = _hbToks[_ti]
+                        if _lname == _tok or _ldisp == _tok or _lname:find(_tok, 1, true) or _ldisp:find(_tok, 1, true) then
                             _hbMatch = true
                             break
                         end
