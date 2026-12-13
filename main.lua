@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v382"
+state.Version = "v383"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V382: HC Anti Stomp is now Sky Bounce - the knocked body is kept airborne until the knock auto-wakes (~10-15s) and is then returned home; a client-side kill can NEVER respawn in HC (the server never learns about it), so the script no longer kills the body - no more stuck-in-the-void")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V383: hit sound/effect now follow the HC silent target itself (state._hcHitTarget) instead of the DH-style crosshair picker - without camlock the picker resolved from the REAL crosshair and missed the player the silent actually hit, so the sounds never fired even though damage landed")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -5865,13 +5865,17 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         local tgt
         if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tgt = _Camlock.Target end
         if not tgt and _strafeTarget then tgt = _strafeTarget end
+        -- v383: the HC layer's own silent target must win over the DH-style
+        -- _silentAimData - in Hood Customs the DH picker resolves from the
+        -- REAL crosshair and returns nil/wrong player, which silenced the
+        -- hit sounds whenever camlock was off (damage still landed).
+        if not tgt then
+            local hct = state._hcHitTarget
+            if hct and hct.plr and hct.plr.Parent and nowHS - (hct.t or 0) <= 3 then tgt = hct.plr end
+        end
         if not tgt and settings.Silent.Enabled then
             local _, stp = _silentAimData()
             if stp and stp.Parent then tgt = stp.Parent end
-        end
-        if not tgt then
-            local hct = state._hcHitTarget
-            if hct and hct.plr and hct.plr.Parent and nowHS - (hct.t or 0) <= 2 then tgt = hct.plr end
         end
         if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS end
     end)
