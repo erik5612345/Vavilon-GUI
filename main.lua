@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v358"
+state.Version = "v363"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V358: HC silent on the Da Hood math (ping table, velocity tracking, FastLead, y-damp, full aim parts) + anti-stomp now sends ResetNewChar - the real Da Hood respawn packet - instead of the ignored ResetCharacter")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V363: hitbox expander target filter + the SelectionBox outline is gone - at 100% transparency the expanded hitbox is now fully invisible")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -647,11 +647,10 @@ state._loadHcLayer = function()
             local vel = _hcTrackUpdate(root)
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
             if not pred or pred == 0 then return part.Position end
-            local lead = pred
+            local scale = s.LeadScale or 1
+            local lead = pred * scale
             if s.FastLead then
-                lead = pred * (1 + math.min(vel.Magnitude, 600) / 200)
-            elseif vel.Magnitude > 90 then
-                lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
+                lead = lead * (1 + math.min(vel.Magnitude, 600) / 200)
             end
             local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
@@ -766,13 +765,25 @@ state._loadHcLayer = function()
                     local _restore = function()
                         if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
                     end
-                    local _isMain = okC and method == "FireServer" and typeof(self) == "Instance" and self.Name == "MainEvent"
+                    local _isMain = okC and (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" and self.Name == "MainEvent"
                     if _isMain then
                         local args = { ... }
                         local cmd = args[1]
-                        if type(cmd) == "string" and not _cmdSeen[cmd] then
-                            _cmdSeen[cmd] = true
-                            pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
+                        if type(cmd) == "string" then
+                            if cmd == "ResetNewChar" and (hcState._rnDumps or 0) < 6 then
+                                hcState._rnDumps = (hcState._rnDumps or 0) + 1
+                                pcall(function()
+                                    local _parts = {}
+                                    for _ai = 1, math.min(#args, 6) do
+                                        _parts[_ai] = typeof(args[_ai]) .. "(" .. tostring(args[_ai]) .. ")"
+                                    end
+                                    print("[Vavilon HC] ResetNewChar packet [" .. method .. "]: " .. table.concat(_parts, ", "))
+                                end)
+                            end
+                            if not _cmdSeen[cmd] then
+                                _cmdSeen[cmd] = true
+                                pcall(function() print("[Vavilon HC] cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")") end)
+                            end
                         end
                         if cmd == "Shoot" and _shootDumps < 3 then
                             _shootDumps = _shootDumps + 1
@@ -1138,7 +1149,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1159,7 +1170,7 @@ local function _defaultSettings()
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
-    Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false },
+    Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, Gun = "" },
     SpamStomp = { Enabled = false },
@@ -3014,6 +3025,7 @@ state.Tips = {
     ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
     ["Show FOV Circle"] = "Draws the working radius as an on-screen circle.",
     ["Auto Prediction (ping)"] = "Predicts lead from your live ping instead of a fixed value.",
+    ["Lead Scale (HC)"] = "Multiplies the lead offset. Bullets land behind a moving target - raise it; land in front of them - lower it.",
     ["Auto Lead (adapts to target speed)"] = "Leads moving targets by their real velocity.",
     ["Void Targeting (adaptive - hidden targets)"] = "Keeps working on targets below the map or in the void.",
     ["Silent Prediction"] = "Manual prediction offset applied to every shot.",
@@ -7049,6 +7061,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Lead Scale (HC)", "silent_leadscale", settings.Silent.LeadScale or 1, 0, 2, 0.05, function(v) settings.Silent.LeadScale = v end) yOff = yOff + 42
             do
                 local _apOpts = { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }
                 _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
@@ -7157,6 +7170,9 @@ local function _buildPageContent(page, tabName)
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
+            _makeHexInput(panel, yOff, "Only these players (empty = all)", settings.Hitbox.Targets or "", function(text)
+                settings.Hitbox.Targets = text
+            end) yOff = yOff + 38
             end
 
             if state.GameProfile ~= "HoodCustoms" then
@@ -8551,7 +8567,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -8588,7 +8604,7 @@ _saveConfig = function(name)
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
-            Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color) },
+            Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
@@ -8640,6 +8656,7 @@ _loadConfig = function(name)
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
             if data.Silent.FastLead ~= nil then settings.Silent.FastLead = data.Silent.FastLead and true or false end
             if data.Silent.VoidTarget ~= nil then settings.Silent.VoidTarget = data.Silent.VoidTarget and true or false end
+            if data.Silent.LeadScale ~= nil then settings.Silent.LeadScale = tonumber(data.Silent.LeadScale) or 1 end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
@@ -8745,6 +8762,7 @@ _loadConfig = function(name)
         end
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
+            if data.Hitbox.Targets ~= nil then settings.Hitbox.Targets = tostring(data.Hitbox.Targets) end
             if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
@@ -9553,20 +9571,14 @@ state._asEngage = function(char, via)
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
         pcall(function()
-            local _be = char:FindFirstChild("BodyEffects")
             local _hum = char:FindFirstChildOfClass("Humanoid")
             if _hum then _hum:UnequipTools() end
-            if _be then
-                local _ko = _be:FindFirstChild("K.O") if _ko then _ko.Value = false end
-                local _d = _be:FindFirstChild("Dead") if _d then _d.Value = false end
-                local _cr = _be:FindFirstChild("CAN_RESPAWN") if _cr then _cr.Value = true end
-            end
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
                 _ev:FireServer("ResetNewChar")
                 _ev:FireServer("RequestKOUpdate")
             end
-            print("[Vavilon HC] AntiStomp: K.O cleared client-side, ResetNewChar + RequestKOUpdate sent")
+            print("[Vavilon HC] AntiStomp: ResetNewChar + RequestKOUpdate sent")
         end)
         task.spawn(function()
             for _i = 1, 3 do
@@ -9576,12 +9588,6 @@ state._asEngage = function(char, via)
                 if not _still then break end
                 pcall(function()
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    local _be2 = char:FindFirstChild("BodyEffects")
-                    if _be2 then
-                        local _ko2 = _be2:FindFirstChild("K.O") if _ko2 then _ko2.Value = false end
-                        local _d2 = _be2:FindFirstChild("Dead") if _d2 then _d2.Value = false end
-                        local _cr2 = _be2:FindFirstChild("CAN_RESPAWN") if _cr2 then _cr2.Value = true end
-                    end
                     if _ev then
                         _ev:FireServer("RequestKOUpdate")
                         task.wait(0.2)
@@ -9848,7 +9854,21 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 -- and the prime remaining "plasticine" trigger when nearby players
                 -- get grabbed and thrown.
                 local grabbed = _camIsGrabbed(v)
-                if not grabbed and settings.Hitbox.Enabled and _tagOf(v) ~= "whitelist" then
+                local _hbT = settings.Hitbox.Targets
+                local _hbMatch = true
+                if _hbT and _hbT ~= "" then
+                    _hbMatch = false
+                    local _lname = string.lower(v.Name)
+                    local _ldisp = string.lower(v.DisplayName or v.Name)
+                    for _tok in string.gmatch(string.lower(_hbT), "[^,;]+") do
+                        _tok = _tok:gsub("^%s+", ""):gsub("%s+$", "")
+                        if _tok ~= "" and (_lname == _tok or _ldisp == _tok or _lname:find(_tok, 1, true) or _ldisp:find(_tok, 1, true)) then
+                            _hbMatch = true
+                            break
+                        end
+                    end
+                end
+                if not grabbed and settings.Hitbox.Enabled and _hbMatch and _tagOf(v) ~= "whitelist" then
                     local hum = v.Character:FindFirstChildOfClass("Humanoid")
                     local hbe = v.Character:FindFirstChild("BodyEffects")
                     local hko = hbe and (hbe:FindFirstChild("K.O") or hbe:FindFirstChild("KO"))
@@ -9873,19 +9893,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             root.Color = settings.Hitbox.Color
                             root.Material = Enum.Material.Neon
                         end
-                        local ol = c.ol
-                        if ol == false then
-                            ol = root:FindFirstChild("_vavilonOutline")
-                            if not ol then
-                                ol = Instance.new("SelectionBox")
-                                ol.Name = "_vavilonOutline"
-                                ol.Adornee = root
-                                ol.LineThickness = 0.05
-                                ol.Color3 = Color3.fromRGB(0, 0, 0)
-                                ol.Parent = root
-                            end
-                            c.ol = ol
-                        end
+                        c.ol = true
                     else
                         -- v173: dead/knocked - RESTORE the original HRP immediately
                         -- instead of the v164 drop-only. Leaving the GIANT expanded
