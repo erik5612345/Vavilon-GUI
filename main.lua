@@ -503,7 +503,8 @@ state._loadHcLayer = function()
 
         local function dbg(...)
             if getgenv().VAVILON_DEBUG then
-                pcall(function() print("[Vavilon HC]", ...) end)
+                local args = { ... }
+                pcall(function() print("[Vavilon HC]", unpack(args)) end)
             end
         end
 
