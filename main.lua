@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v369"
+state.Version = "v370"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V369: new Silent Max Distance slider (0 = off) - the HC target scan had NO world-distance cap (FOV 1000 = whole screen, so far players won by screen pixels); with VAVILON_DEBUG the F9 now logs which target silent picks and why the scan finds none")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V370: the HC wall check no longer counts fully transparent parts (invisible map barriers made the scan think far visible targets were behind walls and silently dropped them); with VAVILON_DEBUG the F9 logs which part blocked a target")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -605,18 +605,40 @@ state._loadHcLayer = function()
                 local filter = { cam }
                 if mine then table.insert(filter, mine) end
                 rParams.FilterDescendantsInstances = filter
-                local hit = workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, rParams)
-                if hit and not hit.Instance:IsDescendantOf(c) then return false end
-                if hit then
+                -- v370: skip fully transparent parts - Hood Customs streets the
+                -- map with invisible barrier/decoration parts (Transparency 1),
+                -- and the old single-ray form treated them as solid walls: far
+                -- VISIBLE targets were flunked as "behind a wall" and the scan
+                -- silently dropped them. Re-cast past every transparent part.
+                local dir = part.Position - cam.CFrame.Position
+                for _i = 1, 6 do
+                    local hit = workspace:Raycast(cam.CFrame.Position, dir, rParams)
+                    if not hit then return true end
+                    if hit.Instance:IsDescendantOf(c) then return true end
                     local _wp = hit.Instance
-                    for _i = 1, 4 do
+                    local _wplr = nil
+                    for _j = 1, 4 do
                         if not _wp then break end
-                        local _wplr = players:GetPlayerFromCharacter(_wp)
-                        if _wplr and hcState.PlayerTags and hcState.PlayerTags[_wplr.UserId] == "whitelist" then return false end
+                        _wplr = players:GetPlayerFromCharacter(_wp)
+                        if _wplr then break end
                         _wp = _wp.Parent
                     end
+                    if _wplr then
+                        if hcState.PlayerTags and hcState.PlayerTags[_wplr.UserId] == "whitelist" then
+                            return false
+                        end
+                        return false
+                    end
+                    local _blk = hit.Instance
+                    if (_blk.Transparency or 0) >= 1 then
+                        filter[#filter + 1] = _blk
+                        rParams.FilterDescendantsInstances = filter
+                    else
+                        hcState._hcLastBlock = _blk.Name
+                        return false
+                    end
                 end
-                return true
+                return false
             end)
             return okW and res or false
         end
@@ -738,7 +760,14 @@ state._loadHcLayer = function()
                         if d > fov then return end
                         local _md = s.MaxDist or 0
                         if _md > 0 and (part.Position - cam.CFrame.Position).Magnitude > _md then return end
-                        if s.Wall and not _hcWallClear(part, c) then return end
+                        if s.Wall and not _hcWallClear(part, c) then
+                            local _nowW = os.clock()
+                            if _nowW - (hcState._hcWallDbgAt or 0) > 1 then
+                                hcState._hcWallDbgAt = _nowW
+                                VAVILON_LOG("[Vavilon HC] wall check blocked " .. plr.Name .. " on part " .. tostring(hcState._hcLastBlock))
+                            end
+                            return
+                        end
                         if not bestDist or d < bestDist then
                             bestDist = d
                             bestPart = part
