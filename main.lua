@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v335"
+state.Version = "v336"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V335: critical fix - Mouse.Hit __index hook called a nil upvalue for every index in the game (the attempt-to-call-nil flood); scope corrected")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V336: HC silent also writes predicted aim into own BodyEffects.MousePos (this game replicates aim through it, no aim packet exists), FFA subplace detected, gun-module dump in F9")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -445,7 +445,7 @@ ScreenGui.Parent = services.CoreGui
 -- =====================================================================
 state.GameProfiles = {
     DaHood = { name = "Da Hood", place = 2788229376, places = { 2788229376 } },
-    HoodCustoms = { name = "Hood Customs", place = 9825515356, places = { 9825515356, 107141830880006 }, gameId = 3634139746 },
+    HoodCustoms = { name = "Hood Customs", place = 9825515356, places = { 9825515356, 107141830880006, 138995385694035 }, gameId = 3634139746 },
 }
 state.GameProfile = "DaHood"
 for _gid, _gdef in pairs(state.GameProfiles) do
@@ -634,6 +634,16 @@ state._loadHcLayer = function()
             return pos
         end
 
+        local function _writeOwnMousePos(pos)
+            if not pos then return end
+            pcall(function()
+                local c = lp.Character
+                local be = c and c:FindFirstChild("BodyEffects")
+                local mp = be and be:FindFirstChild("MousePos")
+                if mp and mp:IsA("Vector3Value") then mp.Value = pos end
+            end)
+        end
+
         local _cmdSeen = {}
         local _hooksFresh = not genv.VAVILON_HC_HOOKS_DONE
         if not _hooksFresh then
@@ -660,6 +670,7 @@ state._loadHcLayer = function()
                             local okA, pos = pcall(getHcAimPos)
                             if okA and pos then
                                 args[2] = pos
+                                _writeOwnMousePos(pos)
                             end
                             return old(self, unpack(args, 1, _n))
                         end
@@ -708,6 +719,7 @@ state._loadHcLayer = function()
                     local okP, pos = pcall(getHcAimPos)
                     _scanPos = (okP and pos) or nil
                     _scanAt = os.clock()
+                    _writeOwnMousePos(_scanPos)
                 end
                 task.spawn(function()
                     while hcState._hcLayerGen == _camGen and not hcState._killed do
@@ -1878,6 +1890,18 @@ if state.GameProfile == "HoodCustoms" then
                 end
                 print("[Vavilon HC] Spread module NOT hooked" .. (found and (" (candidate: " .. found .. ")") or " (no spread-named module found)"))
             end
+            pcall(function()
+                local mods = {}
+                for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+                    if d:IsA("ModuleScript") and #mods < 25 then
+                        local n = d.Name:lower()
+                        if n:find("gun") or n:find("shoot") or n:find("weapon") or n:find("spread") or n:find("fire") then
+                            table.insert(mods, d:GetFullName())
+                        end
+                    end
+                end
+                print("[Vavilon HC] gun modules: " .. (#mods > 0 and table.concat(mods, " | ") or "none"))
+            end)
         end)
     end)
 end
