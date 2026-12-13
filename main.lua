@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v329"
+state.Version = "v330"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V329: detect The Hood Customs (place 107141830880006), keep exact FireServer arg count in both hooks (no more RemoteEvent incorrect-arguments spam)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V330: HC layer respects whitelist/PriorityOnly, anti-stomp works without BodyEffects K.O, HC packet diagnostics in F9")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -581,6 +581,9 @@ state._loadHcLayer = function()
                         if not (c and c.Parent) then return end
                         local hum = c:FindFirstChildOfClass("Humanoid")
                         if not hum or hum.Health <= 0 then return end
+                        local _ptag = hcState.PlayerTags and hcState.PlayerTags[plr.UserId] or nil
+                        if _ptag == "whitelist" then return end
+                        if s.PriorityOnly and _ptag ~= "priority" and _ptag ~= "autotarget" then return end
                         if s.Knock and isDowned(c) then return end
                         local part = aimPartOf(c)
                         if not part then return end
@@ -597,6 +600,15 @@ state._loadHcLayer = function()
                             rParams.FilterDescendantsInstances = filter
                             local hit = workspace:Raycast(cam.CFrame.Position, part.Position - cam.CFrame.Position, rParams)
                             if hit and not hit.Instance:IsDescendantOf(c) then return end
+                            if hit then
+                                local _wp = hit.Instance
+                                for _i = 1, 4 do
+                                    if not _wp then break end
+                                    local _wplr = players:GetPlayerFromCharacter(_wp)
+                                    if _wplr and hcState.PlayerTags and hcState.PlayerTags[_wplr.UserId] == "whitelist" then return end
+                                    _wp = _wp.Parent
+                                end
+                            end
                         end
                         if not bestDist or d < bestDist then
                             bestDist = d
@@ -622,6 +634,8 @@ state._loadHcLayer = function()
             return pos
         end
 
+        local _cmdSeen = {}
+
         if not hcState._hcSilentHooked then
             pcall(function()
                 local mt = getrawmetatable(game)
@@ -632,6 +646,10 @@ state._loadHcLayer = function()
                     if okC and method == "FireServer" and typeof(self) == "Instance" and self.Name == "MainEvent" then
                         local _n = select("#", ...)
                         local args = { ... }
+                        if type(args[1]) == "string" and not _cmdSeen[args[1]] then
+                            _cmdSeen[args[1]] = true
+                            pcall(function() print("[Vavilon HC] cmd:", args[1], "(" .. tostring(typeof(args[2])) .. ")") end)
+                        end
                         if args[1] == "GetMousePos" then
                             local okA, pos = pcall(getHcAimPos)
                             if okA and pos then
@@ -671,6 +689,21 @@ state._loadHcLayer = function()
             end
         end)
         dbg("Hood Customs layer loaded")
+        pcall(function() print("[Vavilon HC] layer loaded (place " .. tostring(game.PlaceId) .. ") - diagnostics ON") end)
+        task.delay(10, function()
+            pcall(function()
+                local c = lp.Character
+                if not c then return end
+                local be = c:FindFirstChild("BodyEffects")
+                local names = {}
+                if be then
+                    for _, v in ipairs(be:GetChildren()) do
+                        table.insert(names, v.Name .. (v:IsA("BoolValue") and ("=" .. tostring(v.Value)) or ""))
+                    end
+                end
+                print("[Vavilon HC] self dump: BodyEffects " .. (be and ("[" .. table.concat(names, ", ") .. "]") or "MISSING"))
+            end)
+        end)
         if hcState._toast then
             pcall(function() hcState._toast("Hood Customs layer loaded") end)
         end
@@ -9047,6 +9080,38 @@ state._asPoll = function(char)
         state._asEngage(char, "poll")
     elseif _ako and _ako.Value == false then
         state._asEngaged = nil
+    end
+    if not _ako then
+        local _alt
+        pcall(function()
+            local function _scanKnock(container)
+                if not container then return nil end
+                for _, v in ipairs(container:GetChildren()) do
+                    if v:IsA("BoolValue") then
+                        local n = v.Name:lower()
+                        if n:find("ko") or n:find("knock") or n:find("down") then return v end
+                    end
+                end
+                return nil
+            end
+            _alt = _scanKnock(_ase) or _scanKnock(char)
+        end)
+        if _alt then
+            if _alt.Value == true then
+                state._asEngage(char, "poll-alt")
+            else
+                state._asEngaged = nil
+            end
+        else
+            local _ahum = char:FindFirstChildOfClass("Humanoid")
+            if _ahum then
+                if _ahum.Health <= 0 then
+                    state._asEngage(char, "poll-death")
+                else
+                    state._asEngaged = nil
+                end
+            end
+        end
     end
     -- v191: enforcement, same as the C++ source re-writing every 20ms -
     -- while the body is in K.O keep the death flags asserted every Heartbeat
