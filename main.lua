@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v339"
+state.Version = "v340"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V339: bad packets from game scripts no longer spam the F9 console, HC diagnostics run right after a config load, hit sounds/effects on the HC silent lock")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V340: fixed Shoot packet dump (arg count bug) with full table contents - send the dump lines to rewrite the aim inside Shoot")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -672,23 +672,39 @@ state._loadHcLayer = function()
                         end
                         if cmd == "Shoot" and _shootDumps < 3 then
                             _shootDumps = _shootDumps + 1
+                            local _nD = select("#", ...)
                             pcall(function()
-                                local parts = {}
-                                for i = 1, _n do
-                                    local v = args[i]
+                                local function _one(v)
                                     local t = typeof(v)
                                     if t == "Vector3" then
-                                        parts[#parts + 1] = "arg" .. i .. "=Vector3(" .. string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z) .. ")"
+                                        return "Vector3(" .. string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z) .. ")"
                                     elseif t == "CFrame" then
                                         local p2 = v.Position
-                                        parts[#parts + 1] = "arg" .. i .. "=CFrame(" .. string.format("%.1f,%.1f,%.1f", p2.X, p2.Y, p2.Z) .. ")"
+                                        return "CFrame(" .. string.format("%.1f,%.1f,%.1f", p2.X, p2.Y, p2.Z) .. ")"
                                     elseif t == "Instance" then
-                                        parts[#parts + 1] = "arg" .. i .. "=Instance(" .. v.Name .. ")"
+                                        return "Instance(" .. v.Name .. ")"
+                                    elseif t == "EnumItem" then
+                                        return "Enum(" .. tostring(v) .. ")"
+                                    elseif t == "table" then
+                                        return "table"
                                     else
-                                        parts[#parts + 1] = "arg" .. i .. "=" .. t .. "(" .. tostring(v) .. ")"
+                                        return t .. "(" .. tostring(v) .. ")"
                                     end
                                 end
+                                local parts = {}
+                                for i = 1, _nD do
+                                    parts[#parts + 1] = "arg" .. i .. "=" .. _one(args[i])
+                                end
                                 print("[Vavilon HC] Shoot packet dump #" .. _shootDumps .. ": " .. table.concat(parts, ", "))
+                                for i = 1, _nD do
+                                    if typeof(args[i]) == "table" then
+                                        local inner = {}
+                                        for k, v in pairs(args[i]) do
+                                            inner[#inner + 1] = tostring(k) .. "=" .. _one(v)
+                                        end
+                                        print("[Vavilon HC] Shoot arg" .. i .. " table [" .. (#inner > 0 and table.concat(inner, ", ") or "empty") .. "]")
+                                    end
+                                end
                             end)
                         end
                         if cmd == "GetMousePos" or cmd == "UpdateMousePos" or cmd == "UpdateMousePosUnscoped" then
