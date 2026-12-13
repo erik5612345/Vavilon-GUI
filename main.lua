@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v367"
+state.Version = "v368"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V367: Orbit no longer drags you into the ground when the target is airborne (ground snap only within 15 studs, Y clamped above the floor, new Orbit Height slider in Rage) and Hood Customs Anti Stomp is now Sky Flee: the knocked body is parked high above the map (HC respawns server-side, packets are ignored - proven by the packet log)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V368: Hood Customs Anti Stomp switched from Sky Flee to Void Dive - the knocked body is dropped below the map and killed locally so the void guard + reset finish the respawn instead of parking you in the sky")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9670,25 +9670,33 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v367: the packet log proved Hood Customs respawns fully server-side -
-        -- a natural respawn fires NOTHING on MainEvent, so ResetNewChar /
-        -- ResetCharacter / RequestKOUpdate are all ignored by the server. Sky
-        -- Flee instead: our own character position is client-authoritative and
-        -- replicates, so park the knocked body high above the map - out of every
-        -- stomp reach check - and hold it there until the server respawns us.
+        -- v367/v368: the packet log proved Hood Customs respawns fully
+        -- server-side - a natural respawn fires NOTHING on MainEvent, so
+        -- ResetNewChar / ResetCharacter / RequestKOUpdate are all ignored by
+        -- the server. Our own character position IS client-authoritative and
+        -- replicates, so Void Dive: drop the knocked body below the map
+        -- (y = -450, under the -300 void-guard line) and zero the humanoid so
+        -- the death is immediate - the existing void guard then keeps asking
+        -- the server for a reset every 3s while we hold the body out of every
+        -- stomp reach check.
         pcall(function()
             local _hum = char:FindFirstChildOfClass("Humanoid")
             if _hum then _hum:UnequipTools() end
         end)
-        local _skyPos
+        local _voidPos
         pcall(function()
             local _hrp = char:FindFirstChild("HumanoidRootPart")
             if _hrp then
-                _skyPos = Vector3.new(_hrp.Position.X, _hrp.Position.Y + 400, _hrp.Position.Z)
-                char:PivotTo(CFrame.new(_skyPos))
+                _voidPos = Vector3.new(_hrp.Position.X, -450, _hrp.Position.Z)
+                char:PivotTo(CFrame.new(_voidPos))
+            end
+            local _hum = char:FindFirstChildOfClass("Humanoid")
+            if _hum then
+                _hum.Health = 0
+                _hum:ChangeState(Enum.HumanoidStateType.Dead)
             end
         end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: Sky Flee - body parked up, waiting for the server respawn")
+        VAVILON_LOG("[Vavilon] Anti Stomp: Void Dive - body dropped below the map, waiting for the respawn")
         task.spawn(function()
             for _i = 1, 600 do
                 task.wait(0.2)
@@ -9703,8 +9711,8 @@ state._asEngage = function(char, via)
                 if not _hold then break end
                 pcall(function()
                     local _hrp2 = char:FindFirstChild("HumanoidRootPart")
-                    if _hrp2 and _skyPos and _hrp2.Position.Y < _skyPos.Y - 2 then
-                        char:PivotTo(CFrame.new(Vector3.new(_hrp2.Position.X, _skyPos.Y, _hrp2.Position.Z)))
+                    if _hrp2 and _voidPos and _hrp2.Position.Y > _voidPos.Y + 2 then
+                        char:PivotTo(CFrame.new(Vector3.new(_hrp2.Position.X, _voidPos.Y, _hrp2.Position.Z)))
                     end
                 end)
             end
