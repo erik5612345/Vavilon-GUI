@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v328"
+state.Version = "v329"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V328: compile error fixed (HC layer now actually loads), single-file build")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V329: detect The Hood Customs (place 107141830880006), keep exact FireServer arg count in both hooks (no more RemoteEvent incorrect-arguments spam)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -444,12 +444,20 @@ ScreenGui.Parent = services.CoreGui
 -- can switch it live.
 -- =====================================================================
 state.GameProfiles = {
-    DaHood = { name = "Da Hood", place = 2788229376 },
-    HoodCustoms = { name = "Hood Customs", place = 9825515356 },
+    DaHood = { name = "Da Hood", place = 2788229376, places = { 2788229376 } },
+    HoodCustoms = { name = "Hood Customs", place = 9825515356, places = { 9825515356, 107141830880006 }, gameId = 3634139746 },
 }
 state.GameProfile = "DaHood"
 for _gid, _gdef in pairs(state.GameProfiles) do
-    if tonumber(game.PlaceId) == _gdef.place then state.GameProfile = _gid end
+    local _pid = tonumber(game.PlaceId)
+    local _match = _pid ~= nil and _pid == _gdef.place
+    if not _match and _gdef.places then
+        for __, _p in ipairs(_gdef.places) do
+            if _pid == _p then _match = true break end
+        end
+    end
+    if not _match and _gdef.gameId and tonumber(game.GameId) == _gdef.gameId then _match = true end
+    if _match then state.GameProfile = _gid end
 end
 state._mainRemoteOf = function()
     local rs = services.ReplicatedStorage
@@ -622,6 +630,7 @@ state._loadHcLayer = function()
                 mt.__namecall = function(self, ...)
                     local okC, method = pcall(getnamecallmethod)
                     if okC and method == "FireServer" and typeof(self) == "Instance" and self.Name == "MainEvent" then
+                        local _n = select("#", ...)
                         local args = { ... }
                         if args[1] == "GetMousePos" then
                             local okA, pos = pcall(getHcAimPos)
@@ -629,7 +638,7 @@ state._loadHcLayer = function()
                                 args[2] = pos
                             end
                         end
-                        return old(self, unpack(args))
+                        return old(self, unpack(args, 1, _n))
                     end
                     return old(self, ...)
                 end
@@ -1542,6 +1551,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             -- common path (any non-MainEvent namecall) is one method compare
             -- plus the v249 watch guard below
             if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) or _mth ~= "FireServer" then return _namecall(self, ...) end
+            local _n = select("#", ...)
             local args = { ... }
             if _silentOn() then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
@@ -1556,7 +1566,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                     if npos then args[2] = npos end
                 end
             end
-            return _namecall(self, _unpack(args))
+            return _namecall(self, _unpack(args, 1, _n))
         end
         return _namecall(self, ...)
     end)
@@ -8905,7 +8915,7 @@ do
             gSub.Size = UDim2.new(1, -16, 0, 16)
             gSub.Position = UDim2.new(0, 8, 0, 90)
             gSub.BackgroundTransparency = 1
-            gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(gdef.place) .. ")") or "Place " .. tostring(gdef.place)
+            gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
             gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
             gSub.Font = Enum.Font.Gotham
             gSub.TextSize = 11
