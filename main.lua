@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v393"
+state.Version = "v394"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V393: the fires-only Mouse.X/Y snap is REVERTED (back to the old Hit/UnitRay-only spoof, crosshair never moves); Auto Prediction rebuilt around measured target speed - a standing or 1-2 tap jittering target gets ZERO lead (before, leftover smoothed velocity kept dragging shots behind stops), direction changes respond 2x faster, and lead is hard-capped at 0.25s of motion so it never over-predicts ahead; anti-stomp stays write-free (harmless reset packets only)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V394: the Skin Changer tab is BACK in Hood Customs - Headless, Hide Accessories and Korblox are pure client-side and work in HC (toggleable, they also re-apply automatically after every respawn); the gun-skin column stays Da Hood only and is hidden in HC since HC has no Da Hood skin modules; v393 silent (velocity-aware Auto Prediction) unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -7362,8 +7362,12 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 40
             _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
 
-            local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
+            -- v394: the gun-skin loader hooks Da Hood skin modules that
+            -- do not exist in Hood Customs - the whole skins column is
+            -- Da Hood only; HC gets just the Avatar toggles above
             leftYOff = yOff
+            if state.GameProfile ~= "HoodCustoms" then
+            local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
             panel = panelR
             yOff = 0
             _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", _scTab and _scTab.Enabled or false, function(v)
@@ -7397,6 +7401,7 @@ local function _buildPageContent(page, tabName)
                 end
             end) yOff = yOff + 40
             _makeText(panel, yOff, state.SkinLoaderLoaded and "Skin loader: loaded" or "Skin loader: failed (SkinModules/SkinAssets missing in game)", 24) yOff = yOff + 30
+            end
         elseif tabName == "Shop" then
             _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
             for _, gun in ipairs(state.ShopGuns) do
@@ -9133,11 +9138,14 @@ local _tabList = {
     "Skin Changer",
     "Theme", "Settings", "Configs", "Session"
 }
--- v326: Hood Customs has no Da Hood shops, resolvers or skin modules -
--- those tabs disappear from the menu when the HC profile is active
+-- v326: Hood Customs has no Da Hood shops or resolvers - those tabs
+-- disappear from the menu when the HC profile is active
+-- v394: Skin Changer STAYS in HC - the gun-skin column is Da Hood
+-- only, but the Avatar toggles (Headless / Hide Accessories /
+-- Korblox) are pure client-side and work in every game
 if state.GameProfile == "HoodCustoms" then
     local _hcList = {}
-    local _hcHide = { Shop = true, ["Skin Changer"] = true }
+    local _hcHide = { Shop = true }
     for _, tn in ipairs(_tabList) do
         if not _hcHide[tn] then table.insert(_hcList, tn) end
     end
