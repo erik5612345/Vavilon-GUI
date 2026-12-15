@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v389"
+state.Version = "v391"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V389: the rejoin is gone from HC Anti Stomp (an executor script does not survive a teleport) - only the no-rejoin self-kill remains: BodyEffects Health / Health_CLIENT = 0 writes plus up to three self-directed Stomp packets (0s / 1s / 2s)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V391: the game-select popup is back (the start choice stays) - the profile is still auto-detected by place id, an unknown game loads NOTHING (no popup at all), and the Settings dropdown stays removed so the profile cannot be switched mid-game; Silent Max Distance stays removed and the anti-stomp reset attempts are unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -450,7 +450,9 @@ state.GameProfiles = {
     DaHood = { name = "Da Hood", place = 2788229376, places = { 2788229376 } },
     HoodCustoms = { name = "Hood Customs", place = 9825515356, places = { 9825515356, 107141830880006, 138995385694035 }, gameId = 3634139746 },
 }
-state.GameProfile = "DaHood"
+state.GameProfile = nil
+-- v390: auto-detect only - no manual picking anywhere
+local _gameDetected = false
 for _gid, _gdef in pairs(state.GameProfiles) do
     local _pid = tonumber(game.PlaceId)
     local _match = _pid ~= nil and _pid == _gdef.place
@@ -460,7 +462,11 @@ for _gid, _gdef in pairs(state.GameProfiles) do
         end
     end
     if not _match and _gdef.gameId and tonumber(game.GameId) == _gdef.gameId then _match = true end
-    if _match then state.GameProfile = _gid end
+    if _match then state.GameProfile = _gid _gameDetected = true end
+end
+if not _gameDetected then
+    VAVILON_LOG("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - nothing loaded")
+    return
 end
 state._mainRemoteOf = function()
     local rs = services.ReplicatedStorage
@@ -3131,7 +3137,7 @@ state.Tips = {
     ["Wall Check"] = "Skips targets behind walls - locks only through visible surfaces.",
     ["Knock Check"] = "Never locks onto knocked (downed) players.",
     ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
-    ["Silent Max Distance"] = "Ignore targets farther than this many studs. 0 = off. Use ~300-500 so far players never win the pick.",
+
     ["Show FOV Circle"] = "Draws the working radius as an on-screen circle.",
     ["Auto Prediction (ping)"] = "Predicts lead from your live ping instead of a fixed value.",
     ["Lead Scale (HC)"] = "Multiplies the lead offset. Bullets land behind a moving target - raise it; land in front of them - lower it.",
@@ -7178,7 +7184,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 40
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Silent Max Distance", "silent_maxdist", settings.Silent.MaxDist or 0, 0, 2000, 10, function(v) settings.Silent.MaxDist = v end) yOff = yOff + 38
+            -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
@@ -8290,11 +8296,8 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 42
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
             _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 38
-            -- v303: game profile (Da Hood / Hood Customs)
-            _makeDropdown(panel, yOff, "Game Profile", { "Da Hood", "Hood Customs" }, (state.GameProfile == "HoodCustoms") and 2 or 1, function(i, v)
-                state._applyGameProfile((v == "Hood Customs") and "HoodCustoms" or "DaHood")
-                pcall(function() state._loadHcLayer() end)
-            end) yOff = yOff + 46
+            -- v390: the Game Profile dropdown is gone - the profile is
+            -- auto-detected from the place id and cannot be mis-picked
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
@@ -8794,7 +8797,7 @@ _loadConfig = function(name)
         if type(data.Silent) == "table" then
             if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
-            if type(data.Silent.MaxDist) == "number" then settings.Silent.MaxDist = data.Silent.MaxDist end
+            -- v390: MaxDist is no longer loaded from configs - always unlimited
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
@@ -9565,10 +9568,17 @@ pcall(function()
 end)
 
 -- =====================================================================
+-- v391: GAME SELECT RESTORED - the start popup stays. The profile is
+-- still auto-detected from the place id first; an unknown game never
+-- reaches this point (the script exits above and loads nothing). The
+-- card pick applies the profile and loads the HC layer, exactly like
+-- before v390. The Settings dropdown stays removed.
+-- =====================================================================
+-- =====================================================================
 -- v303: FIRST-INJECT GAME SELECT - Da Hood / Hood Customs. Shown once
 -- per executor session (VAVILON_GAME_SEEN); re-injects skip it. The
 -- card of the detected place is pre-highlighted; picking a card applies
--- the game profile live. Settings > Game Profile can change it later.
+-- the game profile live. (v390: the Settings dropdown is gone - the profile is auto-detected and cannot be mis-picked mid-game.)
 -- =====================================================================
 do
     local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
@@ -9792,6 +9802,8 @@ state._asEngage = function(char, via)
                 if _hpc then _hpc.Value = 0 end
                 local _dead = _be:FindFirstChild("Dead")
                 if _dead then _dead.Value = true end
+                local _cr = _be:FindFirstChild("CAN_RESPAWN")
+                if _cr then _cr.Value = true end
             end
         end)
         pcall(function()
@@ -9811,7 +9823,12 @@ state._asEngage = function(char, via)
                 pcall(function()
                     if char.Parent == nil or LocalPlayer.Character ~= char then return end
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    if _ev then _ev:FireServer("Stomp") end
+                    if _ev then
+                        _ev:FireServer("Stomp")
+                        _ev:FireServer("ResetNewChar")
+                        _ev:FireServer("ResetCharacter")
+                        _ev:FireServer("RequestKOUpdate")
+                    end
                 end)
             end
         end)
