@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v394"
+state.Version = "v395"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V394: the Skin Changer tab is BACK in Hood Customs - Headless, Hide Accessories and Korblox are pure client-side and work in HC (toggleable, they also re-apply automatically after every respawn); the gun-skin column stays Da Hood only and is hidden in HC since HC has no Da Hood skin modules; v393 silent (velocity-aware Auto Prediction) unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V395: HC silent now picks a PRIORITY target first - any priority/autotarget player inside the FOV beats a non-priority one (the Da Hood picker already worked this way; in HC the priority tag was only respected when PriorityOnly was on, otherwise selection was pure nearest-to-crosshair); v394 HC avatar tab unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -786,6 +786,12 @@ state._loadHcLayer = function()
             if not cam then return nil end
 
             local bestPart, bestDist, bestPlr
+            -- v395: priority/autotarget targets live in their own bucket
+            -- and always win over non-priority ones (same rule the Da
+            -- Hood picker already uses) - before, with PriorityOnly off,
+            -- selection was pure nearest-to-crosshair and a priority
+            -- player inside the FOV was ignored
+            local bestPriPart, bestPriDist, bestPriPlr
             for _, plr in ipairs(players:GetPlayers()) do
                 if plr ~= lp then
                     local okT = pcall(function()
@@ -813,7 +819,13 @@ state._loadHcLayer = function()
                             end
                             return
                         end
-                        if not bestDist or d < bestDist then
+                        if _ptag == "priority" or _ptag == "autotarget" then
+                            if not bestPriDist or d < bestPriDist then
+                                bestPriDist = d
+                                bestPriPart = part
+                                bestPriPlr = plr
+                            end
+                        elseif not bestDist or d < bestDist then
                             bestDist = d
                             bestPart = part
                             bestPlr = plr
@@ -821,6 +833,9 @@ state._loadHcLayer = function()
                     end)
                     if not okT then dbg("target scan error") end
                 end
+            end
+            if bestPriPart then
+                bestDist, bestPart, bestPlr = bestPriDist, bestPriPart, bestPriPlr
             end
             if not bestPart then
                 local _nowN = os.clock()
