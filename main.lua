@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v392"
+state.Version = "v393"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V392: silent fixed - Mouse.X/Y now snap to the target ONLY while you hold the fire button (HC resolves the shot from screen coords, that is why bullets missed a standing player), the crosshair stays free otherwise; anti-stomp self-kill writes REMOVED - they desynced the client (invisible body, no HP regen, no respawn, no input), only harmless reset packets remain")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V393: the fires-only Mouse.X/Y snap is REVERTED (back to the old Hit/UnitRay-only spoof, crosshair never moves); Auto Prediction rebuilt around measured target speed - a standing or 1-2 tap jittering target gets ZERO lead (before, leftover smoothed velocity kept dragging shots behind stops), direction changes respond 2x faster, and lead is hard-capped at 0.25s of motion so it never over-predicts ahead; anti-stomp stays write-free (harmless reset packets only)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -690,7 +690,12 @@ state._loadHcLayer = function()
                 local mv = (root.Position - _hcTrackPos) / dt
                 if mv.Magnitude > 600 then mv = mv.Unit * 600 end
                 if mv.X ~= mv.X then mv = Vector3.new() end
-                _hcTrackVel = _hcTrackVel + (mv - _hcTrackVel) * math.clamp(dt * 8, 0.2, 1)
+                -- v393: movement under the standstill floor is a stop or
+                -- 1-2 tap jitter - zero the sample so the smoothed
+                -- velocity never keeps ghost motion (it kept pointing
+                -- where the target WAS after every stop/direction flip)
+                if mv.Magnitude < 4 then mv = Vector3.new() end
+                _hcTrackVel = _hcTrackVel + (mv - _hcTrackVel) * math.clamp(dt * 12, 0.4, 1)
                 _hcTrackPos = root.Position
                 _hcTrackTime = now
             end
@@ -701,12 +706,19 @@ state._loadHcLayer = function()
             local root = (part.Parent and part.Parent:FindFirstChild("HumanoidRootPart")) or part
             local vel = _hcTrackUpdate(root)
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+            -- v393: a standing target (or one jittering under the
+            -- standstill floor) gets NO lead at all - ping prediction
+            -- only ever applies to real measured motion
+            local _spd = vel.Magnitude
+            if _spd < 4 then return part.Position end
             if not pred or pred == 0 then return part.Position end
             local scale = s.LeadScale or 1
             local lead = pred * scale
             if s.FastLead then
-                lead = lead * (1 + math.min(vel.Magnitude, 600) / 200)
+                lead = lead * (1 + math.min(_spd, 600) / 200)
             end
+            -- v393: never predict further ahead than 0.25s of motion
+            if lead > 0.25 then lead = 0.25 end
             local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
             return part.Position + leadVel * lead
@@ -1134,22 +1146,6 @@ state._loadHcLayer = function()
                     local _gi = hcServices.GuiService:GetGuiInset()
                     _scanInset = (_gi and _gi.Y) or 36
                 end)
-                -- v392: Mouse.X/Y spoof returns only while the left
-                -- button is held (the shot) - the crosshair stays
-                -- completely free otherwise.
-                local _lmbDown = false
-                pcall(function()
-                    if hcState._hcFireConns then
-                        for _, _fc in ipairs(hcState._hcFireConns) do pcall(function() _fc:Disconnect() end) end
-                    end
-                    local _c1 = hcServices.UIS.InputBegan:Connect(function(_ib)
-                        if _ib.UserInputType == Enum.UserInputType.MouseButton1 then _lmbDown = true end
-                    end)
-                    local _c2 = hcServices.UIS.InputEnded:Connect(function(_ie)
-                        if _ie.UserInputType == Enum.UserInputType.MouseButton1 then _lmbDown = false end
-                    end)
-                    hcState._hcFireConns = { _c1, _c2 }
-                end)
                 local _inRefresh = false
                 local function _refreshPos()
                     if _inRefresh then return end
@@ -1165,19 +1161,7 @@ state._loadHcLayer = function()
                         end
                         if false then _writeOwnMousePos(_scanPos) end
                         hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
-                        if _scanPos then
-                            local _camR = workspace.CurrentCamera
-                            if _camR then
-                                local _okV, _vp = pcall(_camR.WorldToViewportPoint, _camR, _scanPos)
-                                if _okV and _vp and _vp.Z > 0 then
-                                    _scanScreenX, _scanScreenY = _vp.X, _vp.Y
-                                else
-                                    _scanScreenX, _scanScreenY = nil, nil
-                                end
-                            end
-                        else
-                            _scanScreenX, _scanScreenY = nil, nil
-                        end
+                        _scanScreenX, _scanScreenY = nil, nil
                     end)
                     _inRefresh = false
                 end
@@ -1208,15 +1192,11 @@ state._loadHcLayer = function()
                             local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
                             if _hp then return _hp.CFrame.Rotation + _scanPos end
                             return CFrame.new(_scanPos)
-                        -- v392: Mouse.X/Y spoof restored but ONLY while the
-                        -- left button is held (the shot itself) - HC resolves
-                        -- the shot from screen coords, so without this the
-                        -- bullet goes where the raw crosshair points and
-                        -- misses. Outside firing the crosshair is untouched.
-                        elseif idx == "X" then
-                            if _lmbDown and _scanScreenX then return _scanScreenX end
-                        elseif idx == "Y" then
-                            if _lmbDown and _scanScreenY then return _scanScreenY end
+                        -- v381/v393: Mouse.X/Y are NOT spoofed - that dragged
+                        -- the crosshair onto the target (visible aimbot).
+                        -- The shot itself is covered by the Hit/UnitRay spoof
+                        -- below; accuracy comes from the velocity-aware lead
+                        -- in _hcLeadPos instead.
                         elseif idx == "UnitRay" then
                             local cam = workspace.CurrentCamera
                             if cam then
