@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v391"
+state.Version = "v392"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V391: the game-select popup is back (the start choice stays) - the profile is still auto-detected by place id, an unknown game loads NOTHING (no popup at all), and the Settings dropdown stays removed so the profile cannot be switched mid-game; Silent Max Distance stays removed and the anti-stomp reset attempts are unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V392: silent fixed - Mouse.X/Y now snap to the target ONLY while you hold the fire button (HC resolves the shot from screen coords, that is why bullets missed a standing player), the crosshair stays free otherwise; anti-stomp self-kill writes REMOVED - they desynced the client (invisible body, no HP regen, no respawn, no input), only harmless reset packets remain")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -1134,6 +1134,22 @@ state._loadHcLayer = function()
                     local _gi = hcServices.GuiService:GetGuiInset()
                     _scanInset = (_gi and _gi.Y) or 36
                 end)
+                -- v392: Mouse.X/Y spoof returns only while the left
+                -- button is held (the shot) - the crosshair stays
+                -- completely free otherwise.
+                local _lmbDown = false
+                pcall(function()
+                    if hcState._hcFireConns then
+                        for _, _fc in ipairs(hcState._hcFireConns) do pcall(function() _fc:Disconnect() end) end
+                    end
+                    local _c1 = hcServices.UIS.InputBegan:Connect(function(_ib)
+                        if _ib.UserInputType == Enum.UserInputType.MouseButton1 then _lmbDown = true end
+                    end)
+                    local _c2 = hcServices.UIS.InputEnded:Connect(function(_ie)
+                        if _ie.UserInputType == Enum.UserInputType.MouseButton1 then _lmbDown = false end
+                    end)
+                    hcState._hcFireConns = { _c1, _c2 }
+                end)
                 local _inRefresh = false
                 local function _refreshPos()
                     if _inRefresh then return end
@@ -1149,7 +1165,19 @@ state._loadHcLayer = function()
                         end
                         if false then _writeOwnMousePos(_scanPos) end
                         hcState._hcHitTarget = (_scanPos and _lastTarget) and { plr = _lastTarget, t = os.clock() } or nil
-                        _scanScreenX, _scanScreenY = nil, nil
+                        if _scanPos then
+                            local _camR = workspace.CurrentCamera
+                            if _camR then
+                                local _okV, _vp = pcall(_camR.WorldToViewportPoint, _camR, _scanPos)
+                                if _okV and _vp and _vp.Z > 0 then
+                                    _scanScreenX, _scanScreenY = _vp.X, _vp.Y
+                                else
+                                    _scanScreenX, _scanScreenY = nil, nil
+                                end
+                            end
+                        else
+                            _scanScreenX, _scanScreenY = nil, nil
+                        end
                     end)
                     _inRefresh = false
                 end
@@ -1180,9 +1208,15 @@ state._loadHcLayer = function()
                             local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
                             if _hp then return _hp.CFrame.Rotation + _scanPos end
                             return CFrame.new(_scanPos)
-                        -- v381: Mouse.X/Y are NOT spoofed anymore - that dragged
-                        -- the crosshair onto the target (visible aimbot). The
-                        -- shot itself is covered by the Hit/UnitRay spoof below.
+                        -- v392: Mouse.X/Y spoof restored but ONLY while the
+                        -- left button is held (the shot itself) - HC resolves
+                        -- the shot from screen coords, so without this the
+                        -- bullet goes where the raw crosshair points and
+                        -- misses. Outside firing the crosshair is untouched.
+                        elseif idx == "X" then
+                            if _lmbDown and _scanScreenX then return _scanScreenX end
+                        elseif idx == "Y" then
+                            if _lmbDown and _scanScreenY then return _scanScreenY end
                         elseif idx == "UnitRay" then
                             local cam = workspace.CurrentCamera
                             if cam then
@@ -9777,46 +9811,19 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v388: NO-REJOIN kill attempt first. Two client-side channels that
-        -- can reach the HC server: (1) a self-directed Stomp packet - the
-        -- same remote every stomp fires; if the server resolves the victim
-        -- from the sender itself, this is a REAL server-side death and the
-        -- body disappears for everyone (how other scripts vanish corpses);
-        -- (2) BodyEffects Health / Health_CLIENT = 0 - the _CLIENT suffix
-        -- exists precisely because the server may read it back. If neither
-        -- lands within 2.5s, fall back to the v387 rejoin.
-        pcall(function()
-            local _hum = char:FindFirstChildOfClass("Humanoid")
-            if _hum then
-                _hum:UnequipTools()
-                _hum.Health = 0
-                _hum:ChangeState(Enum.HumanoidStateType.Dead)
-            end
-        end)
-        pcall(function()
-            local _be = char:FindFirstChild("BodyEffects")
-            if _be then
-                local _hp = _be:FindFirstChild("Health")
-                if _hp then _hp.Value = 0 end
-                local _hpc = _be:FindFirstChild("Health_CLIENT")
-                if _hpc then _hpc.Value = 0 end
-                local _dead = _be:FindFirstChild("Dead")
-                if _dead then _dead.Value = true end
-                local _cr = _be:FindFirstChild("CAN_RESPAWN")
-                if _cr then _cr.Value = true end
-            end
-        end)
+        -- v392: the client-side kill writes are GONE. Writing Health /
+        -- Health_CLIENT / Dead / CAN_RESPAWN + hum.Health = 0 desynced
+        -- the client: the body froze (invisible, no HP regen, no
+        -- respawn, no input) while the server kept us alive. Only
+        -- harmless remote attempts remain - the same packets a real
+        -- death fires. If the server ignores them the knock plays out
+        -- exactly like with no script: visible, controllable, normal
+        -- auto-wake.
         pcall(function()
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then _ev:FireServer("Stomp") end
         end)
-        -- v389: the rejoin fallback is gone - an executor script does not
-        -- survive a teleport, so the user re-enters the server WITHOUT the
-        -- cheat. Three self-stomp packets instead (0s / 1s / 2s) to cover a
-        -- server that has not registered the knock yet; the writes above
-        -- stay as the second channel. If nothing lands, the knock plays out
-        -- exactly like without the script.
-        VAVILON_LOG("[Vavilon] Anti Stomp: self-kill attempts scheduled (Stomp x3 + Health_CLIENT)")
+        VAVILON_LOG("[Vavilon] Anti Stomp: reset packets scheduled (Stomp x3 + ResetNewChar)")
         task.spawn(function()
             for _i = 1, 3 do
                 task.wait(1)
