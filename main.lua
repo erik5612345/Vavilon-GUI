@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V396: Auto Target now drives the HC silent - the silent aims at the AT/strafe target directly (cursor position irrelevant, same rule as Da Hood; before, the HC scan ignored the AT target because it lives in a separate closure); v395 priority-first picking and v394 HC avatar tab unchanged; Spectate no longer blinds the HC wall check (the camera sat inside the spectated player's head, so the wall ray hit THEIR body and every target flunked as behind-a-wall); anti-stomp stays write-free - real packet work still needs the Stomp packet dump (VAVILON_DEBUG + stomp someone)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V397: ESP Health now LIVE in Hood Customs (HC keeps real HP in BodyEffects, the humanoid stays 100 - bar and text now read BodyEffects); Auto Prediction + Fast Lead tuned against overshooting - gentler Fast Lead curve, lead never exceeds 10 studs of travel, standstill floor raised to 8 so micro-jiggle gets no lead; new Visuals toggle Damage Feed - shows the damage you deal to your silent/camlock/AT target in the bottom-right corner, works in both games, counter resets each respawn; anti-stomp still needs the Stomp packet dump")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
