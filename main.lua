@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v388"
+state.Version = "v389"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V388: HC Anti Stomp tries a NO-REJOIN kill first - a self-directed Stomp packet (the same remote every stomp uses; if the server resolves the victim from the sender the death is real and the body disappears for everyone) plus BodyEffects Health / Health_CLIENT = 0 writes; if neither lands within 2.5s it falls back to the v387 rejoin")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V389: the rejoin is gone from HC Anti Stomp (an executor script does not survive a teleport) - only the no-rejoin self-kill remains: BodyEffects Health / Health_CLIENT = 0 writes plus up to three self-directed Stomp packets (0s / 1s / 2s)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9798,15 +9798,22 @@ state._asEngage = function(char, via)
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then _ev:FireServer("Stomp") end
         end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: self-kill attempt sent (Stomp packet + Health_CLIENT), rejoin fallback in 2.5s")
-        task.delay(2.5, function()
-            pcall(function()
-                if char.Parent ~= nil and LocalPlayer.Character == char then
-                    VAVILON_LOG("[Vavilon] Anti Stomp: self-kill did not land - falling back to rejoin")
-                    pcall(function() if state._toast then state._toast("Anti Stomp: rejoining the same server...", Color3.fromRGB(255, 170, 80)) end end)
-                    game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
-                end
-            end)
+        -- v389: the rejoin fallback is gone - an executor script does not
+        -- survive a teleport, so the user re-enters the server WITHOUT the
+        -- cheat. Three self-stomp packets instead (0s / 1s / 2s) to cover a
+        -- server that has not registered the knock yet; the writes above
+        -- stay as the second channel. If nothing lands, the knock plays out
+        -- exactly like without the script.
+        VAVILON_LOG("[Vavilon] Anti Stomp: self-kill attempts scheduled (Stomp x3 + Health_CLIENT)")
+        task.spawn(function()
+            for _i = 1, 3 do
+                task.wait(1)
+                pcall(function()
+                    if char.Parent == nil or LocalPlayer.Character ~= char then return end
+                    local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                    if _ev then _ev:FireServer("Stomp") end
+                end)
+            end
         end)
         return
     end
