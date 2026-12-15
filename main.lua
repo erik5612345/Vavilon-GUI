@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v390"
+state.Version = "v391"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V390: no more game picking - the profile is auto-detected from the place id and an unknown game loads NOTHING (the game-select popup and the Settings dropdown are gone); the Silent Max Distance slider is removed (unlimited like before) and HC Anti Stomp also writes CAN_RESPAWN=true + fires the reset packets, since a client-allowed reset is the likely instant-respawn path")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V391: the game-select popup is back (the start choice stays) - the profile is still auto-detected by place id, an unknown game loads NOTHING (no popup at all), and the Settings dropdown stays removed so the profile cannot be switched mid-game; Silent Max Distance stays removed and the anti-stomp reset attempts are unchanged")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9568,13 +9568,157 @@ pcall(function()
 end)
 
 -- =====================================================================
--- v390: NO GAME SELECT - the profile is auto-detected from the place id
--- (above) and the HC layer loads itself; nothing to pick, nothing to
--- mis-pick. An unknown game never reaches this point at all: the script
--- exits right after detection and loads nothing.
+-- v391: GAME SELECT RESTORED - the start popup stays. The profile is
+-- still auto-detected from the place id first; an unknown game never
+-- reaches this point (the script exits above and loads nothing). The
+-- card pick applies the profile and loads the HC layer, exactly like
+-- before v390. The Settings dropdown stays removed.
 -- =====================================================================
-if state.GameProfile == "HoodCustoms" then
-    task.defer(function() pcall(function() state._loadHcLayer() end) end)
+-- =====================================================================
+-- v303: FIRST-INJECT GAME SELECT - Da Hood / Hood Customs. Shown once
+-- per executor session (VAVILON_GAME_SEEN); re-injects skip it. The
+-- card of the detected place is pre-highlighted; picking a card applies
+-- the game profile live. (v390: the Settings dropdown is gone - the profile is auto-detected and cannot be mis-picked mid-game.)
+-- =====================================================================
+do
+    local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
+    local _stGS = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
+        -- v305: the main menu stays hidden until a game is picked
+        state._gameSelectOpen = true
+        pcall(function() _main.Visible = false end)
+        local _gs = Instance.new("Frame")
+        _gs.Name = "_gameSelect"
+        _gs.Size = UDim2.fromScale(1, 1)
+        _gs.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+        _gs.BackgroundTransparency = 1
+        _gs.BorderSizePixel = 0
+        _gs.ZIndex = 200
+        _gs.Parent = ScreenGui
+        local _gcard = Instance.new("Frame")
+        _gcard.Size = UDim2.fromOffset(504, 262)
+        _gcard.Position = UDim2.fromScale(0.5, 0.5)
+        _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
+        _gcard.BackgroundColor3 = themes[state.Current].Main
+        _gcard.BorderSizePixel = 0
+        _gcard.ZIndex = 201
+        _gcard.Parent = _gs
+        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 12)
+        local _gst = Instance.new("UIStroke")
+        _gst.Color = themes[state.Current].Accent
+        _gst.Thickness = 1
+        _gst.Transparency = 0.55
+        _gst.ZIndex = 201
+        _gst.Parent = _gcard
+        local _gttl = Instance.new("TextLabel")
+        _gttl.Size = UDim2.new(1, -28, 0, 28)
+        _gttl.Position = UDim2.new(0, 18, 0, 14)
+        _gttl.BackgroundTransparency = 1
+        _gttl.Text = "VAVILON  " .. tostring(state.Version)
+        _gttl.TextColor3 = themes[state.Current].Accent
+        _gttl.Font = Enum.Font.GothamBold
+        _gttl.TextSize = 20
+        _gttl.TextXAlignment = Enum.TextXAlignment.Left
+        _gttl.ZIndex = 202
+        _gttl.Parent = _gcard
+        local _gsub = Instance.new("TextLabel")
+        _gsub.Size = UDim2.new(1, -28, 0, 16)
+        _gsub.Position = UDim2.new(0, 18, 0, 42)
+        _gsub.BackgroundTransparency = 1
+        _gsub.Text = "Select your game - the profile adapts the remote setup"
+        _gsub.TextColor3 = themes[state.Current].Text
+        _gsub.Font = Enum.Font.Gotham
+        _gsub.TextSize = 12
+        _gsub.TextXAlignment = Enum.TextXAlignment.Left
+        _gsub.ZIndex = 202
+        _gsub.Parent = _gcard
+        local _picked = false
+        -- v304: real assets only - ids from the proven old tab icon set
+        local _gameIcons = {
+            -- v312: target = Da Hood, shield = Hood Customs
+            DaHood = "rbxassetid://7743872758",
+            HoodCustoms = "rbxassetid://7734056411",
+        }
+        task.spawn(function()
+            pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms }) end)
+        end)
+        for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
+            local gdef = state.GameProfiles[gid]
+            local card = Instance.new("TextButton")
+            card.Size = UDim2.fromOffset(216, 148)
+            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
+            card.BackgroundColor3 = themes[state.Current].Panel
+            card.BorderSizePixel = 0
+            card.Text = ""
+            card.AutoButtonColor = false
+            card.ZIndex = 202
+            card.Parent = _gcard
+            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+            local cst = Instance.new("UIStroke")
+            cst.Color = themes[state.Current].Accent
+            cst.Thickness = (state.GameProfile == gid) and 2 or 1
+            cst.Transparency = (state.GameProfile == gid) and 0.05 or 0.8
+            cst.ZIndex = 203
+            cst.Parent = card
+            local gIco = Instance.new("ImageLabel")
+            gIco.Size = UDim2.fromOffset(44, 44)
+            gIco.Position = UDim2.new(0.5, -22, 0, 18)
+            gIco.BackgroundTransparency = 1
+            gIco.Image = _gameIcons[gid]
+            gIco.ImageColor3 = themes[state.Current].Text
+            gIco.ZIndex = 203
+            gIco.Parent = card
+            local gName = Instance.new("TextLabel")
+            gName.Size = UDim2.new(1, -16, 0, 20)
+            gName.Position = UDim2.new(0, 8, 0, 68)
+            gName.BackgroundTransparency = 1
+            gName.Text = gdef.name
+            gName.TextColor3 = themes[state.Current].Text
+            gName.Font = Enum.Font.GothamBold
+            gName.TextSize = 16
+            gName.ZIndex = 203
+            gName.Parent = card
+            local gSub = Instance.new("TextLabel")
+            gSub.Size = UDim2.new(1, -16, 0, 16)
+            gSub.Position = UDim2.new(0, 8, 0, 90)
+            gSub.BackgroundTransparency = 1
+            gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
+            gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
+            gSub.Font = Enum.Font.Gotham
+            gSub.TextSize = 11
+            gSub.ZIndex = 203
+            gSub.Parent = card
+            card.MouseEnter:Connect(function()
+                _playHover()
+                pcall(function()
+                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].AccentLight }):Play()
+                end)
+            end)
+            card.MouseLeave:Connect(function()
+                pcall(function()
+                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].Panel }):Play()
+                end)
+            end)
+            card.MouseButton1Click:Connect(function()
+                if _picked then return end
+                _picked = true
+                _playClick()
+                state._applyGameProfile(gid)
+                pcall(function() state._loadHcLayer() end)
+                state._gameSelectOpen = false
+                pcall(function() _main.Visible = true end)
+                pcall(function() if state._uiPop then state._uiPop() end end)
+                pcall(function()
+                    if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
+                end)
+                pcall(function()
+                    services.TweenService:Create(_gs, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                    services.TweenService:Create(_gcard, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                end)
+                task.delay(0.22, function() pcall(function() _gs:Destroy() end) end)
+            end)
+        end
+    end
 end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
