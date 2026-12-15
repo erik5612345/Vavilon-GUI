@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v389"
+state.Version = "v390"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V389: the rejoin is gone from HC Anti Stomp (an executor script does not survive a teleport) - only the no-rejoin self-kill remains: BodyEffects Health / Health_CLIENT = 0 writes plus up to three self-directed Stomp packets (0s / 1s / 2s)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V390: no more game picking - the profile is auto-detected from the place id and an unknown game loads NOTHING (the game-select popup and the Settings dropdown are gone); the Silent Max Distance slider is removed (unlimited like before) and HC Anti Stomp also writes CAN_RESPAWN=true + fires the reset packets, since a client-allowed reset is the likely instant-respawn path")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -450,7 +450,9 @@ state.GameProfiles = {
     DaHood = { name = "Da Hood", place = 2788229376, places = { 2788229376 } },
     HoodCustoms = { name = "Hood Customs", place = 9825515356, places = { 9825515356, 107141830880006, 138995385694035 }, gameId = 3634139746 },
 }
-state.GameProfile = "DaHood"
+state.GameProfile = nil
+-- v390: auto-detect only - no manual picking anywhere
+local _gameDetected = false
 for _gid, _gdef in pairs(state.GameProfiles) do
     local _pid = tonumber(game.PlaceId)
     local _match = _pid ~= nil and _pid == _gdef.place
@@ -460,7 +462,11 @@ for _gid, _gdef in pairs(state.GameProfiles) do
         end
     end
     if not _match and _gdef.gameId and tonumber(game.GameId) == _gdef.gameId then _match = true end
-    if _match then state.GameProfile = _gid end
+    if _match then state.GameProfile = _gid _gameDetected = true end
+end
+if not _gameDetected then
+    VAVILON_LOG("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - nothing loaded")
+    return
 end
 state._mainRemoteOf = function()
     local rs = services.ReplicatedStorage
@@ -3131,7 +3137,7 @@ state.Tips = {
     ["Wall Check"] = "Skips targets behind walls - locks only through visible surfaces.",
     ["Knock Check"] = "Never locks onto knocked (downed) players.",
     ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
-    ["Silent Max Distance"] = "Ignore targets farther than this many studs. 0 = off. Use ~300-500 so far players never win the pick.",
+
     ["Show FOV Circle"] = "Draws the working radius as an on-screen circle.",
     ["Auto Prediction (ping)"] = "Predicts lead from your live ping instead of a fixed value.",
     ["Lead Scale (HC)"] = "Multiplies the lead offset. Bullets land behind a moving target - raise it; land in front of them - lower it.",
@@ -7178,7 +7184,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 40
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Silent Max Distance", "silent_maxdist", settings.Silent.MaxDist or 0, 0, 2000, 10, function(v) settings.Silent.MaxDist = v end) yOff = yOff + 38
+            -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
@@ -8290,11 +8296,8 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 42
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
             _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 38
-            -- v303: game profile (Da Hood / Hood Customs)
-            _makeDropdown(panel, yOff, "Game Profile", { "Da Hood", "Hood Customs" }, (state.GameProfile == "HoodCustoms") and 2 or 1, function(i, v)
-                state._applyGameProfile((v == "Hood Customs") and "HoodCustoms" or "DaHood")
-                pcall(function() state._loadHcLayer() end)
-            end) yOff = yOff + 46
+            -- v390: the Game Profile dropdown is gone - the profile is
+            -- auto-detected from the place id and cannot be mis-picked
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
@@ -8794,7 +8797,7 @@ _loadConfig = function(name)
         if type(data.Silent) == "table" then
             if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
-            if type(data.Silent.MaxDist) == "number" then settings.Silent.MaxDist = data.Silent.MaxDist end
+            -- v390: MaxDist is no longer loaded from configs - always unlimited
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
@@ -9565,150 +9568,13 @@ pcall(function()
 end)
 
 -- =====================================================================
--- v303: FIRST-INJECT GAME SELECT - Da Hood / Hood Customs. Shown once
--- per executor session (VAVILON_GAME_SEEN); re-injects skip it. The
--- card of the detected place is pre-highlighted; picking a card applies
--- the game profile live. Settings > Game Profile can change it later.
+-- v390: NO GAME SELECT - the profile is auto-detected from the place id
+-- (above) and the HC layer loads itself; nothing to pick, nothing to
+-- mis-pick. An unknown game never reaches this point at all: the script
+-- exits right after detection and loads nothing.
 -- =====================================================================
-do
-    local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
-    local _stGS = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
-    if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
-        -- v305: the main menu stays hidden until a game is picked
-        state._gameSelectOpen = true
-        pcall(function() _main.Visible = false end)
-        local _gs = Instance.new("Frame")
-        _gs.Name = "_gameSelect"
-        _gs.Size = UDim2.fromScale(1, 1)
-        _gs.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
-        _gs.BackgroundTransparency = 1
-        _gs.BorderSizePixel = 0
-        _gs.ZIndex = 200
-        _gs.Parent = ScreenGui
-        local _gcard = Instance.new("Frame")
-        _gcard.Size = UDim2.fromOffset(504, 262)
-        _gcard.Position = UDim2.fromScale(0.5, 0.5)
-        _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gcard.BackgroundColor3 = themes[state.Current].Main
-        _gcard.BorderSizePixel = 0
-        _gcard.ZIndex = 201
-        _gcard.Parent = _gs
-        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 12)
-        local _gst = Instance.new("UIStroke")
-        _gst.Color = themes[state.Current].Accent
-        _gst.Thickness = 1
-        _gst.Transparency = 0.55
-        _gst.ZIndex = 201
-        _gst.Parent = _gcard
-        local _gttl = Instance.new("TextLabel")
-        _gttl.Size = UDim2.new(1, -28, 0, 28)
-        _gttl.Position = UDim2.new(0, 18, 0, 14)
-        _gttl.BackgroundTransparency = 1
-        _gttl.Text = "VAVILON  " .. tostring(state.Version)
-        _gttl.TextColor3 = themes[state.Current].Accent
-        _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 20
-        _gttl.TextXAlignment = Enum.TextXAlignment.Left
-        _gttl.ZIndex = 202
-        _gttl.Parent = _gcard
-        local _gsub = Instance.new("TextLabel")
-        _gsub.Size = UDim2.new(1, -28, 0, 16)
-        _gsub.Position = UDim2.new(0, 18, 0, 42)
-        _gsub.BackgroundTransparency = 1
-        _gsub.Text = "Select your game - the profile adapts the remote setup"
-        _gsub.TextColor3 = themes[state.Current].Text
-        _gsub.Font = Enum.Font.Gotham
-        _gsub.TextSize = 12
-        _gsub.TextXAlignment = Enum.TextXAlignment.Left
-        _gsub.ZIndex = 202
-        _gsub.Parent = _gcard
-        local _picked = false
-        -- v304: real assets only - ids from the proven old tab icon set
-        local _gameIcons = {
-            -- v312: target = Da Hood, shield = Hood Customs
-            DaHood = "rbxassetid://7743872758",
-            HoodCustoms = "rbxassetid://7734056411",
-        }
-        task.spawn(function()
-            pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms }) end)
-        end)
-        for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
-            local gdef = state.GameProfiles[gid]
-            local card = Instance.new("TextButton")
-            card.Size = UDim2.fromOffset(216, 148)
-            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
-            card.BackgroundColor3 = themes[state.Current].Panel
-            card.BorderSizePixel = 0
-            card.Text = ""
-            card.AutoButtonColor = false
-            card.ZIndex = 202
-            card.Parent = _gcard
-            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
-            local cst = Instance.new("UIStroke")
-            cst.Color = themes[state.Current].Accent
-            cst.Thickness = (state.GameProfile == gid) and 2 or 1
-            cst.Transparency = (state.GameProfile == gid) and 0.05 or 0.8
-            cst.ZIndex = 203
-            cst.Parent = card
-            local gIco = Instance.new("ImageLabel")
-            gIco.Size = UDim2.fromOffset(44, 44)
-            gIco.Position = UDim2.new(0.5, -22, 0, 18)
-            gIco.BackgroundTransparency = 1
-            gIco.Image = _gameIcons[gid]
-            gIco.ImageColor3 = themes[state.Current].Text
-            gIco.ZIndex = 203
-            gIco.Parent = card
-            local gName = Instance.new("TextLabel")
-            gName.Size = UDim2.new(1, -16, 0, 20)
-            gName.Position = UDim2.new(0, 8, 0, 68)
-            gName.BackgroundTransparency = 1
-            gName.Text = gdef.name
-            gName.TextColor3 = themes[state.Current].Text
-            gName.Font = Enum.Font.GothamBold
-            gName.TextSize = 16
-            gName.ZIndex = 203
-            gName.Parent = card
-            local gSub = Instance.new("TextLabel")
-            gSub.Size = UDim2.new(1, -16, 0, 16)
-            gSub.Position = UDim2.new(0, 8, 0, 90)
-            gSub.BackgroundTransparency = 1
-            gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
-            gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
-            gSub.Font = Enum.Font.Gotham
-            gSub.TextSize = 11
-            gSub.ZIndex = 203
-            gSub.Parent = card
-            card.MouseEnter:Connect(function()
-                _playHover()
-                pcall(function()
-                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].AccentLight }):Play()
-                end)
-            end)
-            card.MouseLeave:Connect(function()
-                pcall(function()
-                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].Panel }):Play()
-                end)
-            end)
-            card.MouseButton1Click:Connect(function()
-                if _picked then return end
-                _picked = true
-                _playClick()
-                state._applyGameProfile(gid)
-                pcall(function() state._loadHcLayer() end)
-                state._gameSelectOpen = false
-                pcall(function() _main.Visible = true end)
-                pcall(function() if state._uiPop then state._uiPop() end end)
-                pcall(function()
-                    if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
-                end)
-                pcall(function()
-                    services.TweenService:Create(_gs, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                    services.TweenService:Create(_gcard, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                end)
-                task.delay(0.22, function() pcall(function() _gs:Destroy() end) end)
-            end)
-        end
-    end
+if state.GameProfile == "HoodCustoms" then
+    task.defer(function() pcall(function() state._loadHcLayer() end) end)
 end
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
@@ -9792,6 +9658,8 @@ state._asEngage = function(char, via)
                 if _hpc then _hpc.Value = 0 end
                 local _dead = _be:FindFirstChild("Dead")
                 if _dead then _dead.Value = true end
+                local _cr = _be:FindFirstChild("CAN_RESPAWN")
+                if _cr then _cr.Value = true end
             end
         end)
         pcall(function()
@@ -9811,7 +9679,12 @@ state._asEngage = function(char, via)
                 pcall(function()
                     if char.Parent == nil or LocalPlayer.Character ~= char then return end
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    if _ev then _ev:FireServer("Stomp") end
+                    if _ev then
+                        _ev:FireServer("Stomp")
+                        _ev:FireServer("ResetNewChar")
+                        _ev:FireServer("ResetCharacter")
+                        _ev:FireServer("RequestKOUpdate")
+                    end
                 end)
             end
         end)
