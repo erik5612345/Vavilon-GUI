@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v396"
+state.Version = "v398"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V397: ESP Health now LIVE in Hood Customs (HC keeps real HP in BodyEffects, the humanoid stays 100 - bar and text now read BodyEffects); Auto Prediction + Fast Lead tuned against overshooting - gentler Fast Lead curve, lead never exceeds 10 studs of travel, standstill floor raised to 8 so micro-jiggle gets no lead; new Visuals toggle Damage Feed - shows the damage you deal to your silent/camlock/AT target in the bottom-right corner, works in both games, counter resets each respawn; anti-stomp still needs the Stomp packet dump")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V398: HC anti-stomp rebuilt on the captured Stomp packet dump (a stomp is just MainEvent FireServer Stomp, no args - our own Stomp fires were dead weight): the reset (ResetNewChar + ResetCharacter) now fires INSTANTLY on the K.O edge instead of after 1s, and the knocked body is sunk to y=-500 out of stomp range, re-asserted every heartbeat while K.O holds - the void guard then auto-respawns us, no rejoin; HC silent now rejects targets with broken positions (the dist=1400000000 spam from dead/removed characters) so they can no longer be picked; version string actually bumped this time - v397 shipped printing v396")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -839,8 +839,22 @@ state._loadHcLayer = function()
                         if not onScreen then return end
                         local d = math.sqrt((sp.X - mx) ^ 2 + (sp.Y - my) ^ 2)
                         if d > fov then return end
+                        local _wd = (part.Position - cam.CFrame.Position).Magnitude
+                        -- v398: dead/removed characters can report astronomically
+                        -- far positions (the dist=1400000000 lines in F9) - they
+                        -- passed the screen-space FOV test and got picked, then
+                        -- flunked the lead sanity check. Reject them here so a
+                        -- real target can win the scan instead.
+                        if _wd > 5000 then
+                            local _nowF = os.clock()
+                            if _nowF - (hcState._hcFarDbgAt or 0) > 1 then
+                                hcState._hcFarDbgAt = _nowF
+                                dbg("silent target rejected (broken pos): " .. plr.Name .. " world dist=" .. string.format("%.0f", _wd))
+                            end
+                            return
+                        end
                         local _md = s.MaxDist or 0
-                        if _md > 0 and (part.Position - cam.CFrame.Position).Magnitude > _md then return end
+                        if _md > 0 and _wd > _md then return end
                         if s.Wall and not _hcWallClear(part, c) then
                             local _nowW = os.clock()
                             if _nowW - (hcState._hcWallDbgAt or 0) > 1 then
@@ -9846,30 +9860,35 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v392: the client-side kill writes are GONE. Writing Health /
-        -- Health_CLIENT / Dead / CAN_RESPAWN + hum.Health = 0 desynced
-        -- the client: the body froze (invisible, no HP regen, no
-        -- respawn, no input) while the server kept us alive. Only
-        -- harmless remote attempts remain - the same packets a real
-        -- death fires. If the server ignores them the knock plays out
-        -- exactly like with no script: visible, controllable, normal
-        -- auto-wake.
+        -- v398: rebuilt on the captured packet dump - a stomp is just
+        -- MainEvent:FireServer("Stomp") with no args, so firing "Stomp"
+        -- ourselves (v392's packets) was dead weight: the server can never
+        -- stomp-check a victim. What can work is (a) the reset fired
+        -- INSTANTLY on the K.O edge - the old code waited 1s and a stomp
+        -- lands well inside that window - and (b) the body leaving stomp
+        -- range: the knocked root part is still client-owned, so MoveTo
+        -- below the map replicates (same sink the Da Hood path has used
+        -- since v192). The void guard then sees y < -300 and resets us -
+        -- body gone, auto respawn, no rejoin.
         pcall(function()
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-            if _ev then _ev:FireServer("Stomp") end
+            if _ev then
+                _ev:FireServer("ResetNewChar")
+                _ev:FireServer("ResetCharacter")
+            end
+            local _hrp = char:FindFirstChild("HumanoidRootPart")
+            if _hrp then char:MoveTo(Vector3.new(_hrp.Position.X, -500, _hrp.Position.Z)) end
         end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: reset packets scheduled (Stomp x3 + ResetNewChar)")
+        VAVILON_LOG("[Vavilon] Anti Stomp: reset fired + body sunk (ResetNewChar + ResetCharacter, y=-500)")
         task.spawn(function()
-            for _i = 1, 3 do
-                task.wait(1)
+            for _i = 1, 6 do
+                task.wait(0.5)
                 pcall(function()
                     if char.Parent == nil or LocalPlayer.Character ~= char then return end
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
                     if _ev then
-                        _ev:FireServer("Stomp")
                         _ev:FireServer("ResetNewChar")
                         _ev:FireServer("ResetCharacter")
-                        _ev:FireServer("RequestKOUpdate")
                     end
                 end)
             end
@@ -9946,6 +9965,17 @@ state._asPoll = function(char)
                 end
             end
         end
+    end
+    -- v398: HC enforcement - while K.O holds keep the body sunk so the
+    -- server-side ragdoll / a Framework teleport cannot pull it back into
+    -- stomp range before the reset lands.
+    if state._asEngaged and state.GameProfile == "HoodCustoms" and _ako and _ako.Value == true then
+        pcall(function()
+            local _hrp = char:FindFirstChild("HumanoidRootPart")
+            if _hrp and _hrp.Position.Y > -450 then
+                char:MoveTo(Vector3.new(_hrp.Position.X, -500, _hrp.Position.Z))
+            end
+        end)
     end
     -- v191: enforcement, same as the C++ source re-writing every 20ms -
     -- while the body is in K.O keep the death flags asserted every Heartbeat
