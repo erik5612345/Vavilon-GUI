@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v387"
+state.Version = "v388"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V387: HC Anti Stomp is now REJOIN - the knocked ragdoll is server-owned (the launch was visual-only), so instead of trying to move it the script leaves the instance and teleports straight back into the SAME server with a fresh character; Da Hood keeps the proven force-reset path")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V388: HC Anti Stomp tries a NO-REJOIN kill first - a self-directed Stomp packet (the same remote every stomp uses; if the server resolves the victim from the sender the death is real and the body disappears for everyone) plus BodyEffects Health / Health_CLIENT = 0 writes; if neither lands within 2.5s it falls back to the v387 rejoin")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9767,22 +9767,45 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v387: HC anti-stomp is REJOIN. The v382 test proved the knocked
-        -- ragdoll is server-owned - the 400-stud launch was visual-only and
-        -- the stomper still hit the body at the knock spot. No client-side
-        -- movement can ever move what the server owns, so the one escape
-        -- that works: leave the instance and teleport straight back into
-        -- the SAME server (game.JobId) - a fresh character at spawn,
-        -- nothing left to stomp. Fired 0.5s after the knock settles.
+        -- v388: NO-REJOIN kill attempt first. Two client-side channels that
+        -- can reach the HC server: (1) a self-directed Stomp packet - the
+        -- same remote every stomp fires; if the server resolves the victim
+        -- from the sender itself, this is a REAL server-side death and the
+        -- body disappears for everyone (how other scripts vanish corpses);
+        -- (2) BodyEffects Health / Health_CLIENT = 0 - the _CLIENT suffix
+        -- exists precisely because the server may read it back. If neither
+        -- lands within 2.5s, fall back to the v387 rejoin.
         pcall(function()
             local _hum = char:FindFirstChildOfClass("Humanoid")
-            if _hum then _hum:UnequipTools() end
+            if _hum then
+                _hum:UnequipTools()
+                _hum.Health = 0
+                _hum:ChangeState(Enum.HumanoidStateType.Dead)
+            end
         end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: Rejoin - teleporting back into the same server with a fresh character")
-        pcall(function() if state._toast then state._toast("Anti Stomp: rejoining the same server...", Color3.fromRGB(255, 170, 80)) end end)
-        task.delay(0.5, function()
+        pcall(function()
+            local _be = char:FindFirstChild("BodyEffects")
+            if _be then
+                local _hp = _be:FindFirstChild("Health")
+                if _hp then _hp.Value = 0 end
+                local _hpc = _be:FindFirstChild("Health_CLIENT")
+                if _hpc then _hpc.Value = 0 end
+                local _dead = _be:FindFirstChild("Dead")
+                if _dead then _dead.Value = true end
+            end
+        end)
+        pcall(function()
+            local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
+            if _ev then _ev:FireServer("Stomp") end
+        end)
+        VAVILON_LOG("[Vavilon] Anti Stomp: self-kill attempt sent (Stomp packet + Health_CLIENT), rejoin fallback in 2.5s")
+        task.delay(2.5, function()
             pcall(function()
-                game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+                if char.Parent ~= nil and LocalPlayer.Character == char then
+                    VAVILON_LOG("[Vavilon] Anti Stomp: self-kill did not land - falling back to rejoin")
+                    pcall(function() if state._toast then state._toast("Anti Stomp: rejoining the same server...", Color3.fromRGB(255, 170, 80)) end end)
+                    game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+                end
             end)
         end)
         return
