@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v385"
+state.Version = "v389"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V385: the F9 console and the Roblox output are now fully quiet - every HC diagnostic print is gated behind getgenv().VAVILON_DEBUG; the only thing that still shows is a red toast when Anti Stomp is OFF while knocked")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V389: the rejoin is gone from HC Anti Stomp (an executor script does not survive a teleport) - only the no-rejoin self-kill remains: BodyEffects Health / Health_CLIENT = 0 writes plus up to three self-directed Stomp packets (0s / 1s / 2s)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -2197,21 +2197,12 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
 end))
 
 local _spreadLib, _originalRoll
-pcall(function()
-    local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
-    _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
-end)
-if not _spreadLib and state.GameProfile == "HoodCustoms" then
-    -- v305: Hood Customs ships a different module tree - find its Spread
-    -- library by name instead of the Da Hood path (Da Hood resolved above)
+-- v386: Hood Customs has no Spread module at all - the v305 name search never
+-- found one in months of logs, so the hook attempts are Da Hood only now
+if state.GameProfile ~= "HoodCustoms" then
     pcall(function()
-        for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
-            if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then
-                local okS, libS = pcall(require, d)
-                if okS and type(libS) == "table" and type(libS.roll) == "function" then _spreadLib = libS end
-                break
-            end
-        end
+        local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
+        _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
     end)
 end
 state._unhookSpread = function()
@@ -2258,6 +2249,7 @@ end
 -- v144: keep the spread hook alive - if the game reloads the Spread module the hook
 -- silently drops and vanilla spread comes back "momentarily"
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if state.GameProfile == "HoodCustoms" then return end
     if os.clock() < (state._spreadNext or 0) then return end
     state._spreadNext = os.clock() + 5
     if state._spreadHook then
@@ -2331,36 +2323,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end
 end))
 
-if state.GameProfile == "HoodCustoms" then
-    state._hcDiagSpread = function()
-        pcall(function()
-            if state._spreadHook and _spreadLib then
-                VAVILON_LOG("[Vavilon HC] Spread module hooked")
-            else
-                local found = nil
-                for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
-                    if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then found = d:GetFullName() break end
-                end
-                VAVILON_LOG("[Vavilon HC] Spread module NOT hooked" .. (found and (" (candidate: " .. found .. ")") or " (no spread-named module found)"))
-            end
-            pcall(function()
-                local mods = {}
-                for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
-                    if d:IsA("ModuleScript") and #mods < 25 then
-                        local n = d.Name:lower()
-                        if n:find("gun") or n:find("shoot") or n:find("weapon") or n:find("spread") or n:find("fire") then
-                            table.insert(mods, d:GetFullName())
-                        end
-                    end
-                end
-                VAVILON_LOG("[Vavilon HC] gun modules: " .. (#mods > 0 and table.concat(mods, " | ") or "none"))
-            end)
-        end)
-    end
-    task.delay(15, function()
-        pcall(function() if state._hcDiagSpread then state._hcDiagSpread() end end)
-    end)
-end
+-- v386: the Spread/gun-module diagnostics are gone - no Spread module exists in HC
 
 local function _applyContrast(value)
     local atm = services.Lighting:FindFirstChildOfClass("Atmosphere")
@@ -7224,7 +7187,11 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
+            -- v386: no Spread module exists in Hood Customs - the hook never
+            -- found one, so the slider is Da Hood only
+            if state.GameProfile ~= "HoodCustoms" then
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
+            end
             _makeSlider(panel, yOff, "Lead Scale (HC)", "silent_leadscale", settings.Silent.LeadScale or 1, 0, 2, 0.05, function(v) settings.Silent.LeadScale = v end) yOff = yOff + 42
             do
                 local _apOpts = { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }
@@ -7644,7 +7611,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Health", "esp_health", settings.ESP.Health, function(v) settings.ESP.Health = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 38
+            if state.GameProfile ~= "HoodCustoms" then _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 38 end
             _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 42
@@ -9080,7 +9047,6 @@ _loadConfig = function(name)
             pcall(function()
                 VAVILON_LOG("[Vavilon HC] config loaded - running diagnostics")
                 if state._hcDiagSelfDump then state._hcDiagSelfDump() end
-                if state._hcDiagSpread then state._hcDiagSpread() end
             end)
         end)
     end
@@ -9801,73 +9767,52 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v382: Sky Bounce. A client-side kill (Health=0 + Dead) can never
-        -- produce a respawn in Hood Customs: the server never learns about
-        -- client-side deaths, its own auto-wake just clears K.O at full HP
-        -- (~10-15s, proven by the K.O logs), and a body killed + dropped
-        -- into the void simply strands there - the exact no-respawn report.
-        -- So the body is NOT killed anymore. It is launched 400 studs up
-        -- and re-launched every time it falls back under 200 - always out
-        -- of every stomp reach check for the whole knock window - and the
-        -- moment the knock auto-wakes (K.O clears, alive) it is returned
-        -- to the knock spot and stands up. 25s hard cap.
+        -- v388: NO-REJOIN kill attempt first. Two client-side channels that
+        -- can reach the HC server: (1) a self-directed Stomp packet - the
+        -- same remote every stomp fires; if the server resolves the victim
+        -- from the sender itself, this is a REAL server-side death and the
+        -- body disappears for everyone (how other scripts vanish corpses);
+        -- (2) BodyEffects Health / Health_CLIENT = 0 - the _CLIENT suffix
+        -- exists precisely because the server may read it back. If neither
+        -- lands within 2.5s, fall back to the v387 rejoin.
         pcall(function()
             local _hum = char:FindFirstChildOfClass("Humanoid")
-            if _hum then _hum:UnequipTools() end
+            if _hum then
+                _hum:UnequipTools()
+                _hum.Health = 0
+                _hum:ChangeState(Enum.HumanoidStateType.Dead)
+            end
         end)
-        local _homePos
         pcall(function()
-            local _hrp = char:FindFirstChild("HumanoidRootPart")
-            if _hrp then
-                _homePos = _hrp.Position
-                char:PivotTo(CFrame.new(_hrp.Position + Vector3.new(0, 400, 0)))
+            local _be = char:FindFirstChild("BodyEffects")
+            if _be then
+                local _hp = _be:FindFirstChild("Health")
+                if _hp then _hp.Value = 0 end
+                local _hpc = _be:FindFirstChild("Health_CLIENT")
+                if _hpc then _hpc.Value = 0 end
+                local _dead = _be:FindFirstChild("Dead")
+                if _dead then _dead.Value = true end
             end
-        end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: Sky Bounce - body kept airborne until the knock auto-wakes, then returned home")
-        task.spawn(function()
-            for _i = 1, 160 do
-                task.wait(0.15)
-                if char.Parent == nil or LocalPlayer.Character ~= char then return end
-                local _koOn, _alive = false, false
-                pcall(function()
-                    local _be = char:FindFirstChild("BodyEffects")
-                    local _ko = _be and (_be:FindFirstChild("K.O") or _be:FindFirstChild("KO"))
-                    local _hum2 = char:FindFirstChildOfClass("Humanoid")
-                    _koOn = (_ko ~= nil and _ko.Value == true)
-                    _alive = (_hum2 ~= nil and _hum2.Health > 0)
-                end)
-                if not _koOn and _alive then
-                    pcall(function()
-                        local _hrp2 = char:FindFirstChild("HumanoidRootPart")
-                        if _hrp2 and _homePos then
-                            char:PivotTo(CFrame.new(_homePos + Vector3.new(0, 3, 0)))
-                        end
-                    end)
-                    return
-                end
-                pcall(function()
-                    local _hrp2 = char:FindFirstChild("HumanoidRootPart")
-                    if _hrp2 and _hrp2.Position.Y < 200 then
-                        if _homePos then
-                            char:PivotTo(CFrame.new(_homePos.X, _homePos.Y + 400, _homePos.Z))
-                        else
-                            char:PivotTo(CFrame.new(_hrp2.Position.X, 400, _hrp2.Position.Z))
-                        end
-                    end
-                end)
-            end
-            pcall(function()
-                local _hrp2 = char:FindFirstChild("HumanoidRootPart")
-                if _hrp2 and _homePos and LocalPlayer.Character == char then
-                    char:PivotTo(CFrame.new(_homePos + Vector3.new(0, 3, 0)))
-                end
-            end)
         end)
         pcall(function()
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-            if _ev then
-                _ev:FireServer("ResetNewChar")
-                _ev:FireServer("RequestKOUpdate")
+            if _ev then _ev:FireServer("Stomp") end
+        end)
+        -- v389: the rejoin fallback is gone - an executor script does not
+        -- survive a teleport, so the user re-enters the server WITHOUT the
+        -- cheat. Three self-stomp packets instead (0s / 1s / 2s) to cover a
+        -- server that has not registered the knock yet; the writes above
+        -- stay as the second channel. If nothing lands, the knock plays out
+        -- exactly like without the script.
+        VAVILON_LOG("[Vavilon] Anti Stomp: self-kill attempts scheduled (Stomp x3 + Health_CLIENT)")
+        task.spawn(function()
+            for _i = 1, 3 do
+                task.wait(1)
+                pcall(function()
+                    if char.Parent == nil or LocalPlayer.Character ~= char then return end
+                    local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
+                    if _ev then _ev:FireServer("Stomp") end
+                end)
             end
         end)
         return
@@ -10551,7 +10496,7 @@ local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showA
     if showHp and hum then
         parts[#parts + 1] = tostring(math.round(hum.Health)) .. "hp"
     end
-    if showArmor then
+    if showArmor and state.GameProfile ~= "HoodCustoms" then
         local be = v.Character and v.Character:FindFirstChild("BodyEffects")
         local ar = be and be:FindFirstChild("Armor")
         if ar then
@@ -10607,7 +10552,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     local espHealth = settings.ESP.Health
-    local espArmor = settings.ESP.Armor
+    -- v386: Hood Customs has no armor - the armor bar/text is Da Hood only
+    local espArmor = settings.ESP.Armor and state.GameProfile ~= "HoodCustoms"
     local espDist = settings.ESP.Distance
     local espTracer = settings.ESP.Tracer
     local espLook = settings.ESP.Look
