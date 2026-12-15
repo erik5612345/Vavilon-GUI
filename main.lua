@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v395"
+state.Version = "v396"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V395: HC silent now picks a PRIORITY target first - any priority/autotarget player inside the FOV beats a non-priority one (the Da Hood picker already worked this way; in HC the priority tag was only respected when PriorityOnly was on, otherwise selection was pure nearest-to-crosshair); v394 HC avatar tab unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V396: Auto Target now drives the HC silent - the silent aims at the AT/strafe target directly (cursor position irrelevant, same rule as Da Hood; before, the HC scan ignored the AT target because it lives in a separate closure); v395 priority-first picking and v394 HC avatar tab unchanged; Spectate no longer blinds the HC wall check (the camera sat inside the spectated player's head, so the wall ray hit THEIR body and every target flunked as behind-a-wall); anti-stomp stays write-free - real packet work still needs the Stomp packet dump (VAVILON_DEBUG + stomp someone)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -613,6 +613,14 @@ state._loadHcLayer = function()
                 local mine = lp.Character
                 local filter = { cam }
                 if mine then table.insert(filter, mine) end
+                -- v396: while spectating, the camera sits inside the
+                -- spectated player's head - without filtering their
+                -- character out the wall ray hit THEIR body first and
+                -- every target flunked as "behind a wall" (silent was
+                -- inert the whole time Spectate was on)
+                local _specPlr = hcState._hcSpectating
+                local _specChar = _specPlr and _specPlr.Character
+                if _specChar then table.insert(filter, _specChar) end
                 rParams.FilterDescendantsInstances = filter
                 -- v370: skip fully transparent parts - Hood Customs streets the
                 -- map with invisible barrier/decoration parts (Transparency 1),
@@ -742,6 +750,28 @@ state._loadHcLayer = function()
                     dbg("silent inert: Mode=Hold and the bind (" .. tostring(s.Bind) .. ") is not held")
                 end
                 return nil
+            end
+            -- v396: Auto Target / Strafe - silent is forced onto the AT
+            -- target, the cursor position is irrelevant (the same rule
+            -- the Da Hood picker already used). The target arrives via
+            -- state._hcAutoTarget (mirrored from _strafeTarget).
+            do
+                local _atPlr = hcState._hcAutoTarget
+                if _atPlr and _atPlr ~= lp and _atPlr.Parent then
+                    local _achar = _atPlr.Character
+                    local _ahum = _achar and _achar:FindFirstChildOfClass("Humanoid")
+                    local _atag = hcState.PlayerTags and hcState.PlayerTags[_atPlr.UserId] or nil
+                    if _ahum and _ahum.Health > 0 and _atag ~= "whitelist" and not (s.Knock and isDowned(_achar)) then
+                        local _apart = aimPartOf(_achar)
+                        if _apart and (not s.Wall or _hcWallClear(_apart, _achar)) then
+                            _lastTarget = _atPlr
+                            local _apos = _hcLeadPos(_apart, s)
+                            if _apos.X ~= _apos.X or _apos.Y ~= _apos.Y or _apos.Z ~= _apos.Z then _lastTarget = nil return nil end
+                            if math.abs(_apos.X) + math.abs(_apos.Y) + math.abs(_apos.Z) > 1e7 then _lastTarget = nil return nil end
+                            return _apos
+                        end
+                    end
+                end
             end
             local nowG = os.clock()
             if not (nowG - _hcScanAt > 0.15 or not (_lastTarget and _lastTarget.Parent)) then
@@ -3951,6 +3981,7 @@ local function _spectateStop()
     if _spectate.conn then pcall(function() _spectate.conn:Disconnect() end) _spectate.conn = nil end
     _spectate.player = nil
     _spectate.apply = nil
+    state._hcSpectating = nil
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = hum end
@@ -3961,6 +3992,7 @@ local function _spectateStart(plr)
     _spectateStop()
     if not plr or plr == LocalPlayer then return end
     _spectate.player = plr
+    state._hcSpectating = plr
     _spectate.apply = function()
         if _spectate.player ~= plr then return end
         local c = plr.Character
@@ -12261,8 +12293,11 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(CTN_NO_VIRTU
 end)))
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    -- v396: mirror the AT/strafe target for the HC silent layer - the
+    -- layer runs in its own closure and cannot see _strafeTarget directly
+    state._hcAutoTarget = _strafeTarget
     -- v150: Auto Target reuses the orbit flight, so keep the loop alive while it is armed
-    if not settings.Strafe.Enabled and not settings.AutoTarget.Enabled then _strafeTarget = nil return end
+    if not settings.Strafe.Enabled and not settings.AutoTarget.Enabled then _strafeTarget = nil state._hcAutoTarget = nil return end
     if settings.AutoTarget.Enabled and state._atStomp then return end
     if state._shopBusy then return end
     local tgt = _strafeTarget
