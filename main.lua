@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v385"
+state.Version = "v386"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V385: the F9 console and the Roblox output are now fully quiet - every HC diagnostic print is gated behind getgenv().VAVILON_DEBUG; the only thing that still shows is a red toast when Anti Stomp is OFF while knocked")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V386: Hood Customs cleanup - Bullet Spread (slider + hook attempts) is Da Hood only, ESP Armor bars/text are hidden in HC (no armor exists there); NOTE: HC anti-stomp stays visual-only - the knocked ragdoll is server-owned, a client-side launch cannot move the body the stomper hits")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -2197,21 +2197,12 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
 end))
 
 local _spreadLib, _originalRoll
-pcall(function()
-    local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
-    _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
-end)
-if not _spreadLib and state.GameProfile == "HoodCustoms" then
-    -- v305: Hood Customs ships a different module tree - find its Spread
-    -- library by name instead of the Da Hood path (Da Hood resolved above)
+-- v386: Hood Customs has no Spread module at all - the v305 name search never
+-- found one in months of logs, so the hook attempts are Da Hood only now
+if state.GameProfile ~= "HoodCustoms" then
     pcall(function()
-        for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
-            if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then
-                local okS, libS = pcall(require, d)
-                if okS and type(libS) == "table" and type(libS.roll) == "function" then _spreadLib = libS end
-                break
-            end
-        end
+        local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
+        _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
     end)
 end
 state._unhookSpread = function()
@@ -2258,6 +2249,7 @@ end
 -- v144: keep the spread hook alive - if the game reloads the Spread module the hook
 -- silently drops and vanilla spread comes back "momentarily"
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    if state.GameProfile == "HoodCustoms" then return end
     if os.clock() < (state._spreadNext or 0) then return end
     state._spreadNext = os.clock() + 5
     if state._spreadHook then
@@ -2331,36 +2323,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     end
 end))
 
-if state.GameProfile == "HoodCustoms" then
-    state._hcDiagSpread = function()
-        pcall(function()
-            if state._spreadHook and _spreadLib then
-                VAVILON_LOG("[Vavilon HC] Spread module hooked")
-            else
-                local found = nil
-                for _, d in ipairs(services.ReplicatedStorage:GetDescendants()) do
-                    if d:IsA("ModuleScript") and d.Name:lower():find("spread", 1, true) then found = d:GetFullName() break end
-                end
-                VAVILON_LOG("[Vavilon HC] Spread module NOT hooked" .. (found and (" (candidate: " .. found .. ")") or " (no spread-named module found)"))
-            end
-            pcall(function()
-                local mods = {}
-                for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
-                    if d:IsA("ModuleScript") and #mods < 25 then
-                        local n = d.Name:lower()
-                        if n:find("gun") or n:find("shoot") or n:find("weapon") or n:find("spread") or n:find("fire") then
-                            table.insert(mods, d:GetFullName())
-                        end
-                    end
-                end
-                VAVILON_LOG("[Vavilon HC] gun modules: " .. (#mods > 0 and table.concat(mods, " | ") or "none"))
-            end)
-        end)
-    end
-    task.delay(15, function()
-        pcall(function() if state._hcDiagSpread then state._hcDiagSpread() end end)
-    end)
-end
+-- v386: the Spread/gun-module diagnostics are gone - no Spread module exists in HC
 
 local function _applyContrast(value)
     local atm = services.Lighting:FindFirstChildOfClass("Atmosphere")
@@ -7224,7 +7187,11 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
+            -- v386: no Spread module exists in Hood Customs - the hook never
+            -- found one, so the slider is Da Hood only
+            if state.GameProfile ~= "HoodCustoms" then
             _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
+            end
             _makeSlider(panel, yOff, "Lead Scale (HC)", "silent_leadscale", settings.Silent.LeadScale or 1, 0, 2, 0.05, function(v) settings.Silent.LeadScale = v end) yOff = yOff + 42
             do
                 local _apOpts = { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }
@@ -7644,7 +7611,7 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Health", "esp_health", settings.ESP.Health, function(v) settings.ESP.Health = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 38
+            if state.GameProfile ~= "HoodCustoms" then _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 38 end
             _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 42
@@ -9080,7 +9047,6 @@ _loadConfig = function(name)
             pcall(function()
                 VAVILON_LOG("[Vavilon HC] config loaded - running diagnostics")
                 if state._hcDiagSelfDump then state._hcDiagSelfDump() end
-                if state._hcDiagSpread then state._hcDiagSpread() end
             end)
         end)
     end
@@ -10551,7 +10517,7 @@ local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showA
     if showHp and hum then
         parts[#parts + 1] = tostring(math.round(hum.Health)) .. "hp"
     end
-    if showArmor then
+    if showArmor and state.GameProfile ~= "HoodCustoms" then
         local be = v.Character and v.Character:FindFirstChild("BodyEffects")
         local ar = be and be:FindFirstChild("Armor")
         if ar then
@@ -10607,7 +10573,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     local espHealth = settings.ESP.Health
-    local espArmor = settings.ESP.Armor
+    -- v386: Hood Customs has no armor - the armor bar/text is Da Hood only
+    local espArmor = settings.ESP.Armor and state.GameProfile ~= "HoodCustoms"
     local espDist = settings.ESP.Distance
     local espTracer = settings.ESP.Tracer
     local espLook = settings.ESP.Look
