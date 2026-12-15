@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v391"
+state.Version = "v393"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V391: the game-select popup is back (the start choice stays) - the profile is still auto-detected by place id, an unknown game loads NOTHING (no popup at all), and the Settings dropdown stays removed so the profile cannot be switched mid-game; Silent Max Distance stays removed and the anti-stomp reset attempts are unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V393: the fires-only Mouse.X/Y snap is REVERTED (back to the old Hit/UnitRay-only spoof, crosshair never moves); Auto Prediction rebuilt around measured target speed - a standing or 1-2 tap jittering target gets ZERO lead (before, leftover smoothed velocity kept dragging shots behind stops), direction changes respond 2x faster, and lead is hard-capped at 0.25s of motion so it never over-predicts ahead; anti-stomp stays write-free (harmless reset packets only)")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -690,7 +690,12 @@ state._loadHcLayer = function()
                 local mv = (root.Position - _hcTrackPos) / dt
                 if mv.Magnitude > 600 then mv = mv.Unit * 600 end
                 if mv.X ~= mv.X then mv = Vector3.new() end
-                _hcTrackVel = _hcTrackVel + (mv - _hcTrackVel) * math.clamp(dt * 8, 0.2, 1)
+                -- v393: movement under the standstill floor is a stop or
+                -- 1-2 tap jitter - zero the sample so the smoothed
+                -- velocity never keeps ghost motion (it kept pointing
+                -- where the target WAS after every stop/direction flip)
+                if mv.Magnitude < 4 then mv = Vector3.new() end
+                _hcTrackVel = _hcTrackVel + (mv - _hcTrackVel) * math.clamp(dt * 12, 0.4, 1)
                 _hcTrackPos = root.Position
                 _hcTrackTime = now
             end
@@ -701,12 +706,19 @@ state._loadHcLayer = function()
             local root = (part.Parent and part.Parent:FindFirstChild("HumanoidRootPart")) or part
             local vel = _hcTrackUpdate(root)
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
+            -- v393: a standing target (or one jittering under the
+            -- standstill floor) gets NO lead at all - ping prediction
+            -- only ever applies to real measured motion
+            local _spd = vel.Magnitude
+            if _spd < 4 then return part.Position end
             if not pred or pred == 0 then return part.Position end
             local scale = s.LeadScale or 1
             local lead = pred * scale
             if s.FastLead then
-                lead = lead * (1 + math.min(vel.Magnitude, 600) / 200)
+                lead = lead * (1 + math.min(_spd, 600) / 200)
             end
+            -- v393: never predict further ahead than 0.25s of motion
+            if lead > 0.25 then lead = 0.25 end
             local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
             return part.Position + leadVel * lead
@@ -1180,9 +1192,11 @@ state._loadHcLayer = function()
                             local _hp = _lastTarget and _lastTarget.Character and aimPartOf(_lastTarget.Character) or nil
                             if _hp then return _hp.CFrame.Rotation + _scanPos end
                             return CFrame.new(_scanPos)
-                        -- v381: Mouse.X/Y are NOT spoofed anymore - that dragged
-                        -- the crosshair onto the target (visible aimbot). The
-                        -- shot itself is covered by the Hit/UnitRay spoof below.
+                        -- v381/v393: Mouse.X/Y are NOT spoofed - that dragged
+                        -- the crosshair onto the target (visible aimbot).
+                        -- The shot itself is covered by the Hit/UnitRay spoof
+                        -- below; accuracy comes from the velocity-aware lead
+                        -- in _hcLeadPos instead.
                         elseif idx == "UnitRay" then
                             local cam = workspace.CurrentCamera
                             if cam then
@@ -9777,46 +9791,19 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v388: NO-REJOIN kill attempt first. Two client-side channels that
-        -- can reach the HC server: (1) a self-directed Stomp packet - the
-        -- same remote every stomp fires; if the server resolves the victim
-        -- from the sender itself, this is a REAL server-side death and the
-        -- body disappears for everyone (how other scripts vanish corpses);
-        -- (2) BodyEffects Health / Health_CLIENT = 0 - the _CLIENT suffix
-        -- exists precisely because the server may read it back. If neither
-        -- lands within 2.5s, fall back to the v387 rejoin.
-        pcall(function()
-            local _hum = char:FindFirstChildOfClass("Humanoid")
-            if _hum then
-                _hum:UnequipTools()
-                _hum.Health = 0
-                _hum:ChangeState(Enum.HumanoidStateType.Dead)
-            end
-        end)
-        pcall(function()
-            local _be = char:FindFirstChild("BodyEffects")
-            if _be then
-                local _hp = _be:FindFirstChild("Health")
-                if _hp then _hp.Value = 0 end
-                local _hpc = _be:FindFirstChild("Health_CLIENT")
-                if _hpc then _hpc.Value = 0 end
-                local _dead = _be:FindFirstChild("Dead")
-                if _dead then _dead.Value = true end
-                local _cr = _be:FindFirstChild("CAN_RESPAWN")
-                if _cr then _cr.Value = true end
-            end
-        end)
+        -- v392: the client-side kill writes are GONE. Writing Health /
+        -- Health_CLIENT / Dead / CAN_RESPAWN + hum.Health = 0 desynced
+        -- the client: the body froze (invisible, no HP regen, no
+        -- respawn, no input) while the server kept us alive. Only
+        -- harmless remote attempts remain - the same packets a real
+        -- death fires. If the server ignores them the knock plays out
+        -- exactly like with no script: visible, controllable, normal
+        -- auto-wake.
         pcall(function()
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then _ev:FireServer("Stomp") end
         end)
-        -- v389: the rejoin fallback is gone - an executor script does not
-        -- survive a teleport, so the user re-enters the server WITHOUT the
-        -- cheat. Three self-stomp packets instead (0s / 1s / 2s) to cover a
-        -- server that has not registered the knock yet; the writes above
-        -- stay as the second channel. If nothing lands, the knock plays out
-        -- exactly like without the script.
-        VAVILON_LOG("[Vavilon] Anti Stomp: self-kill attempts scheduled (Stomp x3 + Health_CLIENT)")
+        VAVILON_LOG("[Vavilon] Anti Stomp: reset packets scheduled (Stomp x3 + ResetNewChar)")
         task.spawn(function()
             for _i = 1, 3 do
                 task.wait(1)
