@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v403"
+state.Version = "v404"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V403: the dead band above every tab title is GONE - the page holder sat 56px below the content top for nothing (that empty area over WHITELIST / COMBAT / etc), the title block now starts 12px from the top in ALL tabs; tab chips got a visible outline - the stroke was there but transparency 0.3 washed it into the sidebar, now 0.1; game-select popup shrunk to fit its 2 game cards (was a 504x262 panel); whitelist function dock back below the player list (v402 moved it to the top unasked); HC silent on re-inject FIXED - the Hood Customs layer only ever loaded from the game-select card click, so a re-inject (popup skipped by VAVILON_GAME_SEEN) silently ran with no HC layer and a dead silent aim - the layer now auto-loads when the popup is skipped; Animations icon - single asset ids keep 404ing, the tab now walks a candidate list and falls back to a music-note glyph instead of the letter A")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V404: SILENT ON RE-INJECT FULLY FIXED - the v403 autoload brought the layer up but the hook install and the scan loop were still gated by a getgenv flag that survives re-execution, so every re-inject ran with no scan loop and a dead silent (hooks are per-script-instance now - expect GetMousePos / Mouse.Hit hook lines after a re-inject); the tab dock panel is GONE - the tabs float as icon chips with their own outline, names still slide out on hover; background themes keep the dock transparent; game-select popup restored to its v402 size - the v403 shrink was aimed at the wrong panel; rest of v403 unchanged - dead band over tab titles removed, tab chip outlines, whitelist dock below the list, Animations icon candidates")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -915,10 +915,11 @@ state._loadHcLayer = function()
 
         local _cmdSeen = {}
         local _shootDumps = 0
-        local _hooksFresh = not genv.VAVILON_HC_HOOKS_DONE
-        if not _hooksFresh then
-            dbg("hooks already installed this session - skipping re-install")
-        end
+        -- v404: hooks are PER-INSTANCE now - the genv flag survived
+        -- re-injects, so every re-execution skipped the hook install AND
+        -- the scan loop with it (the whole silent engine never started;
+        -- the previous instance hooks stay chained but are passive)
+        local _hooksFresh = true
 
         if _hooksFresh and not hcState._hcSilentHooked then
             pcall(function()
@@ -8958,6 +8959,8 @@ _applyBackground = function(name, customPath)
         _main.BackgroundTransparency = 0
         _sidebar.BackgroundTransparency = 0
         _content.BackgroundTransparency = 0
+        -- v404: the Side tab dock has no panel at all
+        if state._railMode then _sidebar.BackgroundTransparency = 1 end
         for _, pg in pairs(state.Pages) do
             for _, pn in ipairs({ "_panel", "_panelR" }) do
                 local pnl = pg:FindFirstChild(pn)
@@ -8970,6 +8973,7 @@ _applyBackground = function(name, customPath)
             _main.BackgroundTransparency = 0.25
             _sidebar.BackgroundTransparency = 0.45
             _content.BackgroundTransparency = 0.45
+            if state._railMode then _sidebar.BackgroundTransparency = 1 end
             for _, pg in pairs(state.Pages) do
                 for _, pn in ipairs({ "_panel", "_panelR" }) do
                     local pnl = pg:FindFirstChild(pn)
@@ -9781,6 +9785,10 @@ state._applyTabLayout = function(mode)
     if top then
         _sidebar.Position = UDim2.new(0, 0, 0, 42)
         _sidebar.Size = UDim2.new(1, 0, 0, 52)
+        -- v404: Top layout keeps its solid bar
+        _sidebar.BackgroundTransparency = 0
+        local _sbSt = _sidebar:FindFirstChildOfClass("UIStroke")
+        if _sbSt then _sbSt.Transparency = 0.5 end
         _sidebarLine.Visible = false
         _tabRow.Position = UDim2.new(0, 200, 0, 8)
         _tabRow.Size = UDim2.new(1, -260, 0, 38)
@@ -9806,6 +9814,11 @@ state._applyTabLayout = function(mode)
         state._railMode = true
         _sidebar.Position = UDim2.new(0, 10, 1, -66)
         _sidebar.Size = UDim2.new(1, -20, 0, 56)
+        -- v404: the dock panel is GONE - tabs float as icon chips with
+        -- their own outline, names still slide out on hover
+        _sidebar.BackgroundTransparency = 1
+        local _sbSt = _sidebar:FindFirstChildOfClass("UIStroke")
+        if _sbSt then _sbSt.Transparency = 1 end
         _sidebarLine.Visible = false
         _title.Text = "VAVILON"
         _title.TextSize = 18
@@ -9981,8 +9994,7 @@ do
         _gs.ZIndex = 200
         _gs.Parent = ScreenGui
         local _gcard = Instance.new("Frame")
-        -- v403: was 504x262 - a huge panel for just 2 game cards
-        _gcard.Size = UDim2.fromOffset(396, 196)
+        _gcard.Size = UDim2.fromOffset(504, 262)
         _gcard.Position = UDim2.fromScale(0.5, 0.5)
         _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
         _gcard.BackgroundColor3 = themes[state.Current].Main
@@ -9997,24 +10009,24 @@ do
         _gst.ZIndex = 201
         _gst.Parent = _gcard
         local _gttl = Instance.new("TextLabel")
-        _gttl.Size = UDim2.new(1, -24, 0, 22)
-        _gttl.Position = UDim2.new(0, 16, 0, 10)
+        _gttl.Size = UDim2.new(1, -28, 0, 28)
+        _gttl.Position = UDim2.new(0, 18, 0, 14)
         _gttl.BackgroundTransparency = 1
         _gttl.Text = "VAVILON  " .. tostring(state.Version)
         _gttl.TextColor3 = themes[state.Current].Accent
         _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 16
+        _gttl.TextSize = 20
         _gttl.TextXAlignment = Enum.TextXAlignment.Left
         _gttl.ZIndex = 202
         _gttl.Parent = _gcard
         local _gsub = Instance.new("TextLabel")
-        _gsub.Size = UDim2.new(1, -24, 0, 14)
-        _gsub.Position = UDim2.new(0, 16, 0, 32)
+        _gsub.Size = UDim2.new(1, -28, 0, 16)
+        _gsub.Position = UDim2.new(0, 18, 0, 42)
         _gsub.BackgroundTransparency = 1
         _gsub.Text = "Select your game - the profile adapts the remote setup"
         _gsub.TextColor3 = themes[state.Current].Text
         _gsub.Font = Enum.Font.Gotham
-        _gsub.TextSize = 11
+        _gsub.TextSize = 12
         _gsub.TextXAlignment = Enum.TextXAlignment.Left
         _gsub.ZIndex = 202
         _gsub.Parent = _gcard
@@ -10031,9 +10043,8 @@ do
         for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
             local gdef = state.GameProfiles[gid]
             local card = Instance.new("TextButton")
-            -- v403: compact cards inside the shrunk popup
-            card.Size = UDim2.fromOffset(168, 118)
-            card.Position = UDim2.new(0, 20 + (ci - 1) * 184, 0, 56)
+            card.Size = UDim2.fromOffset(216, 148)
+            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
             card.BackgroundColor3 = themes[state.Current].Panel
             card.BorderSizePixel = 0
             card.Text = ""
@@ -10048,31 +10059,31 @@ do
             cst.ZIndex = 203
             cst.Parent = card
             local gIco = Instance.new("ImageLabel")
-            gIco.Size = UDim2.fromOffset(32, 32)
-            gIco.Position = UDim2.new(0.5, -16, 0, 10)
+            gIco.Size = UDim2.fromOffset(44, 44)
+            gIco.Position = UDim2.new(0.5, -22, 0, 18)
             gIco.BackgroundTransparency = 1
             gIco.Image = _gameIcons[gid]
             gIco.ImageColor3 = themes[state.Current].Text
             gIco.ZIndex = 203
             gIco.Parent = card
             local gName = Instance.new("TextLabel")
-            gName.Size = UDim2.new(1, -12, 0, 16)
-            gName.Position = UDim2.new(0, 8, 0, 48)
+            gName.Size = UDim2.new(1, -16, 0, 20)
+            gName.Position = UDim2.new(0, 8, 0, 68)
             gName.BackgroundTransparency = 1
             gName.Text = gdef.name
             gName.TextColor3 = themes[state.Current].Text
             gName.Font = Enum.Font.GothamBold
-            gName.TextSize = 14
+            gName.TextSize = 16
             gName.ZIndex = 203
             gName.Parent = card
             local gSub = Instance.new("TextLabel")
-            gSub.Size = UDim2.new(1, -12, 0, 14)
-            gSub.Position = UDim2.new(0, 8, 0, 68)
+            gSub.Size = UDim2.new(1, -16, 0, 16)
+            gSub.Position = UDim2.new(0, 8, 0, 90)
             gSub.BackgroundTransparency = 1
             gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
             gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
             gSub.Font = Enum.Font.Gotham
-            gSub.TextSize = 10
+            gSub.TextSize = 11
             gSub.ZIndex = 203
             gSub.Parent = card
             card.MouseEnter:Connect(function()
