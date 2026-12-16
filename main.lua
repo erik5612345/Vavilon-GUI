@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v415"
+state.Version = "v417"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V415: silent - the getAim hook no longer clamps the shot distance to 200 when the game passes no maxDist (every far shot fell short), the resolver backtrack sample no longer gets velocity lead stacked on top (double compensation overshot every moving target with resolver+auto predict on), and the Da Hood velocity tracker got the same 4-stud standstill floor the HC layer has (ghost motion after stops pointed the lead behind the target); dances - the empty-label pileup after searches is fixed (rebuild now clears labels too), saved IDs merge into the search list and add in real time with a toast, and a dance that fails to start retries once; godmode - a watcher re-applies the ghost root if the game strips it; headless - re-applied every second so the head stays gone after deaths; whitelist - the player list refreshes live on join/leave; auto reload - a standalone watcher reloads while plain shooting too (no longer only under Auto Target); damage feed - 'u got damaged from <Name>' toast + session log, toggle in Misc; tabs - thin black outline, slightly thicker on the selected tab; Main/Extra/Options groupbox headers removed")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V417: tab chips finally show the outline - v416 used a chip fill almost identical to the content background so the black stroke drowned in it; now unselected chips are (38,38,46) at 0.25 transparency with a 1px black stroke, hover lifts them to (70,70,80), and the selected tab is a solid bright (115,115,125) with a 2px black stroke that follows the slide-out; if this build still looks like v414 in the topbar tag, the executor is serving a cached file - the loadstring now appends a cache-buster query")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2281,6 +2281,17 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) or _mth ~= "FireServer" then return _namecall(self, ...) end
             local _n = select("#", ...)
             local args = { ... }
+            -- v416: first 3 shots always print the silent state - this is the
+            -- only way to see whether silent picked a target and where it
+            -- pointed, without asking the user to pre-set VAVILON_DEBUG
+            if type(args[1]) == "string" and (args[1] == "Shoot" or args[1] == "UpdateMousePos" or args[1] == "GetMousePos") and (state._shotDiagN or 0) < 3 then
+                state._shotDiagN = (state._shotDiagN or 0) + 1
+                local _diagOk, _diagPos = pcall(_silentAimPos)
+                pcall(function()
+                    local _dp = _diagOk and _diagPos or nil
+                    print("[Vavilon] shot diag #" .. tostring(state._shotDiagN) .. ": cmd=" .. tostring(args[1]) .. " silentOn=" .. tostring(_silentOn()) .. " aimPos=" .. (_dp and string.format("%.1f,%.1f,%.1f", _dp.X, _dp.Y, _dp.Z) or "nil") .. " arg2=" .. typeof(args[2]) .. " profile=" .. tostring(state.GameProfile))
+                end)
+            end
             if _silentOn() then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
@@ -8537,31 +8548,74 @@ local function _buildPageContent(page, tabName)
                 Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 6)
                 table.insert(state.Elements, { type = "button", btn = idBox })
                 yOff = yOff + 40
-                _makeButton(panel, yOff, "Save Dance", function()
-                    local nm = string.match(nmBox.Text or "", "%S+")
-                    local aid = string.match(idBox.Text or "", "%d+")
-                    if nm and aid then
+                do
+                    local pbid = Instance.new("TextButton")
+                    pbid.Size = UDim2.new(0.5, -14, 0, 34)
+                    pbid.Position = UDim2.new(0, 10, 0, yOff)
+                    pbid.BackgroundColor3 = _inputColor()
+                    pbid.BackgroundTransparency = 0.35
+                    pbid.Text = "▶  Play ID"
+                    pbid.TextColor3 = themes[state.Current].Text
+                    pbid.Font = Enum.Font.GothamBold
+                    pbid.TextSize = 13
+                    pbid.Parent = panel
+                    Instance.new("UICorner", pbid).CornerRadius = UDim.new(0, 8)
+                    table.insert(state.Elements, { type = "button", btn = pbid })
+                    pbid.MouseButton1Click:Connect(function()
+                        _playClick()
+                        local aid = string.match(idBox.Text or "", "%d+")
+                        if aid then
+                            _anPlay(aid)
+                        elseif _anStatus then
+                            _anStatus.Text = "Paste an animation ID first"
+                        end
+                    end)
+                    local sbid = Instance.new("TextButton")
+                    sbid.Size = UDim2.new(0.5, -14, 0, 34)
+                    sbid.Position = UDim2.new(0.5, 4, 0, yOff)
+                    sbid.BackgroundColor3 = _inputColor()
+                    sbid.BackgroundTransparency = 0.35
+                    sbid.Text = "＋  Save to list"
+                    sbid.TextColor3 = themes[state.Current].Text
+                    sbid.Font = Enum.Font.GothamBold
+                    sbid.TextSize = 13
+                    sbid.Parent = panel
+                    Instance.new("UICorner", sbid).CornerRadius = UDim.new(0, 8)
+                    table.insert(state.Elements, { type = "button", btn = sbid })
+                    sbid.MouseButton1Click:Connect(function()
+                        _playClick()
+                        local aid = string.match(idBox.Text or "", "%d+")
+                        if not aid then
+                            if _anStatus then _anStatus.Text = "Paste an animation ID first" end
+                            return
+                        end
+                        local nm = string.match(nmBox.Text or "", "%S+") or ("Custom " .. aid)
                         nm = string.gsub(nm, '[/\\:%*%?"<>|]', "_")
-                        pcall(function()
+                        local okW, errW = pcall(function()
                             if not isfolder(_anDir) then makefolder(_anDir) end
                             writefile(_anDir .. "/" .. nm .. ".json", aid)
+                        end)
+                        local _already = false
+                        for _, ld in ipairs(_anList or {}) do
+                            if ld[1] == nm and tostring(ld[2]) == aid then _already = true break end
+                        end
+                        if not _already then
+                            _anList = _anList or {}
+                            _anList[#_anList + 1] = { nm, aid }
+                            state._anCatalogCache = _anList
+                        end
+                        pcall(_anRebuild)
+                        idBox.Text = ""
+                        if okW then
                             nmBox.Text = ""
-                            idBox.Text = ""
-                            local _already = false
-                            for _, ld in ipairs(_anList or {}) do
-                                if ld[1] == nm and tostring(ld[2]) == aid then _already = true break end
-                            end
-                            if not _already then
-                                _anList = _anList or {}
-                                _anList[#_anList + 1] = { nm, aid }
-                                state._anCatalogCache = _anList
-                            end
-                            pcall(_anRebuild)
                             if _anStatus then _anStatus.Text = "Saved: " .. nm .. " - added to the list" end
                             if state._toast then state._toast("Dance saved: " .. nm, themes[state.Current].Accent) end
-                        end)
-                    end
-                end) yOff = yOff + 40
+                        else
+                            if _anStatus then _anStatus.Text = "Added to the list, but the file save FAILED: " .. tostring(errW) end
+                            VAVILON_LOG("[Vavilon] dance save failed: " .. tostring(errW))
+                        end
+                    end)
+                end yOff = yOff + 40
                 local _saved = _anSaved()
                 if #_saved == 0 then
                     _makeText(panel, yOff, "No custom dances saved yet - paste an animation ID above.", 20) yOff = yOff + 26
@@ -8945,6 +8999,11 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 42
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
             _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 38
+            -- v416: debug switch - turns on every F9 diagnostic without editing the script
+            _makeToggle(panel, yOff, "Debug Mode (F9 logs)", "set_debug", type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true, function(v)
+                if type(getgenv) == "function" then getgenv().VAVILON_DEBUG = v end
+                if v then print("[Vavilon] debug mode ON - F9 now shows silent scan / shot diagnostics") end
+            end) yOff = yOff + 38
             -- v390: the Game Profile dropdown is gone - the profile is
             -- auto-detected from the place id and cannot be mis-picked
 
@@ -9033,8 +9092,8 @@ _applyTheme = function(name)
     _footerName.TextColor3 = t.Text
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and _tabSelectColor or t.AccentLight
-        btn.BackgroundTransparency = selected and 0.35 or 1
+        btn.BackgroundColor3 = selected and Color3.fromRGB(115, 115, 125) or Color3.fromRGB(38, 38, 46)
+        btn.BackgroundTransparency = selected and 0 or 0.25
         btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
@@ -9151,8 +9210,8 @@ local function _showPage(name)
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and _tabSelectColor or themes[state.Current].AccentLight,
-            BackgroundTransparency = sel and 0.35 or 1
+            BackgroundColor3 = sel and Color3.fromRGB(115, 115, 125) or Color3.fromRGB(38, 38, 46),
+            BackgroundTransparency = sel and 0 or 0.25
         }):Play()
         btn.TextColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text
         local icon = btn:FindFirstChildOfClass("ImageLabel")
@@ -9160,7 +9219,7 @@ local function _showPage(name)
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
         local stb = btn:FindFirstChildOfClass("UIStroke")
-        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = sel and 1.5 or 1, Color = Color3.fromRGB(12, 12, 14) }):Play() end
+        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = sel and 2 or 1, Color = Color3.fromRGB(12, 12, 14) }):Play() end
     end
     pcall(function() if state._railTabSync then state._railTabSync() end end)
 end
@@ -9923,8 +9982,11 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.Name = tabName .. "_btn"
     btn.LayoutOrder = _tabIdx
     btn.Size = UDim2.new(1, 0, 0, 34)
-    btn.BackgroundColor3 = _tabSelectColor
-    btn.BackgroundTransparency = 1
+    -- v417: chips got a REAL fill so the black outline reads on the dark
+    -- content - v416 used a fill almost identical to the background and the
+    -- stroke disappeared into it
+    btn.BackgroundColor3 = Color3.fromRGB(38, 38, 46)
+    btn.BackgroundTransparency = 0.25
     btn.BorderSizePixel = 0
     btn.Text = ""
     btn.TextColor3 = themes["Dark"].Text
@@ -9965,8 +10027,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     -- v399: no UIStroke on tab icons - it traced a black ring around the
     -- glyph (clearly visible on the selected tab chip)
     local _btnLbl = Instance.new("TextLabel")
-    _btnLbl.Name = "_lbl"
-    _btnLbl.BackgroundTransparency = 1
+    _btnLbl.Name = "_lbl"    _btnLbl.BackgroundTransparency = 1
     _btnLbl.Size = UDim2.new(0, 0, 1, 0)
     _btnLbl.AutomaticSize = Enum.AutomaticSize.X
     _btnLbl.Text = string.upper(tabName)
@@ -10042,7 +10103,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         _playHover()
         pcall(function()
             if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.55, BackgroundColor3 = themes[state.Current].Outline }):Play()
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15, BackgroundColor3 = Color3.fromRGB(70, 70, 80) }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = state.CurrentTab == tabName and 1.5 or 1.3 }):Play()
@@ -10057,7 +10118,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.MouseLeave:Connect(function()
         pcall(function()
             if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.25, BackgroundColor3 = Color3.fromRGB(38, 38, 46) }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = 1 }):Play()
@@ -10487,36 +10548,42 @@ end
             a.AnimationId = "rbxassetid://70883871260184"
             local okA, tr = pcall(function() return an:LoadAnimation(a) end)
             if not okA or not tr then
-                VAVILON_LOG("[Vavilon] Godmode: animation failed to load (" .. tostring(tr) .. ") - NOT enabled, send this line from F9")
-                a:Destroy()
-                return
+                print("[Vavilon] Godmode: animation failed to load (" .. tostring(tr) .. ") - ghost root + state block still applied, send this line from F9")
             end
             a:Destroy()
-            tr.Priority = Enum.AnimationPriority.Core
-            tr:Play(0, 1, 0)
-            state._godTrack = tr
-            task.delay(0.5, function()
-                if state._godTrack == tr and (tr.Length or 0) == 0 then
-                    VAVILON_LOG("[Vavilon] Godmode: frozen anim Length=0 - the animation did not load for this rig, send F9")
-                end
-            end)
-            task.delay(0, function()
-                pcall(function() tr.TimePosition = 0.7 end)
-                task.delay(0.3, function()
-                    pcall(function() tr:AdjustSpeed(math.huge) end)
+            if okA and tr then
+                tr.Priority = Enum.AnimationPriority.Core
+                tr:Play(0, 1, 0)
+                state._godTrack = tr
+                task.delay(0.5, function()
+                    if state._godTrack == tr and (tr.Length or 0) == 0 then
+                        print("[Vavilon] Godmode: frozen anim Length=0 - godmode is limited to ghost root + state block, send F9")
+                    end
                 end)
+                task.delay(0, function()
+                    pcall(function() tr.TimePosition = 0.7 end)
+                    task.delay(0.3, function()
+                        pcall(function() tr:AdjustSpeed(math.huge) end)
+                    end)
+                end)
+            end
+            -- v416: block ragdoll / falling-down states - the knockdown is what
+            -- turns damage into a free stomp; a failed animation no longer leaves
+            -- godmode with no protection at all
+            pcall(function()
+                hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                hum:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
             end)
             task.wait(0.1)
             if _genG ~= state._godGen or not settings.Godmode.Enabled then
-                pcall(function() tr:Stop() end)
-                if state._godTrack == tr then state._godTrack = nil end
+                if state._godTrack then pcall(function() state._godTrack:Stop() end) state._godTrack = nil end
                 return
             end
             local root = ch:FindFirstChild("HumanoidRootPart")
             if not root then
-                VAVILON_LOG("[Vavilon] Godmode: no HumanoidRootPart - NOT enabled")
-                pcall(function() tr:Stop() end)
-                state._godTrack = nil
+                print("[Vavilon] Godmode: no HumanoidRootPart - NOT enabled")
+                if state._godTrack then pcall(function() state._godTrack:Stop() end) state._godTrack = nil end
                 return
             end
             state._godHip = hum.HipHeight
@@ -10560,6 +10627,11 @@ end
                     ch.PrimaryPart = root
                 end
                 if hum then
+                    pcall(function()
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Physics, true)
+                    end)
                     hum.HipHeight = state._godHip or hum.HipHeight
                     hum:ChangeState(Enum.HumanoidStateType.Running)
                 end
