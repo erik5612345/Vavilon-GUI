@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v425"
+state.Version = "v431"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V425: godmode error-storm fixed - the v424 reload loop loaded a NEW animation track on every game animation and blew the 64-track Animator limit (the track-flood that broke the client); the track is now REUSED, re-pins are debounced to one per 0.25s, and a failed freeze-anim asset backs off 10s and prints ONCE - godmode falls back to the state block with no error storm")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V431: dance lists are now GAME-SCOPED - game-owned animations and saved dances show ONLY in the game they belong to (no HC/DH mixing), the Roblox-made 35-dance pack is ALWAYS in the list in every game, saved dances go to per-game subfolders")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8499,7 +8499,12 @@ local function _buildPageContent(page, tabName)
                             -- v419: honest reason - Roblox only lets an account
                             -- play animations it (or the game / Roblox) owns;
                             -- ids from Rolimon's are ITEM pages, not animations
-                            _anStat("NOT PLAYABLE (rig " .. rig .. "): your account does not own this animation - Roblox blocks other people's animation assets. Use the catalog emotes above or an id you own")
+                            -- v426: the dead id is hidden from the list for the
+                            -- whole session, so the list only shows what really
+                            -- plays in THIS game
+                            state._anDeadIds[tostring(aid)] = true
+                            _anStat("NOT PLAYABLE (rig " .. rig .. "): your account does not own this animation - Roblox blocks other people's animation assets. Removed from the list this session")
+                            pcall(function() if _anHolder.Parent then _anRebuild() end end)
                         end
                     end)
                 end)
@@ -8507,14 +8512,26 @@ local function _buildPageContent(page, tabName)
             end
             local function _anSaved()
                 local out = {}
-                if listfiles and isfolder and isfolder(_anDir) then
-                    local okF, files = pcall(listfiles, _anDir)
-                    if okF and files then
-                        for _, f in ipairs(files) do
-                            local nm = tostring(f):match("([^/\\]+)%.json$") or tostring(f):match("([^/\\]+)$")
-                            local okR, raw = pcall(readfile, f)
-                            local aid = okR and tostring(raw):match("%d+") or nil
-                            if nm and aid then out[#out + 1] = { nm, aid } end
+                local _seenN = {}
+                -- v431: saved dances are GAME-SCOPED - the root folder is
+                -- universal, the per-game subfolder is only read while you are
+                -- in that game (Vavilon.Dances/HoodCustoms in HC,
+                -- Vavilon.Dances/DaHood in DH), so packs never mix
+                local _gkey = state.GameProfile or "Universal"
+                local dirs = { _anDir, _anDir .. "/" .. _gkey }
+                for _, dir in ipairs(dirs) do
+                    if listfiles and isfolder and isfolder(dir) then
+                        local okF, files = pcall(listfiles, dir)
+                        if okF and files then
+                            for _, f in ipairs(files) do
+                                local nm = tostring(f):match("([^/\\]+)%.json$") or tostring(f):match("([^/\\]+)$")
+                                local okR, raw = pcall(readfile, f)
+                                local aid = okR and tostring(raw):match("%d+") or nil
+                                if nm and aid and not _seenN[nm] then
+                                    _seenN[nm] = true
+                                    out[#out + 1] = { nm, aid }
+                                end
+                            end
                         end
                     end
                 end
@@ -8629,18 +8646,76 @@ local function _buildPageContent(page, tabName)
             -- same emotes every script (cysense etc.) ships. NO default /e
             -- emotes (wave/point/cheer/laugh/salute/tilt/applaud AND
             -- dance1/dance2 - those are just /e dance and /e dance2).
+            -- v426: the fallback is now ONLY Roblox-owned animations - they are
+            -- the only ids Roblox delivers in EVERY game (the v420 Da Hood pack
+            -- ids are place-locked to Da Hood and die with "Failed to load
+            -- animation" in Hood Customs; ids from Rolimon's item pages are
+            -- not owned by the account at all). Own catalog emotes load on top
+            -- when the executor lets catalog requests through.
+            -- v427: in Da Hood the DH pack animations belong to the PLACE
+            -- OWNER, so they load for ANY account inside Da Hood (that is why
+            -- Cysense dances work on zero accounts) - they are added back, but
+            -- ONLY when we are actually in Da Hood; Hood Customs gets its own
+            -- place-owned animations via the game scan below
+            -- v429: the fallback is the FULL Roblox-made emote pack - every id
+            -- here is OWNED BY ROBLOX itself, so it loads for ANY account in
+            -- ANY game (same mechanic as the free floss: "price" in the
+            -- catalog is for the emote slot, the animation asset is Roblox
+            -- property). Basic /e moves (wave, cheer, dance1-3) are dropped -
+            -- they are playable from chat anyway
             local _anFallback = {
-                { "Lean", 3152375249 },
-                { "Lay", 3152378852 },
-                { "Greet", 3189777795 },
-                { "Chest Pump", 3189779152 },
-                { "Praying", 3487719500 },
-                { "Griddy", 11710529220 },
-                { "Sturdy", 11710524717 },
-                { "Rossy", 11710527244 },
-                { "T Pose", 11710524200 },
-                { "Speed Blitz", 11710541744 },
+                { "Floss", 10714340543 },
+                { "Floss Dance", 5917570207 },
+                { "Salute", 3360689775 },
+                { "Tilt", 3360692915 },
+                { "Applaud", 5915779043 },
+                { "Shrug", 3576968026 },
+                { "Stadium", 3360686498 },
+                { "Monkey", 3716636630 },
+                { "Curtsy", 4646306583 },
+                { "Happy", 4849499887 },
+                { "Godlike", 3823158750 },
+                { "Sleep", 4689362868 },
+                { "Shy", 3576717965 },
+                { "Hero Landing", 5104377791 },
+                { "Bored", 5230661597 },
+                { "Cower", 4940597758 },
+                { "Baby Dance", 4272484885 },
+                { "Celebrate", 3994127840 },
+                { "Sad", 4849502101 },
+                { "Haha", 4102315500 },
+                { "Greatest", 3762654854 },
+                { "Line Dance", 4049646104 },
+                { "Side to Side", 3762641826 },
+                { "Fast Hands", 4272351660 },
+                { "Dolphin Dance", 5938365243 },
+                { "Break Dance", 5915773992 },
+                { "Dizzy", 3934986896 },
+                { "Twirl", 3716633898 },
+                { "Zombie", 4212496830 },
+                { "Shuffle", 4391208058 },
+                { "Bodybuilder", 3994130516 },
+                { "Agree", 4849487550 },
+                { "High Wave", 5915776835 },
+                { "Jumping Wave", 4940602656 },
+                { "Quiet Waves", 7466046574 },
             }
+            if state.GameProfile ~= "HoodCustoms" then
+                local _dhPack = {
+                    { "Lean", 3152375249 },
+                    { "Lay", 3152378852 },
+                    { "Greet", 3189777795 },
+                    { "Chest Pump", 3189779152 },
+                    { "Praying", 3487719500 },
+                    { "Griddy", 11710529220 },
+                    { "Sturdy", 11710524717 },
+                    { "Rossy", 11710527244 },
+                    { "T Pose", 11710524200 },
+                    { "Speed Blitz", 11710541744 },
+                }
+                for _, d in ipairs(_dhPack) do table.insert(_anFallback, d) end
+            end
+            state._anDeadIds = state._anDeadIds or {}
             local _anList = state._anCatalogCache
             local _anRows = {}
             local function _anSyncSel()
@@ -8659,6 +8734,11 @@ local function _buildPageContent(page, tabName)
                 local filter = string.lower(_anSearch.Text or "")
                 local ry = 0
                 for _, d in ipairs(_anList or {}) do
+                    -- v426: ids that failed to load this session are hidden -
+                    -- the list only shows dances that actually play here
+                    -- v431: game-tagged dances (found by the game scan) show
+                    -- ONLY in the game they belong to
+                    if not state._anDeadIds[tostring(d[2])] and (d[3] == nil or d[3] == (state.GameProfile or "Universal")) then
                     if filter == "" or string.find(string.lower(d[1]), filter, 1, true) then
                         local rb = Instance.new("TextButton")
                         rb.Size = UDim2.new(1, -12, 0, 32)
@@ -8682,6 +8762,7 @@ local function _buildPageContent(page, tabName)
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
                         ry = ry + 36
+                    end
                     end
                 end
                 if #_anRows == 0 then
@@ -8773,11 +8854,87 @@ local function _buildPageContent(page, tabName)
                         end
                         if not _dup then got[#got + 1] = sd end
                     end
+                    -- v431: the Roblox-owned pack is in the list ALWAYS, even
+                    -- when the catalog request succeeded (before, it only
+                    -- appeared on a failed request) - Roblox-owned ids load
+                    -- for any account in any game
+                    do
+                        local _seenF = {}
+                        for _, gd in ipairs(got) do _seenF[tostring(gd[2])] = true end
+                        for _, fd in ipairs(_anFallback) do
+                            if not _seenF[tostring(fd[2])] then
+                                _seenF[tostring(fd[2])] = true
+                                got[#got + 1] = fd
+                            end
+                        end
+                    end
                     state._anCatalogCache = got
                     _anList = got
                     pcall(function()
                         if _anHolder.Parent then _anRebuild() end
                     end)
+                end)
+            end
+            -- v427: game-owned animation collector - every Animation instance
+            -- inside the game's own content belongs to the PLACE OWNER, so it
+            -- loads for ANY account in THIS game (the Cysense trick, working
+            -- in both Da Hood and Hood Customs). Scanned once per session and
+            -- merged into the list, deduped against the fallback, the catalog
+            -- results, the saved dances and dead ids.
+            -- v430: Da Hood and Hood Customs keep most of their dances inside
+            -- script sources (rbxassetid:// references), not as Animation
+            -- instances - the scan now also mines ModuleScript/Script sources
+            -- and the cap is 150, so the full pack of BOTH games is picked up
+            -- in the game it belongs to
+            if not state._anGameScanDone then
+                state._anGameScanDone = true
+                task.spawn(function()
+                    local found = {}
+                    local seenG = {}
+                    local okS = pcall(function()
+                        for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                            if inst:IsA("Animation") and inst.AnimationId then
+                                local aid2 = tostring(inst.AnimationId):match("%d+")
+                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
+                                    seenG[aid2] = true
+                                    found[#found + 1] = { tostring(inst.Name), aid2 }
+                                end
+                            end
+                        end
+                        for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                            if (inst:IsA("ModuleScript") or inst:IsA("LocalScript") or inst:IsA("Script")) and #found < 150 then
+                                local src = inst.Source
+                                if src and #src > 0 then
+                                    for aid2 in string.gmatch(src, "rbxassetid://(%d+)") do
+                                        if not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
+                                            seenG[aid2] = true
+                                            found[#found + 1] = { "Game anim " .. string.sub(aid2, -6), aid2 }
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end)
+                    if okS and #found > 0 then
+                        -- v431: game-owned dances are TAGGED with the game they
+                        -- were found in and are shown ONLY in that game - no
+                        -- mixing when switching between Da Hood and Hood Customs
+                        local _gkey = state.GameProfile or "Universal"
+                        local cur = state._anCatalogCache or {}
+                        for _, fd in ipairs(found) do
+                            local dup = false
+                            for _, cd in ipairs(cur) do
+                                if tostring(cd[2]) == fd[2] then dup = true break end
+                            end
+                            if not dup then cur[#cur + 1] = { fd[1], fd[2], _gkey } end
+                        end
+                        state._anCatalogCache = cur
+                        _anList = cur
+                        print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (they load for any account in this game)")
+                        pcall(function()
+                            if _anHolder.Parent then _anRebuild() end
+                        end)
+                    end
                 end)
             end
             -- v407: the dance survives death - after respawn the same
@@ -8871,8 +9028,13 @@ local function _buildPageContent(page, tabName)
                         local nm = string.match(nmBox.Text or "", "%S+") or ("Custom " .. aid)
                         nm = string.gsub(nm, '[/\\:%*%?"<>|]', "_")
                         local okW, errW = pcall(function()
+                            -- v431: saved into the CURRENT game's subfolder -
+                            -- the pack stays in its game and never leaks into
+                            -- the other one
+                            local _gdir = _anDir .. "/" .. (state.GameProfile or "Universal")
                             if not isfolder(_anDir) then makefolder(_anDir) end
-                            writefile(_anDir .. "/" .. nm .. ".json", aid)
+                            if not isfolder(_gdir) then makefolder(_gdir) end
+                            writefile(_gdir .. "/" .. nm .. ".json", aid)
                         end)
                         local _already = false
                         for _, ld in ipairs(_anList or {}) do
@@ -13100,8 +13262,21 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             if tr and h and h.Health > 0 and not (ko and ko.Value) and c:FindFirstChildOfClass("Tool") then
                 local okD, d = pcall(function() return (tr.Position - rootR.Position).Magnitude end)
                 if okD and d <= 150 and d < (bestD or math.huge) then
-                    best = plr
-                    bestD = d
+                    -- v428: the candidate must actually be AIMING at us - a
+                    -- bystander who just stands nearby with a tool equipped is
+                    -- never marked (the old "nearest armed player" pick made
+                    -- AT attack untagged players who never shot us)
+                    local _aiming = d <= 20
+                    if not _aiming then
+                        local okF, dotF = pcall(function()
+                            return tr.CFrame.LookVector:Dot((rootR.Position - tr.Position).Unit)
+                        end)
+                        _aiming = okF and dotF ~= nil and dotF > 0.2
+                    end
+                    if _aiming then
+                        best = plr
+                        bestD = d
+                    end
                 end
             end
         end
