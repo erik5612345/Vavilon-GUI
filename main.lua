@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v399"
+state.Version = "v400"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V399: removed the black UIStroke outline around the tab icons - on the selected tab chip it traced a black ring around the gear/eye/crosshair glyph; the fallback letter icons (shown when a catalog icon fails to load) had the same black stroke, removed there too. Purely visual, zero functional changes")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V400: whitelist player search list now fills the panel (the fixed 240px strip showed one row on short windows); custom cursor rebuilt - the arrow gui is now restored whenever the game/executor clears it and every step runs in its own pcall (HC purges unknown CoreGui guis - the menu re-asserted itself every open, the cursor never did, that is why only the plain Roblox cursor remained); new Animations tab in BOTH games - preset dances plus your own by animation ID, saved in the Vavilon.Dances folder, plays on your Animator so others see it; Auto Reload toggle in the whitelist AT dock; HC anti-stomp: the y=-500 sink is GONE (F9 proved it client-side only - the server keeps the knocked body in place and ignores reset packets while CAN_RESPAWN=false), packets kept, and a K.O flow dump now records every MainEvent command the game sends while you are knocked - send those F9 lines")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -950,6 +950,28 @@ state._loadHcLayer = function()
                                 _cmdSeen[cmd] = true
                                 dbg("cmd:", cmd, "(" .. tostring(typeof(args[2])) .. ")")
                             end
+                            -- v400: K.O flow dump - while OUR character is knocked, log
+                            -- every distinct MainEvent command the GAME sends (our own
+                            -- anti-stomp fires are tagged and skipped). The reset
+                            -- packets we fire are ignored, so the real respawn must go
+                            -- through some other packet - this finds it.
+                            if hcState._koFlowSeen and os.clock() < (hcState._koFlowUntil or 0)
+                                and not hcState._koFlowSeen[cmd]
+                                and os.clock() - (hcState._selfFireAt or 0) > 0.25 then
+                                hcState._koFlowSeen[cmd] = true
+                                pcall(function()
+                                    local _parts = {}
+                                    for _ai = 2, math.min(#args, 5) do
+                                        local _vA = args[_ai]
+                                        local _tA = typeof(_vA)
+                                        if _tA == "Instance" then _parts[#_parts + 1] = "Instance(" .. _vA.Name .. ")"
+                                        elseif _tA == "table" then _parts[#_parts + 1] = "table"
+                                        elseif _tA == "Vector3" then _parts[#_parts + 1] = "Vector3"
+                                        else _parts[#_parts + 1] = _tA .. "(" .. tostring(_vA) .. ")" end
+                                    end
+                                    dbg("K.O flow packet: " .. cmd .. " [" .. method .. "]" .. (#_parts > 0 and " " .. table.concat(_parts, ", ") or ""))
+                                end)
+                            end
                         end
                         if cmd == "Shoot" and _shootDumps < 3 then
                             _shootDumps = _shootDumps + 1
@@ -1353,7 +1375,7 @@ local function _defaultSettings()
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     AutoArmor = { Enabled = false },
-    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, Gun = "" },
+    AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
@@ -3928,63 +3950,117 @@ end
 -- Settings > Custom Cursor toggles the whole thing.
 -- =====================================================================
 do
-    local _cGui = Instance.new("ScreenGui")
-    _cGui.Name = "_vavilonCursor"
-    _cGui.IgnoreGuiInset = true
-    _cGui.ResetOnSpawn = false
-    -- v323: a ScreenGui nested inside the menu ScreenGui never renders
-    -- (and the menu sits at DisplayOrder 999) - the cursor gui must be a
-    -- sibling of the menu gui, above it
-    _cGui.DisplayOrder = 1000
-    _cGui.Parent = services.CoreGui
-    local _cur = Instance.new("ImageLabel")
-    _cur.Name = "_cursor"
-    _cur.Size = UDim2.new(0, 22, 0, 22)
-    _cur.BackgroundTransparency = 1
-    _cur.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
-    _cur.ImageColor3 = themes["Dark"].Accent
-    _cur.Visible = false
-    _cur.ZIndex = 100
-    _cur.Parent = _cGui
-    local _shadow = Instance.new("ImageLabel")
-    _shadow.Name = "_cursorShadow"
-    _shadow.Size = UDim2.new(0, 22, 0, 22)
-    _shadow.BackgroundTransparency = 1
-    _shadow.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
-    _shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
-    _shadow.Position = UDim2.fromOffset(1, 1)
-    _shadow.Visible = false
-    _shadow.ZIndex = 99
-    _shadow.Parent = _cGui
+    -- v400: the cursor gui was built once and never checked again - HC (and
+    -- some executors) purge unknown CoreGui ScreenGuis; the menu survived
+    -- because it re-asserts its parent on every open, the cursor gui just
+    -- vanished, leaving only the plain Roblox cursor. The gui is now rebuilt
+    -- whenever it disappears, prefers gethui() when available, and every
+    -- step runs in its OWN pcall - the old callback was wrapped whole, so a
+    -- single unsupported call (MouseIcon read, GetMouseLocation) silently
+    -- killed the draw loop on some executors.
+    local _cursorParent = function()
+        if type(gethui) == "function" then
+            local okH, hui = pcall(gethui)
+            if okH and hui then return hui end
+        end
+        return services.CoreGui
+    end
+    local _cGui, _cur, _shadow
+    local _buildCursor = function()
+        _cGui = Instance.new("ScreenGui")
+        _cGui.Name = "_vavilonCursor"
+        _cGui.IgnoreGuiInset = true
+        _cGui.ResetOnSpawn = false
+        -- v323: a ScreenGui nested inside the menu ScreenGui never renders
+        -- (and the menu sits at DisplayOrder 999) - the cursor gui must be a
+        -- sibling of the menu gui, above it
+        _cGui.DisplayOrder = 1000
+        _cur = Instance.new("ImageLabel")
+        _cur.Name = "_cursor"
+        _cur.Size = UDim2.new(0, 22, 0, 22)
+        _cur.BackgroundTransparency = 1
+        _cur.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
+        _cur.ImageColor3 = themes["Dark"].Accent
+        _cur.Visible = false
+        _cur.ZIndex = 100
+        _cur.Parent = _cGui
+        _shadow = Instance.new("ImageLabel")
+        _shadow.Name = "_cursorShadow"
+        _shadow.Size = UDim2.new(0, 22, 0, 22)
+        _shadow.BackgroundTransparency = 1
+        _shadow.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
+        _shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+        _shadow.Position = UDim2.fromOffset(1, 1)
+        _shadow.Visible = false
+        _shadow.ZIndex = 99
+        _shadow.Parent = _cGui
+        _cGui.Parent = _cursorParent()
+    end
+    _buildCursor()
     local _savedIcon = nil
+    local _curDbg = false
     table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
         if state._killed then
             if _savedIcon ~= nil then pcall(function() services.UIS.MouseIcon = _savedIcon end) _savedIcon = nil end
-            _cur.Visible = false
-            _shadow.Visible = false
+            if _cur then _cur.Visible = false end
+            if _shadow then _shadow.Visible = false end
             return
         end
-        local _want = _main.Visible and settings.Misc.CustomCursor ~= false
+        local _vis = false
+        pcall(function() _vis = _main.Visible end)
+        local _want = _vis and settings.Misc.CustomCursor ~= false
+        if _want and (not _cur or not _cur.Parent) then
+            _buildCursor()
+            _cur.Visible = true
+            _shadow.Visible = true
+        end
+        if not (_cur and _shadow) then return end
+        if _want and not _curDbg and _cur.Visible then
+            _curDbg = true
+            VAVILON_LOG("[Vavilon] custom cursor: arrow shown (parent=" .. tostring(_cGui.Parent and _cGui.Parent.Name or "ORPHANED") .. ")")
+        end
         if _cur.Visible ~= _want then
             _cur.Visible = _want
             _shadow.Visible = _want
             if _want then
-                if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
-                    _savedIcon = services.UIS.MouseIcon
-                    pcall(function() services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png" end)
-                end
+                pcall(function()
+                    if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
+                        _savedIcon = services.UIS.MouseIcon
+                        services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png"
+                    end
+                end)
             else
                 pcall(function() services.UIS.MouseIcon = _savedIcon or "" end)
                 _savedIcon = nil
             end
         end
         if _want then
-            if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
-                pcall(function() services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png" end)
+            if os.clock() >= (state._curKeepAlive or 0) then
+                state._curKeepAlive = os.clock() + 2
+                pcall(function()
+                    local _par = _cursorParent()
+                    if _cGui.Parent ~= _par then _cGui.Parent = _par end
+                    if _cGui.DisplayOrder ~= 1000 then _cGui.DisplayOrder = 1000 end
+                end)
             end
-            local m = services.UIS:GetMouseLocation()
-            _cur.Position = UDim2.fromOffset(m.X, m.Y)
-            _shadow.Position = UDim2.fromOffset(m.X + 1, m.Y + 1)
+            pcall(function()
+                if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
+                    services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png"
+                end
+            end)
+            local _mx, _my
+            local _okML, _loc = pcall(services.UIS.GetMouseLocation, services.UIS)
+            if _okML and _loc then _mx, _my = _loc.X, _loc.Y end
+            if not _mx then
+                pcall(function()
+                    local _iy = select(2, services.GuiService:GetGuiInset())
+                    _mx, _my = mouse.X, mouse.Y + _iy
+                end)
+            end
+            if _mx then
+                _cur.Position = UDim2.fromOffset(_mx, _my)
+                _shadow.Position = UDim2.fromOffset(_mx + 1, _my + 1)
+            end
         end
     end)))
 end
@@ -7741,7 +7817,9 @@ local function _buildPageContent(page, tabName)
 
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
-            panel.Size = UDim2.new(1, 0, 1, -156)
+            -- v400: -104 instead of -156 - the dock is 84px tall pinned at -94,
+            -- the old 62px extra gap ate a whole row of the player list
+            panel.Size = UDim2.new(1, 0, 1, -104)
             -- v210: the gray English guide is now the page header itself -
             -- it sits at the very top, above everything else
             pcall(function()
@@ -7783,7 +7861,11 @@ local function _buildPageContent(page, tabName)
             -- rows can never overlap the toggles under it (the old absolute-position
             -- holder grew with the player count and slid under the panel content)
             local tgtHolder = Instance.new("ScrollingFrame")
-            tgtHolder.Size = UDim2.new(1, -20, 0, 240)
+            -- v400: the list FILLS the space between the search box and the
+            -- dock (scale-based height) - the fixed 240px only showed ~1 row
+            -- on short windows and the rest was unreachable without resizing
+            -- the whole menu
+            tgtHolder.Size = UDim2.new(1, -20, 1, -58)
             tgtHolder.Position = UDim2.new(0, 10, 0, yOff)
             tgtHolder.BackgroundTransparency = 1
             tgtHolder.BorderSizePixel = 0
@@ -8045,7 +8127,173 @@ local function _buildPageContent(page, tabName)
                     local nxt = _gunList[(cur % #_gunList) + 1]
                     settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
                 end)
+                -- v400: auto reload during Auto Target - toggleable
+                atBtn(402, 126, function()
+                    return "Auto Reload: " .. (settings.AutoTarget.AutoReload ~= false and "ON" or "OFF")
+                end, function()
+                    settings.AutoTarget.AutoReload = not (settings.AutoTarget.AutoReload ~= false)
+                end)
             end
+        elseif tabName == "Animations" then
+            -- v400: CySense-style dance tab - preset emote animations plus
+            -- custom ones added BY ID. Each animation plays on the own
+            -- Animator (client-simulated, replicates with the character), and
+            -- custom dances live in their OWN folder (Vavilon.Dances), one
+            -- <name>.json file per dance holding the animation id.
+            local _anDir = "Vavilon.Dances"
+            local function _anStop()
+                local tr = state._animTrack
+                state._animTrack = nil
+                if tr then pcall(function() tr:Stop(0.1) end) end
+            end
+            local function _anPlay(aid)
+                _anStop()
+                pcall(function()
+                    local ch = LocalPlayer.Character
+                    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                    local an = hum and hum:FindFirstChildOfClass("Animator")
+                    if not an and hum then an = Instance.new("Animator") an.Parent = hum end
+                    if not an then return end
+                    local a = Instance.new("Animation")
+                    a.AnimationId = "rbxassetid://" .. tostring(aid)
+                    local tr = an:LoadAnimation(a)
+                    tr.Looped = true
+                    tr.Priority = Enum.AnimationPriority.Action
+                    tr:Play(0.1)
+                    state._animTrack = tr
+                    VAVILON_LOG("[Vavilon] dance playing (id " .. tostring(aid) .. ")")
+                end)
+            end
+            local function _anSaved()
+                local out = {}
+                if listfiles and isfolder and isfolder(_anDir) then
+                    local okF, files = pcall(listfiles, _anDir)
+                    if okF and files then
+                        for _, f in ipairs(files) do
+                            local nm = tostring(f):match("([^/\\]+)%.json$") or tostring(f):match("([^/\\]+)$")
+                            local okR, raw = pcall(readfile, f)
+                            local aid = okR and tostring(raw):match("%d+") or nil
+                            if nm and aid then out[#out + 1] = { nm, aid } end
+                        end
+                    end
+                end
+                return out
+            end
+            _makeText(panel, yOff, "━━━ Dance ━━━", 24) yOff = yOff + 30
+            _makeButton(panel, yOff, "Stop Dance", _anStop) yOff = yOff + 40
+            _makeText(panel, yOff, "━━━ Preset Dances ━━━", 24) yOff = yOff + 30
+            local _anPresets = {
+                { "Dance", 507771019 },
+                { "Dance 2", 507771955 },
+                { "Wave", 507770239 },
+                { "Point", 507770453 },
+                { "Laugh", 507770818 },
+                { "Cheer", 507770677 },
+            }
+            for _, d in ipairs(_anPresets) do
+                _makeButton(panel, yOff, "▶  " .. d[1], function() _anPlay(d[2]) end) yOff = yOff + 40
+            end
+            _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
+            if writefile and readfile and makefolder and isfolder then
+                local nmBox = Instance.new("TextBox")
+                nmBox.Size = UDim2.new(1, -20, 0, 34)
+                nmBox.Position = UDim2.new(0, 10, 0, yOff)
+                nmBox.BackgroundColor3 = _inputColor()
+                nmBox.BackgroundTransparency = 0.4
+                nmBox.PlaceholderText = "Dance name (used as the file name)"
+                nmBox.PlaceholderColor3 = themes[state.Current].Text
+                nmBox.Text = ""
+                nmBox.TextColor3 = themes[state.Current].Text
+                nmBox.TextSize = 13
+                nmBox.Font = Enum.Font.Gotham
+                nmBox.TextXAlignment = Enum.TextXAlignment.Left
+                nmBox.ClearTextOnFocus = false
+                nmBox.ZIndex = 5
+                nmBox.Parent = panel
+                Instance.new("UICorner", nmBox).CornerRadius = UDim.new(0, 6)
+                table.insert(state.Elements, { type = "button", btn = nmBox })
+                yOff = yOff + 40
+                local idBox = Instance.new("TextBox")
+                idBox.Size = UDim2.new(1, -20, 0, 34)
+                idBox.Position = UDim2.new(0, 10, 0, yOff)
+                idBox.BackgroundColor3 = _inputColor()
+                idBox.BackgroundTransparency = 0.4
+                idBox.PlaceholderText = "Animation ID (digits only, e.g. 278829025)"
+                idBox.PlaceholderColor3 = themes[state.Current].Text
+                idBox.Text = ""
+                idBox.TextColor3 = themes[state.Current].Text
+                idBox.TextSize = 13
+                idBox.Font = Enum.Font.Gotham
+                idBox.TextXAlignment = Enum.TextXAlignment.Left
+                idBox.ClearTextOnFocus = false
+                idBox.ZIndex = 5
+                idBox.Parent = panel
+                Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 6)
+                table.insert(state.Elements, { type = "button", btn = idBox })
+                yOff = yOff + 40
+                _makeButton(panel, yOff, "Save Dance", function()
+                    local nm = string.match(nmBox.Text or "", "%S+")
+                    local aid = string.match(idBox.Text or "", "%d+")
+                    if nm and aid then
+                        nm = string.gsub(nm, '[/\\:%*%?"<>|]', "_")
+                        pcall(function()
+                            if not isfolder(_anDir) then makefolder(_anDir) end
+                            writefile(_anDir .. "/" .. nm .. ".json", aid)
+                            nmBox.Text = ""
+                            idBox.Text = ""
+                            if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
+                        end)
+                    end
+                end) yOff = yOff + 40
+                local _saved = _anSaved()
+                if #_saved == 0 then
+                    _makeText(panel, yOff, "No custom dances saved yet - paste an animation ID above.", 20) yOff = yOff + 26
+                else
+                    for _, d in ipairs(_saved) do
+                        local row = Instance.new("TextButton")
+                        row.Size = UDim2.new(1, -66, 0, 34)
+                        row.Position = UDim2.new(0, 10, 0, yOff)
+                        row.BackgroundColor3 = _inputColor()
+                        row.BackgroundTransparency = 0.35
+                        row.Text = "▶  " .. d[1]
+                        row.TextColor3 = themes[state.Current].Text
+                        row.Font = Enum.Font.GothamBold
+                        row.TextSize = 13
+                        row.ZIndex = 5
+                        row.Parent = panel
+                        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+                        table.insert(state.Elements, { type = "button", btn = row })
+                        row.MouseButton1Click:Connect(function()
+                            _playClick()
+                            _anPlay(d[2])
+                        end)
+                        if delfile then
+                            local del = Instance.new("TextButton")
+                            del.Size = UDim2.new(0, 40, 0, 34)
+                            del.Position = UDim2.new(1, -50, 0, yOff)
+                            del.BackgroundColor3 = _inputColor()
+                            del.BackgroundTransparency = 0.35
+                            del.Text = "✕"
+                            del.TextColor3 = Color3.fromRGB(255, 120, 120)
+                            del.Font = Enum.Font.GothamBold
+                            del.TextSize = 13
+                            del.ZIndex = 5
+                            del.Parent = panel
+                            Instance.new("UICorner", del).CornerRadius = UDim.new(0, 8)
+                            table.insert(state.Elements, { type = "button", btn = del })
+                            del.MouseButton1Click:Connect(function()
+                                _playClick()
+                                pcall(function() delfile(_anDir .. "/" .. d[1] .. ".json") end)
+                                if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
+                            end)
+                        end
+                        yOff = yOff + 40
+                    end
+                end
+            else
+                _makeText(panel, yOff, "Custom dances need writefile/readfile support in the executor.", 20) yOff = yOff + 26
+            end
+
         elseif tabName == "Session" then
             -- v202: live session dashboard (stats cards + event log)
             state._sessionCards = {}
@@ -8834,7 +9082,7 @@ _saveConfig = function(name)
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
-            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, Gun = settings.AutoTarget.Gun or "" },
+            AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, AutoReload = settings.AutoTarget.AutoReload ~= false, Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
             Shop = { Auto = settings.Shop.Auto, AmmoCount = settings.Shop.AmmoCount },
             Fog = { Color = col(settings.Fog.Color), Intensity = settings.Fog.Intensity, Contrast = settings.Fog.Contrast },
@@ -9016,6 +9264,7 @@ _loadConfig = function(name)
             if type(data.AutoTarget.Range) == "number" then settings.AutoTarget.Range = data.AutoTarget.Range end
             if data.AutoTarget.Retaliate ~= nil then settings.AutoTarget.Retaliate = data.AutoTarget.Retaliate end
             if data.AutoTarget.VoidHold ~= nil then settings.AutoTarget.VoidHold = data.AutoTarget.VoidHold end
+            if data.AutoTarget.AutoReload ~= nil then settings.AutoTarget.AutoReload = data.AutoTarget.AutoReload end
             if data.AutoTarget.Gun ~= nil then settings.AutoTarget.Gun = tostring(data.AutoTarget.Gun) end
         end
         if type(data.SpamStomp) == "table" then
@@ -9196,7 +9445,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
-    "Skin Changer",
+    "Skin Changer", "Animations",
     "Theme", "Settings", "Configs", "Session"
 }
 -- v326: Hood Customs has no Da Hood shops or resolvers - those tabs
@@ -9219,7 +9468,7 @@ local _tabIcons = {
     --   Combat crosshair / Shop cart / Rage flame / Visuals eye /
     --   SkyBox cloud-sun / Misc grid / Whitelist users / Avatar user /
     --   Skin Changer shirt / Theme palette / Settings gear /
-    --   Configs folder / Session activity
+    --   Configs folder / Session activity / Animations music
     Combat = "rbxassetid://7733765307",
     Shop = "rbxassetid://7734056813",
     Rage = "rbxassetid://7733798747",
@@ -9232,6 +9481,7 @@ local _tabIcons = {
     Settings = "rbxassetid://7734053495",
     Configs = "rbxassetid://7733799185",
     Session = "rbxassetid://7733655755",
+    Animations = "rbxassetid://7734057054",
 }
 
 task.spawn(function()
@@ -9281,6 +9531,7 @@ local _tabDescriptions = {
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
     Session = "Live stats, protections and event log",
+    Animations = "Custom dances - preset emotes and your own animation IDs",
 }
 
 -- v225: page render goes through the storm guard too - the checkbox/slider
@@ -9848,26 +10099,26 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
-        -- v398: rebuilt on the captured packet dump - a stomp is just
-        -- MainEvent:FireServer("Stomp") with no args, so firing "Stomp"
-        -- ourselves (v392's packets) was dead weight: the server can never
-        -- stomp-check a victim. What can work is (a) the reset fired
-        -- INSTANTLY on the K.O edge - the old code waited 1s and a stomp
-        -- lands well inside that window - and (b) the body leaving stomp
-        -- range: the knocked root part is still client-owned, so MoveTo
-        -- below the map replicates (same sink the Da Hood path has used
-        -- since v192). The void guard then sees y < -300 and resets us -
-        -- body gone, auto respawn, no rejoin.
+        -- v400: the y=-500 sink is GONE. The user report + F9 logs proved it
+        -- client-side only: the player sees themself under the map while the
+        -- enemy still stomps/grabs the body - HC keeps the knocked body
+        -- server-side and ignores client position changes (and it spammed
+        -- the void guard ResetCharacter every 3s for the whole knock). The
+        -- server also ignores our reset packets while CAN_RESPAWN=false,
+        -- so they stay as a harmless instant attempt only. The real fix
+        -- needs the packet the GAME itself sends when a knock ends - the
+        -- K.O flow dump (namecall hook) now captures every MainEvent
+        -- command while K.O holds; the next F9 log tells us what to fire.
         pcall(function()
+            hcState._selfFireAt = os.clock()
             local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
             if _ev then
                 _ev:FireServer("ResetNewChar")
                 _ev:FireServer("ResetCharacter")
+                _ev:FireServer("RequestKOUpdate")
             end
-            local _hrp = char:FindFirstChild("HumanoidRootPart")
-            if _hrp then char:MoveTo(Vector3.new(_hrp.Position.X, -500, _hrp.Position.Z)) end
         end)
-        VAVILON_LOG("[Vavilon] Anti Stomp: reset fired + body sunk (ResetNewChar + ResetCharacter, y=-500)")
+        VAVILON_LOG("[Vavilon] Anti Stomp: reset packets fired (sink removed - HC keeps the knocked body server-side)")
         task.spawn(function()
             for _i = 1, 6 do
                 task.wait(0.5)
@@ -9875,8 +10126,10 @@ state._asEngage = function(char, via)
                     if char.Parent == nil or LocalPlayer.Character ~= char then return end
                     local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
                     if _ev then
+                        hcState._selfFireAt = os.clock()
                         _ev:FireServer("ResetNewChar")
                         _ev:FireServer("ResetCharacter")
+                        _ev:FireServer("RequestKOUpdate")
                     end
                 end)
             end
@@ -9954,17 +10207,7 @@ state._asPoll = function(char)
             end
         end
     end
-    -- v398: HC enforcement - while K.O holds keep the body sunk so the
-    -- server-side ragdoll / a Framework teleport cannot pull it back into
-    -- stomp range before the reset lands.
-    if state._asEngaged and state.GameProfile == "HoodCustoms" and _ako and _ako.Value == true then
-        pcall(function()
-            local _hrp = char:FindFirstChild("HumanoidRootPart")
-            if _hrp and _hrp.Position.Y > -450 then
-                char:MoveTo(Vector3.new(_hrp.Position.X, -500, _hrp.Position.Z))
-            end
-        end)
-    end
+    -- v400: the HC sink enforcement is gone with the sink itself
     -- v191: enforcement, same as the C++ source re-writing every 20ms -
     -- while the body is in K.O keep the death flags asserted every Heartbeat
     -- so nothing (regen, Framework races) un-kills it before respawn.
@@ -9990,6 +10233,24 @@ state._asWatch = function(char)
         local be = char:WaitForChild("BodyEffects", 30)
         local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
         if not ko then return end
+        -- v400: CAN_RESPAWN transitions - shows WHEN the server allows a
+        -- respawn (real death / stomp) vs a plain knock (it stays false the
+        -- whole knock, which is why our reset packets do nothing)
+        local _crW = be:FindFirstChild("CAN_RESPAWN")
+        if _crW then
+            local _crConn
+            _crConn = _crW:GetPropertyChangedSignal("Value"):Connect(function()
+                if type(getgenv) == "function" and getgenv().VAVILON_GEN ~= state._gen then
+                    pcall(function() _crConn:Disconnect() end)
+                    return
+                end
+                pcall(function()
+                    local _dW = be:FindFirstChild("Dead")
+                    VAVILON_LOG("[Vavilon HC] CAN_RESPAWN -> " .. tostring(_crW.Value) .. " (Dead=" .. tostring(_dW and _dW.Value) .. ")")
+                end)
+            end)
+            table.insert(state.Connections, _crConn)
+        end
         local _koConn
         _koConn = ko:GetPropertyChangedSignal("Value"):Connect(function()
             if type(getgenv) == "function" and getgenv().VAVILON_GEN ~= state._gen then
@@ -10006,6 +10267,9 @@ state._asWatch = function(char)
                 end)
             end
             if ko.Value == true then
+                -- v400: fresh K.O flow dump window per knock episode
+                hcState._koFlowSeen = {}
+                hcState._koFlowUntil = os.clock() + 10
                 if settings.AntiStomp.Enabled then
                     state._asEngage(char, "event")
                 elseif not state._asKoWarned then
@@ -10015,6 +10279,8 @@ state._asWatch = function(char)
                 end
             else
                 state._asEngaged = nil
+                -- v400: keep the flow window open briefly after the knock
+                if hcState._koFlowSeen then hcState._koFlowUntil = os.clock() + 5 end
             end
         end)
         -- v190: this connection was never registered, so it survived UNLOAD
@@ -12117,7 +12383,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             local chR = LocalPlayer.Character
             local tR = chR and chR:FindFirstChildOfClass("Tool")
             local ammoR = tR and state._gunAmmoOf(tR)
-            if ammoR and ammoR <= 0 and os.clock() >= (state._atReloadCd or 0) then
+            -- v400: Auto Reload is now a whitelist dock toggle (default ON - same behavior as before)
+            if ammoR and ammoR <= 0 and settings.AutoTarget.AutoReload ~= false and os.clock() >= (state._atReloadCd or 0) then
                 state._atReloadCd = os.clock() + 0.4
                 state._pressReload()
             end
