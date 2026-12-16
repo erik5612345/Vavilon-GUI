@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v402"
+state.Version = "v403"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,8 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V402: whitelist page rebuilt - the function dock (Spectate / Auto Target / Kill Shooters / Wait Respawn / Gun / Auto Reload) now sits at the TOP of the tab as its own block, search box under it, and the player list fills ALL the remaining space (the page-wide -104 shrink is gone); every tab got its content raised - smaller title block, tighter groupbox header and panel padding, the dead band above the first control is gone; CRITICAL v400 bugfix: the anti-stomp code referenced hcState outside the HC layer where that local does not exist (nil global) - the reset packets NEVER actually fired (the pcall died on its first line), the K.O flow dump never armed and engage only worked via poll - those fields now live on state (the bridge shares the same table), packets and dump restored; HC anti-stomp sink experiment: at K.O the own body MoveTo's to y -487 (the proven Da Hood approach) and moves back to the knock position the moment K.O clears, void guard paused while sunk - if the enemy still stomps you, the ragdoll physics are server-owned and nothing client-side can help; Auto Reload fix: the v199 reload block moved BEFORE the stomp pass - its old spot sat behind the pass-1 glue return, so an empty gun never reloaded while (and right after) stomping, and guns whose ammo reads as nil now report themselves in F9")
-
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V403: the dead band above every tab title is GONE - the page holder sat 56px below the content top for nothing (that empty area over WHITELIST / COMBAT / etc), the title block now starts 12px from the top in ALL tabs; tab chips got a visible outline - the stroke was there but transparency 0.3 washed it into the sidebar, now 0.1; game-select popup shrunk to fit its 2 game cards (was a 504x262 panel); whitelist function dock back below the player list (v402 moved it to the top unasked); HC silent on re-inject FIXED - the Hood Customs layer only ever loaded from the game-select card click, so a re-inject (popup skipped by VAVILON_GAME_SEEN) silently ran with no HC layer and a dead silent aim - the layer now auto-loads when the popup is skipped; Animations icon - single asset ids keep 404ing, the tab now walks a candidate list and falls back to a music-note glyph instead of the letter A")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -3075,8 +3074,10 @@ _content.Parent = _main
 Instance.new("UICorner", _content).CornerRadius = UDim.new(0, 10)
 
 local _pageHolder = Instance.new("Frame")
-_pageHolder.Size = UDim2.new(1, -30, 1, -68)
-_pageHolder.Position = UDim2.new(0, 15, 0, 56)
+-- v403: was y=56 with nothing living above the title - a dead band in
+-- EVERY tab (the empty area over WHITELIST / COMBAT / etc)
+_pageHolder.Size = UDim2.new(1, -30, 1, -24)
+_pageHolder.Position = UDim2.new(0, 15, 0, 12)
 _pageHolder.BackgroundTransparency = 1
 _pageHolder.Parent = _content
 
@@ -7816,15 +7817,16 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 38
 
         elseif tabName == "Whitelist" then
-            -- v402: the page-wide -104 shrink is GONE - the function dock now
-            -- lives at the TOP of the tab (its own block above the search box),
-            -- so the player list fills every remaining pixel of the panel
+            -- v149: shrink the list panel so the action dock can sit pinned BELOW it
+            -- v400: -104 instead of -156 - the dock is 84px tall pinned at -94,
+            -- the old 62px extra gap ate a whole row of the player list
+            panel.Size = UDim2.new(1, 0, 1, -104)
             -- v210: the gray English guide is now the page header itself -
             -- it sits at the very top, above everything else
             pcall(function()
                 local pd = page:FindFirstChild("_pageDesc")
                 if pd then
-                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist"
+                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate button below the list"
                     pd.TextSize = 11
                 end
             end)
@@ -7837,136 +7839,6 @@ local function _buildPageContent(page, tabName)
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
                 return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or cur == "autotarget" and "Auto Target" or "None"
-            end
-            local tgtRebuild
-            -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
-            do
-                -- v402: dock is a block of its own at the TOP of the tab, separate from the search
-                local dock = Instance.new("Frame")
-                -- v288: 2-row dock - AT toggles live right here next to Auto Target
-                dock.Size = UDim2.new(1, -10, 0, 84)
-                dock.Position = UDim2.new(0, 0, 0, yOff)
-                dock.BackgroundColor3 = _inputColor()
-                dock.BackgroundTransparency = 0.4
-                dock.BorderSizePixel = 0
-                dock.ZIndex = 4
-                dock.Parent = panel
-                Instance.new("UICorner", dock).CornerRadius = UDim.new(0, 8)
-                yOff = yOff + 92
-                local function dockBtn(x, w, txt, cb)
-                    local b = Instance.new("TextButton")
-                    b.Size = UDim2.new(0, w, 0, 32)
-                    b.Position = UDim2.new(0, x, 0, 6)
-                    b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-                    b.Text = txt
-                    b.TextColor3 = Color3.fromRGB(235, 235, 245)
-                    b.TextSize = 12
-                    b.Font = Enum.Font.GothamBold
-                    b.ZIndex = 5
-                    b.Parent = dock
-                    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-                    b.MouseButton1Click:Connect(function()
-                        _playClick()
-                        cb()
-                        -- v288: keep the AT toggle dock buttons' texts in sync
-                        if state._atDockBtns then
-                            for _, e in ipairs(state._atDockBtns) do
-                                if e.btn.Parent and e.getTxt then e.btn.Text = e.getTxt() end
-                            end
-                        end
-                    end)
-                    return b
-                end
-                local function selList()
-                    local out = {}
-                    for _, pl in ipairs(services.Players:GetPlayers()) do
-                        if state._tgtSel and state._tgtSel[pl.UserId] then out[#out + 1] = pl end
-                    end
-                    return out
-                end
-                -- v151: Spectate stops on a second press, the Stop button is gone
-                local spb = dockBtn(6, 84, "Spectate", function()
-                    if _spectate.player then
-                        _spectateStop()
-                    else
-                        local sel = selList()
-                        if #sel > 0 then
-                            _spectateStart(sel[1])
-                        end
-                    end
-                end)
-                -- v209: text is kept in sync by _spectateStart/_spectateStop
-                state._spectateBtn = spb
-                -- v288: fresh button list on every dock rebuild
-                state._atDockBtns = {}
-
-                local atb = dockBtn(96, 160, "Auto Target", function()
-                    settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
-                    if settings.AutoTarget.Enabled then
-                        for _, pl in ipairs(selList()) do
-                            state.PlayerTags[pl.UserId] = "autotarget"
-                            state._atTagAt = state._atTagAt or {}
-                            state._atTagAt[pl.UserId] = os.clock()
-                        end
-                    else
-                        -- v153: OFF = stop everything immediately, no jumping to another player
-                        _strafeTarget = nil
-                        state._atStomp = false
-                        state._atAimOn = false
-                        -- v277: clear retaliation marks, the orbit hold too
-                        state._atRetaliate = nil
-                        state._atHoldFor = nil
-                        state._atHoldUntil = nil
-                    end
-                    tgtRebuild()
-                end)
-                -- v288: AT toggles as compact dock buttons (were buried under the list)
-                local function atBtn(x, w, getTxt, cb)
-                    local b = dockBtn(x, w, getTxt(), cb)
-                    -- v290: row 2 sits below row 1 (dockBtn pins y=6)
-                    b.Position = UDim2.new(0, x, 0, 46)
-                    b.TextSize = 11
-                    table.insert(state._atDockBtns, { btn = b, getTxt = getTxt })
-                    return b
-                end
-                atBtn(6, 126, function()
-                    return "Kill Shooters: " .. (settings.AutoTarget.Retaliate ~= false and "ON" or "OFF")
-                end, function()
-                    settings.AutoTarget.Retaliate = not (settings.AutoTarget.Retaliate ~= false)
-                end)
-                atBtn(138, 126, function()
-                    return "Wait Respawn: " .. (settings.AutoTarget.VoidHold ~= false and "ON" or "OFF")
-                end, function()
-                    settings.AutoTarget.VoidHold = not (settings.AutoTarget.VoidHold ~= false)
-                end)
-                -- v288: gun picker - click cycles All -> your guns -> All
-                local _gunList = { "All" }
-                do
-                    local _seenG = { All = true }
-                    local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
-                    local _chG = LocalPlayer.Character
-                    local function _addGun(t)
-                        if t:IsA("Tool") and weaponConfigs[t.Name] and not _seenG[t.Name] then
-                            _seenG[t.Name] = true
-                            _gunList[#_gunList + 1] = t.Name
-                        end
-                    end
-                    if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
-                    if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
-                end
-                atBtn(270, 126, function()
-                    return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
-                end, function()
-                    local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
-                    local nxt = _gunList[(cur % #_gunList) + 1]
-                    settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
-                end)
-                -- v400: auto reload during Auto Target - toggleable
-                atBtn(402, 126, function()
-                    return "Auto Reload: " .. (settings.AutoTarget.AutoReload ~= false and "ON" or "OFF")
-                end, function()
-                    settings.AutoTarget.AutoReload = not (settings.AutoTarget.AutoReload ~= false)
-                end)
             end
             local tgtSearch = Instance.new("TextBox")
             tgtSearch.Size = UDim2.new(1, -20, 0, 40)
@@ -7990,9 +7862,11 @@ local function _buildPageContent(page, tabName)
             -- rows can never overlap the toggles under it (the old absolute-position
             -- holder grew with the player count and slid under the panel content)
             local tgtHolder = Instance.new("ScrollingFrame")
-            -- v402: the list fills ALL the remaining panel height below the
-            -- search box (scale-based) - adapts to any window height
-            tgtHolder.Size = UDim2.new(1, -20, 1, -(yOff + 8))
+            -- v400: the list FILLS the space between the search box and the
+            -- dock (scale-based height) - the fixed 240px only showed ~1 row
+            -- on short windows and the rest was unreachable without resizing
+            -- the whole menu
+            tgtHolder.Size = UDim2.new(1, -20, 1, -58)
             tgtHolder.Position = UDim2.new(0, 10, 0, yOff)
             tgtHolder.BackgroundTransparency = 1
             tgtHolder.BorderSizePixel = 0
@@ -8000,7 +7874,7 @@ local function _buildPageContent(page, tabName)
             tgtHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
             tgtHolder.ZIndex = 5
             tgtHolder.Parent = panel
-            function tgtRebuild()
+            local function tgtRebuild()
                 for _, ch in ipairs(tgtHolder:GetChildren()) do ch:Destroy() end
                 local filter = string.lower(tgtSearch.Text)
                 local list = {}
@@ -8132,7 +8006,135 @@ local function _buildPageContent(page, tabName)
             end
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
+            yOff = yOff + 240 + 10
+            -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
+            do
+                -- v149: dock is fully separate - pinned under the list panel, same color as list rows
+                local dock = Instance.new("Frame")
+                -- v288: 2-row dock - AT toggles live right here next to Auto Target
+                dock.Size = UDim2.new(1, 0, 0, 84)
+                dock.Position = UDim2.new(0, 0, 1, -94)
+                dock.BackgroundColor3 = _inputColor()
+                dock.BackgroundTransparency = 0.4
+                dock.BorderSizePixel = 0
+                dock.ZIndex = 4
+                dock.Parent = page
+                Instance.new("UICorner", dock).CornerRadius = UDim.new(0, 8)
+                local function dockBtn(x, w, txt, cb)
+                    local b = Instance.new("TextButton")
+                    b.Size = UDim2.new(0, w, 0, 32)
+                    b.Position = UDim2.new(0, x, 0, 6)
+                    b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+                    b.Text = txt
+                    b.TextColor3 = Color3.fromRGB(235, 235, 245)
+                    b.TextSize = 12
+                    b.Font = Enum.Font.GothamBold
+                    b.ZIndex = 5
+                    b.Parent = dock
+                    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+                    b.MouseButton1Click:Connect(function()
+                        _playClick()
+                        cb()
+                        -- v288: keep the AT toggle dock buttons' texts in sync
+                        if state._atDockBtns then
+                            for _, e in ipairs(state._atDockBtns) do
+                                if e.btn.Parent and e.getTxt then e.btn.Text = e.getTxt() end
+                            end
+                        end
+                    end)
+                    return b
+                end
+                local function selList()
+                    local out = {}
+                    for _, pl in ipairs(services.Players:GetPlayers()) do
+                        if state._tgtSel and state._tgtSel[pl.UserId] then out[#out + 1] = pl end
+                    end
+                    return out
+                end
+                -- v151: Spectate stops on a second press, the Stop button is gone
+                local spb = dockBtn(6, 84, "Spectate", function()
+                    if _spectate.player then
+                        _spectateStop()
+                    else
+                        local sel = selList()
+                        if #sel > 0 then
+                            _spectateStart(sel[1])
+                        end
+                    end
+                end)
+                -- v209: text is kept in sync by _spectateStart/_spectateStop
+                state._spectateBtn = spb
+                -- v288: fresh button list on every dock rebuild
+                state._atDockBtns = {}
 
+                local atb = dockBtn(96, 160, "Auto Target", function()
+                    settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
+                    if settings.AutoTarget.Enabled then
+                        for _, pl in ipairs(selList()) do
+                            state.PlayerTags[pl.UserId] = "autotarget"
+                            state._atTagAt = state._atTagAt or {}
+                            state._atTagAt[pl.UserId] = os.clock()
+                        end
+                    else
+                        -- v153: OFF = stop everything immediately, no jumping to another player
+                        _strafeTarget = nil
+                        state._atStomp = false
+                        state._atAimOn = false
+                        -- v277: clear retaliation marks, the orbit hold too
+                        state._atRetaliate = nil
+                        state._atHoldFor = nil
+                        state._atHoldUntil = nil
+                    end
+                    tgtRebuild()
+                end)
+                -- v288: AT toggles as compact dock buttons (were buried under the list)
+                local function atBtn(x, w, getTxt, cb)
+                    local b = dockBtn(x, w, getTxt(), cb)
+                    -- v290: row 2 sits below row 1 (dockBtn pins y=6)
+                    b.Position = UDim2.new(0, x, 0, 46)
+                    b.TextSize = 11
+                    table.insert(state._atDockBtns, { btn = b, getTxt = getTxt })
+                    return b
+                end
+                atBtn(6, 126, function()
+                    return "Kill Shooters: " .. (settings.AutoTarget.Retaliate ~= false and "ON" or "OFF")
+                end, function()
+                    settings.AutoTarget.Retaliate = not (settings.AutoTarget.Retaliate ~= false)
+                end)
+                atBtn(138, 126, function()
+                    return "Wait Respawn: " .. (settings.AutoTarget.VoidHold ~= false and "ON" or "OFF")
+                end, function()
+                    settings.AutoTarget.VoidHold = not (settings.AutoTarget.VoidHold ~= false)
+                end)
+                -- v288: gun picker - click cycles All -> your guns -> All
+                local _gunList = { "All" }
+                do
+                    local _seenG = { All = true }
+                    local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
+                    local _chG = LocalPlayer.Character
+                    local function _addGun(t)
+                        if t:IsA("Tool") and weaponConfigs[t.Name] and not _seenG[t.Name] then
+                            _seenG[t.Name] = true
+                            _gunList[#_gunList + 1] = t.Name
+                        end
+                    end
+                    if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
+                    if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
+                end
+                atBtn(270, 126, function()
+                    return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
+                end, function()
+                    local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
+                    local nxt = _gunList[(cur % #_gunList) + 1]
+                    settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
+                end)
+                -- v400: auto reload during Auto Target - toggleable
+                atBtn(402, 126, function()
+                    return "Auto Reload: " .. (settings.AutoTarget.AutoReload ~= false and "ON" or "OFF")
+                end, function()
+                    settings.AutoTarget.AutoReload = not (settings.AutoTarget.AutoReload ~= false)
+                end)
+            end
         elseif tabName == "Animations" then
             -- v400: CySense-style dance tab - preset emote animations plus
             -- custom ones added BY ID. Each animation plays on the own
@@ -9518,6 +9520,9 @@ local _tabIcons = {
     Animations = "rbxassetid://7734053025",
 }
 
+-- v403: candidate icons for the Animations tab - the previous single ids
+-- do not exist on the marketplace (404), so try a list and keep the first
+-- that actually loads; last entry is a proven-good asset
 task.spawn(function()
     -- v305: if a catalog icon fails to load, the tab falls back to its
     -- first letter instead of showing an empty gap
@@ -9537,7 +9542,8 @@ task.spawn(function()
                     fb.Name = "_icon"
                     fb.Size = UDim2.fromOffset(18, 18)
                     fb.BackgroundTransparency = 1
-                    fb.Text = string.sub(tn3, 1, 1)
+                    -- v403: Animations falls back to a music note, not "A"
+                    fb.Text = (tn3 == "Animations") and "♫" or string.sub(tn3, 1, 1)
                     fb.TextSize = 14
                     fb.Font = Enum.Font.GothamBold
                     fb.TextColor3 = themes[state.Current].Text
@@ -9549,6 +9555,27 @@ task.spawn(function()
                 end
             end
         end)
+    end)
+    -- v403: Animations icon second pass - if the main id 404ed (the
+    -- letter fallback hid the icon), walk the candidates and take the
+    -- first one that loads; if all fail the music note stays
+    pcall(function()
+        local b3 = state.Buttons.Animations
+        local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
+        if not (b3 and ic3) or ic3.Visible then return end
+        for _, cand in ipairs({ "rbxassetid://7733989004", "rbxassetid://7733969647", "rbxassetid://7733655755" }) do
+            local st2 = nil
+            pcall(function()
+                services.ContentProvider:PreloadAsync({ cand }, function(_, s2) st2 = s2 end)
+            end)
+            if st2 == Enum.AssetFetchStatus.Success then
+                ic3.Image = cand
+                ic3.Visible = true
+                local fbL = b3:FindFirstChild("_icon")
+                if fbL then fbL:Destroy() end
+                break
+            end
+        end
     end)
 end)
 
@@ -9610,9 +9637,11 @@ for _tabIdx, tabName in ipairs(_tabList) do
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     do
         local _btnStroke = Instance.new("UIStroke")
+        -- v403: outline belongs on the tab CHIP, not the icon - and it
+        -- must be visible (0.3 washed it out into the sidebar bg)
         _btnStroke.Color = themes["Dark"].Outline
-        _btnStroke.Thickness = 1.5
-        _btnStroke.Transparency = 0.3
+        _btnStroke.Thickness = 1
+        _btnStroke.Transparency = 0.1
         _btnStroke.Parent = btn
         table.insert(state.Elements, { type = "stroke", label = _btnStroke })
     end
@@ -9952,7 +9981,8 @@ do
         _gs.ZIndex = 200
         _gs.Parent = ScreenGui
         local _gcard = Instance.new("Frame")
-        _gcard.Size = UDim2.fromOffset(504, 262)
+        -- v403: was 504x262 - a huge panel for just 2 game cards
+        _gcard.Size = UDim2.fromOffset(396, 196)
         _gcard.Position = UDim2.fromScale(0.5, 0.5)
         _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
         _gcard.BackgroundColor3 = themes[state.Current].Main
@@ -9967,24 +9997,24 @@ do
         _gst.ZIndex = 201
         _gst.Parent = _gcard
         local _gttl = Instance.new("TextLabel")
-        _gttl.Size = UDim2.new(1, -28, 0, 28)
-        _gttl.Position = UDim2.new(0, 18, 0, 14)
+        _gttl.Size = UDim2.new(1, -24, 0, 22)
+        _gttl.Position = UDim2.new(0, 16, 0, 10)
         _gttl.BackgroundTransparency = 1
         _gttl.Text = "VAVILON  " .. tostring(state.Version)
         _gttl.TextColor3 = themes[state.Current].Accent
         _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 20
+        _gttl.TextSize = 16
         _gttl.TextXAlignment = Enum.TextXAlignment.Left
         _gttl.ZIndex = 202
         _gttl.Parent = _gcard
         local _gsub = Instance.new("TextLabel")
-        _gsub.Size = UDim2.new(1, -28, 0, 16)
-        _gsub.Position = UDim2.new(0, 18, 0, 42)
+        _gsub.Size = UDim2.new(1, -24, 0, 14)
+        _gsub.Position = UDim2.new(0, 16, 0, 32)
         _gsub.BackgroundTransparency = 1
         _gsub.Text = "Select your game - the profile adapts the remote setup"
         _gsub.TextColor3 = themes[state.Current].Text
         _gsub.Font = Enum.Font.Gotham
-        _gsub.TextSize = 12
+        _gsub.TextSize = 11
         _gsub.TextXAlignment = Enum.TextXAlignment.Left
         _gsub.ZIndex = 202
         _gsub.Parent = _gcard
@@ -10001,8 +10031,9 @@ do
         for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
             local gdef = state.GameProfiles[gid]
             local card = Instance.new("TextButton")
-            card.Size = UDim2.fromOffset(216, 148)
-            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
+            -- v403: compact cards inside the shrunk popup
+            card.Size = UDim2.fromOffset(168, 118)
+            card.Position = UDim2.new(0, 20 + (ci - 1) * 184, 0, 56)
             card.BackgroundColor3 = themes[state.Current].Panel
             card.BorderSizePixel = 0
             card.Text = ""
@@ -10017,31 +10048,31 @@ do
             cst.ZIndex = 203
             cst.Parent = card
             local gIco = Instance.new("ImageLabel")
-            gIco.Size = UDim2.fromOffset(44, 44)
-            gIco.Position = UDim2.new(0.5, -22, 0, 18)
+            gIco.Size = UDim2.fromOffset(32, 32)
+            gIco.Position = UDim2.new(0.5, -16, 0, 10)
             gIco.BackgroundTransparency = 1
             gIco.Image = _gameIcons[gid]
             gIco.ImageColor3 = themes[state.Current].Text
             gIco.ZIndex = 203
             gIco.Parent = card
             local gName = Instance.new("TextLabel")
-            gName.Size = UDim2.new(1, -16, 0, 20)
-            gName.Position = UDim2.new(0, 8, 0, 68)
+            gName.Size = UDim2.new(1, -12, 0, 16)
+            gName.Position = UDim2.new(0, 8, 0, 48)
             gName.BackgroundTransparency = 1
             gName.Text = gdef.name
             gName.TextColor3 = themes[state.Current].Text
             gName.Font = Enum.Font.GothamBold
-            gName.TextSize = 16
+            gName.TextSize = 14
             gName.ZIndex = 203
             gName.Parent = card
             local gSub = Instance.new("TextLabel")
-            gSub.Size = UDim2.new(1, -16, 0, 16)
-            gSub.Position = UDim2.new(0, 8, 0, 90)
+            gSub.Size = UDim2.new(1, -12, 0, 14)
+            gSub.Position = UDim2.new(0, 8, 0, 68)
             gSub.BackgroundTransparency = 1
             gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
             gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
             gSub.Font = Enum.Font.Gotham
-            gSub.TextSize = 11
+            gSub.TextSize = 10
             gSub.ZIndex = 203
             gSub.Parent = card
             card.MouseEnter:Connect(function()
@@ -10074,6 +10105,11 @@ do
                 task.delay(0.22, function() pcall(function() _gs:Destroy() end) end)
             end)
         end
+    else
+        -- v403: a re-inject skips this popup (VAVILON_GAME_SEEN) - the card
+        -- click was the ONLY place that loaded the HC layer, so every
+        -- re-inject ran with no layer and a dead silent aim
+        pcall(function() state._loadHcLayer() end)
     end
 end
 
