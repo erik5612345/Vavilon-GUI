@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v433"
+state.Version = "v434"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V433: claim helper in the Animations tab - free Roblox emotes (Salute, Tilt, Applaud, Shrug, Stadium, Hello, Point2, price 0) are claimed through the standard purchase prompt and added to the dance list; ownership itself cannot be spoofed - the asset bytes are only sent by Roblox servers to owned accounts")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V434: game-owned dances (the Cysense mechanic - place-owned, load for anyone in that game) are now at the TOP of the dance list, right under the search box; Roblox defaults and catalog emotes below")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8894,15 +8894,25 @@ local function _buildPageContent(page, tabName)
                         -- v431: game-owned dances are TAGGED with the game they
                         -- were found in and are shown ONLY in that game - no
                         -- mixing when switching between Da Hood and Hood Customs
+                        -- v434: game-owned dances go to the TOP of the list -
+                        -- they are the Cysense mechanic (place-owned = load for
+                        -- anyone in this game), the ones that actually play
                         local _gkey = state.GameProfile or "Universal"
                         local cur = state._anCatalogCache or {}
+                        local _merged = {}
+                        local _seenM = {}
                         for _, fd in ipairs(found) do
-                            local dup = false
-                            for _, cd in ipairs(cur) do
-                                if tostring(cd[2]) == fd[2] then dup = true break end
-                            end
-                            if not dup then cur[#cur + 1] = { fd[1], fd[2], _gkey } end
+                            _seenM[tostring(fd[2])] = true
+                            _merged[#_merged + 1] = { fd[1], fd[2], _gkey }
                         end
+                        for _, cd in ipairs(cur) do
+                            if not _seenM[tostring(cd[2])] then
+                                _seenM[tostring(cd[2])] = true
+                                _merged[#_merged + 1] = cd
+                            end
+                        end
+                        state._anCatalogCache = _merged
+                        cur = _merged
                         state._anCatalogCache = cur
                         _anList = cur
                         print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (they load for any account in this game)")
