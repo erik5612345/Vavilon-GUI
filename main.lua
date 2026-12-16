@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v444"
+state.Version = "v445"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V444: ANIMATION SNIFFER ON - every animation played on your character by ANY script (cysense included) is logged once as -sniff: animation id N-; play the cysense dances and send those lines; dance filter extended (Slash/Karambit/Sword/Fire/Charge/Drum/... are weapon-skin anims); scan re-arms after 20s for late ClientAnimations")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V445: the scan now prints ALL found names (120 dances / 80 weapon anims) and RESCANS + rebuilds automatically 20s after load; the cysense dances are NOT in the game files - use the SNIFFER: load cysense, click its dances, send the -sniff: animation id N- lines from F9")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8943,7 +8943,8 @@ local function _buildPageContent(page, tabName)
                                 for _, w in ipairs(_anCombatWords) do
                                     if string.find(_nm, w, 1, true) then _combat = true break end
                                 end
-                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 500 then
+                                local _junkNum = #_nm <= 3 and _nm:match("^%d+$") ~= nil
+                                if aid2 and aid2 ~= "" and not _junkNum and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 500 then
                                     if _combat then
                                         if not _seenW[aid2] and #_wfound < 200 then
                                             for _, w in ipairs(_anWeaponWords) do
@@ -8969,7 +8970,7 @@ local function _buildPageContent(page, tabName)
                     if okS and #_wfound > 0 then
                         state._anWeaponList = _wfound
                         local _wnames = {}
-                        for _i = 1, math.min(#_wfound, 40) do _wnames[#_wnames + 1] = _wfound[_i][1] end
+                        for _i = 1, math.min(#_wfound, 80) do _wnames[#_wnames + 1] = _wfound[_i][1] end
                         print("[Vavilon] weapon anims: +" .. #_wfound .. " gun/knife animations (for Skin Changer): " .. table.concat(_wnames, ", "))
                     end
                     if okS and #found > 0 then
@@ -9001,7 +9002,7 @@ local function _buildPageContent(page, tabName)
                         -- the session log proves which game emotes (Orbit,
                         -- GangStyle, Floss...) the scan picked up in this game
                         local _names = {}
-                        for _i = 1, math.min(#found, 30) do _names[#_names + 1] = found[_i][1] end
+                        for _i = 1, math.min(#found, 120) do _names[#_names + 1] = found[_i][1] end
                         print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (any account in this game): " .. table.concat(_names, ", "))
                         pcall(function()
                             if _anHolder.Parent then _anRebuild() end
@@ -9010,7 +9011,12 @@ local function _buildPageContent(page, tabName)
                     -- v444: DH populates ClientAnimations LATE - the first scan
                     -- (03:24 log) can run before the emotes exist; re-arm the
                     -- scan so the next Animations tab open rescans and merges
-                    task.delay(20, function() state._anGameScanDone = false end)
+                    task.delay(20, function()
+                        state._anGameScanDone = false
+                        pcall(function()
+                            if _anHolder and _anHolder.Parent then _anRebuild() end
+                        end)
+                    end)
                 end)
             end
             -- v407: the dance survives death - after respawn the same
