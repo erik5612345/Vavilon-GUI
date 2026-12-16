@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v422"
+state.Version = "v423"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V422: Auto Target death-lock fixed - dying DURING a shop purchase (auto armor / ammo runs right after respawn) threw outside its pcall and left state._shopBusy stuck forever, and _shopBusy gates the whole AT tick, the orbit and auto reload, which is why the whitelist Auto Target died after a few deaths; a watchdog now force-releases the lock after 8s and respawn wipes every AT/shop lock; DB-style guns - the gun check gained a keyword fallback (barrel, barrage, double, db, shotgun, etc.) for renamed/no-Ammo tools, melee and utility names stay excluded")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V423: whitelist edits apply in REAL TIME - removing a player (or him leaving) instantly clears his tag, the dock selection, the stamp and any retaliation mark, so re-arming Auto Target cannot re-select a removed player, and whitelist / priority tags are protected from the AT dock; Kill Shooters fixed - a one-shot kill no longer slips past the HP gate (the lethal tick is tracked through death), lethal marks live 60s so AT engages the killer right after respawn even with nothing tagged; Auto Reload works on nil-ammo HC guns - shots are counted per gun and a spent mag (config mag sizes, default 12) triggers reload; fast switch - after a stomp AT snaps straight onto the next standing tagged target (4-stud glue) instead of orbit-flying")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1507,26 +1507,26 @@ local function _avoidWhitelist(origin, direction, maxDist)
     return dir
 end
 local weaponConfigs = {
-    ['[Double-Barrel SG]'] = { name = "Double-Barrel SG" },
-    ['[Revolver]'] = { name = "Revolver" },
-    ['[TacticalShotgun]'] = { name = "TacticalShotgun" },
-    ['[Shotgun]'] = { name = "Shotgun" },
-    ['[SilencerAR]'] = { name = "SilencerAR" },
-    ['[Silencer]'] = { name = "Silencer" },
-    ['[Glock]'] = { name = "Glock" },
-    ['[AR]'] = { name = "AR" },
-    ['[AK47]'] = { name = "AK47" },
-    ['[SMG]'] = { name = "SMG" },
-    ['[P90]'] = { name = "P90" },
-    ['[LMG]'] = { name = "LMG" },
-    ['[DrumGun]'] = { name = "DrumGun" },
-    ['[AUG]'] = { name = "AUG" },
-    ['[Rifle]'] = { name = "Rifle" },
-    ['[Drum-Shotgun]'] = { name = "Drum-Shotgun" },
-    ['[Deagle]'] = { name = "Deagle" },
-    ['[Flintlock]'] = { name = "Flintlock" },
-    ['[RPG]'] = { name = "RPG" },
-    ['[Flamethrower]'] = { name = "Flamethrower" },
+    ['[Double-Barrel SG]'] = { name = "Double-Barrel SG", mag = 2 },
+    ['[Revolver]'] = { name = "Revolver", mag = 8 },
+    ['[TacticalShotgun]'] = { name = "TacticalShotgun", mag = 15 },
+    ['[Shotgun]'] = { name = "Shotgun", mag = 5 },
+    ['[SilencerAR]'] = { name = "SilencerAR", mag = 30 },
+    ['[Silencer]'] = { name = "Silencer", mag = 12 },
+    ['[Glock]'] = { name = "Glock", mag = 12 },
+    ['[AR]'] = { name = "AR", mag = 30 },
+    ['[AK47]'] = { name = "AK47", mag = 30 },
+    ['[SMG]'] = { name = "SMG", mag = 30 },
+    ['[P90]'] = { name = "P90", mag = 50 },
+    ['[LMG]'] = { name = "LMG", mag = 100 },
+    ['[DrumGun]'] = { name = "DrumGun", mag = 50 },
+    ['[AUG]'] = { name = "AUG", mag = 30 },
+    ['[Rifle]'] = { name = "Rifle", mag = 5 },
+    ['[Drum-Shotgun]'] = { name = "Drum-Shotgun", mag = 8 },
+    ['[Deagle]'] = { name = "Deagle", mag = 7 },
+    ['[Flintlock]'] = { name = "Flintlock", mag = 1 },
+    ['[RPG]'] = { name = "RPG", mag = 1 },
+    ['[Flamethrower]'] = { name = "Flamethrower", mag = 100 },
     ['[Knife]'] = { name = "Knife" },
 }
 
@@ -8232,6 +8232,11 @@ local function _buildPageContent(page, tabName)
                         if state.PlayerTags[v.UserId] == "autotarget" then
                             state.PlayerTags[v.UserId] = nil
                             if state._atTagAt then state._atTagAt[v.UserId] = nil end
+                            -- v423: untagging is instant - the dock selection and
+                            -- any retaliation mark die with the tag, so nothing
+                            -- can resurrect this player as a target
+                            if state._tgtSel then state._tgtSel[v.UserId] = nil end
+                            if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
                         else
                             state.PlayerTags[v.UserId] = "autotarget"
                             -- v301: remember WHEN it was tagged - newest selection attacks first
@@ -8250,6 +8255,15 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "priority"
                             else
                                 state.PlayerTags[v.UserId] = nil
+                            end
+                            -- v423: whitelist edits apply in REAL TIME - dropping a
+                            -- tag (or switching it) also drops the dock selection,
+                            -- the "newest first" stamp and any retaliation mark, so
+                            -- re-arming Auto Target cannot re-select a removed player
+                            if state.PlayerTags[v.UserId] ~= "autotarget" then
+                                if state._tgtSel then state._tgtSel[v.UserId] = nil end
+                                if state._atTagAt then state._atTagAt[v.UserId] = nil end
+                                if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
                             end
                             tgtRebuild()
                         end, { "Priority", "None", "Whitelist" })
@@ -8335,9 +8349,14 @@ local function _buildPageContent(page, tabName)
                     settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
                     if settings.AutoTarget.Enabled then
                         for _, pl in ipairs(selList()) do
-                            state.PlayerTags[pl.UserId] = "autotarget"
-                            state._atTagAt = state._atTagAt or {}
-                            state._atTagAt[pl.UserId] = os.clock()
+                            -- v423: whitelist / priority tags are protected - re-arming
+                            -- Auto Target can never overwrite them with "autotarget"
+                            local _curTag = _tagOf(pl)
+                            if _curTag ~= "whitelist" and _curTag ~= "priority" then
+                                state.PlayerTags[pl.UserId] = "autotarget"
+                                state._atTagAt = state._atTagAt or {}
+                                state._atTagAt[pl.UserId] = os.clock()
+                            end
                         end
                     else
                         -- v153: OFF = stop everything immediately, no jumping to another player
@@ -12690,6 +12709,29 @@ state._pressReload = function()
     end)
 end
 
+-- v423: unreadable-ammo reload fallback - HC guns report nil ammo ("Auto
+-- Reload: ammo of [Revolver] unreadable (nil)"), and BOTH reload triggers
+-- need ammo <= 0, so with nil they never fired at all. We count Activations
+-- per gun and reload once the gun's mag size is spent (config mag, default 12).
+state._arMagOf = function(tool)
+    if not tool then return 12 end
+    local cfg = state._gunCfgOf(tool.Name)
+    return (cfg and cfg.mag) or 12
+end
+state._arCountShot = function(tool)
+    if not tool then return end
+    state._arShots = state._arShots or setmetatable({}, { __mode = "k" })
+    state._arShots[tool] = (state._arShots[tool] or 0) + 1
+    if state._arShots[tool] >= state._arMagOf(tool) then
+        state._arShots[tool] = 0
+        if os.clock() >= (state._arNilCd or 0) then
+            state._arNilCd = os.clock() + 1
+            state._pressReload()
+            VAVILON_LOG("[Vavilon] Auto Reload: " .. tostring(tool.Name) .. " mag spent (ammo unreadable) - reloading")
+        end
+    end
+end
+
 -- v422: shop lock watchdog - a death DURING a shop purchase (auto armor /
 -- ammo run right after respawn) destroys the character mid-yield, the
 -- `root.CFrame = old` restore throws OUTSIDE its pcall and state._shopBusy
@@ -12922,6 +12964,23 @@ state._atBodyPos = function(c, tr)
     if n > 0 then return CFrame.new(sum / n) end
     return tr
 end
+-- v423: a player who leaves must not stay tagged as a live target - every
+-- targeting side-state is wiped in real time on leave. Whitelist / priority
+-- tags are kept, so a rejoining player is restored automatically.
+table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
+    local uidL = plr and plr.UserId
+    if not uidL then return end
+    if state.PlayerTags[uidL] == "autotarget" then state.PlayerTags[uidL] = nil end
+    if state._atTagAt then state._atTagAt[uidL] = nil end
+    if state._atRetaliate then state._atRetaliate[uidL] = nil end
+    if state._tgtSel then state._tgtSel[uidL] = nil end
+    if state._atHoldFor then state._atHoldFor[uidL] = nil end
+    if state._atStompCount then state._atStompCount[uidL] = nil end
+    if state._stompGlueUntil then state._stompGlueUntil[uidL] = nil end
+    if state._stompGlueRetry then state._stompGlueRetry[uidL] = nil end
+    if state._stompTrySince then state._stompTrySince[uidL] = nil end
+    if state._atLastPos then state._atLastPos[uidL] = nil end
+end))
 -- v277: retaliation - whoever shoots me while Auto Target is armed becomes a
 -- temporary target (15s TTL) and is finished by the normal AT engine
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
@@ -12932,13 +12991,22 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local charR = LocalPlayer.Character
     local humR = charR and charR:FindFirstChildOfClass("Humanoid")
     local rootR = charR and charR:FindFirstChild("HumanoidRootPart")
-    if not (humR and rootR and humR.Health > 0) then return end
+    if not (humR and rootR) then return end
+    -- v423: track DEATH too - the old gate (health > 0 before the HP compare)
+    -- skipped a one-shot kill entirely: the killing shot drops 100 -> K.O in
+    -- the same tick, so a vantaed player NEVER marked his killer
+    local beR = charR:FindFirstChild("BodyEffects")
+    local koR = beR and beR:FindFirstChild("K.O")
+    local deadR = (koR and koR.Value) or humR.Health <= 0
     local prevHp = state._retalHp
     state._retalHp = humR.Health
-    if not prevHp or humR.Health >= prevHp - 0.5 then return end
+    local _dropped = prevHp ~= nil and humR.Health < prevHp - 0.5
+    local _lethal = deadR and not state._retalDead
+    state._retalDead = deadR
+    if not _dropped and not _lethal then return end
     -- v280: retaliate ONLY while Auto Target is actually targeting someone -
-    -- at least one USER-tagged target must exist; damage while AT is armed but
-    -- idle (nothing tagged) never starts a kill
+    -- at least one USER-tagged target must exist; a LETHAL hit bypasses the
+    -- gate (a killer is always answered, even with nothing tagged)
     local _hasTagged = false
     for _, plr in ipairs(services.Players:GetPlayers()) do
         if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
@@ -12946,7 +13014,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             break
         end
     end
-    if not _hasTagged then return end
+    if not _hasTagged and not _lethal then return end
     local best, bestD
     for _, plr in ipairs(services.Players:GetPlayers()) do
         local _tg = _tagOf(plr)
@@ -12967,10 +13035,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     end
     if best then
         state._atRetaliate = state._atRetaliate or {}
-        state._atRetaliate[best.UserId] = os.clock() + 15
+        -- v423: a lethal shot buys a 60s mark - it must outlive the death
+        -- screen and the respawn, so AT engages the killer right after we
+        -- are back; non-lethal damage keeps the old 15s window
+        state._atRetaliate[best.UserId] = os.clock() + (_lethal and 60 or 15)
         state._atHoldFor = nil
         state._atHoldUntil = nil
-        pcall(function() if state._toast then state._toast("Retaliating: " .. best.Name, themes[state.Current].Accent) end end)
+        pcall(function() if state._toast then state._toast("Retaliating: " .. best.Name .. (_lethal and " (after respawn)" or ""), themes[state.Current].Accent) end end)
     end
 end)))
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
@@ -13261,8 +13332,28 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 if ko and not ko.Value then
                     -- v325: post-kill removed entirely - after a finished body
                     -- only the orbit hold (Wait Respawn) can keep us flying
+                    -- v423: fast switch - when ANOTHER tagged target is standing,
+                    -- skip the orbit hold entirely and mark a switch, so pass 2
+                    -- snaps straight onto him this same tick; the hold arms only
+                    -- when nobody else is up (true Wait Respawn)
                     if (state._atStompCount[plr.UserId] or 0) > 0 then
-                        if settings.AutoTarget.VoidHold ~= false then
+                        local _nextUp = false
+                        for _, p2 in ipairs(services.Players:GetPlayers()) do
+                            if p2 ~= LocalPlayer and p2 ~= plr and _atIsTarget(p2) then
+                                local c2 = p2.Character
+                                local h2 = c2 and c2:FindFirstChildOfClass("Humanoid")
+                                local be2 = c2 and c2:FindFirstChild("BodyEffects")
+                                local ko2 = be2 and be2:FindFirstChild("K.O")
+                                local tr2 = c2 and c2:FindFirstChild("HumanoidRootPart")
+                                if h2 and h2.Health > 0 and tr2 and not (ko2 and ko2.Value) then
+                                    _nextUp = true
+                                    break
+                                end
+                            end
+                        end
+                        if _nextUp then
+                            state._atSwitchPending = os.clock()
+                        elseif settings.AutoTarget.VoidHold ~= false then
                             state._atHoldFor = state._atHoldFor or {}
                             state._atHoldFor[plr.UserId] = true
                             state._atHoldUntil = nowAT + 30
@@ -13385,7 +13476,24 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             do
                 -- v150: fly around the target with the orbit engine; silent aim is forced
                 -- onto this player via _strafeTarget, so the cursor position is irrelevant
-                if _strafeTarget ~= e.plr then _strafeTarget = e.plr end
+                if _strafeTarget ~= e.plr then
+                    _strafeTarget = e.plr
+                    -- v423: fast glue - right after a finished body, snap straight
+                    -- onto the next tagged target (4 studs off his root) instead of
+                    -- orbit-flying the whole arc across the map
+                    if state._atSwitchPending and os.clock() - state._atSwitchPending < 1 then
+                        state._atSwitchPending = nil
+                        if e.tr and e.tr.Parent then
+                            local _okSnap, _snapPos = pcall(function()
+                                return e.tr.Position + (root.Position - e.tr.Position).Unit * 4
+                            end)
+                            if _okSnap and _snapPos and _snapPos.Y > -50 and _snapPos.Y < 400 then
+                                root.CFrame = CFrame.new(_snapPos)
+                                pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+                            end
+                        end
+                    end
+                end
                 state._atAimOn = true
                 -- v157: seated in a vehicle - EquipTool silently fails, stand up first
                 if hum.Sit then pcall(function() hum.Jump = true end) end
@@ -13425,6 +13533,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                         -- used to wait a whole tick after arming any gun
                                         state._armedAt = state._armedAt or setmetatable({}, { __mode = "k" })
                                         state._armedAt[t] = os.clock()
+                                        -- v423: fresh equip - restart the nil-ammo shot counter
+                                        if state._arShots then state._arShots[t] = nil end
                                         _armed = true
                                     end
                                 end
@@ -13505,6 +13615,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 -- v300: only a freshly armed tool waits ~2 ticks for
                                 -- its Activated binding; every other gun fires at once
                                 table.insert(_fireQ, tool2)
+                                -- v423: nil-ammo guns reload via the shot counter -
+                                -- each Activation counts, a full mag triggers reload
+                                if _am2 == nil then
+                                    state._arCountShot(tool2)
+                                elseif _am2 > 0 and state._arShots then
+                                    state._arShots[tool2] = nil
+                                end
                             end
                         end
                     end
