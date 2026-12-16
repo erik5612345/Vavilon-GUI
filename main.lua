@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v398"
+state.Version = "v399"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V398: HC anti-stomp rebuilt on the captured Stomp packet dump (a stomp is just MainEvent FireServer Stomp, no args - our own Stomp fires were dead weight): the reset (ResetNewChar + ResetCharacter) now fires INSTANTLY on the K.O edge instead of after 1s, and the knocked body is sunk to y=-500 out of stomp range, re-asserted every heartbeat while K.O holds - the void guard then auto-respawns us, no rejoin; HC silent now rejects targets with broken positions (the dist=1400000000 spam from dead/removed characters) so they can no longer be picked; version string actually bumped this time - v397 shipped printing v396")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V399: removed the black UIStroke outline around the tab icons - on the selected tab chip it traced a black ring around the gear/eye/crosshair glyph; the fallback letter icons (shown when a catalog icon fails to load) had the same black stroke, removed there too. Purely visual, zero functional changes")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -9259,14 +9259,8 @@ task.spawn(function()
                     fb.TextColor3 = themes[state.Current].Text
                     fb.LayoutOrder = 1
                     fb.Parent = b3
-                    do
-                        local fbStroke = Instance.new("UIStroke")
-                        fbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-                        fbStroke.Color = Color3.fromRGB(0, 0, 0)
-                        fbStroke.Thickness = 1.2
-                        fbStroke.Transparency = 0.15
-                        fbStroke.Parent = fb
-                    end
+                    -- v399: no black letter stroke here either - same
+                    -- outline the image icons had
                     ic3.Visible = false
                 end
             end
@@ -9355,14 +9349,8 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnIcon.ZIndex = 6
     _btnIcon.LayoutOrder = 1
     _btnIcon.Parent = btn
-    do
-        local _iconStroke = Instance.new("UIStroke")
-        _iconStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-        _iconStroke.Color = Color3.fromRGB(0, 0, 0)
-        _iconStroke.Thickness = 1.2
-        _iconStroke.Transparency = 0.15
-        _iconStroke.Parent = _btnIcon
-    end
+    -- v399: no UIStroke on tab icons - it traced a black ring around the
+    -- glyph (clearly visible on the selected tab chip)
     local _btnLbl = Instance.new("TextLabel")
     _btnLbl.Name = "_lbl"
     _btnLbl.BackgroundTransparency = 1
