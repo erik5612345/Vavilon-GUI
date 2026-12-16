@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v430"
+state.Version = "v431"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V430: game-owned dance collector now mines BOTH games fully - Animation instances AND rbxassetid references inside Da Hood / Hood Customs script sources (orbit-style dances included), cap raised 40 -> 150; Roblox-made 35-dance pack unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V431: dance lists are now GAME-SCOPED - game-owned animations and saved dances show ONLY in the game they belong to (no HC/DH mixing), the Roblox-made 35-dance pack is ALWAYS in the list in every game, saved dances go to per-game subfolders")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8512,14 +8512,26 @@ local function _buildPageContent(page, tabName)
             end
             local function _anSaved()
                 local out = {}
-                if listfiles and isfolder and isfolder(_anDir) then
-                    local okF, files = pcall(listfiles, _anDir)
-                    if okF and files then
-                        for _, f in ipairs(files) do
-                            local nm = tostring(f):match("([^/\\]+)%.json$") or tostring(f):match("([^/\\]+)$")
-                            local okR, raw = pcall(readfile, f)
-                            local aid = okR and tostring(raw):match("%d+") or nil
-                            if nm and aid then out[#out + 1] = { nm, aid } end
+                local _seenN = {}
+                -- v431: saved dances are GAME-SCOPED - the root folder is
+                -- universal, the per-game subfolder is only read while you are
+                -- in that game (Vavilon.Dances/HoodCustoms in HC,
+                -- Vavilon.Dances/DaHood in DH), so packs never mix
+                local _gkey = state.GameProfile or "Universal"
+                local dirs = { _anDir, _anDir .. "/" .. _gkey }
+                for _, dir in ipairs(dirs) do
+                    if listfiles and isfolder and isfolder(dir) then
+                        local okF, files = pcall(listfiles, dir)
+                        if okF and files then
+                            for _, f in ipairs(files) do
+                                local nm = tostring(f):match("([^/\\]+)%.json$") or tostring(f):match("([^/\\]+)$")
+                                local okR, raw = pcall(readfile, f)
+                                local aid = okR and tostring(raw):match("%d+") or nil
+                                if nm and aid and not _seenN[nm] then
+                                    _seenN[nm] = true
+                                    out[#out + 1] = { nm, aid }
+                                end
+                            end
                         end
                     end
                 end
@@ -8724,7 +8736,9 @@ local function _buildPageContent(page, tabName)
                 for _, d in ipairs(_anList or {}) do
                     -- v426: ids that failed to load this session are hidden -
                     -- the list only shows dances that actually play here
-                    if not state._anDeadIds[tostring(d[2])] then
+                    -- v431: game-tagged dances (found by the game scan) show
+                    -- ONLY in the game they belong to
+                    if not state._anDeadIds[tostring(d[2])] and (d[3] == nil or d[3] == (state.GameProfile or "Universal")) then
                     if filter == "" or string.find(string.lower(d[1]), filter, 1, true) then
                         local rb = Instance.new("TextButton")
                         rb.Size = UDim2.new(1, -12, 0, 32)
@@ -8840,6 +8854,20 @@ local function _buildPageContent(page, tabName)
                         end
                         if not _dup then got[#got + 1] = sd end
                     end
+                    -- v431: the Roblox-owned pack is in the list ALWAYS, even
+                    -- when the catalog request succeeded (before, it only
+                    -- appeared on a failed request) - Roblox-owned ids load
+                    -- for any account in any game
+                    do
+                        local _seenF = {}
+                        for _, gd in ipairs(got) do _seenF[tostring(gd[2])] = true end
+                        for _, fd in ipairs(_anFallback) do
+                            if not _seenF[tostring(fd[2])] then
+                                _seenF[tostring(fd[2])] = true
+                                got[#got + 1] = fd
+                            end
+                        end
+                    end
                     state._anCatalogCache = got
                     _anList = got
                     pcall(function()
@@ -8888,13 +8916,17 @@ local function _buildPageContent(page, tabName)
                         end
                     end)
                     if okS and #found > 0 then
+                        -- v431: game-owned dances are TAGGED with the game they
+                        -- were found in and are shown ONLY in that game - no
+                        -- mixing when switching between Da Hood and Hood Customs
+                        local _gkey = state.GameProfile or "Universal"
                         local cur = state._anCatalogCache or {}
                         for _, fd in ipairs(found) do
                             local dup = false
                             for _, cd in ipairs(cur) do
                                 if tostring(cd[2]) == fd[2] then dup = true break end
                             end
-                            if not dup then cur[#cur + 1] = fd end
+                            if not dup then cur[#cur + 1] = { fd[1], fd[2], _gkey } end
                         end
                         state._anCatalogCache = cur
                         _anList = cur
@@ -8996,8 +9028,13 @@ local function _buildPageContent(page, tabName)
                         local nm = string.match(nmBox.Text or "", "%S+") or ("Custom " .. aid)
                         nm = string.gsub(nm, '[/\\:%*%?"<>|]', "_")
                         local okW, errW = pcall(function()
+                            -- v431: saved into the CURRENT game's subfolder -
+                            -- the pack stays in its game and never leaks into
+                            -- the other one
+                            local _gdir = _anDir .. "/" .. (state.GameProfile or "Universal")
                             if not isfolder(_anDir) then makefolder(_anDir) end
-                            writefile(_anDir .. "/" .. nm .. ".json", aid)
+                            if not isfolder(_gdir) then makefolder(_gdir) end
+                            writefile(_gdir .. "/" .. nm .. ".json", aid)
                         end)
                         local _already = false
                         for _, ld in ipairs(_anList or {}) do
