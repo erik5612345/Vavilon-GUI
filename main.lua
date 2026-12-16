@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v421"
+state.Version = "v422"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V421: silent aim - AutoPrediction is now REAL-TIME reading: the FastLead speed multiplier and the >90-studs boost no longer apply when AutoPrediction is on (they stay for a hand-set Prediction), slow walkers get proportionally damped lead, and the lead offset is hard-capped at 5 studs in both the Da Hood and Hood Customs paths - the aim goes to where the target IS plus a small push, never a guessed full second ahead; dance list - Dance 1 / Dance 2 removed (they are just /e dance and /e dance2), the fallback stays the 10 non-chat Da Hood pack emotes")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V422: Auto Target death-lock fixed - dying DURING a shop purchase (auto armor / ammo runs right after respawn) threw outside its pcall and left state._shopBusy stuck forever, and _shopBusy gates the whole AT tick, the orbit and auto reload, which is why the whitelist Auto Target died after a few deaths; a watchdog now force-releases the lock after 8s and respawn wipes every AT/shop lock; DB-style guns - the gun check gained a keyword fallback (barrel, barrage, double, db, shotgun, etc.) for renamed/no-Ammo tools, melee and utility names stay excluded")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1556,7 +1556,17 @@ state._isGunTool = function(t)
     if not (t and t:IsA("Tool")) then return false end
     if state._gunCfgOf(t.Name) then return true end
     local okAm, am = pcall(state._gunAmmoOf, t)
-    return okAm and type(am) == "number"
+    if okAm and type(am) == "number" then return true end
+    -- v422: keyword fallback - HC and renamed guns can carry NO readable
+    -- Ammo value at all, so the ammo check misses them (DB never showed up
+    -- in the Whitelist-dock Gun picker). Melee/utility names are excluded
+    -- first, then any gun-like keyword matches.
+    local nm = tostring(t.Name):lower()
+    if nm:find("knife") or nm:find("sword") or nm:find("katana") or nm:find("bat") or nm:find("phone") or nm:find("wallet") or nm:find("lockpick") or nm:find("bag") or nm:find("mask") or nm:find("flashlight") then return false end
+    for _, kw in ipairs({ "gun", "rifle", "shotgun", "pistol", "smg", "revolver", "deagle", "sniper", "launcher", "flame", "uzi", "glock", "scar", "famas", "mp5", "vector", "ak47", "aug", "p90", "lmg", "drum", "barrel", "barrage", "flint", "sawed", "silencer", "tactical", "double", "db" }) do
+        if nm:find(kw, 1, true) then return true end
+    end
+    return false
 end
 
 
@@ -12680,6 +12690,27 @@ state._pressReload = function()
     end)
 end
 
+-- v422: shop lock watchdog - a death DURING a shop purchase (auto armor /
+-- ammo run right after respawn) destroys the character mid-yield, the
+-- `root.CFrame = old` restore throws OUTSIDE its pcall and state._shopBusy
+-- stays true FOREVER. _shopBusy gates the whole Auto Target tick, the orbit
+-- and auto reload - that was the "AT dies after a few deaths" report. A
+-- purchase never takes more than ~2s, so a lock older than 8s is a leak.
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    if state._shopBusy then
+        local _t0 = state._shopBusyAt
+        if not _t0 then
+            state._shopBusyAt = os.clock()
+        elseif os.clock() - _t0 > 8 then
+            state._shopBusy = nil
+            state._shopBusyAt = nil
+            VAVILON_LOG("[Vavilon] Shop: busy lock stuck over 8s - force-released (it was blocking Auto Target)")
+        end
+    elseif state._shopBusyAt then
+        state._shopBusyAt = nil
+    end
+end)))
+
 -- v415: standalone auto reload watcher - the Auto Target pass only reloads
 -- while Auto Target is actively hunting; this one covers plain shooting too
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
@@ -12775,6 +12806,20 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c)
                 if r then state.LastDeathCFrame = r.CFrame end
             end)
         end
+    end)
+    -- v422: respawn wipes every lock a death could have left behind - a
+    -- shop purchase / AT tick interrupted by dying used to wedge the whole
+    -- whitelist Auto Target until re-inject
+    pcall(function()
+        state._shopBusy = nil
+        state._shopBusyAt = nil
+        state._atBusy = nil
+        state._atStomp = false
+        state._atHoldFor = nil
+        state._atHoldUntil = nil
+        state._atReloadCd = nil
+        state._atAimOn = false
+        state._asEngaged = nil
     end)
 end))
 
