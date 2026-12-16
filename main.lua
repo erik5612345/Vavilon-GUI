@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v440"
+state.Version = "v441"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V440: the dance filter is complete - Aim, Dash, PickUp, MakeSnowball, Interact, Piggyback, Sit and every Face animation are removed from the scan; ONLY dances and poses stay (Dance1/Dance2/Lean/Lay/Greet/ChestPump/Praying/Cartwheel...)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V441: side mouse buttons (Mouse3/4/5) are bindable on every Keybind row and work in Hold mode; Auto Reload no longer spams -reloading- while ammo is unreadable; Carried filtered from the dance scan")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -4794,14 +4794,19 @@ local function _makeKeybind(parent, y, text, def, cb)
     end)
     services.UIS.InputBegan:Connect(function(input, gpe)
         if not binding then return end
-        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-        if input.KeyCode == Enum.KeyCode.Escape then
+        -- v441: side mouse buttons are bindable too (Mouse3/4/5)
+        local _isKey = input.UserInputType == Enum.UserInputType.Keyboard
+        local _isMouse = input.UserInputType == Enum.UserInputType.MouseButton3
+            or input.UserInputType == Enum.UserInputType.MouseButton4
+            or input.UserInputType == Enum.UserInputType.MouseButton5
+        if not _isKey and not _isMouse then return end
+        if _isKey and input.KeyCode == Enum.KeyCode.Escape then
             _stopBinding()
             btn.Text = def
         elseif not gpe then
-            btn.Text = input.KeyCode.Name
+            btn.Text = _isKey and input.KeyCode.Name or input.UserInputType.Name
             _stopBinding()
-            if cb then cb(input.KeyCode.Name) end
+            if cb then cb(btn.Text) end
         end
     end)
     state._rowFx(row, text, state.Tips[text])
@@ -8880,7 +8885,7 @@ local function _buildPageContent(page, tabName)
                     -- v440: also Aim, Dash, PickUp, MakeSnowball, Interact,
                     -- Piggyback, Sit* and every Face animation - the HC scan
                     -- log showed them slipping through v439
-                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation" }
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri" }
                     local okS = pcall(function()
                         -- v436: scan ALL client-visible containers -
                         -- ReplicatedStorage, PlayerScripts and StarterGui - so
@@ -13136,12 +13141,17 @@ state._arMagOf = function(tool)
 end
 state._arCountShot = function(tool)
     if not tool then return end
+    -- v441: while a reload is settling, STOP counting shots - without this
+    -- the counter refilled during the reload animation and the log spammed
+    -- "mag spent - reloading" every second
+    if os.clock() < (state._arNilHold or 0) then return end
     state._arShots = state._arShots or setmetatable({}, { __mode = "k" })
     state._arShots[tool] = (state._arShots[tool] or 0) + 1
     if state._arShots[tool] >= state._arMagOf(tool) then
         state._arShots[tool] = 0
         if os.clock() >= (state._arNilCd or 0) then
             state._arNilCd = os.clock() + 1
+            state._arNilHold = os.clock() + 2.5
             state._pressReload()
             VAVILON_LOG("[Vavilon] Auto Reload: " .. tostring(tool.Name) .. " mag spent (ammo unreadable) - reloading")
         end
@@ -14304,8 +14314,13 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
     if _keybindCapture then return end
-    if input.UserInputType == Enum.UserInputType.Keyboard then
-        local key = input.KeyCode.Name
+    -- v441: side mouse buttons (Mouse3/4/5) dispatch binds exactly like keys
+    local _mouseBtnName = (input.UserInputType == Enum.UserInputType.MouseButton3 and "MouseButton3")
+        or (input.UserInputType == Enum.UserInputType.MouseButton4 and "MouseButton4")
+        or (input.UserInputType == Enum.UserInputType.MouseButton5 and "MouseButton5")
+        or nil
+    if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
+        local key = _mouseBtnName or input.KeyCode.Name
         -- v302: Ctrl+F opens the settings search while the menu is open
         if _main.Visible and key == "F" and (services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) or services.UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
             pcall(function() if state._openSearch then state._openSearch() end end)
@@ -14412,12 +14427,20 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
 end))
 
 table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
-    if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and input.KeyCode.Name == settings.Silent.Bind then
+    -- v441: Hold binds release on side mouse buttons too
+    local _mouseEnd = (input.UserInputType == Enum.UserInputType.MouseButton3 and "MouseButton3")
+        or (input.UserInputType == Enum.UserInputType.MouseButton4 and "MouseButton4")
+        or (input.UserInputType == Enum.UserInputType.MouseButton5 and "MouseButton5")
+        or nil
+    local _endKey = _mouseEnd or input.KeyCode.Name
+    if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _endKey == settings.Silent.Bind then
         settings.Silent.Active = false
         if _updateFovCircle then _updateFovCircle() end
     end
     if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
-        if input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
+        if _mouseEnd then
+            if _mouseEnd == settings.Camlock.ToggleKey then _camDisable() end
+        elseif input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
             _camDisable()
         end
     end
