@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v417"
+state.Version = "v418"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V417: tab chips finally show the outline - v416 used a chip fill almost identical to the content background so the black stroke drowned in it; now unselected chips are (38,38,46) at 0.25 transparency with a 1px black stroke, hover lifts them to (70,70,80), and the selected tab is a solid bright (115,115,125) with a 2px black stroke that follows the slide-out; if this build still looks like v414 in the topbar tag, the executor is serving a cached file - the loadstring now appends a cache-buster query")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V418: godmode stopped restarting every second - the game keeps resetting PrimaryPart, so the watcher now cheaply re-pins it (0.25s) and only fully restarts when the ghost part is actually removed, and the Length=0 warning prints once; godmode honestly runs on ghost root + ragdoll/falling/physics state block because the freeze animation asset does not load; headless prints once to F9 if Hitbox Expander is holding the head part; rapid fire floor clamped to 0.05s minimum - Floor 0 meant unlimited fire rate and that was the FPS drop while holding the bind; dances log every status to F9 unconditionally plus a catalog result line (emotes loaded / request failed) so a broken Animations tab comes with data; silent - slow walkers (under 20 studs/s) now get proportionally reduced lead instead of the full ping-table value, so small steps are analyzed in real time without overshooting")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2179,6 +2179,10 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
                 -- v130: mild built-in lead so plain silent still registers fast movers
                 lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
             end
+            -- v418: slow movement gets proportionally less lead - a small-step
+            -- walker overshot with the full ping-table lead; real-time velocity
+            -- comes from the RenderStepped tracker (0.05s samples, smoothed)
+            if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
             -- v130: adaptive vertical lead - none while grounded, tight while airborne
             local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
@@ -2203,6 +2207,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
                 elseif vel.Magnitude > 90 then
                     leadR = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
                 end
+                if vel.Magnitude < 20 then leadR = leadR * math.max(vel.Magnitude / 20, 0.25) end
                 local yDampR = (math.abs(vel.Y) < 5) and 0 or 0.15
                 local leadVelR = Vector3.new(vel.X, vel.Y * yDampR, vel.Z)
                 pos = resolved + leadVelR * leadR
@@ -8221,7 +8226,8 @@ local function _buildPageContent(page, tabName)
                 _anStop()
                 local function _anStat(t)
                     if _anStatus then _anStatus.Text = t end
-                    VAVILON_LOG("[Vavilon] dance: " .. t)
+                    -- v418: always printed - dance reports need the F9 line
+                    print("[Vavilon] dance: " .. t)
                 end
                 local ok, err = pcall(function()
                     local ch = LocalPlayer.Character
@@ -8487,6 +8493,11 @@ local function _buildPageContent(page, tabName)
                         end)
                     end
                     if #got == 0 then got = _anFallback end
+                    if #got <= 3 and got == _anFallback then
+                        print("[Vavilon] dance catalog: request FAILED - executor likely blocks catalog.roblox.com, showing the 3-dance fallback")
+                    else
+                        print("[Vavilon] dance catalog: " .. #got .. " emotes loaded")
+                    end
                     for _, sd in ipairs(_anSaved()) do
                         local _dup = false
                         for _, gd in ipairs(got) do
@@ -10557,7 +10568,10 @@ end
                 state._godTrack = tr
                 task.delay(0.5, function()
                     if state._godTrack == tr and (tr.Length or 0) == 0 then
-                        print("[Vavilon] Godmode: frozen anim Length=0 - godmode is limited to ghost root + state block, send F9")
+                        if state._godLenWarned ~= state._godGen then
+                            state._godLenWarned = state._godGen
+                            print("[Vavilon] Godmode: frozen anim Length=0 - godmode runs on ghost root + state block only (this warning prints once per session)")
+                        end
                     end
                 end)
                 task.delay(0, function()
@@ -10587,6 +10601,10 @@ end
                 return
             end
             state._godHip = hum.HipHeight
+            pcall(function()
+                local _og = ch:FindFirstChild("r")
+                if _og then _og:Destroy() end
+            end)
             local ghost = root:Clone()
             ghost.Name = "r"
             ghost.Parent = ch
@@ -10655,23 +10673,29 @@ end
             end)
             table.insert(state.Connections, state._godRemoveConn)
         end
-        -- v415: godmode watcher - if the game strips the ghost root or resets
-        -- PrimaryPart, re-apply the trick instead of silently staying exposed
+        -- v415/v418: godmode watcher - the game keeps resetting PrimaryPart back
+        -- to the real root, so the old full-restart path re-applied everything
+        -- and reloaded the dead freeze animation every second (the F9 spam);
+        -- now a lost PrimaryPart is cheaply re-pinned, a full restart only
+        -- happens when the game actually removes the ghost part
         if not state._godWatchConn then
             state._godWatchConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
                 if not settings.Godmode.Enabled or not state._godOn then return end
                 if os.clock() < (state._godWatchNext or 0) then return end
-                state._godWatchNext = os.clock() + 1
+                state._godWatchNext = os.clock() + 0.25
                 local ch = LocalPlayer.Character
                 local gh = state._godGhost
-                if not ch or not gh or gh.Parent ~= ch or ch.PrimaryPart ~= gh then
-                    state._godOn = false
-                    state._godGen = (state._godGen or 0) + 1
-                    VAVILON_LOG("[Vavilon] Godmode: ghost root lost - re-applying")
-                    task.delay(0.2, function()
-                        if settings.Godmode.Enabled and not state._godOn then state._godStart() end
-                    end)
+                if not ch then return end
+                if gh and gh.Parent == ch then
+                    if ch.PrimaryPart ~= gh then ch.PrimaryPart = gh end
+                    return
                 end
+                state._godOn = false
+                state._godGen = (state._godGen or 0) + 1
+                VAVILON_LOG("[Vavilon] Godmode: ghost root lost - re-applying")
+                task.delay(0.2, function()
+                    if settings.Godmode.Enabled and not state._godOn then state._godStart() end
+                end)
             end))
             table.insert(state.Connections, state._godWatchConn)
         end
@@ -13346,7 +13370,9 @@ _rfRearm = function(on)
     end
 end
 local function _rfZeroList(list)
-    local floor = settings.RapidFire.Floor or 0
+    -- v418: Floor 0 = unlimited fire rate = the per-shot gun logic runs flat
+    -- out and the FPS tanks while the bind is held; 0.05s stays the minimum
+    local floor = math.max(settings.RapidFire.Floor or 0, 0.05)
     for _, item in ipairs(list) do
         local fn = item.fn
         for _, i in ipairs(item.idx) do
@@ -13593,6 +13619,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local ch = LocalPlayer.Character
     local head = ch and ch:FindFirstChild("Head")
     local face = ch and ch:FindFirstChild("Face")
+    if settings.Hitbox.Enabled and head and head.Transparency < 1 and not state._hdHbWarned then
+        state._hdHbWarned = true
+        print("[Vavilon] Headless paused while Hitbox Expander is on - the expander owns the head part; turn Hitbox off if you want headless")
+    end
     if head and head.Transparency < 1 and not settings.Hitbox.Enabled then head.Transparency = 1 end
     if face and face.Transparency < 1 then face.Transparency = 1 end
 end)))
