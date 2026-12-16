@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v420"
+state.Version = "v421"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V420: dances - the fallback list is now the classic Da Hood animation pack (Lean, Lay, Dance 1/2, Greet, Chest Pump, Praying, Griddy, Sturdy, Rossy, T Pose, Speed Blitz - the same set cysense-style scripts ship, all owned by the game so they actually play); every default /e emote (wave, point, cheer, laugh, salute, tilt, applaud, dance1-3) is removed from the list - type them in chat instead; custom ids still go through My Dances; scroll fix - hovering the dance list now locks the menu page scroller, so only the list scrolls and the wheel no longer moves the whole page at the same time")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V421: silent aim - AutoPrediction is now REAL-TIME reading: the FastLead speed multiplier and the >90-studs boost no longer apply when AutoPrediction is on (they stay for a hand-set Prediction), slow walkers get proportionally damped lead, and the lead offset is hard-capped at 5 studs in both the Da Hood and Hood Customs paths - the aim goes to where the target IS plus a small push, never a guessed full second ahead; dance list - Dance 1 / Dance 2 removed (they are just /e dance and /e dance2), the fallback stays the 10 non-chat Da Hood pack emotes")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -756,14 +756,21 @@ state._loadHcLayer = function()
             if not pred or pred == 0 then return part.Position end
             local scale = s.LeadScale or 1
             local lead = pred * scale
-            if s.FastLead then
+            if not s.AutoPrediction and s.FastLead then
                 lead = lead * (1 + math.min(_spd, 600) / 200)
             end
+            -- v421: slow walkers get proportionally less lead (same rule as
+            -- the Da Hood path) - small steps are read in real time
+            if _spd < 20 then lead = lead * math.max(_spd / 20, 0.25) end
             -- v393: never predict further ahead than 0.25s of motion
             if lead > 0.25 then lead = 0.25 end
             local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
-            return part.Position + leadVel * lead
+            -- v421: hard 5-stud cap on the lead offset - real-time reading
+            -- instead of guessing a fast runner's whole second ahead
+            local _offH = leadVel * lead
+            if _offH.Magnitude > 5 then _offH = _offH.Unit * 5 end
+            return part.Position + _offH
         end)
 
         local _hcScanAt = 0
@@ -2201,12 +2208,19 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
             local lead = pred
-            if settings.Silent.FastLead then
-                -- v131: adaptive lead - scales continuously with the selected target's speed
-                lead = pred * (1 + math.min(vel.Magnitude, 600) / 200)
-            elseif vel.Magnitude > 90 then
-                -- v130: mild built-in lead so plain silent still registers fast movers
-                lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
+            if settings.Silent.AutoPrediction then
+                -- v421: REAL-TIME mode - the user asked for reading, not
+                -- fortune-telling: with AutoPrediction the FastLead speed
+                -- multiplier and the >90-stud boost are OFF, only the raw
+                -- ping-table value (damped for slow walkers) applies
+            else
+                if settings.Silent.FastLead then
+                    -- v131: adaptive lead - scales continuously with the selected target's speed
+                    lead = pred * (1 + math.min(vel.Magnitude, 600) / 200)
+                elseif vel.Magnitude > 90 then
+                    -- v130: mild built-in lead so plain silent still registers fast movers
+                    lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
+                end
             end
             -- v418: slow movement gets proportionally less lead - a small-step
             -- walker overshot with the full ping-table lead; real-time velocity
@@ -2216,6 +2230,14 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
             pos = target.Position + leadVel * lead
+            -- v421: hard cap - the lead offset can never exceed 5 studs, so a
+            -- fast target is aimed at where it IS plus a small push, never a
+            -- full second of guessed motion ahead of it
+            do
+                local _off = leadVel * lead
+                if _off.Magnitude > 5 then _off = _off.Unit * 5 end
+                pos = target.Position + _off
+            end
         else
             pos = target.Position
         end
@@ -2231,15 +2253,19 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
                     pos = resolved
                 else
                 local leadR = pred
-                if settings.Silent.FastLead then
-                    leadR = pred * (1 + math.min(vel.Magnitude, 600) / 200)
-                elseif vel.Magnitude > 90 then
-                    leadR = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
+                if not settings.Silent.AutoPrediction then
+                    if settings.Silent.FastLead then
+                        leadR = pred * (1 + math.min(vel.Magnitude, 600) / 200)
+                    elseif vel.Magnitude > 90 then
+                        leadR = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
+                    end
                 end
                 if vel.Magnitude < 20 then leadR = leadR * math.max(vel.Magnitude / 20, 0.25) end
                 local yDampR = (math.abs(vel.Y) < 5) and 0 or 0.15
                 local leadVelR = Vector3.new(vel.X, vel.Y * yDampR, vel.Z)
-                pos = resolved + leadVelR * leadR
+                local _offR = leadVelR * leadR
+                if _offR.Magnitude > 5 then _offR = _offR.Unit * 5 end
+                pos = resolved + _offR
                 end
             end
         end
@@ -8572,14 +8598,11 @@ local function _buildPageContent(page, tabName)
             -- below only shows if the catalog request fails.
             -- v420: fallback is the classic DA HOOD ANIMATION PACK set - the
             -- same emotes every script (cysense etc.) ships. NO default /e
-            -- emotes (wave/point/cheer/laugh/dance1-3/salute/tilt/applaud are
-            -- all typeable in chat already). These ids are owned by the game,
-            -- so they actually play; anything else goes in by ID below.
+            -- emotes (wave/point/cheer/laugh/salute/tilt/applaud AND
+            -- dance1/dance2 - those are just /e dance and /e dance2).
             local _anFallback = {
                 { "Lean", 3152375249 },
                 { "Lay", 3152378852 },
-                { "Dance 1", 3189773368 },
-                { "Dance 2", 3189776546 },
                 { "Greet", 3189777795 },
                 { "Chest Pump", 3189779152 },
                 { "Praying", 3487719500 },
