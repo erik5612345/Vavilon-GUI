@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v447"
+state.Version = "v448"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V447: dance player persistence - slow-loading assets (UGC emotes etc.) are no longer killed at 0.8s: 6s polling + 3 full retries with a fresh Animation instance before an id is marked NOT PLAYABLE, exactly how cysense waits out the asset download")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V448: cleanup - dance catalog junk filter extended (vehicle/weapon/misc junk: Pedaling, Passenger, Idling, Bicycling, Car, Toss, Victim, rifle, colors and more are out - ONLY dances stay) + sniffer no longer spams movement anims (WalkAnim/RunAnim/JumpAnim/FallAnim/Idle are silenced)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8999,7 +8999,7 @@ local function _buildPageContent(page, tabName)
                     -- CartRide, PackAnim, Laugh) - added to the words; the
                     -- 150 cap was truncating real dances behind that junk -
                     -- raised to 500
-                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri", "anim", "rev", "rpg", "db", "wings", "tanto", "bayonet", "scythe", "chain", "gpo", "twizz", "dribble", "cross", "btb", "slide", "roll", "bicycle", "cartride", "ride", "pack", "laugh", "slash", "karambit", "sword", "fire", "charge", "drum", "ornament", "banana", "peel", "crown", "pixel", "mummy", "tact", "rgb", "bear", "draw", "shadow", "ft" }
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri", "anim", "rev", "rpg", "db", "wings", "tanto", "bayonet", "scythe", "chain", "gpo", "twizz", "dribble", "cross", "btb", "slide", "roll", "bicycl", "cartride", "ride", "pack", "laugh", "slash", "karambit", "sword", "fire", "charge", "drum", "ornament", "banana", "peel", "crown", "pixel", "mummy", "tact", "rgb", "bear", "draw", "shadow", "ft", "pedal", "passeng", "idlin", "toss", "victim", "vict", "kick", "hover", "point", "transform", "spider", "pull", "rifle", "galact", "canter", "clos" }
                     local okS = pcall(function()
                         -- v436: scan ALL client-visible containers -
                         -- ReplicatedStorage, PlayerScripts and StarterGui - so
@@ -9018,6 +9018,11 @@ local function _buildPageContent(page, tabName)
                                 local aid2 = tostring(inst.AnimationId):match("%d+")
                                 local _nm = string.lower(tostring(inst.Name))
                                 local _combat = false
+                                -- v448: short/ambiguous names that a substring
+                                -- filter cannot touch without eating real
+                                -- dances ("car" would kill Cartwheel)
+                                local _anExactJunk = { ["car"] = true, ["ak"] = true, ["tac"] = true, ["char"] = true, ["boy"] = true, ["girl"] = true, ["blue"] = true, ["red"] = true, ["green"] = true, ["purple"] = true, ["close"] = true, ["fly"] = true, ["point"] = true, ["galactic"] = true, ["canter"] = true, ["toss"] = true, ["victim"] = true, ["hover"] = true, ["transform"] = true, ["transformation"] = true, ["idling"] = true, ["pedaling"] = true, ["passenger"] = true, ["bicycling"] = true, ["spiderpullout"] = true, ["pull"] = true, ["rifle"] = true, ["lightkick"] = true }
+                                if _anExactJunk[_nm] then _combat = true end
                                 for _, w in ipairs(_anCombatWords) do
                                     if string.find(_nm, w, 1, true) then _combat = true break end
                                 end
@@ -14602,7 +14607,14 @@ state._anSniffChar = function(char)
             local _sid = _sa and tostring(_sa.AnimationId):match("%d+")
             if _sid and not state._anSniffed[_sid] then
                 state._anSniffed[_sid] = true
-                print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ") - if this was a cysense dance, send this line")
+                -- v448: the Animate script fires WalkAnim/RunAnim/JumpAnim/
+                -- FallAnim/IdleAnim on every spawn and step - they are
+                -- movement, not dances, and only flooded F9; exact-name
+                -- filter, so real dances with those words inside still log
+                local _snJunk = { walkanim = true, runanim = true, jumpanim = true, fallanim = true, idleanim = true, idle = true, idle1 = true, idle2 = true, climb = true, climbanim = true, swim = true, sit = true, sitanim = true, sit2 = true, toolnone = true, toolnoneanim = true, none = true, jump = true, fall = true, walk = true, run = true }
+                if not _snJunk[string.lower(tostring(_sa.Name))] then
+                    print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ") - if this was a cysense dance, send this line")
+                end
             end
         end)
     end)
