@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v404"
+state.Version = "v405"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V404: SILENT ON RE-INJECT FULLY FIXED - the v403 autoload brought the layer up but the hook install and the scan loop were still gated by a getgenv flag that survives re-execution, so every re-inject ran with no scan loop and a dead silent (hooks are per-script-instance now - expect GetMousePos / Mouse.Hit hook lines after a re-inject); the tab dock panel is GONE - the tabs float as icon chips with their own outline, names still slide out on hover; background themes keep the dock transparent; game-select popup restored to its v402 size - the v403 shrink was aimed at the wrong panel; rest of v403 unchanged - dead band over tab titles removed, tab chip outlines, whitelist dock below the list, Animations icon candidates")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V405: anti-stomp sink experiment REMOVED - it was proven dead (no restore line ever fired, the enemy stomped anyway, the ragdoll body is server-owned and MoveTo only moved the local view); reset packets stay and the K.O flow dump now prints on EVERY knock without debug mode - when you get stomped, send the K.O flow packet lines from F9, that dump finds the real respawn packet and only it can make HC anti-stomp actually work; Animations tab got a Dance Speed slider (0.25-2, slows the dance down, saved in the config, applies live) and 5 more presets (Cheer / Laugh / Dance 1 / Dance 2 / Dance 3 - the default R15 emotes, guaranteed to load and move your rig); dances play on your own Animator which Roblox replicates to everyone automatically - if a friend sees nothing, the game strips it server-side")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -969,7 +969,8 @@ state._loadHcLayer = function()
                                         elseif _tA == "Vector3" then _parts[#_parts + 1] = "Vector3"
                                         else _parts[#_parts + 1] = _tA .. "(" .. tostring(_vA) .. ")" end
                                     end
-                                    dbg("K.O flow packet: " .. cmd .. " [" .. method .. "]" .. (#_parts > 0 and " " .. table.concat(_parts, ", ") or ""))
+                                    -- v405: ALWAYS printed - this dump is the only way to find the real respawn packet, a few lines per knock
+                                    print("[Vavilon HC] K.O flow packet: " .. cmd .. " [" .. method .. "]" .. (#_parts > 0 and " " .. table.concat(_parts, ", ") or ""))
                                 end)
                             end
                         end
@@ -8167,6 +8168,8 @@ local function _buildPageContent(page, tabName)
                     local tr = an:LoadAnimation(a)
                     tr.Looped = true
                     tr.Priority = Enum.AnimationPriority.Action
+                    -- v405: Dance Speed slider (slow the dance down)
+                    tr.PlaybackSpeed = (settings.Animations and settings.Animations.Speed) or 1
                     tr:Play(0.1)
                     state._animTrack = tr
                     _anStat("Playing id " .. tostring(aid) .. " (rig " .. rig .. ")")
@@ -8215,6 +8218,12 @@ local function _buildPageContent(page, tabName)
             end
             yOff = yOff + 36
             _makeButton(panel, yOff, "Stop Dance", _anStop) yOff = yOff + 40
+            -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
+            _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
+                settings.Animations = settings.Animations or {}
+                settings.Animations.Speed = v
+                if state._animTrack then pcall(function() state._animTrack.PlaybackSpeed = v end) end
+            end) yOff = yOff + 42
             _makeText(panel, yOff, "━━━ Dances ━━━", 24) yOff = yOff + 30
             local _anPresets = {
                 { "Floss", 10714340543 },
@@ -8226,6 +8235,13 @@ local function _buildPageContent(page, tabName)
                 { "Feel Special", 14899980745 },
                 { "Fashion Roadkill", 13694096724 },
                 { "SpongeBob Imaginaaation", 18526288497 },
+                -- v405: the default R15 emotes - guaranteed to exist, load
+                -- and actually move an R15 rig (catalog emotes vary)
+                { "Cheer", 507770677 },
+                { "Laugh", 507770837 },
+                { "Dance 1", 507771019 },
+                { "Dance 2", 507771955 },
+                { "Dance 3", 507772104 },
             }
             for _, d in ipairs(_anPresets) do
                 _makeButton(panel, yOff, "▶  " .. d[1], function() _anPlay(d[2]) end) yOff = yOff + 40
@@ -10199,14 +10215,11 @@ state._asEngage = function(char, via)
                 _ev:FireServer("RequestKOUpdate")
             end
         end)
-        local _sh = char:FindFirstChild("HumanoidRootPart")
-        if _sh then
-            state._koSinkPos = _sh.Position
-            char:MoveTo(Vector3.new(_sh.Position.X, -487, _sh.Position.Z))
-            VAVILON_LOG("[Vavilon] Anti Stomp: sink experiment ON (body to y -487, restores on get-up)")
-        else
-            VAVILON_LOG("[Vavilon] Anti Stomp: reset packets fired (no HumanoidRootPart to sink)")
-        end
+        -- v405: the sink experiment is GONE - more knock episodes proved it
+        -- dead: no restore line ever fired and the enemy stomped anyway;
+        -- the ragdoll body is server-owned, MoveTo only moved the local view
+        VAVILON_LOG("[Vavilon] Anti Stomp: reset packets fired (server ignores them while CAN_RESPAWN=false)")
+        VAVILON_LOG("[Vavilon] Anti Stomp: when you get stomped, send every 'K.O flow packet' line from F9 - that dump finds the real respawn packet")
         task.spawn(function()
             for _i = 1, 6 do
                 task.wait(0.5)
@@ -10390,29 +10403,12 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- v186: the poll is only a fallback now - the real trigger is the
         -- event hook below (BodyEffects["K.O"].GetPropertyChangedSignal).
         state._asPoll(LocalPlayer.Character)
-        -- v402: sink experiment restore - the moment K.O clears, put the body back
-        if state._koSinkPos then
-            local _kc = LocalPlayer.Character
-            local _kbe = _kc and _kc:FindFirstChild("BodyEffects")
-            local _kko = _kbe and (_kbe:FindFirstChild("K.O") or _kbe:FindFirstChild("KO"))
-            if _kko and _kko.Value == false then
-                local _kp = state._koSinkPos
-                state._koSinkPos = nil
-                pcall(function()
-                    local _khum = _kc:FindFirstChildOfClass("Humanoid")
-                    local _kh = _kc and _kc:FindFirstChild("HumanoidRootPart")
-                    if _kh and _kh.Position.Y < -300 and _khum and _khum.Health > 0 then
-                        _kc:MoveTo(Vector3.new(_kp.X, _kp.Y, _kp.Z))
-                        VAVILON_LOG("[Vavilon] Anti Stomp: sink experiment - body restored after get-up")
-                    end
-                end)
-            end
-        end
+        -- v405: sink restore block removed with the experiment
         -- v349: void guard - a body far below the map (the old CanCollide sink
         -- or a fall) never dies on its own in this clone, reset it
         local _vc = LocalPlayer.Character
         local _vhrp = _vc and _vc:FindFirstChild("HumanoidRootPart")
-        if _vhrp and _vhrp.Position.Y < -300 and not state._koSinkPos then
+        if _vhrp and _vhrp.Position.Y < -300 then
             state._asVoidT = (state._asVoidT or 0) + 0.033
             if state._asVoidT > 3 then
                 state._asVoidT = 0
