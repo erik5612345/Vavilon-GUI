@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v437"
+state.Version = "v438"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V437: Walk / Run override added to the Animations tab - select any dance and set it as your walk or run animation (the animation-pack mechanic: the track plays on the Animate script and replicates to every player); it survives respawn, Reset restores the game defaults")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V438: the game scan log now prints the NAMES of every game-owned animation it found - the session log shows exactly which emotes (Orbit, GangStyle, Floss, ...) are available in this game for any account")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8940,7 +8940,12 @@ local function _buildPageContent(page, tabName)
                         cur = _merged
                         state._anCatalogCache = cur
                         _anList = cur
-                        print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (they load for any account in this game)")
+                        -- v438: log the FOUND NAMES, not just the count - so
+                        -- the session log proves which game emotes (Orbit,
+                        -- GangStyle, Floss...) the scan picked up in this game
+                        local _names = {}
+                        for _i = 1, math.min(#found, 30) do _names[#_names + 1] = found[_i][1] end
+                        print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (any account in this game): " .. table.concat(_names, ", "))
                         pcall(function()
                             if _anHolder.Parent then _anRebuild() end
                         end)
