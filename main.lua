@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v400"
+state.Version = "v401"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V400: whitelist player search list now fills the panel (the fixed 240px strip showed one row on short windows); custom cursor rebuilt - the arrow gui is now restored whenever the game/executor clears it and every step runs in its own pcall (HC purges unknown CoreGui guis - the menu re-asserted itself every open, the cursor never did, that is why only the plain Roblox cursor remained); new Animations tab in BOTH games - preset dances plus your own by animation ID, saved in the Vavilon.Dances folder, plays on your Animator so others see it; Auto Reload toggle in the whitelist AT dock; HC anti-stomp: the y=-500 sink is GONE (F9 proved it client-side only - the server keeps the knocked body in place and ignores reset packets while CAN_RESPAWN=false), packets kept, and a K.O flow dump now records every MainEvent command the game sends while you are knocked - send those F9 lines")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V401: Animations tab reworked - the old preset dances (Dance/Wave/Point/etc) are GONE, replaced with the catalog emotes you asked for (Floss, Hype, Take The L, Macarena, Gangnam Style, Get Griddy, Feel Special, Fashion Roadkill, SpongeBob); every play now shows its result in a status line inside the tab - rig type (R6/R15), the exact load error if the animation refuses to load, and a warning when it loads but cannot move your rig (that is why nothing happened before: the play function swallowed every error silently); Animations tab icon fixed (the old asset id did not exist); rest of v400 unchanged - whitelist search list, cursor rebuild, Auto Reload, HC anti-stomp still waiting on the K.O flow dump lines")
 
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
@@ -8141,6 +8141,7 @@ local function _buildPageContent(page, tabName)
             -- custom dances live in their OWN folder (Vavilon.Dances), one
             -- <name>.json file per dance holding the animation id.
             local _anDir = "Vavilon.Dances"
+            local _anStatus = nil
             local function _anStop()
                 local tr = state._animTrack
                 state._animTrack = nil
@@ -8148,12 +8149,17 @@ local function _buildPageContent(page, tabName)
             end
             local function _anPlay(aid)
                 _anStop()
-                pcall(function()
+                local function _anStat(t)
+                    if _anStatus then _anStatus.Text = t end
+                    VAVILON_LOG("[Vavilon] dance: " .. t)
+                end
+                local ok, err = pcall(function()
                     local ch = LocalPlayer.Character
                     local hum = ch and ch:FindFirstChildOfClass("Humanoid")
                     local an = hum and hum:FindFirstChildOfClass("Animator")
                     if not an and hum then an = Instance.new("Animator") an.Parent = hum end
-                    if not an then return end
+                    if not an then error("no character / Animator") end
+                    local rig = hum.RigType == Enum.HumanoidRigType.R15 and "R15" or "R6"
                     local a = Instance.new("Animation")
                     a.AnimationId = "rbxassetid://" .. tostring(aid)
                     local tr = an:LoadAnimation(a)
@@ -8161,8 +8167,17 @@ local function _buildPageContent(page, tabName)
                     tr.Priority = Enum.AnimationPriority.Action
                     tr:Play(0.1)
                     state._animTrack = tr
-                    VAVILON_LOG("[Vavilon] dance playing (id " .. tostring(aid) .. ")")
+                    _anStat("Playing id " .. tostring(aid) .. " (rig " .. rig .. ")")
+                    task.delay(0.8, function()
+                        if state._animTrack ~= tr then return end
+                        if not tr.IsPlaying then
+                            _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
+                        elseif (tr.Length or 0) == 0 then
+                            _anStat("Playing but length=0 (rig " .. rig .. ") - if nothing moves, the animation is made for the other rig type")
+                        end
+                    end)
                 end)
+                if not ok then _anStat("Load FAILED: " .. tostring(err)) end
             end
             local function _anSaved()
                 local out = {}
@@ -8180,15 +8195,35 @@ local function _buildPageContent(page, tabName)
                 return out
             end
             _makeText(panel, yOff, "━━━ Dance ━━━", 24) yOff = yOff + 30
+            do
+                local lbl = Instance.new("TextLabel")
+                lbl.Size = UDim2.new(1, -20, 0, 32)
+                lbl.Position = UDim2.new(0, 10, 0, yOff)
+                lbl.BackgroundTransparency = 1
+                lbl.Text = ""
+                lbl.TextColor3 = themes[state.Current].Accent
+                lbl.TextSize = 12
+                lbl.Font = Enum.Font.Gotham
+                lbl.TextWrapped = true
+                lbl.TextXAlignment = Enum.TextXAlignment.Left
+                lbl.ZIndex = 5
+                lbl.Parent = panel
+                table.insert(state.Elements, { type = "text", label = lbl })
+                _anStatus = lbl
+            end
+            yOff = yOff + 36
             _makeButton(panel, yOff, "Stop Dance", _anStop) yOff = yOff + 40
-            _makeText(panel, yOff, "━━━ Preset Dances ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Dances ━━━", 24) yOff = yOff + 30
             local _anPresets = {
-                { "Dance", 507771019 },
-                { "Dance 2", 507771955 },
-                { "Wave", 507770239 },
-                { "Point", 507770453 },
-                { "Laugh", 507770818 },
-                { "Cheer", 507770677 },
+                { "Floss", 10714340543 },
+                { "Hype", 3695336131 },
+                { "Take The L", 4101966434 },
+                { "Macarena", 12609316549 },
+                { "Gangnam Style", 10714356920 },
+                { "Get Griddy", 120452122477461 },
+                { "Feel Special", 14899980745 },
+                { "Fashion Roadkill", 13694096724 },
+                { "SpongeBob Imaginaaation", 18526288497 },
             }
             for _, d in ipairs(_anPresets) do
                 _makeButton(panel, yOff, "▶  " .. d[1], function() _anPlay(d[2]) end) yOff = yOff + 40
@@ -9481,7 +9516,7 @@ local _tabIcons = {
     Settings = "rbxassetid://7734053495",
     Configs = "rbxassetid://7733799185",
     Session = "rbxassetid://7733655755",
-    Animations = "rbxassetid://7734057054",
+    Animations = "rbxassetid://7734053025",
 }
 
 task.spawn(function()
@@ -9531,7 +9566,7 @@ local _tabDescriptions = {
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
     Session = "Live stats, protections and event log",
-    Animations = "Custom dances - preset emotes and your own animation IDs",
+    Animations = "Dance emotes and your own animation IDs",
 }
 
 -- v225: page render goes through the storm guard too - the checkbox/slider
