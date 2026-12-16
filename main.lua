@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v423"
+state.Version = "v424"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V423: whitelist edits apply in REAL TIME - removing a player (or him leaving) instantly clears his tag, the dock selection, the stamp and any retaliation mark, so re-arming Auto Target cannot re-select a removed player, and whitelist / priority tags are protected from the AT dock; Kill Shooters fixed - a one-shot kill no longer slips past the HP gate (the lethal tick is tracked through death), lethal marks live 60s so AT engages the killer right after respawn even with nothing tagged; Auto Reload works on nil-ammo HC guns - shots are counted per gun and a spent mag (config mag sizes, default 12) triggers reload; fast switch - after a stomp AT snaps straight onto the next standing tagged target (4-stud glue) instead of orbit-flying")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V424: godmode REWRITTEN from the working leaked ditsy HC source - the freeze emote now plays at NORMAL speed and is pinned (TimePosition 0.1265 + AdjustSpeed 0) on EVERY Heartbeat, reloaded when another animation takes over, and it runs always as the core (the old speed-0-once version was the Length=0 that never worked); Anti Stomp for Hood Customs now uses the leaked Azure/osiris trick - on K.O the character is killed CLIENT-side (Dead/K.O flags + all BaseParts destroyed) so the enemy has no stompable body, respawn packets stay as backup; ghost root stays as the optional layer")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10813,36 +10813,51 @@ end
             -- F9 spam. Godmode now defaults to the non-destructive state
             -- block (ragdoll / falling / physics disabled = no knockdowns).
             local _wantGhost = settings.Godmode.Ghost == true
-            local okA, tr = false, nil
-            if _wantGhost then
-            local an = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
-            local a = Instance.new("Animation")
-            a.AnimationId = "rbxassetid://70883871260184"
-            okA, tr = pcall(function() return an:LoadAnimation(a) end)
-            if not okA or not tr then
-                print("[Vavilon] Godmode: animation failed to load (" .. tostring(tr) .. ") - ghost root + state block still applied, send this line from F9")
-            end
-            a:Destroy()
-            if okA and tr then
-                tr.Priority = Enum.AnimationPriority.Core
-                tr:Play(0, 1, 0)
-                state._godTrack = tr
-                task.delay(0.5, function()
-                    if state._godTrack == tr and (tr.Length or 0) == 0 then
-                        if state._godLenWarned ~= state._godGen then
-                            state._godLenWarned = state._godGen
-                            print("[Vavilon] Godmode: frozen anim Length=0 - godmode runs on ghost root + state block only (this warning prints once per session)")
-                        end
-                    end
+            -- v424: the freeze anim is now the CORE of godmode (it used to be
+            -- opt-in inside Ghost) and it is REWRITTEN from the working leaked
+            -- ditsy HC godmode source: the old version played the track at
+            -- speed 0 from the start (hence the "Length=0" F9 warning flood)
+            -- and pinned the position once - the leaked source plays at NORMAL
+            -- speed, then pins TimePosition = 0.1265 with AdjustSpeed(0) on
+            -- EVERY Heartbeat and reloads the track whenever another animation
+            -- (walk / shoot / knockdown) takes over
+            state._godReloadAnim = function()
+                if not state._godOn then return end
+                pcall(function() if state._godTrack then state._godTrack:Stop() end end)
+                state._godTrack = nil
+                local chA = LocalPlayer.Character
+                local humA = chA and chA:FindFirstChildOfClass("Humanoid")
+                if not humA then return end
+                local aA = Instance.new("Animation")
+                aA.AnimationId = "rbxassetid://70883871260184"
+                local okA, tr = pcall(function()
+                    local anA = humA:FindFirstChildOfClass("Animator") or Instance.new("Animator", humA)
+                    return anA:LoadAnimation(aA)
                 end)
-                task.delay(0, function()
-                    pcall(function() tr.TimePosition = 0.7 end)
-                    task.delay(0.3, function()
-                        pcall(function() tr:AdjustSpeed(math.huge) end)
+                aA:Destroy()
+                if okA and tr then
+                    tr.Priority = Enum.AnimationPriority.Action4
+                    tr:Play(0, 1, 1)
+                    state._godTrack = tr
+                else
+                    print("[Vavilon] Godmode: animation failed to load (" .. tostring(tr) .. ") - state block still applied, send this line from F9")
+                end
+            end
+            state._godPinConn = services.RunService.Heartbeat:Connect(function()
+                if state._godOn and state._godTrack then
+                    pcall(function()
+                        state._godTrack.TimePosition = 0.1265
+                        state._godTrack:AdjustSpeed(0)
                     end)
-                end)
-            end
-            end
+                end
+            end)
+            state._godAnimConn = hum.AnimationPlayed:Connect(function(newtrack)
+                if state._godOn and newtrack ~= state._godTrack then
+                    task.delay(0.02 + math.random() * 0.03, function()
+                        if state._godOn then state._godReloadAnim() end
+                    end)
+                end
+            end)
             -- v416: block ragdoll / falling-down states - the knockdown is what
             -- turns damage into a free stomp; a failed animation no longer leaves
             -- godmode with no protection at all
@@ -10856,43 +10871,46 @@ end
                 if state._godTrack then pcall(function() state._godTrack:Stop() end) state._godTrack = nil end
                 return
             end
-            if not _wantGhost then
-                state._godOn = true
-                print("[Vavilon] Godmode: ON (state block - no knockdowns; ghost root is OFF, enable 'Ghost Root' toggle for the experimental trick)")
-                return
+            -- v424: ghost root is now an OPTIONAL layer on top of the freeze
+            -- anim - the freeze anim + state block combo is the leaked working
+            -- core and runs always
+            if _wantGhost then
+                local root = ch:FindFirstChild("HumanoidRootPart")
+                if root then
+                    state._godHip = hum.HipHeight
+                    pcall(function()
+                        local _og = ch:FindFirstChild("r")
+                        if _og then _og:Destroy() end
+                    end)
+                    local ghost = root:Clone()
+                    ghost.Name = "r"
+                    ghost.Parent = ch
+                    ghost.CFrame = root.CFrame
+                    ghost.Transparency = 1
+                    ghost.CanCollide = false
+                    ghost.Anchored = false
+                    ghost.CastShadow = false
+                    ghost.Massless = true
+                    state._godGhost = ghost
+                    root.Transparency = 1
+                    root.CanCollide = false
+                    root.CastShadow = false
+                    ch.PrimaryPart = ghost
+                else
+                    print("[Vavilon] Godmode: no HumanoidRootPart - ghost root skipped, freeze anim + state block still ON")
+                end
             end
-            local root = ch:FindFirstChild("HumanoidRootPart")
-            if not root then
-                print("[Vavilon] Godmode: no HumanoidRootPart - NOT enabled")
-                if state._godTrack then pcall(function() state._godTrack:Stop() end) state._godTrack = nil end
-                return
-            end
-            state._godHip = hum.HipHeight
-            pcall(function()
-                local _og = ch:FindFirstChild("r")
-                if _og then _og:Destroy() end
-            end)
-            local ghost = root:Clone()
-            ghost.Name = "r"
-            ghost.Parent = ch
-            ghost.CFrame = root.CFrame
-            ghost.Transparency = 1
-            ghost.CanCollide = false
-            ghost.Anchored = false
-            ghost.CastShadow = false
-            ghost.Massless = true
-            state._godGhost = ghost
-            root.Transparency = 1
-            root.CanCollide = false
-            root.CastShadow = false
-            ch.PrimaryPart = ghost
             state._godOn = true
-            VAVILON_LOG("[Vavilon] Godmode: ON (ghost root + frozen core anim)")
+            state._godReloadAnim()
+            VAVILON_LOG("[Vavilon] Godmode: ON (freeze anim + state block" .. (_wantGhost and " + ghost root" or "") .. ")")
         end
         state._godStop = function()
             state._godGen = (state._godGen or 0) + 1
             if not state._godOn then return end
             state._godOn = false
+            -- v424: the freeze-anim pin / reload connections die with godmode
+            if state._godPinConn then pcall(function() state._godPinConn:Disconnect() end) state._godPinConn = nil end
+            if state._godAnimConn then pcall(function() state._godAnimConn:Disconnect() end) state._godAnimConn = nil end
             pcall(function()
                 if state._godTrack then state._godTrack:Stop() end
             end)
@@ -10937,6 +10955,8 @@ end
                 state._godOn = false
                 state._godGhost = nil
                 state._godTrack = nil
+                if state._godPinConn then pcall(function() state._godPinConn:Disconnect() end) state._godPinConn = nil end
+                if state._godAnimConn then pcall(function() state._godAnimConn:Disconnect() end) state._godAnimConn = nil end
             end)
             table.insert(state.Connections, state._godRemoveConn)
         end
@@ -10986,6 +11006,30 @@ state._asEngage = function(char, via)
     state._asEngaged = true
     VAVILON_LOG("[Vavilon] Anti Stomp: engaged (force reset, via " .. tostring(via) .. ")")
     if state.GameProfile == "HoodCustoms" then
+        -- v424: the leaked anti-stomp trick (Azure 176KB source and the osiris
+        -- deadcell DH source - identical in both): a body is only STOMPABLE
+        -- while its parts exist. The instant K.O lands we kill the character
+        -- CLIENT-side (Dead / K.O flags, Health 0, Dead state, then destroy
+        -- every BasePart) - the local death/respawn flow takes over and the
+        -- enemy has no body left to stomp. The v408 respawn packet set below
+        -- stays as backup.
+        pcall(function()
+            if _ahum then
+                _ahum.Health = 0
+                _ahum:ChangeState(Enum.HumanoidStateType.Dead)
+            end
+            if _ase then
+                local _dead24 = _ase:FindFirstChild("Dead")
+                if _dead24 then _dead24.Value = true end
+                if _ako then _ako.Value = true end
+            end
+            for _, p24 in ipairs(char:GetDescendants()) do
+                if p24:IsA("BasePart") then
+                    pcall(function() p24:Destroy() end)
+                end
+            end
+        end)
+        VAVILON_LOG("[Vavilon] Anti Stomp: character dropped client-side (leaked Azure/osiris trick) - no stompable body left")
         -- v400: the y=-500 sink is GONE. The user report + F9 logs proved it
         -- client-side only: the player sees themself under the map while the
         -- enemy still stomps/grabs the body - HC keeps the knocked body
