@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v435"
+state.Version = "v436"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V435: DH pack extended with the missing Free-Animations entries (Dance 1, Dance 2, The Default), combat/system animations (Stomp, Punch, Shoot...) are filtered OUT of the game scan - only dances and poses stay in the list")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V436: the game scan now covers ReplicatedStorage + PlayerScripts + StarterGui, so every place-owned emote of the game (Orbit / GangStyle in Da Hood included) lands at the top of the dance list - that is the whole Cysense trick, ownership checks stay server-side and cannot be bypassed")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8874,7 +8874,19 @@ local function _buildPageContent(page, tabName)
                     -- enter the list
                     local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko" }
                     local okS = pcall(function()
-                        for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                        -- v436: scan ALL client-visible containers -
+                        -- ReplicatedStorage, PlayerScripts and StarterGui - so
+                        -- every place-owned animation of the game (DH emotes
+                        -- like Orbit / GangStyle included) is found, whatever
+                        -- folder the game keeps it in
+                        local _containers = { services.ReplicatedStorage }
+                        do
+                            local _ps = LocalPlayer:FindFirstChild("PlayerScripts")
+                            if _ps then _containers[#_containers + 1] = _ps end
+                            if services.StarterGui then _containers[#_containers + 1] = services.StarterGui end
+                        end
+                        for _, _cont in ipairs(_containers) do
+                        for _, inst in ipairs(_cont:GetDescendants()) do
                             if inst:IsA("Animation") and inst.AnimationId then
                                 local aid2 = tostring(inst.AnimationId):match("%d+")
                                 local _nm = string.lower(tostring(inst.Name))
@@ -8887,6 +8899,7 @@ local function _buildPageContent(page, tabName)
                                     found[#found + 1] = { tostring(inst.Name), aid2 }
                                 end
                             end
+                        end
                         end
                         for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
                             if (inst:IsA("ModuleScript") or inst:IsA("LocalScript") or inst:IsA("Script")) and #found < 150 then
