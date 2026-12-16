@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v442"
+state.Version = "v443"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V442: FIXED the MouseButton4 crash that killed all binds after the first click (Roblox has no Mouse4/5 - only Mouse3/middle is bindable); dance scan cap 150 to 500 and DH weapon/tool animations (Revolver, RPG, Tanto, Bayonets, Dribble, Slide, Roll...) filtered out")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V443: the scan now also collects GUN/KNIFE animations (equip/fire/reload/draw...) - see the new -weapon anims- F9 line; they feed the Skin Changer weapon-animation system next")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8895,6 +8895,13 @@ local function _buildPageContent(page, tabName)
                 state._anGameScanDone = true
                 task.spawn(function()
                     local found = {}
+                    -- v443: weapon/tool animations (equip, fire, reload...) are
+                    -- the combat-filtered ones - they are collected SEPARATELY
+                    -- for the Skin Changer weapon-animation system, and logged
+                    -- so the session shows what guns/knives of this game have
+                    local _wfound = {}
+                    local _seenW = {}
+                    local _anWeaponWords = { "equip", "fire", "shoot", "reload", "holster", "inspect", "muzzle", "draw", "knife", "melee", "swing", "rev", "rpg", "shotgun", "pistol", "smg", "ar" }
                     local seenG = {}
                     -- v435: combat/system animations (Stomp, Punch, Shoot...)
                     -- are game-owned too but they are NOT dances - they never
@@ -8936,14 +8943,35 @@ local function _buildPageContent(page, tabName)
                                 for _, w in ipairs(_anCombatWords) do
                                     if string.find(_nm, w, 1, true) then _combat = true break end
                                 end
-                                if aid2 and aid2 ~= "" and not _combat and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 500 then
-                                    seenG[aid2] = true
-                                    found[#found + 1] = { tostring(inst.Name), aid2 }
+                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 500 then
+                                    if _combat then
+                                        if not _seenW[aid2] and #_wfound < 200 then
+                                            for _, w in ipairs(_anWeaponWords) do
+                                                if string.find(_nm, w, 1, true) then
+                                                    _seenW[aid2] = true
+                                                    _wfound[#_wfound + 1] = { tostring(inst.Name), aid2 }
+                                                    break
+                                                end
+                                            end
+                                        end
+                                    else
+                                        seenG[aid2] = true
+                                        found[#found + 1] = { tostring(inst.Name), aid2 }
+                                    end
                                 end
                             end
                         end
                         end
                     end)
+                    -- v443: weapon animations are the Skin Changer feed -
+                    -- logged with names so the guns/knives of this game and
+                    -- their anim ids are visible in the session log
+                    if okS and #_wfound > 0 then
+                        state._anWeaponList = _wfound
+                        local _wnames = {}
+                        for _i = 1, math.min(#_wfound, 40) do _wnames[#_wnames + 1] = _wfound[_i][1] end
+                        print("[Vavilon] weapon anims: +" .. #_wfound .. " gun/knife animations (for Skin Changer): " .. table.concat(_wnames, ", "))
+                    end
                     if okS and #found > 0 then
                         -- v431: game-owned dances are TAGGED with the game they
                         -- were found in and are shown ONLY in that game - no
