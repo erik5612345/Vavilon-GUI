@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v414"
+state.Version = "v415"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V415: silent - the getAim hook no longer clamps the shot distance to 200 when the game passes no maxDist (every far shot fell short), the resolver backtrack sample no longer gets velocity lead stacked on top (double compensation overshot every moving target with resolver+auto predict on), and the Da Hood velocity tracker got the same 4-stud standstill floor the HC layer has (ghost motion after stops pointed the lead behind the target); dances - the empty-label pileup after searches is fixed (rebuild now clears labels too), saved IDs merge into the search list and add in real time with a toast, and a dance that fails to start retries once; godmode - a watcher re-applies the ghost root if the game strips it; headless - re-applied every second so the head stays gone after deaths; whitelist - the player list refreshes live on join/leave; auto reload - a standalone watcher reloads while plain shooting too (no longer only under Auto Target); damage feed - 'u got damaged from <Name>' toast + session log, toggle in Misc; tabs - thin black outline, slightly thicker on the selected tab; Main/Extra/Options groupbox headers removed")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1436,7 +1436,7 @@ local function _defaultSettings()
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, ClickTP = false,
- ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side" },
+ ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side", DamageFeed = true },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -1939,7 +1939,7 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
     entries[#entries + 1] = cur
     times[#times + 1] = nowT
     if #entries > 80 then table.remove(entries, 1) table.remove(times, 1) end
-    if #entries < 10 then return fallback end
+    if #entries < 10 then return fallback, false end
     local tol = settings.Resolver.Forgiveness
     local voidDist = math.abs(cur.X) + math.abs(cur.Z)
     if voidDist < 8955 then tol = tol + 5 end
@@ -1974,7 +1974,7 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
         local dt = nowT - (times[#times - 1] or nowT)
         if dt > 0.001 and v1 then vel = (cur - v1).Magnitude / dt end
     end
-    if rec.pattern and vel < 16 then return rec.pattern end
+    if rec.pattern and vel < 16 then return rec.pattern, true end
     local _ping = 0
     pcall(function()
         local plr = services.Players:GetPlayerFromCharacter(root.Parent)
@@ -1987,9 +1987,9 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
             local d = math.abs(times[i] - want)
             if d < bestD then bestD = d bestI = i end
         end
-        if bestI and bestD <= 0.05 and entries[bestI] then return entries[bestI] end
+        if bestI and bestD <= 0.05 and entries[bestI] then return entries[bestI], true end
     end
-    return rec.pattern or fallback
+    return rec.pattern or fallback, rec.pattern ~= nil
 end)
 
 local _strafeTarget = nil
@@ -2126,6 +2126,7 @@ local _silentTrack = CTN_NO_VIRTUALIZE(function()
     if dt >= 0.05 then
         local mv = (root.Position - _trackPos) / dt
         if mv.Magnitude > 600 then mv = mv.Unit * 600 end
+        if mv.Magnitude < 4 then mv = Vector3.new() end
         _trackVel = _trackVel + (mv - _trackVel) * math.clamp(dt * 8, 0.2, 1)
         _trackPos = root.Position
         _trackTime = now
@@ -2191,8 +2192,11 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             if troot ~= _trackRoot then _silentTrackReset(troot) end
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = Vector3.new() end
-            local okR, resolved = pcall(state._resolvePos, troot, target.Position)
+            local okR, resolved, wasResolved = pcall(state._resolvePos, troot, target.Position)
             if okR and resolved then
+                if wasResolved then
+                    pos = resolved
+                else
                 local leadR = pred
                 if settings.Silent.FastLead then
                     leadR = pred * (1 + math.min(vel.Magnitude, 600) / 200)
@@ -2202,6 +2206,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
                 local yDampR = (math.abs(vel.Y) < 5) and 0 or 0.15
                 local leadVelR = Vector3.new(vel.X, vel.Y * yDampR, vel.Z)
                 pos = resolved + leadVelR * leadR
+                end
             end
         end
     end)
@@ -2247,7 +2252,8 @@ if _ok then
                 if mag < 1 or mag ~= mag then return nil end
                 local dir = off.Unit
                 if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
-                return _avoidWhitelist(origin, dir, maxDist or 200), math.min(mag, maxDist or 200)
+                local _ad = maxDist and math.min(mag, maxDist) or mag
+                return _avoidWhitelist(origin, dir, _ad), _ad
             end)
             if okAim and sdir and sdist and sdir.X == sdir.X and sdist == sdist then return sdir, sdist end
         end
@@ -7271,37 +7277,6 @@ local function _groupbox(parent, title, pos, size)
     box.BackgroundTransparency = 1
     box.BorderSizePixel = 0
     box.Parent = parent
-    local hdr = Instance.new("Frame")
-    hdr.Name = "_gboxHdr"
-    hdr.Size = UDim2.new(1, 0, 0, 22)
-    hdr.BackgroundColor3 = themes["Dark"].Panel
-    hdr.BackgroundTransparency = 0.2
-    hdr.BorderSizePixel = 0
-    hdr.ZIndex = 3
-    hdr.Parent = box
-    Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 8)
-    table.insert(state.Elements, { type = "panelbg", label = hdr })
-    local dot = Instance.new("Frame")
-    dot.Size = UDim2.fromOffset(6, 6)
-    dot.Position = UDim2.new(0, 10, 0.5, -3)
-    dot.BackgroundColor3 = themes["Dark"].Accent
-    dot.BorderSizePixel = 0
-    dot.ZIndex = 4
-    dot.Parent = hdr
-    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-    table.insert(state.Elements, { type = "accentline", label = dot })
-    local htxt = Instance.new("TextLabel")
-    htxt.Size = UDim2.new(1, -30, 1, 0)
-    htxt.Position = UDim2.new(0, 24, 0, 0)
-    htxt.BackgroundTransparency = 1
-    htxt.Text = string.upper(title)
-    htxt.TextColor3 = themes["Dark"].Text
-    htxt.TextSize = 11
-    htxt.Font = Enum.Font.GothamBold
-    htxt.TextXAlignment = Enum.TextXAlignment.Left
-    htxt.ZIndex = 4
-    htxt.Parent = hdr
-    table.insert(state.Elements, { type = "text", label = htxt })
     return box
 end
 
@@ -7319,8 +7294,8 @@ local function _buildPageContent(page, tabName)
         local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 54), twoCol and UDim2.new(0.5, -8, 1, -58) or UDim2.new(1, 0, 1, -58))
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
-        panel.Size = UDim2.new(1, 0, 1, -22)
-        panel.Position = UDim2.new(0, 0, 0, 22)
+        panel.Size = UDim2.new(1, 0, 1, -8)
+        panel.Position = UDim2.new(0, 0, 0, 4)
         panel.BackgroundColor3 = themes["Dark"].Panel
         panel.BorderSizePixel = 0
         panel.ScrollBarThickness = 3
@@ -7343,8 +7318,8 @@ local function _buildPageContent(page, tabName)
             local _gbR = _groupbox(page, "Extra", UDim2.new(0.5, 8, 0, 54), UDim2.new(0.5, -8, 1, -58))
             panelR = Instance.new("ScrollingFrame")
             panelR.Name = "_panelR"
-            panelR.Size = UDim2.new(1, 0, 1, -22)
-            panelR.Position = UDim2.new(0, 0, 0, 22)
+            panelR.Size = UDim2.new(1, 0, 1, -8)
+            panelR.Position = UDim2.new(0, 0, 0, 4)
             panelR.BackgroundColor3 = themes["Dark"].Panel
             panelR.BorderSizePixel = 0
             panelR.ScrollBarThickness = 3
@@ -7881,6 +7856,7 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
             -- v203: keybinds HUD (compact overlay while the menu is hidden)
             _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Damage Feed", "misc_damagefeed", settings.Misc.DamageFeed ~= false, function(v) settings.Misc.DamageFeed = v end) yOff = yOff + 38
 
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
@@ -8072,6 +8048,15 @@ local function _buildPageContent(page, tabName)
             end
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
+            -- v415: live refresh - players joining/leaving update the list
+            -- without reopening the tab
+            if state._tgtListConns then
+                for _, cn in ipairs(state._tgtListConns) do pcall(function() cn:Disconnect() end) end
+            end
+            state._tgtListConns = {
+                services.Players.PlayerAdded:Connect(function() task.defer(tgtRebuild) end),
+                services.Players.PlayerRemoving:Connect(function() task.defer(tgtRebuild) end),
+            }
             yOff = yOff + 240 + 10
             -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
             do
@@ -8261,7 +8246,22 @@ local function _buildPageContent(page, tabName)
                             pcall(function() tr:AdjustSpeed(_spD) end)
                             pcall(function() tr.PlaybackSpeed = _spD end)
                         end                        if not tr.IsPlaying then
-                            _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
+                            local _okR2 = pcall(function()
+                                local tr2 = an:LoadAnimation(a)
+                                tr2.Looped = true
+                                tr2.Priority = Enum.AnimationPriority.Action
+                                tr2:Play(0.1, 1, _spD)
+                                if state._animTrack == tr then state._animTrack = tr2 end
+                                task.delay(0.8, function()
+                                    if state._animTrack ~= tr2 then return end
+                                    if not tr2.IsPlaying then
+                                        _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
+                                    end
+                                end)
+                            end)
+                            if not _okR2 then
+                                _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
+                            end
                         elseif (tr.Length or 0) == 0 then
                             _anStat("Playing but length=0 (rig " .. rig .. ") - if nothing moves, the animation is made for the other rig type")
                         end
@@ -8406,7 +8406,7 @@ local function _buildPageContent(page, tabName)
             local _anRebuild
             _anRebuild = function()
                 for _, ch in ipairs(_anHolder:GetChildren()) do
-                    if ch:IsA("TextButton") then ch:Destroy() end
+                    if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
                 end
                 _anRows = {}
                 local filter = string.lower(_anSearch.Text or "")
@@ -8476,6 +8476,13 @@ local function _buildPageContent(page, tabName)
                         end)
                     end
                     if #got == 0 then got = _anFallback end
+                    for _, sd in ipairs(_anSaved()) do
+                        local _dup = false
+                        for _, gd in ipairs(got) do
+                            if gd[1] == sd[1] and tostring(gd[2]) == tostring(sd[2]) then _dup = true break end
+                        end
+                        if not _dup then got[#got + 1] = sd end
+                    end
                     state._anCatalogCache = got
                     _anList = got
                     pcall(function()
@@ -8540,7 +8547,18 @@ local function _buildPageContent(page, tabName)
                             writefile(_anDir .. "/" .. nm .. ".json", aid)
                             nmBox.Text = ""
                             idBox.Text = ""
-                            if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
+                            local _already = false
+                            for _, ld in ipairs(_anList or {}) do
+                                if ld[1] == nm and tostring(ld[2]) == aid then _already = true break end
+                            end
+                            if not _already then
+                                _anList = _anList or {}
+                                _anList[#_anList + 1] = { nm, aid }
+                                state._anCatalogCache = _anList
+                            end
+                            pcall(_anRebuild)
+                            if _anStatus then _anStatus.Text = "Saved: " .. nm .. " - added to the list" end
+                            if state._toast then state._toast("Dance saved: " .. nm, themes[state.Current].Accent) end
                         end)
                     end
                 end) yOff = yOff + 40
@@ -9024,6 +9042,8 @@ _applyTheme = function(name)
         if icon then icon.ImageColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then tbar.BackgroundColor3 = t.Accent end
+        local stb = btn:FindFirstChildOfClass("UIStroke")
+        if stb then stb.Color = Color3.fromRGB(12, 12, 14) end
     end
     for _, page in pairs(state.Pages) do
         for _, pname in ipairs({ "_panel", "_panelR" }) do
@@ -9139,6 +9159,8 @@ local function _showPage(name)
         if icon then icon.ImageColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
+        local stb = btn:FindFirstChildOfClass("UIStroke")
+        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = sel and 1.5 or 1, Color = Color3.fromRGB(12, 12, 14) }):Play() end
     end
     pcall(function() if state._railTabSync then state._railTabSync() end end)
 end
@@ -9377,7 +9399,7 @@ _saveConfig = function(name)
             ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
             Sticky = { Enabled = settings.Sticky.Enabled },
             Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP,
- ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", CustomCursor = settings.Misc.CustomCursor ~= false, TabsLayout = settings.Misc.TabsLayout },
+ ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", CustomCursor = settings.Misc.CustomCursor ~= false, TabsLayout = settings.Misc.TabsLayout, DamageFeed = settings.Misc.DamageFeed ~= false },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -9611,6 +9633,7 @@ _loadConfig = function(name)
             if data.Misc.KeybindsHUDActive ~= nil then settings.Misc.KeybindsHUDActive = data.Misc.KeybindsHUDActive end
             if data.Misc.KeybindsHUDLayout ~= nil then settings.Misc.KeybindsHUDLayout = tostring(data.Misc.KeybindsHUDLayout) end
             if data.Misc.CustomCursor ~= nil then settings.Misc.CustomCursor = data.Misc.CustomCursor end
+            if data.Misc.DamageFeed ~= nil then settings.Misc.DamageFeed = data.Misc.DamageFeed end
             if data.Misc.KeybindsHUDTransparency ~= nil then settings.Misc.KeybindsHUDTransparency = data.Misc.KeybindsHUDTransparency end
             if data.Misc.KeybindsHUDScale ~= nil then settings.Misc.KeybindsHUDScale = math.clamp(tonumber(data.Misc.KeybindsHUDScale) or 1, 0.7, 2) end
             if data.Misc.TabsLayout ~= nil then
@@ -9911,12 +9934,12 @@ for _tabIdx, tabName in ipairs(_tabList) do
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     do
         local _btnStroke = Instance.new("UIStroke")
-        -- v410: plain gray outline on every tab chip - the theme-styled
+        -- v410: thin black outline on every tab chip - the theme-styled
         -- Outline color was too dark to see on the sidebar. NOT in
         -- state.Elements, so a theme switch keeps it gray. UIStroke rides
         -- the button frame, so it stretches with the hover slide-out
         -- automatically; hover brightens it below.
-        _btnStroke.Color = Color3.fromRGB(120, 120, 130)
+        _btnStroke.Color = Color3.fromRGB(12, 12, 14)
         _btnStroke.Thickness = 1
         _btnStroke.Transparency = 0
         _btnStroke.Parent = btn
@@ -10022,7 +10045,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.55, BackgroundColor3 = themes[state.Current].Outline }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
-            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(175, 175, 185) }):Play()
+            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = state.CurrentTab == tabName and 1.5 or 1.3 }):Play()
         end)
         -- v319: slide THIS tab's name out on hover (selected tab stays out)
         pcall(function()
@@ -10037,7 +10060,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
-            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(120, 120, 130) }):Play()
+            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = 1 }):Play()
         end)
         pcall(function()
             if state._railMode and state.CurrentTab ~= tabName then
@@ -10559,6 +10582,26 @@ end
                 state._godTrack = nil
             end)
             table.insert(state.Connections, state._godRemoveConn)
+        end
+        -- v415: godmode watcher - if the game strips the ghost root or resets
+        -- PrimaryPart, re-apply the trick instead of silently staying exposed
+        if not state._godWatchConn then
+            state._godWatchConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+                if not settings.Godmode.Enabled or not state._godOn then return end
+                if os.clock() < (state._godWatchNext or 0) then return end
+                state._godWatchNext = os.clock() + 1
+                local ch = LocalPlayer.Character
+                local gh = state._godGhost
+                if not ch or not gh or gh.Parent ~= ch or ch.PrimaryPart ~= gh then
+                    state._godOn = false
+                    state._godGen = (state._godGen or 0) + 1
+                    VAVILON_LOG("[Vavilon] Godmode: ghost root lost - re-applying")
+                    task.delay(0.2, function()
+                        if settings.Godmode.Enabled and not state._godOn then state._godStart() end
+                    end)
+                end
+            end))
+            table.insert(state.Connections, state._godWatchConn)
         end
 state._asEngage = function(char, via)
     if not (char and settings.AntiStomp.Enabled) then return end
@@ -12300,6 +12343,79 @@ state._pressReload = function()
     end)
 end
 
+-- v415: standalone auto reload watcher - the Auto Target pass only reloads
+-- while Auto Target is actively hunting; this one covers plain shooting too
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    if settings.AutoTarget.AutoReload == false then return end
+    if os.clock() < (state._arNext or 0) then return end
+    state._arNext = os.clock() + 0.5
+    local ch = LocalPlayer.Character
+    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return end
+    local t = ch:FindFirstChildOfClass("Tool")
+    if not t then return end
+    local ammo = state._gunAmmoOf(t)
+    if ammo == nil or ammo > 0 then return end
+    local okRes, res = pcall(state._gunReserveOf, t)
+    if okRes and res ~= nil and res <= 0 then return end
+    if os.clock() < (state._arCd or 0) then return end
+    state._arCd = os.clock() + 2.5
+    state._pressReload()
+    VAVILON_LOG("[Vavilon] Auto Reload: " .. tostring(t.Name) .. " empty - reloading")
+end)))
+
+-- v415: damage feed - on a health drop, guess the shooter (nearest player with
+-- a clear head ray to our root, tool holder preferred, whitelist excluded) and
+-- toast "u got damaged from <Name>" (it lands in the session log too)
+do
+    local _dmgHp, _dmgNext = nil, 0
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if settings.Misc.DamageFeed == false then _dmgHp = nil return end
+        local ch = LocalPlayer.Character
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then _dmgHp = nil return end
+        if _dmgHp == nil then _dmgHp = hum.Health return end
+        if hum.Health < _dmgHp - 0.5 and os.clock() >= _dmgNext then
+            _dmgNext = os.clock() + 0.75
+            local root = ch:FindFirstChild("HumanoidRootPart")
+            local bt, btD, ba, baD = nil, nil, nil, nil
+            if root then
+                for _, plr in ipairs(services.Players:GetPlayers()) do
+                    if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" then
+                        local c = plr.Character
+                        local h2 = c and c:FindFirstChildOfClass("Humanoid")
+                        local hd = c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart"))
+                        if h2 and h2.Health > 0 and hd then
+                            local okD, d = pcall(function() return (hd.Position - root.Position).Magnitude end)
+                            if okD and d <= 250 then
+                                local okC, clear = pcall(function()
+                                    local rp = RaycastParams.new()
+                                    rp.FilterType = Enum.RaycastFilterType.Exclude
+                                    rp.FilterDescendantsInstances = { ch, c }
+                                    return workspace:Raycast(hd.Position, root.Position - hd.Position, rp) == nil
+                                end)
+                                if okC and clear then
+                                    if c:FindFirstChildOfClass("Tool") then
+                                        if not btD or d < btD then bt = plr btD = d end
+                                    else
+                                        if not baD or d < baD then ba = plr baD = d end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            local best = bt or ba
+            if best then
+                if state._toast then state._toast("u got damaged from " .. best.Name, Color3.fromRGB(255, 120, 120)) end
+                VAVILON_LOG("[Vavilon] u got damaged from " .. best.Name)
+            end
+        end
+        _dmgHp = hum.Health
+    end)))
+end
+
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     local ch = LocalPlayer.Character
@@ -13379,7 +13495,7 @@ end))
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
     task.spawn(function()
         if state._killed then return end
-        for _ = 1, 40 do
+        for _ = 1, 240 do
             task.wait(0.25)
             if state._killed then return end
             pcall(function()
@@ -13394,6 +13510,20 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
     state._accSetHidden(char, settings.Avatar.NoAccessories)
     _camDisable()
 end))
+
+-- v415: headless persistence - the game (or a knock/revive without a new
+-- CharacterAdded) re-shows the head after a couple of deaths; re-apply every
+-- second while the toggle is on
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    if not settings.Avatar.Headless then return end
+    if os.clock() < (state._hdNext or 0) then return end
+    state._hdNext = os.clock() + 1
+    local ch = LocalPlayer.Character
+    local head = ch and ch:FindFirstChild("Head")
+    local face = ch and ch:FindFirstChild("Face")
+    if head and head.Transparency < 1 and not settings.Hitbox.Enabled then head.Transparency = 1 end
+    if face and face.Transparency < 1 then face.Transparency = 1 end
+end)))
 
 _applyTheme("Dark")
 pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
