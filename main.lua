@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v429"
+state.Version = "v430"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V429: the dance fallback is now the FULL Roblox-made emote pack (35 dances: floss, break dance, shuffle, line dance, dolphin, baby dance, godlike, twirl, zombie and more) - every id is owned by Roblox itself, so it loads for ANY account in BOTH games; basic /e moves dropped; DH pack still Da Hood only, HC place-owned scan unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V430: game-owned dance collector now mines BOTH games fully - Animation instances AND rbxassetid references inside Da Hood / Hood Customs script sources (orbit-style dances included), cap raised 40 -> 150; Roblox-made 35-dance pack unchanged")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8853,6 +8853,11 @@ local function _buildPageContent(page, tabName)
             -- in both Da Hood and Hood Customs). Scanned once per session and
             -- merged into the list, deduped against the fallback, the catalog
             -- results, the saved dances and dead ids.
+            -- v430: Da Hood and Hood Customs keep most of their dances inside
+            -- script sources (rbxassetid:// references), not as Animation
+            -- instances - the scan now also mines ModuleScript/Script sources
+            -- and the cap is 150, so the full pack of BOTH games is picked up
+            -- in the game it belongs to
             if not state._anGameScanDone then
                 state._anGameScanDone = true
                 task.spawn(function()
@@ -8862,9 +8867,22 @@ local function _buildPageContent(page, tabName)
                         for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
                             if inst:IsA("Animation") and inst.AnimationId then
                                 local aid2 = tostring(inst.AnimationId):match("%d+")
-                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 40 then
+                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
                                     seenG[aid2] = true
                                     found[#found + 1] = { tostring(inst.Name), aid2 }
+                                end
+                            end
+                        end
+                        for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                            if (inst:IsA("ModuleScript") or inst:IsA("LocalScript") or inst:IsA("Script")) and #found < 150 then
+                                local src = inst.Source
+                                if src and #src > 0 then
+                                    for aid2 in string.gmatch(src, "rbxassetid://(%d+)") do
+                                        if not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
+                                            seenG[aid2] = true
+                                            found[#found + 1] = { "Game anim " .. string.sub(aid2, -6), aid2 }
+                                        end
+                                    end
                                 end
                             end
                         end
