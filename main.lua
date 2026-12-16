@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v411"
+state.Version = "v412"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V411: Godmode rebuilt to the exact larptic order (.. frozen core anim fully loaded and started first, 0.1s wait, only then the PrimaryPart swap; .. TimePosition now set inside task.delay like the original - the old synchronous write was overwritten when the track started stepping, so the pose was never frozen; .. a failed animation load is REPORTED in F9 instead of silently half-applying); silent wall cache: visible TTL 0.15s -> 0.08s (stale visible for targets that ducked behind cover = shots straight into the wall), transparent-part exclude list now resets on the 10s wipe instead of growing forever; .. ESP HP takes the lower of BodyEffects.Health / Health_CLIENT (Health sits at 100 for other players), per-frame pcall closures removed; .. debug flood throttled 1s -> 3s - keep getgenv().VAVILON_DEBUG = false, the F9 spam itself eats FPS")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V412: LuaProtect optimization pass - every per-frame / per-namecall hot path is now a CTN_NO_VIRTUALIZE function literal (.. HC silent scan getHcAimPos, wall clear, lead, the HC __namecall and __index Mouse hooks, the 20Hz refresh loop, and the main __namecall / __index silent hooks) - under a VM obfuscator those ran as interpreted VM instructions thousands of times per second (this is what made the obfuscated build lag); in source mode they additionally get the storm pcall wrapper (C-stack overflow protection on the hook chain); per-namecall closure allocation moved out of the hot path; LuaProtect tip: build with Performance mode and run getgenv().LUAPROTECT_TIMING = true to verify load times")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -614,7 +614,10 @@ state._loadHcLayer = function()
         local _wallParams = nil
         local _wpMine, _wpSpec = nil, nil
         local _wallCache = {}
-        local function _hcWallClear(part, c)
+        -- v412: hot path (per player per scan tick) - a CTN_NO_VIRTUALIZE
+        -- function literal runs native under LuaProtect/Centurion instead of
+        -- as VM instructions, and gets the storm pcall wrapper in source mode
+        local _hcWallClear; _hcWallClear = CTN_NO_VIRTUALIZE(function(part, c)
             local nowW = os.clock()
             local ent = _wallCache[c]
             if ent and nowW - ent[1] < (ent[2] and 0.08 or 0.25) then return ent[2] end
@@ -689,7 +692,7 @@ state._loadHcLayer = function()
             local _okW = okW and res or false
             _wallCache[c] = { nowW, _okW }
             return _okW
-        end
+        end)
 
         local _hcPingTable = {
             { 200, 300, 0.18742 }, { 180, 195, 0.16779 }, { 140, 180, 0.16 }, { 110, 140, 0.15934 },
@@ -740,7 +743,7 @@ state._loadHcLayer = function()
             end
             return _hcTrackVel
         end
-        local function _hcLeadPos(part, s)
+        local _hcLeadPos; _hcLeadPos = CTN_NO_VIRTUALIZE(function(part, s)
             local pred = _hcPrediction(s)
             local root = (part.Parent and part.Parent:FindFirstChild("HumanoidRootPart")) or part
             local vel = _hcTrackUpdate(root)
@@ -761,10 +764,10 @@ state._loadHcLayer = function()
             local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
             return part.Position + leadVel * lead
-        end
+        end)
 
         local _hcScanAt = 0
-        local function getHcAimPos()
+        local getHcAimPos; getHcAimPos = CTN_NO_VIRTUALIZE(function()
             local s = hcSettings.Silent
             if not s or not s.Enabled then
                 local _nowI = os.clock()
@@ -933,7 +936,7 @@ state._loadHcLayer = function()
             if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
             if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
             return pos
-        end
+        end)
 
         local function _writeOwnMousePos(pos)
             if not pos then return end
@@ -958,13 +961,16 @@ state._loadHcLayer = function()
                 local mt = getrawmetatable(game)
                 local old = mt.__namecall
                 setreadonly(mt, false)
-                mt.__namecall = function(self, ...)
+                mt.__namecall = CTN_NO_VIRTUALIZE(function(self, ...)
                     local okC, method = pcall(getnamecallmethod)
-                    local _restore = function()
-                        if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
-                    end
                     local _isMain = okC and (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" and self.Name == "MainEvent"
                     if _isMain then
+                        -- v412: _restore is only ever called on the MainEvent
+                        -- path - a per-namecall closure allocation on every
+                        -- call of any instance was pure overhead
+                        local _restore = function()
+                            if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
+                        end
                         local args = { ... }
                         local cmd = args[1]
                         if type(cmd) == "string" then
@@ -1213,7 +1219,7 @@ state._loadHcLayer = function()
                     end
                     _restore()
                     return old(self, ...)
-                end
+                end)
                 setreadonly(mt, true)
                 hcState._hcSilentHooked = true
                 getgenv().VAVILON_HC_UNHOOK = function()
@@ -1279,7 +1285,7 @@ state._loadHcLayer = function()
                     end)
                     _inRefresh = false
                 end
-                task.spawn(function()
+                task.spawn(CTN_NO_VIRTUALIZE(function()
                     local _loopDbgAt = 0
                     while hcState._hcLayerGen == _camGen and not hcState._killed do
                         task.wait(0.05)
@@ -1291,9 +1297,9 @@ state._loadHcLayer = function()
                             dbg("scan loop alive: enabled=" .. tostring(_sL and _sL.Enabled) .. " mode=" .. tostring(_sL and _sL.Mode) .. " active=" .. tostring(_sL and _sL.Active) .. " aimCaptured=" .. tostring(_scanPos ~= nil))
                         end
                     end
-                end)
+                end))
                 local oldIndex
-                local _idxImpl = function(self, idx)
+                local _idxImpl; _idxImpl = CTN_NO_VIRTUALIZE(function(self, idx)
                     -- v384: a single clock read per hook call (this hook runs
                     -- for every property read on any instance)
                     local _nowIdx
@@ -1324,7 +1330,7 @@ state._loadHcLayer = function()
                         end
                     end
                     return oldIndex(self, idx)
-                end
+                end)
                 local _idxHook = (type(newcclosure) == "function") and newcclosure(_idxImpl) or _idxImpl
                 oldIndex = hookmetamethod(game, "__index", _idxHook)
                 hcState._hcMouseHooked = true
@@ -2247,7 +2253,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
     local _unpack = unpack or table.unpack
     local _namecall
-    local _ncWrap = newcclosure(function(self, ...)
+    local _ncWrap = newcclosure(CTN_NO_VIRTUALIZE(function(self, ...)
         local _mth = getnamecallmethod()
         if self == _mainEvent then
             -- v207 (LuaProtect): the MainEvent branch keeps its checks; the
@@ -2272,7 +2278,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             return _namecall(self, _unpack(args, 1, _n))
         end
         return _namecall(self, ...)
-    end)
+    end))
     _namecall = hookmetamethod(game, "__namecall", _ncWrap)
     state._unhookNamecall = function()
         pcall(function() hookmetamethod(game, "__namecall", _namecall) end)
@@ -2296,7 +2302,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local okH = pcall(function()
         local _oldIndex
         local _idxWrap
-        _idxWrap = newcclosure(function(t, k)
+        _idxWrap = newcclosure(CTN_NO_VIRTUALIZE(function(t, k)
             -- v207 (LuaProtect): the overwhelming majority of property reads
             -- never touch the silent-aim path - compare the cheap userdata
             -- identity FIRST so the common path is one comparison + direct
@@ -2313,7 +2319,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                 end
             end
             return _oldIndex(t, k)
-        end)
+        end))
         _oldIndex = hookmetamethod(game, "__index", _idxWrap)
         state._unhookIndex = function()
             pcall(function() hookmetamethod(game, "__index", _oldIndex) end)
