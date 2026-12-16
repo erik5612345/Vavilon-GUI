@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v441"
+state.Version = "v443"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V441: side mouse buttons (Mouse3/4/5) are bindable on every Keybind row and work in Hold mode; Auto Reload no longer spams -reloading- while ammo is unreadable; Carried filtered from the dance scan")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V443: the scan now also collects GUN/KNIFE animations (equip/fire/reload/draw...) - see the new -weapon anims- F9 line; they feed the Skin Changer weapon-animation system next")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -4739,6 +4739,29 @@ end
 
 local _keybindCapture = false
 
+-- v442: mouse-button input types resolved SAFELY. Roblox does NOT have
+-- MouseButton4/5 in Enum.UserInputType (only MouseButton1/2/3) - direct
+-- indexing threw "MouseButton4 is not a valid member of Enum.UserInputType"
+-- and killed the whole bind handler on the first click. Enum items are
+-- enumerated once; only members that actually exist are ever touched.
+local _mouseBtnMap = {}
+do
+    local _okItems, _items = pcall(function() return Enum.UserInputType:GetEnumItems() end)
+    if _okItems and type(_items) == "table" then
+        for _, _it in ipairs(_items) do
+            local _num = tostring(_it):match("MouseButton(%d+)")
+            if _num and tonumber(_num) >= 3 then
+                _mouseBtnMap["MouseButton" .. _num] = _it
+            end
+        end
+    end
+end
+local _mouseBtnNameOf = function(uin)
+    if not uin or not uin.Name then return nil end
+    if _mouseBtnMap[uin.Name] then return uin.Name end
+    return nil
+end
+
 local function _makeKeybind(parent, y, text, def, cb)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -20, 0, 34)
@@ -4795,10 +4818,9 @@ local function _makeKeybind(parent, y, text, def, cb)
     services.UIS.InputBegan:Connect(function(input, gpe)
         if not binding then return end
         -- v441: side mouse buttons are bindable too (Mouse3/4/5)
+        -- v442: resolved through the safe enum map - no direct MouseButton4/5
         local _isKey = input.UserInputType == Enum.UserInputType.Keyboard
-        local _isMouse = input.UserInputType == Enum.UserInputType.MouseButton3
-            or input.UserInputType == Enum.UserInputType.MouseButton4
-            or input.UserInputType == Enum.UserInputType.MouseButton5
+        local _isMouse = _mouseBtnNameOf(input.UserInputType) ~= nil
         if not _isKey and not _isMouse then return end
         if _isKey and input.KeyCode == Enum.KeyCode.Escape then
             _stopBinding()
@@ -8873,6 +8895,13 @@ local function _buildPageContent(page, tabName)
                 state._anGameScanDone = true
                 task.spawn(function()
                     local found = {}
+                    -- v443: weapon/tool animations (equip, fire, reload...) are
+                    -- the combat-filtered ones - they are collected SEPARATELY
+                    -- for the Skin Changer weapon-animation system, and logged
+                    -- so the session shows what guns/knives of this game have
+                    local _wfound = {}
+                    local _seenW = {}
+                    local _anWeaponWords = { "equip", "fire", "shoot", "reload", "holster", "inspect", "muzzle", "draw", "knife", "melee", "swing", "rev", "rpg", "shotgun", "pistol", "smg", "ar" }
                     local seenG = {}
                     -- v435: combat/system animations (Stomp, Punch, Shoot...)
                     -- are game-owned too but they are NOT dances - they never
@@ -8885,7 +8914,14 @@ local function _buildPageContent(page, tabName)
                     -- v440: also Aim, Dash, PickUp, MakeSnowball, Interact,
                     -- Piggyback, Sit* and every Face animation - the HC scan
                     -- log showed them slipping through v439
-                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri" }
+                    -- v442: DH log showed weapon/tool animations passing the
+                    -- filter (Rev1/Rev2/Revolver, RPG, DB, Wings, Golden Age
+                    -- Tanto, Dual Bayonets, Chain Scythe, GPOII, TwizzAnim,
+                    -- Dribble, Cross, BTB, SlideAnim, Roll, Bicycling,
+                    -- CartRide, PackAnim, Laugh) - added to the words; the
+                    -- 150 cap was truncating real dances behind that junk -
+                    -- raised to 500
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri", "anim", "rev", "rpg", "db", "wings", "tanto", "bayonet", "scythe", "chain", "gpo", "twizz", "dribble", "cross", "btb", "slide", "roll", "bicycle", "cartride", "ride", "pack", "laugh" }
                     local okS = pcall(function()
                         -- v436: scan ALL client-visible containers -
                         -- ReplicatedStorage, PlayerScripts and StarterGui - so
@@ -8907,14 +8943,35 @@ local function _buildPageContent(page, tabName)
                                 for _, w in ipairs(_anCombatWords) do
                                     if string.find(_nm, w, 1, true) then _combat = true break end
                                 end
-                                if aid2 and aid2 ~= "" and not _combat and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
-                                    seenG[aid2] = true
-                                    found[#found + 1] = { tostring(inst.Name), aid2 }
+                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 500 then
+                                    if _combat then
+                                        if not _seenW[aid2] and #_wfound < 200 then
+                                            for _, w in ipairs(_anWeaponWords) do
+                                                if string.find(_nm, w, 1, true) then
+                                                    _seenW[aid2] = true
+                                                    _wfound[#_wfound + 1] = { tostring(inst.Name), aid2 }
+                                                    break
+                                                end
+                                            end
+                                        end
+                                    else
+                                        seenG[aid2] = true
+                                        found[#found + 1] = { tostring(inst.Name), aid2 }
+                                    end
                                 end
                             end
                         end
                         end
                     end)
+                    -- v443: weapon animations are the Skin Changer feed -
+                    -- logged with names so the guns/knives of this game and
+                    -- their anim ids are visible in the session log
+                    if okS and #_wfound > 0 then
+                        state._anWeaponList = _wfound
+                        local _wnames = {}
+                        for _i = 1, math.min(#_wfound, 40) do _wnames[#_wnames + 1] = _wfound[_i][1] end
+                        print("[Vavilon] weapon anims: +" .. #_wfound .. " gun/knife animations (for Skin Changer): " .. table.concat(_wnames, ", "))
+                    end
                     if okS and #found > 0 then
                         -- v431: game-owned dances are TAGGED with the game they
                         -- were found in and are shown ONLY in that game - no
@@ -14315,10 +14372,8 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     if state._gameSelectOpen then return end
     if _keybindCapture then return end
     -- v441: side mouse buttons (Mouse3/4/5) dispatch binds exactly like keys
-    local _mouseBtnName = (input.UserInputType == Enum.UserInputType.MouseButton3 and "MouseButton3")
-        or (input.UserInputType == Enum.UserInputType.MouseButton4 and "MouseButton4")
-        or (input.UserInputType == Enum.UserInputType.MouseButton5 and "MouseButton5")
-        or nil
+    -- v442: resolved through the safe enum map
+    local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
         local key = _mouseBtnName or input.KeyCode.Name
         -- v302: Ctrl+F opens the settings search while the menu is open
@@ -14428,10 +14483,8 @@ end))
 
 table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     -- v441: Hold binds release on side mouse buttons too
-    local _mouseEnd = (input.UserInputType == Enum.UserInputType.MouseButton3 and "MouseButton3")
-        or (input.UserInputType == Enum.UserInputType.MouseButton4 and "MouseButton4")
-        or (input.UserInputType == Enum.UserInputType.MouseButton5 and "MouseButton5")
-        or nil
+    -- v442: resolved through the safe enum map
+    local _mouseEnd = _mouseBtnNameOf(input.UserInputType)
     local _endKey = _mouseEnd or input.KeyCode.Name
     if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _endKey == settings.Silent.Bind then
         settings.Silent.Active = false
