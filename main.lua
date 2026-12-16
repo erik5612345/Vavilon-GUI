@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v426"
+state.Version = "v427"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V426: dances fixed for BOTH games - the v420 fallback used Da Hood pack ids which are place-locked and die with engine Failed-to-load in Hood Customs; the fallback is now ONLY Roblox-owned animations (Salute / Wave / Point / Cheer / Laugh / Dance 1-3) that Roblox delivers to every account in every game, plus your own saved ids; a dance that fails to load is auto-hidden from the list for the session, so the list only shows what actually plays in the current game")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V427: the Cysense dance mechanic - game-owned animations load for ANY account inside their game, so the DH pack is back for Da Hood only, and Hood Customs now gets its own place-owned animations via a one-shot ReplicatedStorage scan merged into the dance list; Roblox-owned emotes stay universal in both games; dead ids keep auto-hiding")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8640,6 +8640,11 @@ local function _buildPageContent(page, tabName)
             -- animation" in Hood Customs; ids from Rolimon's item pages are
             -- not owned by the account at all). Own catalog emotes load on top
             -- when the executor lets catalog requests through.
+            -- v427: in Da Hood the DH pack animations belong to the PLACE
+            -- OWNER, so they load for ANY account inside Da Hood (that is why
+            -- Cysense dances work on zero accounts) - they are added back, but
+            -- ONLY when we are actually in Da Hood; Hood Customs gets its own
+            -- place-owned animations via the game scan below
             local _anFallback = {
                 { "Salute", 10714340543 },
                 { "Wave", 507770239 },
@@ -8650,6 +8655,21 @@ local function _buildPageContent(page, tabName)
                 { "Dance 2", 507771955 },
                 { "Dance 3", 507772104 },
             }
+            if state.GameProfile ~= "HoodCustoms" then
+                local _dhPack = {
+                    { "Lean", 3152375249 },
+                    { "Lay", 3152378852 },
+                    { "Greet", 3189777795 },
+                    { "Chest Pump", 3189779152 },
+                    { "Praying", 3487719500 },
+                    { "Griddy", 11710529220 },
+                    { "Sturdy", 11710524717 },
+                    { "Rossy", 11710527244 },
+                    { "T Pose", 11710524200 },
+                    { "Speed Blitz", 11710541744 },
+                }
+                for _, d in ipairs(_dhPack) do table.insert(_anFallback, d) end
+            end
             state._anDeadIds = state._anDeadIds or {}
             local _anList = state._anCatalogCache
             local _anRows = {}
@@ -8792,6 +8812,46 @@ local function _buildPageContent(page, tabName)
                     pcall(function()
                         if _anHolder.Parent then _anRebuild() end
                     end)
+                end)
+            end
+            -- v427: game-owned animation collector - every Animation instance
+            -- inside the game's own content belongs to the PLACE OWNER, so it
+            -- loads for ANY account in THIS game (the Cysense trick, working
+            -- in both Da Hood and Hood Customs). Scanned once per session and
+            -- merged into the list, deduped against the fallback, the catalog
+            -- results, the saved dances and dead ids.
+            if not state._anGameScanDone then
+                state._anGameScanDone = true
+                task.spawn(function()
+                    local found = {}
+                    local seenG = {}
+                    local okS = pcall(function()
+                        for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                            if inst:IsA("Animation") and inst.AnimationId then
+                                local aid2 = tostring(inst.AnimationId):match("%d+")
+                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 40 then
+                                    seenG[aid2] = true
+                                    found[#found + 1] = { tostring(inst.Name), aid2 }
+                                end
+                            end
+                        end
+                    end)
+                    if okS and #found > 0 then
+                        local cur = state._anCatalogCache or {}
+                        for _, fd in ipairs(found) do
+                            local dup = false
+                            for _, cd in ipairs(cur) do
+                                if tostring(cd[2]) == fd[2] then dup = true break end
+                            end
+                            if not dup then cur[#cur + 1] = fd end
+                        end
+                        state._anCatalogCache = cur
+                        _anList = cur
+                        print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (they load for any account in this game)")
+                        pcall(function()
+                            if _anHolder.Parent then _anRebuild() end
+                        end)
+                    end
                 end)
             end
             -- v407: the dance survives death - after respawn the same
