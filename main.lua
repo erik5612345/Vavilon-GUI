@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v445"
+state.Version = "v448"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V445: the scan now prints ALL found names (120 dances / 80 weapon anims) and RESCANS + rebuilds automatically 20s after load; the cysense dances are NOT in the game files - use the SNIFFER: load cysense, click its dances, send the -sniff: animation id N- lines from F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V448: cleanup - dance catalog junk filter extended (vehicle/weapon/misc junk: Pedaling, Passenger, Idling, Bicycling, Car, Toss, Victim, rifle, colors and more are out - ONLY dances stay) + sniffer no longer spams movement anims (WalkAnim/RunAnim/JumpAnim/FallAnim/Idle are silenced)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8505,7 +8505,8 @@ local function _buildPageContent(page, tabName)
                         if not _spOkD and _spD ~= 1 then
                             pcall(function() tr:AdjustSpeed(_spD) end)
                             pcall(function() tr.PlaybackSpeed = _spD end)
-                        end                        if not tr.IsPlaying then
+                        end
+                        if not tr.IsPlaying then
                             local _okR2 = pcall(function()
                                 local tr2 = an:LoadAnimation(a)
                                 tr2.Looped = true
@@ -8523,15 +8524,60 @@ local function _buildPageContent(page, tabName)
                                 _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
                             end
                         elseif (tr.Length or 0) == 0 then
-                            -- v419: honest reason - Roblox only lets an account
-                            -- play animations it (or the game / Roblox) owns;
-                            -- ids from Rolimon's are ITEM pages, not animations
-                            -- v426: the dead id is hidden from the list for the
-                            -- whole session, so the list only shows what really
-                            -- plays in THIS game
-                            state._anDeadIds[tostring(aid)] = true
-                            _anStat("NOT PLAYABLE (rig " .. rig .. "): your account does not own this animation - Roblox blocks other people's animation assets. Removed from the list this session")
-                            pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                            -- v447: UGC emotes and big new-format assets load
+                            -- SLOWLY - Length stays 0 for seconds while the
+                            -- keyframes download, and cysense just plays and
+                            -- waits. v426 gave up at 0.8s and killed the id:
+                            -- now poll for 6s, then retry with a FRESH
+                            -- Animation instance up to 3 times (each retry
+                            -- re-triggers the asset download), and only mark
+                            -- the id dead when every retry stays silent
+                            local _anPoll = 0
+                            local function _anWait()
+                                if state._animTrack ~= tr then return end
+                                if (tr.Length or 0) > 0 then
+                                    _anStat("Playing id " .. tostring(aid) .. " - loaded (Length=" .. string.format("%.1f", tr.Length) .. ")")
+                                    return
+                                end
+                                _anPoll = _anPoll + 1
+                                if _anPoll < 12 then task.delay(0.5, _anWait) return end
+                                local _anTry = 0
+                                local function _anRetry()
+                                    if state._animTrack ~= tr then return end
+                                    _anTry = _anTry + 1
+                                    if _anTry > 3 then
+                                        state._anDeadIds[tostring(aid)] = true
+                                        _anStat("NOT PLAYABLE (rig " .. rig .. "): still silent after 6s + 3 retries - your account does not own this animation. Removed from the list this session")
+                                        pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                                        return
+                                    end
+                                    _anStat("retry " .. _anTry .. "/3: reloading id " .. tostring(aid) .. " - asset may still be downloading")
+                                    local _okR3 = pcall(function()
+                                        local a3 = Instance.new("Animation")
+                                        a3.AnimationId = "rbxassetid://" .. tostring(aid)
+                                        local tr3 = an:LoadAnimation(a3)
+                                        tr3.Looped = true
+                                        tr3.Priority = Enum.AnimationPriority.Action
+                                        tr3:Play(0.1, 1, _spD)
+                                        if state._animTrack == tr then state._animTrack = tr3 end
+                                    end)
+                                    if not _okR3 then
+                                        task.delay(1.5, _anRetry)
+                                        return
+                                    end
+                                    task.delay(2, function()
+                                        local cur = state._animTrack
+                                        if cur ~= tr3 then return end
+                                        if (tr3.Length or 0) > 0 then
+                                            _anStat("Playing id " .. tostring(aid) .. " - retry " .. _anTry .. " worked, animation is live")
+                                        else
+                                            _anRetry()
+                                        end
+                                    end)
+                                end
+                                task.delay(0.5, _anRetry)
+                            end
+                            task.delay(0.5, _anWait)
                         end
                     end)
                 end)
@@ -8719,6 +8765,38 @@ local function _buildPageContent(page, tabName)
                     { "Speed Blitz", 11710541744 },
                 }
                 for _, d in ipairs(_dhPack) do table.insert(_anFallback, d) end
+                -- v446: Cysense pack - the 25 dance ids SNIFFED off the running
+                -- cysense script in Da Hood (sniffer v444). They are played
+                -- through the same Animator and replicate to other players;
+                -- names are in click order - rename favorites freely
+                local _cyPack = {
+                    { "Cysense 1", 10921258489 },
+                    { "Cysense 2", 10921259953 },
+                    { "Cysense 3", 127750948928504 },
+                    { "Cysense 4", 15609995579 },
+                    { "Cysense 5", 129470135909814 },
+                    { "Cysense 6", 14618196485 },
+                    { "Cysense 7", 10370362157 },
+                    { "Cysense 8", 10713983178 },
+                    { "Cysense 9", 114872820353992 },
+                    { "Cysense 10", 139771007418981 },
+                    { "Cysense 11", 122884053950359 },
+                    { "Cysense 12", 82293338535013 },
+                    { "Cysense 13", 101944868952743 },
+                    { "Cysense 14", 128160283445749 },
+                    { "Cysense 15", 77840765435893 },
+                    { "Cysense 16", 122933004953259 },
+                    { "Cysense 17", 86357978981014 },
+                    { "Cysense 18", 79757971761739 },
+                    { "Cysense 19", 109873544976020 },
+                    { "Cysense 20", 78927657777256 },
+                    { "Cysense 21", 73130892183726 },
+                    { "Cysense 22", 121966805049108 },
+                    { "Cysense 23", 10714340543 },
+                    { "Cysense 24", 139658061151500 },
+                    { "Cysense 25", 85916053135662 },
+                }
+                for _, d in ipairs(_cyPack) do table.insert(_anFallback, d) end
             end
             state._anDeadIds = state._anDeadIds or {}
             local _anList = state._anCatalogCache
@@ -8921,7 +8999,7 @@ local function _buildPageContent(page, tabName)
                     -- CartRide, PackAnim, Laugh) - added to the words; the
                     -- 150 cap was truncating real dances behind that junk -
                     -- raised to 500
-                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri", "anim", "rev", "rpg", "db", "wings", "tanto", "bayonet", "scythe", "chain", "gpo", "twizz", "dribble", "cross", "btb", "slide", "roll", "bicycle", "cartride", "ride", "pack", "laugh", "slash", "karambit", "sword", "fire", "charge", "drum", "ornament", "banana", "peel", "crown", "pixel", "mummy", "tact", "rgb", "bear", "draw", "shadow", "ft" }
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri", "anim", "rev", "rpg", "db", "wings", "tanto", "bayonet", "scythe", "chain", "gpo", "twizz", "dribble", "cross", "btb", "slide", "roll", "bicycl", "cartride", "ride", "pack", "laugh", "slash", "karambit", "sword", "fire", "charge", "drum", "ornament", "banana", "peel", "crown", "pixel", "mummy", "tact", "rgb", "bear", "draw", "shadow", "ft", "pedal", "passeng", "idlin", "toss", "victim", "vict", "kick", "hover", "point", "transform", "spider", "pull", "rifle", "galact", "canter", "clos" }
                     local okS = pcall(function()
                         -- v436: scan ALL client-visible containers -
                         -- ReplicatedStorage, PlayerScripts and StarterGui - so
@@ -8940,6 +9018,11 @@ local function _buildPageContent(page, tabName)
                                 local aid2 = tostring(inst.AnimationId):match("%d+")
                                 local _nm = string.lower(tostring(inst.Name))
                                 local _combat = false
+                                -- v448: short/ambiguous names that a substring
+                                -- filter cannot touch without eating real
+                                -- dances ("car" would kill Cartwheel)
+                                local _anExactJunk = { ["car"] = true, ["ak"] = true, ["tac"] = true, ["char"] = true, ["boy"] = true, ["girl"] = true, ["blue"] = true, ["red"] = true, ["green"] = true, ["purple"] = true, ["close"] = true, ["fly"] = true, ["point"] = true, ["galactic"] = true, ["canter"] = true, ["toss"] = true, ["victim"] = true, ["hover"] = true, ["transform"] = true, ["transformation"] = true, ["idling"] = true, ["pedaling"] = true, ["passenger"] = true, ["bicycling"] = true, ["spiderpullout"] = true, ["pull"] = true, ["rifle"] = true, ["lightkick"] = true }
+                                if _anExactJunk[_nm] then _combat = true end
                                 for _, w in ipairs(_anCombatWords) do
                                     if string.find(_nm, w, 1, true) then _combat = true break end
                                 end
@@ -14524,7 +14607,14 @@ state._anSniffChar = function(char)
             local _sid = _sa and tostring(_sa.AnimationId):match("%d+")
             if _sid and not state._anSniffed[_sid] then
                 state._anSniffed[_sid] = true
-                print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ") - if this was a cysense dance, send this line")
+                -- v448: the Animate script fires WalkAnim/RunAnim/JumpAnim/
+                -- FallAnim/IdleAnim on every spawn and step - they are
+                -- movement, not dances, and only flooded F9; exact-name
+                -- filter, so real dances with those words inside still log
+                local _snJunk = { walkanim = true, runanim = true, jumpanim = true, fallanim = true, idleanim = true, idle = true, idle1 = true, idle2 = true, climb = true, climbanim = true, swim = true, sit = true, sitanim = true, sit2 = true, toolnone = true, toolnoneanim = true, none = true, jump = true, fall = true, walk = true, run = true }
+                if not _snJunk[string.lower(tostring(_sa.Name))] then
+                    print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ") - if this was a cysense dance, send this line")
+                end
             end
         end)
     end)
