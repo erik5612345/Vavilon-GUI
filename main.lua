@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v424"
+state.Version = "v425"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V424: godmode REWRITTEN from the working leaked ditsy HC source - the freeze emote now plays at NORMAL speed and is pinned (TimePosition 0.1265 + AdjustSpeed 0) on EVERY Heartbeat, reloaded when another animation takes over, and it runs always as the core (the old speed-0-once version was the Length=0 that never worked); Anti Stomp for Hood Customs now uses the leaked Azure/osiris trick - on K.O the character is killed CLIENT-side (Dead/K.O flags + all BaseParts destroyed) so the enemy has no stompable body, respawn packets stay as backup; ghost root stays as the optional layer")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V425: godmode error-storm fixed - the v424 reload loop loaded a NEW animation track on every game animation and blew the 64-track Animator limit (the track-flood that broke the client); the track is now REUSED, re-pins are debounced to one per 0.25s, and a failed freeze-anim asset backs off 10s and prints ONCE - godmode falls back to the state block with no error storm")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10823,25 +10823,44 @@ end
             -- (walk / shoot / knockdown) takes over
             state._godReloadAnim = function()
                 if not state._godOn then return end
-                pcall(function() if state._godTrack then state._godTrack:Stop() end end)
-                state._godTrack = nil
                 local chA = LocalPlayer.Character
                 local humA = chA and chA:FindFirstChildOfClass("Humanoid")
                 if not humA then return end
-                local aA = Instance.new("Animation")
-                aA.AnimationId = "rbxassetid://70883871260184"
-                local okA, tr = pcall(function()
-                    local anA = humA:FindFirstChildOfClass("Animator") or Instance.new("Animator", humA)
-                    return anA:LoadAnimation(aA)
-                end)
-                aA:Destroy()
-                if okA and tr then
-                    tr.Priority = Enum.AnimationPriority.Action4
-                    tr:Play(0, 1, 1)
-                    state._godTrack = tr
-                else
-                    print("[Vavilon] Godmode: animation failed to load (" .. tostring(tr) .. ") - state block still applied, send this line from F9")
+                -- v425: REUSE the existing track - the v424 loop loaded a NEW
+                -- track on every game animation and blew the 64-track limit
+                local tr = state._godTrack
+                if not (tr and tr.Parent) then
+                    -- v425: a failed asset must not be retried every 0.25s -
+                    -- back off 10s after an engine load failure
+                    if os.clock() < (state._godAssetNext or 0) then return end
+                    local aA = Instance.new("Animation")
+                    aA.AnimationId = "rbxassetid://70883871260184"
+                    local okA, trN = pcall(function()
+                        local anA = humA:FindFirstChildOfClass("Animator") or Instance.new("Animator", humA)
+                        return anA:LoadAnimation(aA)
+                    end)
+                    aA:Destroy()
+                    if not okA or not trN then
+                        state._godAssetNext = os.clock() + 10
+                        -- v425: the ASSET itself can fail to load (engine
+                        -- "Failed to load animation") - godmode falls back to
+                        -- the state block only, the error prints ONCE per
+                        -- session, no reload storm
+                        if state._godAssetWarned ~= state._godGen then
+                            state._godAssetWarned = state._godGen
+                            print("[Vavilon] Godmode: freeze anim asset failed to load - running on state block only (send this line from F9)")
+                        end
+                        return
+                    end
+                    trN.Priority = Enum.AnimationPriority.Action4
+                    state._godTrack = trN
+                    tr = trN
                 end
+                pcall(function()
+                    tr:Play(0, 1, 1)
+                    tr.TimePosition = 0.1265
+                    tr:AdjustSpeed(0)
+                end)
             end
             state._godPinConn = services.RunService.Heartbeat:Connect(function()
                 if state._godOn and state._godTrack then
@@ -10853,9 +10872,19 @@ end
             end)
             state._godAnimConn = hum.AnimationPlayed:Connect(function(newtrack)
                 if state._godOn and newtrack ~= state._godTrack then
-                    task.delay(0.02 + math.random() * 0.03, function()
-                        if state._godOn then state._godReloadAnim() end
-                    end)
+                    -- v425: debounced re-pin - at most ONE queued at a time,
+                    -- never more often than every 0.25s (the v424 reload
+                    -- loop re-triggered itself and flooded the Animator)
+                    if not state._godReloadQueued then
+                        state._godReloadQueued = true
+                        task.delay(0.05, function()
+                            state._godReloadQueued = false
+                            if state._godOn and os.clock() >= (state._godReloadAt or 0) then
+                                state._godReloadAt = os.clock() + 0.25
+                                state._godReloadAnim()
+                            end
+                        end)
+                    end
                 end
             end)
             -- v416: block ragdoll / falling-down states - the knockdown is what
