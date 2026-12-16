@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v405"
+state.Version = "v409"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V405: anti-stomp sink experiment REMOVED - it was proven dead (no restore line ever fired, the enemy stomped anyway, the ragdoll body is server-owned and MoveTo only moved the local view); reset packets stay and the K.O flow dump now prints on EVERY knock without debug mode - when you get stomped, send the K.O flow packet lines from F9, that dump finds the real respawn packet and only it can make HC anti-stomp actually work; Animations tab got a Dance Speed slider (0.25-2, slows the dance down, saved in the config, applies live) and 5 more presets (Cheer / Laugh / Dance 1 / Dance 2 / Dance 3 - the default R15 emotes, guaranteed to load and move your rig); dances play on your own Animator which Roblox replicates to everyone automatically - if a friend sees nothing, the game strips it server-side")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V409: GODMODE added to the Rage tab - the HRP ghost-clone trick from the leaked larptic FFA source (invisible cloned HumanoidRootPart becomes the PrimaryPart, the real root goes non-collidable, a frozen core animation locks the pose) - it is the same trick the public FFA scripts run, it turns off cleanly and re-applies after respawn; everything else from v406-v408 unchanged - dances select+Play/Stop, wall-check cache, full anti-stomp packet set")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -603,28 +603,50 @@ state._loadHcLayer = function()
             return nil
         end
 
+        -- v407: the old form built a fresh RaycastParams and cast up to 6 rays
+        -- for EVERY player on screen EVERY scan tick - with a wide FOV that
+        -- meant hundreds of casts a second. Params are shared now (rebuilt
+        -- only when own char / spectate changes) and every character result
+        -- is cached: visible 0.15s, behind a wall 0.3s - a blocked player
+        -- costs one pass per 0.3s and is skipped before any target math.
+        local _wallFilter = {}
+        local _wallParams = nil
+        local _wpMine, _wpSpec = nil, nil
+        local _wallCache = {}
         local function _hcWallClear(part, c)
+            local nowW = os.clock()
+            local ent = _wallCache[c]
+            if ent and nowW - ent[1] < (ent[2] and 0.15 or 0.3) then return ent[2] end
+            if nowW - (hcState._hcWallCacheWipe or 0) > 10 then
+                hcState._hcWallCacheWipe = nowW
+                _wallCache = {}
+            end
             local okW, res = pcall(function()
                 local cam = workspace.CurrentCamera
                 if not cam then return false end
-                local rParams = RaycastParams.new()
-                rParams.FilterType = Enum.RaycastFilterType.Exclude
                 local mine = lp.Character
-                local filter = { cam }
-                if mine then table.insert(filter, mine) end
-                -- v396: while spectating, the camera sits inside the
-                -- spectated player's head - without filtering their
-                -- character out the wall ray hit THEIR body first and
-                -- every target flunked as "behind a wall" (silent was
-                -- inert the whole time Spectate was on)
                 local _specPlr = hcState._hcSpectating
                 local _specChar = _specPlr and _specPlr.Character
-                if _specChar then table.insert(filter, _specChar) end
-                rParams.FilterDescendantsInstances = filter
+                if not _wallParams or _wpMine ~= mine or _wpSpec ~= _specChar then
+                    _wpMine, _wpSpec = mine, _specChar
+                    _wallFilter = { cam }
+                    if mine then _wallFilter[#_wallFilter + 1] = mine end
+                    -- v396: while spectating, the camera sits inside the
+                    -- spectated player head - without filtering their
+                    -- character out the wall ray hit THEIR body first and
+                    -- every target flunked as behind a wall (silent was
+                    -- inert the whole time Spectate was on)
+                    if _specChar then _wallFilter[#_wallFilter + 1] = _specChar end
+                    _wallParams = RaycastParams.new()
+                    _wallParams.FilterType = Enum.RaycastFilterType.Exclude
+                    _wallParams.FilterDescendantsInstances = _wallFilter
+                end
+                local rParams = _wallParams
+                local filter = _wallFilter
                 -- v370: skip fully transparent parts - Hood Customs streets the
                 -- map with invisible barrier/decoration parts (Transparency 1),
                 -- and the old single-ray form treated them as solid walls: far
-                -- VISIBLE targets were flunked as "behind a wall" and the scan
+                -- VISIBLE targets were flunked as behind a wall and the scan
                 -- silently dropped them. Re-cast past every transparent part.
                 local dir = part.Position - cam.CFrame.Position
                 for _i = 1, 6 do
@@ -656,7 +678,9 @@ state._loadHcLayer = function()
                 end
                 return false
             end)
-            return okW and res or false
+            local _okW = okW and res or false
+            _wallCache[c] = { nowW, _okW }
+            return _okW
         end
 
         local _hcPingTable = {
@@ -1375,6 +1399,7 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
+    Godmode = { Enabled = false },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
     SpamStomp = { Enabled = false },
@@ -7467,6 +7492,11 @@ local function _buildPageContent(page, tabName)
             end, true) yOff = yOff + 38
             end
 
+            _makeText(panel, yOff, "━━━ Godmode ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Godmode", "godmode_enabled", settings.Godmode.Enabled, function(v)
+                settings.Godmode.Enabled = v
+                if v then state._godStart() else state._godStop() end
+            end, true) yOff = yOff + 38
             if state.GameProfile ~= "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
@@ -8110,7 +8140,11 @@ local function _buildPageContent(page, tabName)
                 end)
                 -- v288: gun picker - click cycles All -> your guns -> All
                 local _gunList = { "All" }
-                do
+                local function _gunListRebuild()
+                    -- v406: rescan on every click - the old list was built once
+                    -- when the page was drawn, guns bought after that never
+                    -- entered it and the button cycled All -> All forever
+                    _gunList = { "All" }
                     local _seenG = { All = true }
                     local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
                     local _chG = LocalPlayer.Character
@@ -8123,9 +8157,11 @@ local function _buildPageContent(page, tabName)
                     if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
                     if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
                 end
+                _gunListRebuild()
                 atBtn(270, 126, function()
                     return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
                 end, function()
+                    _gunListRebuild()
                     local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
                     local nxt = _gunList[(cur % #_gunList) + 1]
                     settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
@@ -8148,6 +8184,7 @@ local function _buildPageContent(page, tabName)
             local function _anStop()
                 local tr = state._animTrack
                 state._animTrack = nil
+                state._animId = nil
                 if tr then pcall(function() tr:Stop(0.1) end) end
             end
             local function _anPlay(aid)
@@ -8168,13 +8205,19 @@ local function _buildPageContent(page, tabName)
                     local tr = an:LoadAnimation(a)
                     tr.Looped = true
                     tr.Priority = Enum.AnimationPriority.Action
-                    -- v405: Dance Speed slider (slow the dance down)
-                    tr.PlaybackSpeed = (settings.Animations and settings.Animations.Speed) or 1
                     tr:Play(0.1)
+                    -- v406: speed AFTER Play - v405 set it before and the
+                    -- assignment itself errored on some executors (PlaybackSpeed
+                    -- not a valid member), the pcall died before Play ever ran
+                    -- and NO dance played; own pcall + one retry in the check
+                    local _spD = (settings.Animations and settings.Animations.Speed) or 1
+                    local _spOkD = pcall(function() tr.PlaybackSpeed = _spD end)
                     state._animTrack = tr
+                    state._animId = aid
                     _anStat("Playing id " .. tostring(aid) .. " (rig " .. rig .. ")")
                     task.delay(0.8, function()
                         if state._animTrack ~= tr then return end
+                        if not _spOkD and _spD ~= 1 then pcall(function() tr.PlaybackSpeed = _spD end) end
                         if not tr.IsPlaying then
                             _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
                         elseif (tr.Length or 0) == 0 then
@@ -8217,7 +8260,45 @@ local function _buildPageContent(page, tabName)
                 _anStatus = lbl
             end
             yOff = yOff + 36
-            _makeButton(panel, yOff, "Stop Dance", _anStop) yOff = yOff + 40
+            do
+                local pb = Instance.new("TextButton")
+                pb.Size = UDim2.new(0.5, -14, 0, 32)
+                pb.Position = UDim2.new(0, 10, 0, yOff)
+                pb.BackgroundColor3 = _inputColor()
+                pb.BackgroundTransparency = 0.35
+                pb.Text = "▶  Play"
+                pb.TextColor3 = themes[state.Current].Text
+                pb.Font = Enum.Font.GothamBold
+                pb.TextSize = 13
+                pb.Parent = panel
+                Instance.new("UICorner", pb).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = pb })
+                pb.MouseButton1Click:Connect(function()
+                    _playClick()
+                    if state._animSelId then
+                        _anPlay(state._animSelId)
+                    elseif _anStatus then
+                        _anStatus.Text = "Select a dance first - click one in the list"
+                    end
+                end)
+                local sbt = Instance.new("TextButton")
+                sbt.Size = UDim2.new(0.5, -14, 0, 32)
+                sbt.Position = UDim2.new(0.5, 4, 0, yOff)
+                sbt.BackgroundColor3 = _inputColor()
+                sbt.BackgroundTransparency = 0.35
+                sbt.Text = "■  Stop"
+                sbt.TextColor3 = themes[state.Current].Text
+                sbt.Font = Enum.Font.GothamBold
+                sbt.TextSize = 13
+                sbt.Parent = panel
+                Instance.new("UICorner", sbt).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = sbt })
+                sbt.MouseButton1Click:Connect(function()
+                    _playClick()
+                    _anStop()
+                end)
+            end
+            yOff = yOff + 40
             -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
             _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
                 settings.Animations = settings.Animations or {}
@@ -8243,9 +8324,34 @@ local function _buildPageContent(page, tabName)
                 { "Dance 2", 507771955 },
                 { "Dance 3", 507772104 },
             }
-            for _, d in ipairs(_anPresets) do
-                _makeButton(panel, yOff, "▶  " .. d[1], function() _anPlay(d[2]) end) yOff = yOff + 40
+            local _anRows = {}
+            local function _anSyncSel()
+                for _, r in ipairs(_anRows) do
+                    pcall(function()
+                        r.btn.Text = (state._animSelId == r.aid and "●  " or "▶  ") .. r.name
+                    end)
+                end
             end
+            for _, d in ipairs(_anPresets) do
+                local rb = _makeButton(panel, yOff, "▶  " .. d[1], function()
+                    state._animSelId = d[2]
+                    state._animSelName = d[1]
+                    _anSyncSel()
+                    if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                end)
+                _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
+                yOff = yOff + 40
+            end
+            pcall(_anSyncSel)
+            -- v407: the dance survives death - after respawn the same
+            -- animation is replayed on the new character Animator
+            if state._danceReconn then pcall(function() state._danceReconn:Disconnect() end) end
+            state._danceReconn = LocalPlayer.CharacterAdded:Connect(function()
+                task.delay(1.0, function()
+                    if state._animId then _anPlay(state._animId) end
+                end)
+            end)
+            table.insert(state.Connections, state._danceReconn)
             _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
             if writefile and readfile and makefolder and isfolder then
                 local nmBox = Instance.new("TextBox")
@@ -8308,7 +8414,7 @@ local function _buildPageContent(page, tabName)
                         row.Position = UDim2.new(0, 10, 0, yOff)
                         row.BackgroundColor3 = _inputColor()
                         row.BackgroundTransparency = 0.35
-                        row.Text = "▶  " .. d[1]
+                        row.Text = (state._animSelId == d[2] and "●  " or "▶  ") .. d[1]
                         row.TextColor3 = themes[state.Current].Text
                         row.Font = Enum.Font.GothamBold
                         row.TextSize = 13
@@ -8318,8 +8424,12 @@ local function _buildPageContent(page, tabName)
                         table.insert(state.Elements, { type = "button", btn = row })
                         row.MouseButton1Click:Connect(function()
                             _playClick()
-                            _anPlay(d[2])
+                            state._animSelId = d[2]
+                            state._animSelName = d[1]
+                            _anSyncSel()
+                            if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
                         end)
+                        _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = row }
                         if delfile then
                             local del = Instance.new("TextButton")
                             del.Size = UDim2.new(0, 40, 0, 34)
@@ -9137,6 +9247,7 @@ _saveConfig = function(name)
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
+            Godmode = { Enabled = settings.Godmode.Enabled },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, AutoReload = settings.AutoTarget.AutoReload ~= false, Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
@@ -9311,6 +9422,9 @@ _loadConfig = function(name)
             if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
+        end
+        if type(data.Godmode) == "table" then
+            if data.Godmode.Enabled ~= nil then settings.Godmode.Enabled = data.Godmode.Enabled end
         end
         if type(data.AutoArmor) == "table" then
             if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
@@ -10179,6 +10293,95 @@ end
 -- only desynced assemblies (invisible carriers) and caused the
 -- Bike/Car "HumanoidRootPart is not a valid member" error spam in F9.
 -- Only ever touches the local player's own character.
+        -- v409: godmode - the HRP ghost-clone trick from the leaked larptic
+        -- FFA source: an invisible clone of the HumanoidRootPart becomes the
+        -- PrimaryPart, the real root goes non-collidable, and a frozen core
+        -- animation locks the pose. Client-side trick - same as the public
+        -- FFA scripts run.
+        state._godStart = function()
+            if state._godOn then return end
+            local ch = LocalPlayer.Character
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            local root = ch and ch:FindFirstChild("HumanoidRootPart")
+            if not (ch and hum and root) or hum.Health <= 0 then return end
+            state._godOn = true
+            pcall(function()
+                local an = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+                local a = Instance.new("Animation")
+                a.AnimationId = "rbxassetid://70883871260184"
+                local tr = an:LoadAnimation(a)
+                tr.Priority = Enum.AnimationPriority.Core
+                tr:Play(0, 1, 0)
+                tr.TimePosition = 0.7
+                task.delay(0.3, function()
+                    pcall(function() tr:AdjustSpeed(math.huge) end)
+                end)
+                state._godTrack = tr
+            end)
+            pcall(function()
+                state._godHip = hum.HipHeight
+                local ghost = root:Clone()
+                ghost.Name = "r"
+                ghost.Transparency = 1
+                ghost.CanCollide = false
+                ghost.Anchored = false
+                ghost.CastShadow = false
+                ghost.Massless = true
+                ghost.CFrame = root.CFrame
+                ghost.Parent = ch
+                state._godGhost = ghost
+                root.Transparency = 1
+                root.CanCollide = false
+                root.CastShadow = false
+                ch.PrimaryPart = ghost
+            end)
+            VAVILON_LOG("[Vavilon] Godmode: ON (ghost root + frozen core anim)")
+        end
+        state._godStop = function()
+            if not state._godOn then return end
+            state._godOn = false
+            pcall(function()
+                if state._godTrack then state._godTrack:Stop() end
+            end)
+            state._godTrack = nil
+            pcall(function()
+                local ch = LocalPlayer.Character
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                if state._godGhost then
+                    state._godGhost:Destroy()
+                    state._godGhost = nil
+                end
+                if root and ch then
+                    root.Transparency = 0
+                    root.CanCollide = true
+                    root.CastShadow = true
+                    ch.PrimaryPart = root
+                end
+                if hum then
+                    hum.HipHeight = state._godHip or hum.HipHeight
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end
+            end)
+            state._godHip = nil
+            VAVILON_LOG("[Vavilon] Godmode: OFF")
+        end
+        if not state._godReconn then
+            state._godReconn = LocalPlayer.CharacterAdded:Connect(function()
+                task.delay(0.6, function()
+                    if settings.Godmode.Enabled and not state._godOn then state._godStart() end
+                end)
+            end)
+            table.insert(state.Connections, state._godReconn)
+        end
+        if not state._godRemoveConn then
+            state._godRemoveConn = LocalPlayer.CharacterRemoving:Connect(function()
+                state._godOn = false
+                state._godGhost = nil
+                state._godTrack = nil
+            end)
+            table.insert(state.Connections, state._godRemoveConn)
+        end
 state._asEngage = function(char, via)
     if not (char and settings.AntiStomp.Enabled) then return end
     if state._asEngaged then return end
@@ -10208,29 +10411,39 @@ state._asEngage = function(char, via)
         -- command while K.O holds; the next F9 log tells us what to fire.
         pcall(function()
             state._selfFireAt = os.clock()
-            local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-            if _ev then
-                _ev:FireServer("ResetNewChar")
-                _ev:FireServer("ResetCharacter")
-                _ev:FireServer("RequestKOUpdate")
+            -- v408: full packet set from the leaked HC stand-bot source (decompiled
+            -- game client) - its force-respawn fires RespawnCharacter / ResetCharacter /
+            -- GiveUp / RequestKOUpdate on MainEvent plus UnreliableMainEvent and
+            -- MainFunction:InvokeServer variants; we only ever sent 3 of the 8
+            local _rs8 = services.ReplicatedStorage
+            for _, _cmd8 in ipairs({ "RespawnCharacter", "ResetNewChar", "ResetCharacter", "GiveUp", "RequestKOUpdate" }) do
+                local _ev8 = _rs8:FindFirstChild("MainEvent")
+                if _ev8 then pcall(function() _ev8:FireServer(_cmd8) end) end
+                local _ue8 = _rs8:FindFirstChild("UnreliableMainEvent")
+                if _ue8 then pcall(function() _ue8:FireServer(_cmd8) end) end
+                local _mf8 = _rs8:FindFirstChild("MainFunction")
+                if _mf8 then pcall(function() _mf8:InvokeServer(_cmd8) end) end
             end
         end)
         -- v405: the sink experiment is GONE - more knock episodes proved it
         -- dead: no restore line ever fired and the enemy stomped anyway;
         -- the ragdoll body is server-owned, MoveTo only moved the local view
-        VAVILON_LOG("[Vavilon] Anti Stomp: reset packets fired (server ignores them while CAN_RESPAWN=false)")
-        VAVILON_LOG("[Vavilon] Anti Stomp: when you get stomped, send every 'K.O flow packet' line from F9 - that dump finds the real respawn packet")
+        VAVILON_LOG("[Vavilon] Anti Stomp: full respawn packet set fired (RespawnCharacter / GiveUp added from the leaked HC source)")
+        VAVILON_LOG("[Vavilon] Anti Stomp: still getting stomped? send every 'K.O flow packet' line from F9 - that dump finds what the game itself sends")
         task.spawn(function()
-            for _i = 1, 6 do
+            for _i = 1, 12 do
                 task.wait(0.5)
                 pcall(function()
                     if char.Parent == nil or LocalPlayer.Character ~= char then return end
-                    local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    if _ev then
-                        state._selfFireAt = os.clock()
-                        _ev:FireServer("ResetNewChar")
-                        _ev:FireServer("ResetCharacter")
-                        _ev:FireServer("RequestKOUpdate")
+                    -- v408: same full packet set as the initial burst
+                    local _rs8 = services.ReplicatedStorage
+                    for _, _cmd8 in ipairs({ "RespawnCharacter", "ResetNewChar", "ResetCharacter", "GiveUp", "RequestKOUpdate" }) do
+                        local _ev8 = _rs8:FindFirstChild("MainEvent")
+                        if _ev8 then pcall(function() _ev8:FireServer(_cmd8) end) end
+                        local _ue8 = _rs8:FindFirstChild("UnreliableMainEvent")
+                        if _ue8 then pcall(function() _ue8:FireServer(_cmd8) end) end
+                        local _mf8 = _rs8:FindFirstChild("MainFunction")
+                        if _mf8 then pcall(function() _mf8:InvokeServer(_cmd8) end) end
                     end
                 end)
             end
