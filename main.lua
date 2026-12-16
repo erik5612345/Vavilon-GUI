@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v405"
+state.Version = "v406"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V405: anti-stomp sink experiment REMOVED - it was proven dead (no restore line ever fired, the enemy stomped anyway, the ragdoll body is server-owned and MoveTo only moved the local view); reset packets stay and the K.O flow dump now prints on EVERY knock without debug mode - when you get stomped, send the K.O flow packet lines from F9, that dump finds the real respawn packet and only it can make HC anti-stomp actually work; Animations tab got a Dance Speed slider (0.25-2, slows the dance down, saved in the config, applies live) and 5 more presets (Cheer / Laugh / Dance 1 / Dance 2 / Dance 3 - the default R15 emotes, guaranteed to load and move your rig); dances play on your own Animator which Roblox replicates to everyone automatically - if a friend sees nothing, the game strips it server-side")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V406: dances FIXED - the v405 speed assignment ran BEFORE Play and on some executors it errors (PlaybackSpeed is not a valid member), which killed the whole pcall so NO dance ever started - speed is now applied after Play in its own pcall with one retry; Auto Target Gun picker FIXED - the gun list was frozen at the moment the whitelist page was built, guns bought later never entered it and the button cycled All -> All without changing, it now rescans the backpack + character on every click; FPS: if you still run with VAVILON_DEBUG = true, turn it OFF - the debug console printing is expensive and the K.O flow dump no longer needs debug mode, it prints on every knock anyway; a big FOV (1000) makes silent wall-check most players on screen - lower it if FPS matters")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8110,7 +8110,11 @@ local function _buildPageContent(page, tabName)
                 end)
                 -- v288: gun picker - click cycles All -> your guns -> All
                 local _gunList = { "All" }
-                do
+                local function _gunListRebuild()
+                    -- v406: rescan on every click - the old list was built once
+                    -- when the page was drawn, guns bought after that never
+                    -- entered it and the button cycled All -> All forever
+                    _gunList = { "All" }
                     local _seenG = { All = true }
                     local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
                     local _chG = LocalPlayer.Character
@@ -8123,9 +8127,11 @@ local function _buildPageContent(page, tabName)
                     if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
                     if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
                 end
+                _gunListRebuild()
                 atBtn(270, 126, function()
                     return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
                 end, function()
+                    _gunListRebuild()
                     local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
                     local nxt = _gunList[(cur % #_gunList) + 1]
                     settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
@@ -8168,13 +8174,18 @@ local function _buildPageContent(page, tabName)
                     local tr = an:LoadAnimation(a)
                     tr.Looped = true
                     tr.Priority = Enum.AnimationPriority.Action
-                    -- v405: Dance Speed slider (slow the dance down)
-                    tr.PlaybackSpeed = (settings.Animations and settings.Animations.Speed) or 1
                     tr:Play(0.1)
+                    -- v406: speed AFTER Play - v405 set it before and the
+                    -- assignment itself errored on some executors (PlaybackSpeed
+                    -- not a valid member), the pcall died before Play ever ran
+                    -- and NO dance played; own pcall + one retry in the check
+                    local _spD = (settings.Animations and settings.Animations.Speed) or 1
+                    local _spOkD = pcall(function() tr.PlaybackSpeed = _spD end)
                     state._animTrack = tr
                     _anStat("Playing id " .. tostring(aid) .. " (rig " .. rig .. ")")
                     task.delay(0.8, function()
                         if state._animTrack ~= tr then return end
+                        if not _spOkD and _spD ~= 1 then pcall(function() tr.PlaybackSpeed = _spD end) end
                         if not tr.IsPlaying then
                             _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
                         elseif (tr.Length or 0) == 0 then
