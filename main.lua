@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v448"
+state.Version = "v450"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V448: cleanup - dance catalog junk filter extended (vehicle/weapon/misc junk: Pedaling, Passenger, Idling, Bicycling, Car, Toss, Victim, rifle, colors and more are out - ONLY dances stay) + sniffer no longer spams movement anims (WalkAnim/RunAnim/JumpAnim/FallAnim/Idle are silenced)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V450: cysense-style Instant Play checkbox - LMB on any dance in the list plays/switches it instantly, unchecking stops the dance")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8667,6 +8667,15 @@ local function _buildPageContent(page, tabName)
                 end)
             end
             yOff = yOff + 40
+            -- v450: cysense-style instant play - with the checkbox ON a plain
+            -- LMB on any dance in the list (catalog or saved) plays it RIGHT
+            -- away and clicking another dance switches instantly; unchecking
+            -- the box stops the current dance
+            _makeToggle(panel, yOff, "Instant Play (LMB on dance = play)", "anims_instant", (settings.Animations and settings.Animations.InstantPlay) or false, function(v)
+                settings.Animations = settings.Animations or {}
+                settings.Animations.InstantPlay = v
+                if not v then _anStop() end
+            end) yOff = yOff + 38
             -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
             _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
                 settings.Animations = settings.Animations or {}
@@ -8749,22 +8758,9 @@ local function _buildPageContent(page, tabName)
                 { "Dance 3", 507772104 },
             }
             if state.GameProfile ~= "HoodCustoms" then
-                local _dhPack = {
-                    { "Lean", 3152375249 },
-                    { "Lay", 3152378852 },
-                    { "Dance 1", 3189773368 },
-                    { "Dance 2", 3189776546 },
-                    { "Greet", 3189777795 },
-                    { "Chest Pump", 3189779152 },
-                    { "Praying", 3487719500 },
-                    { "The Default", 11710529975 },
-                    { "Griddy", 11710529220 },
-                    { "Sturdy", 11710524717 },
-                    { "Rossy", 11710527244 },
-                    { "T Pose", 11710524200 },
-                    { "Speed Blitz", 11710541744 },
-                }
-                for _, d in ipairs(_dhPack) do table.insert(_anFallback, d) end
+                -- v449: the DH place-owned pack (Lean/Lay/Dance1/Griddy...)
+                -- is GONE from the list - with the add-by-ID box the user
+                -- adds exactly the dances they want, the auto list stays clean
                 -- v446: Cysense pack - the 25 dance ids SNIFFED off the running
                 -- cysense script in Da Hood (sniffer v444). They are played
                 -- through the same Animator and replicate to other players;
@@ -8841,7 +8837,14 @@ local function _buildPageContent(page, tabName)
                             state._animSelId = d[2]
                             state._animSelName = d[1]
                             _anSyncSel()
-                            if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            -- v450: instant play - the checkbox turns list
+                            -- clicks into cysense-style dance switching
+                            if settings.Animations and settings.Animations.InstantPlay then
+                                _anPlay(d[2])
+                                if _anStatus then _anStatus.Text = "Playing: " .. d[1] .. " (instant mode - click another to switch)" end
+                            else
+                                if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            end
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
                         ry = ry + 36
@@ -8866,6 +8869,27 @@ local function _buildPageContent(page, tabName)
             end
             _anSearch:GetPropertyChangedSignal("Text"):Connect(_anRebuild)
             _anRebuild()
+            -- v449: real names for the Cysense pack - the sniffer only saw
+            -- the Animation instance name ("Animation", "Animation1"...), so
+            -- the entries were numbered. MarketplaceService runs INSIDE the
+            -- client (no HTTP, executor cannot block it) and returns the real
+            -- asset name for every id; the list rebuilds as names arrive
+            task.spawn(function()
+                local okMS, ms = pcall(function() return game:GetService("MarketplaceService") end)
+                if not okMS or not ms then return end
+                for _, d in ipairs(_anFallback) do
+                    local aid = tostring(d[2])
+                    if tostring(d[1]):match("^Cysense %d+$") and not state._anDeadIds[aid] then
+                        local okI, info = pcall(function() return ms:GetProductInfo(d[2]) end)
+                        if okI and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
+                            d[1] = info.Name
+                        end
+                        task.wait(0.1)
+                    end
+                end
+                pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                if _anStatus then _anStatus.Text = "Cysense dances renamed to real asset names" end
+            end)
             -- v420: scroll lock - scrolling the dance list also scrolled the
             -- whole menu page (wheel chained from the inner frame to the
             -- outer one). While the cursor is over the dance list the page
@@ -9056,41 +9080,11 @@ local function _buildPageContent(page, tabName)
                         for _i = 1, math.min(#_wfound, 80) do _wnames[#_wnames + 1] = _wfound[_i][1] end
                         print("[Vavilon] weapon anims: +" .. #_wfound .. " gun/knife animations (for Skin Changer): " .. table.concat(_wnames, ", "))
                     end
-                    if okS and #found > 0 then
-                        -- v431: game-owned dances are TAGGED with the game they
-                        -- were found in and are shown ONLY in that game - no
-                        -- mixing when switching between Da Hood and Hood Customs
-                        -- v434: game-owned dances go to the TOP of the list -
-                        -- they are the Cysense mechanic (place-owned = load for
-                        -- anyone in this game), the ones that actually play
-                        local _gkey = state.GameProfile or "Universal"
-                        local cur = state._anCatalogCache or {}
-                        local _merged = {}
-                        local _seenM = {}
-                        for _, fd in ipairs(found) do
-                            _seenM[tostring(fd[2])] = true
-                            _merged[#_merged + 1] = { fd[1], fd[2], _gkey }
-                        end
-                        for _, cd in ipairs(cur) do
-                            if not _seenM[tostring(cd[2])] then
-                                _seenM[tostring(cd[2])] = true
-                                _merged[#_merged + 1] = cd
-                            end
-                        end
-                        state._anCatalogCache = _merged
-                        cur = _merged
-                        state._anCatalogCache = cur
-                        _anList = cur
-                        -- v438: log the FOUND NAMES, not just the count - so
-                        -- the session log proves which game emotes (Orbit,
-                        -- GangStyle, Floss...) the scan picked up in this game
-                        local _names = {}
-                        for _i = 1, math.min(#found, 120) do _names[#_names + 1] = found[_i][1] end
-                        print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (any account in this game): " .. table.concat(_names, ", "))
-                        pcall(function()
-                            if _anHolder.Parent then _anRebuild() end
-                        end)
-                    end
+                    -- v449: game-scan dances are NO LONGER added to the list -
+                    -- the scan picked up weapon/vehicle/movement junk no filter
+                    -- could fully clean; the user adds dances by ID instead.
+                    -- The scan itself stays: it still feeds the Skin Changer
+                    -- weapon-anim list above
                     -- v444: DH populates ClientAnimations LATE - the first scan
                     -- (03:24 log) can run before the emotes exist; re-arm the
                     -- scan so the next Animations tab open rescans and merges
@@ -9396,7 +9390,13 @@ local function _buildPageContent(page, tabName)
                             state._animSelId = d[2]
                             state._animSelName = d[1]
                             _anSyncSel()
-                            if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            -- v450: instant play for saved dances too
+                            if settings.Animations and settings.Animations.InstantPlay then
+                                _anPlay(d[2])
+                                if _anStatus then _anStatus.Text = "Playing: " .. d[1] .. " (instant mode - click another to switch)" end
+                            else
+                                if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            end
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = row }
                         if delfile then
