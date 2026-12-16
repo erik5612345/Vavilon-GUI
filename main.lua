@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v408"
+state.Version = "v409"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V408: ANTI-STOMP packet set rebuilt from a leaked HC stand-bot source (decompiled game client) - a real respawn is fired as MainEvent RespawnCharacter / ResetNewChar / ResetCharacter / GiveUp / RequestKOUpdate PLUS the same commands through UnreliableMainEvent and MainFunction:InvokeServer, repeated for 3s - we were only sending 3 of the 8 packets the game knows, that is why the server ignored the reset; Animations reworked - clicking a dance now only SELECTS it, the small Play / Stop buttons start and stop it, and the dance replays on the new character after death; silent wall-check fully cached (shared RaycastParams, per-character result 0.15s visible / 0.3s blocked) - a player behind a wall is skipped before any target math, no wallbang")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V409: GODMODE added to the Rage tab - the HRP ghost-clone trick from the leaked larptic FFA source (invisible cloned HumanoidRootPart becomes the PrimaryPart, the real root goes non-collidable, a frozen core animation locks the pose) - it is the same trick the public FFA scripts run, it turns off cleanly and re-applies after respawn; everything else from v406-v408 unchanged - dances select+Play/Stop, wall-check cache, full anti-stomp packet set")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1399,6 +1399,7 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
+    Godmode = { Enabled = false },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
     SpamStomp = { Enabled = false },
@@ -7491,6 +7492,11 @@ local function _buildPageContent(page, tabName)
             end, true) yOff = yOff + 38
             end
 
+            _makeText(panel, yOff, "━━━ Godmode ━━━", 24) yOff = yOff + 30
+            _makeToggle(panel, yOff, "Godmode", "godmode_enabled", settings.Godmode.Enabled, function(v)
+                settings.Godmode.Enabled = v
+                if v then state._godStart() else state._godStop() end
+            end, true) yOff = yOff + 38
             if state.GameProfile ~= "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
@@ -9241,6 +9247,7 @@ _saveConfig = function(name)
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
+            Godmode = { Enabled = settings.Godmode.Enabled },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, AutoReload = settings.AutoTarget.AutoReload ~= false, Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
@@ -9415,6 +9422,9 @@ _loadConfig = function(name)
             if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
+        end
+        if type(data.Godmode) == "table" then
+            if data.Godmode.Enabled ~= nil then settings.Godmode.Enabled = data.Godmode.Enabled end
         end
         if type(data.AutoArmor) == "table" then
             if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
@@ -10283,6 +10293,95 @@ end
 -- only desynced assemblies (invisible carriers) and caused the
 -- Bike/Car "HumanoidRootPart is not a valid member" error spam in F9.
 -- Only ever touches the local player's own character.
+        -- v409: godmode - the HRP ghost-clone trick from the leaked larptic
+        -- FFA source: an invisible clone of the HumanoidRootPart becomes the
+        -- PrimaryPart, the real root goes non-collidable, and a frozen core
+        -- animation locks the pose. Client-side trick - same as the public
+        -- FFA scripts run.
+        state._godStart = function()
+            if state._godOn then return end
+            local ch = LocalPlayer.Character
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            local root = ch and ch:FindFirstChild("HumanoidRootPart")
+            if not (ch and hum and root) or hum.Health <= 0 then return end
+            state._godOn = true
+            pcall(function()
+                local an = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+                local a = Instance.new("Animation")
+                a.AnimationId = "rbxassetid://70883871260184"
+                local tr = an:LoadAnimation(a)
+                tr.Priority = Enum.AnimationPriority.Core
+                tr:Play(0, 1, 0)
+                tr.TimePosition = 0.7
+                task.delay(0.3, function()
+                    pcall(function() tr:AdjustSpeed(math.huge) end)
+                end)
+                state._godTrack = tr
+            end)
+            pcall(function()
+                state._godHip = hum.HipHeight
+                local ghost = root:Clone()
+                ghost.Name = "r"
+                ghost.Transparency = 1
+                ghost.CanCollide = false
+                ghost.Anchored = false
+                ghost.CastShadow = false
+                ghost.Massless = true
+                ghost.CFrame = root.CFrame
+                ghost.Parent = ch
+                state._godGhost = ghost
+                root.Transparency = 1
+                root.CanCollide = false
+                root.CastShadow = false
+                ch.PrimaryPart = ghost
+            end)
+            VAVILON_LOG("[Vavilon] Godmode: ON (ghost root + frozen core anim)")
+        end
+        state._godStop = function()
+            if not state._godOn then return end
+            state._godOn = false
+            pcall(function()
+                if state._godTrack then state._godTrack:Stop() end
+            end)
+            state._godTrack = nil
+            pcall(function()
+                local ch = LocalPlayer.Character
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                if state._godGhost then
+                    state._godGhost:Destroy()
+                    state._godGhost = nil
+                end
+                if root and ch then
+                    root.Transparency = 0
+                    root.CanCollide = true
+                    root.CastShadow = true
+                    ch.PrimaryPart = root
+                end
+                if hum then
+                    hum.HipHeight = state._godHip or hum.HipHeight
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end
+            end)
+            state._godHip = nil
+            VAVILON_LOG("[Vavilon] Godmode: OFF")
+        end
+        if not state._godReconn then
+            state._godReconn = LocalPlayer.CharacterAdded:Connect(function()
+                task.delay(0.6, function()
+                    if settings.Godmode.Enabled and not state._godOn then state._godStart() end
+                end)
+            end)
+            table.insert(state.Connections, state._godReconn)
+        end
+        if not state._godRemoveConn then
+            state._godRemoveConn = LocalPlayer.CharacterRemoving:Connect(function()
+                state._godOn = false
+                state._godGhost = nil
+                state._godTrack = nil
+            end)
+            table.insert(state.Connections, state._godRemoveConn)
+        end
 state._asEngage = function(char, via)
     if not (char and settings.AntiStomp.Enabled) then return end
     if state._asEngaged then return end
