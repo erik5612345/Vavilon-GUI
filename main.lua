@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v407"
+state.Version = "v408"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V407: Animations reworked - clicking a dance now only SELECTS it (dot marker on the chosen one), the small Play button starts it and Stop stops it - no more instant play on click; the dance SURVIVES DEATH - after respawn the same animation is replayed on the new character; silent wall-check fully cached - RaycastParams are shared instead of being rebuilt for every player every tick and each character result is cached (visible 0.15s, behind a wall 0.3s), so a blocked player costs one raycast pass per 0.3s instead of up to 6 rays EVERY scan tick - big FPS win with a wide FOV; a player behind a wall is skipped before any target math - your silent never processes what you cannot see, there is no wallbang")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V408: ANTI-STOMP packet set rebuilt from a leaked HC stand-bot source (decompiled game client) - a real respawn is fired as MainEvent RespawnCharacter / ResetNewChar / ResetCharacter / GiveUp / RequestKOUpdate PLUS the same commands through UnreliableMainEvent and MainFunction:InvokeServer, repeated for 3s - we were only sending 3 of the 8 packets the game knows, that is why the server ignored the reset; Animations reworked - clicking a dance now only SELECTS it, the small Play / Stop buttons start and stop it, and the dance replays on the new character after death; silent wall-check fully cached (shared RaycastParams, per-character result 0.15s visible / 0.3s blocked) - a player behind a wall is skipped before any target math, no wallbang")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10312,29 +10312,39 @@ state._asEngage = function(char, via)
         -- command while K.O holds; the next F9 log tells us what to fire.
         pcall(function()
             state._selfFireAt = os.clock()
-            local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-            if _ev then
-                _ev:FireServer("ResetNewChar")
-                _ev:FireServer("ResetCharacter")
-                _ev:FireServer("RequestKOUpdate")
+            -- v408: full packet set from the leaked HC stand-bot source (decompiled
+            -- game client) - its force-respawn fires RespawnCharacter / ResetCharacter /
+            -- GiveUp / RequestKOUpdate on MainEvent plus UnreliableMainEvent and
+            -- MainFunction:InvokeServer variants; we only ever sent 3 of the 8
+            local _rs8 = services.ReplicatedStorage
+            for _, _cmd8 in ipairs({ "RespawnCharacter", "ResetNewChar", "ResetCharacter", "GiveUp", "RequestKOUpdate" }) do
+                local _ev8 = _rs8:FindFirstChild("MainEvent")
+                if _ev8 then pcall(function() _ev8:FireServer(_cmd8) end) end
+                local _ue8 = _rs8:FindFirstChild("UnreliableMainEvent")
+                if _ue8 then pcall(function() _ue8:FireServer(_cmd8) end) end
+                local _mf8 = _rs8:FindFirstChild("MainFunction")
+                if _mf8 then pcall(function() _mf8:InvokeServer(_cmd8) end) end
             end
         end)
         -- v405: the sink experiment is GONE - more knock episodes proved it
         -- dead: no restore line ever fired and the enemy stomped anyway;
         -- the ragdoll body is server-owned, MoveTo only moved the local view
-        VAVILON_LOG("[Vavilon] Anti Stomp: reset packets fired (server ignores them while CAN_RESPAWN=false)")
-        VAVILON_LOG("[Vavilon] Anti Stomp: when you get stomped, send every 'K.O flow packet' line from F9 - that dump finds the real respawn packet")
+        VAVILON_LOG("[Vavilon] Anti Stomp: full respawn packet set fired (RespawnCharacter / GiveUp added from the leaked HC source)")
+        VAVILON_LOG("[Vavilon] Anti Stomp: still getting stomped? send every 'K.O flow packet' line from F9 - that dump finds what the game itself sends")
         task.spawn(function()
-            for _i = 1, 6 do
+            for _i = 1, 12 do
                 task.wait(0.5)
                 pcall(function()
                     if char.Parent == nil or LocalPlayer.Character ~= char then return end
-                    local _ev = services.ReplicatedStorage:FindFirstChild("MainEvent")
-                    if _ev then
-                        state._selfFireAt = os.clock()
-                        _ev:FireServer("ResetNewChar")
-                        _ev:FireServer("ResetCharacter")
-                        _ev:FireServer("RequestKOUpdate")
+                    -- v408: same full packet set as the initial burst
+                    local _rs8 = services.ReplicatedStorage
+                    for _, _cmd8 in ipairs({ "RespawnCharacter", "ResetNewChar", "ResetCharacter", "GiveUp", "RequestKOUpdate" }) do
+                        local _ev8 = _rs8:FindFirstChild("MainEvent")
+                        if _ev8 then pcall(function() _ev8:FireServer(_cmd8) end) end
+                        local _ue8 = _rs8:FindFirstChild("UnreliableMainEvent")
+                        if _ue8 then pcall(function() _ue8:FireServer(_cmd8) end) end
+                        local _mf8 = _rs8:FindFirstChild("MainFunction")
+                        if _mf8 then pcall(function() _mf8:InvokeServer(_cmd8) end) end
                     end
                 end)
             end
