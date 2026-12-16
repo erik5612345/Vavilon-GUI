@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v431"
+state.Version = "v438"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V431: dance lists are now GAME-SCOPED - game-owned animations and saved dances show ONLY in the game they belong to (no HC/DH mixing), the Roblox-made 35-dance pack is ALWAYS in the list in every game, saved dances go to per-game subfolders")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V438: the game scan log now prints the NAMES of every game-owned animation it found - the session log shows exactly which emotes (Orbit, GangStyle, Floss, ...) are available in this game for any account")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8657,56 +8657,34 @@ local function _buildPageContent(page, tabName)
             -- Cysense dances work on zero accounts) - they are added back, but
             -- ONLY when we are actually in Da Hood; Hood Customs gets its own
             -- place-owned animations via the game scan below
-            -- v429: the fallback is the FULL Roblox-made emote pack - every id
-            -- here is OWNED BY ROBLOX itself, so it loads for ANY account in
-            -- ANY game (same mechanic as the free floss: "price" in the
-            -- catalog is for the emote slot, the animation asset is Roblox
-            -- property). Basic /e moves (wave, cheer, dance1-3) are dropped -
-            -- they are playable from chat anyway
+            -- v432: the fallback is now ONLY the DEFAULT Roblox emote pack -
+            -- these 7 ids are granted to EVERY account and are the only
+            -- Roblox-made animations that load without catalog ownership.
+            -- Marketplace emotes, even Roblox-made ones (Monkey, Floss Dance,
+            -- Celebrate, the whole paid catalog), fail with "not owned" on
+            -- accounts that never claimed them - confirmed in F9 logs. The
+            -- cool dances come from the game scan below: place-owned
+            -- animations load for anyone inside that game (the Cysense
+            -- mechanic), plus your own saved / catalog-owned emotes
             local _anFallback = {
-                { "Floss", 10714340543 },
-                { "Floss Dance", 5917570207 },
-                { "Salute", 3360689775 },
-                { "Tilt", 3360692915 },
-                { "Applaud", 5915779043 },
-                { "Shrug", 3576968026 },
-                { "Stadium", 3360686498 },
-                { "Monkey", 3716636630 },
-                { "Curtsy", 4646306583 },
-                { "Happy", 4849499887 },
-                { "Godlike", 3823158750 },
-                { "Sleep", 4689362868 },
-                { "Shy", 3576717965 },
-                { "Hero Landing", 5104377791 },
-                { "Bored", 5230661597 },
-                { "Cower", 4940597758 },
-                { "Baby Dance", 4272484885 },
-                { "Celebrate", 3994127840 },
-                { "Sad", 4849502101 },
-                { "Haha", 4102315500 },
-                { "Greatest", 3762654854 },
-                { "Line Dance", 4049646104 },
-                { "Side to Side", 3762641826 },
-                { "Fast Hands", 4272351660 },
-                { "Dolphin Dance", 5938365243 },
-                { "Break Dance", 5915773992 },
-                { "Dizzy", 3934986896 },
-                { "Twirl", 3716633898 },
-                { "Zombie", 4212496830 },
-                { "Shuffle", 4391208058 },
-                { "Bodybuilder", 3994130516 },
-                { "Agree", 4849487550 },
-                { "High Wave", 5915776835 },
-                { "Jumping Wave", 4940602656 },
-                { "Quiet Waves", 7466046574 },
+                { "Wave", 507770239 },
+                { "Point", 507770453 },
+                { "Cheer", 507770677 },
+                { "Laugh", 507770819 },
+                { "Dance 1", 507771019 },
+                { "Dance 2", 507771955 },
+                { "Dance 3", 507772104 },
             }
             if state.GameProfile ~= "HoodCustoms" then
                 local _dhPack = {
                     { "Lean", 3152375249 },
                     { "Lay", 3152378852 },
+                    { "Dance 1", 3189773368 },
+                    { "Dance 2", 3189776546 },
                     { "Greet", 3189777795 },
                     { "Chest Pump", 3189779152 },
                     { "Praying", 3487719500 },
+                    { "The Default", 11710529975 },
                     { "Griddy", 11710529220 },
                     { "Sturdy", 11710524717 },
                     { "Rossy", 11710527244 },
@@ -8891,15 +8869,37 @@ local function _buildPageContent(page, tabName)
                 task.spawn(function()
                     local found = {}
                     local seenG = {}
+                    -- v435: combat/system animations (Stomp, Punch, Shoot...)
+                    -- are game-owned too but they are NOT dances - they never
+                    -- enter the list
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko" }
                     local okS = pcall(function()
-                        for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                        -- v436: scan ALL client-visible containers -
+                        -- ReplicatedStorage, PlayerScripts and StarterGui - so
+                        -- every place-owned animation of the game (DH emotes
+                        -- like Orbit / GangStyle included) is found, whatever
+                        -- folder the game keeps it in
+                        local _containers = { services.ReplicatedStorage }
+                        do
+                            local _ps = LocalPlayer:FindFirstChild("PlayerScripts")
+                            if _ps then _containers[#_containers + 1] = _ps end
+                            if services.StarterGui then _containers[#_containers + 1] = services.StarterGui end
+                        end
+                        for _, _cont in ipairs(_containers) do
+                        for _, inst in ipairs(_cont:GetDescendants()) do
                             if inst:IsA("Animation") and inst.AnimationId then
                                 local aid2 = tostring(inst.AnimationId):match("%d+")
-                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
+                                local _nm = string.lower(tostring(inst.Name))
+                                local _combat = false
+                                for _, w in ipairs(_anCombatWords) do
+                                    if string.find(_nm, w, 1, true) then _combat = true break end
+                                end
+                                if aid2 and aid2 ~= "" and not _combat and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
                                     seenG[aid2] = true
                                     found[#found + 1] = { tostring(inst.Name), aid2 }
                                 end
                             end
+                        end
                         end
                         for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
                             if (inst:IsA("ModuleScript") or inst:IsA("LocalScript") or inst:IsA("Script")) and #found < 150 then
@@ -8919,18 +8919,33 @@ local function _buildPageContent(page, tabName)
                         -- v431: game-owned dances are TAGGED with the game they
                         -- were found in and are shown ONLY in that game - no
                         -- mixing when switching between Da Hood and Hood Customs
+                        -- v434: game-owned dances go to the TOP of the list -
+                        -- they are the Cysense mechanic (place-owned = load for
+                        -- anyone in this game), the ones that actually play
                         local _gkey = state.GameProfile or "Universal"
                         local cur = state._anCatalogCache or {}
+                        local _merged = {}
+                        local _seenM = {}
                         for _, fd in ipairs(found) do
-                            local dup = false
-                            for _, cd in ipairs(cur) do
-                                if tostring(cd[2]) == fd[2] then dup = true break end
-                            end
-                            if not dup then cur[#cur + 1] = { fd[1], fd[2], _gkey } end
+                            _seenM[tostring(fd[2])] = true
+                            _merged[#_merged + 1] = { fd[1], fd[2], _gkey }
                         end
+                        for _, cd in ipairs(cur) do
+                            if not _seenM[tostring(cd[2])] then
+                                _seenM[tostring(cd[2])] = true
+                                _merged[#_merged + 1] = cd
+                            end
+                        end
+                        state._anCatalogCache = _merged
+                        cur = _merged
                         state._anCatalogCache = cur
                         _anList = cur
-                        print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (they load for any account in this game)")
+                        -- v438: log the FOUND NAMES, not just the count - so
+                        -- the session log proves which game emotes (Orbit,
+                        -- GangStyle, Floss...) the scan picked up in this game
+                        local _names = {}
+                        for _i = 1, math.min(#found, 30) do _names[#_names + 1] = found[_i][1] end
+                        print("[Vavilon] dance catalog: +" .. #found .. " game-owned animations (any account in this game): " .. table.concat(_names, ", "))
                         pcall(function()
                             if _anHolder.Parent then _anRebuild() end
                         end)
@@ -8943,9 +8958,160 @@ local function _buildPageContent(page, tabName)
             state._danceReconn = LocalPlayer.CharacterAdded:Connect(function()
                 task.delay(1.0, function()
                     if state._animId then _anPlay(state._animId) end
+                    -- v437: re-apply the walk/run override on the new character
+                    local _anCh = LocalPlayer.Character
+                    local _anAnim = _anCh and _anCh:FindFirstChild("Animate")
+                    if _anAnim and state._anMoveOverride then
+                        for _mk, _mid in pairs(state._anMoveOverride) do
+                            pcall(function()
+                                local _node = _anAnim:FindFirstChild(_mk)
+                                local _mo = _node and (_node:FindFirstChild(_mk .. "Anim") or _node:FindFirstChildOfClass("Animation"))
+                                if _mo then _mo.AnimationId = "rbxassetid://" .. tostring(_mid) end
+                            end)
+                        end
+                    end
                 end)
             end)
+            -- v437: walk / run override - the exact mechanic the animation-pack
+            -- scripts use: the SELECTED dance id is written into the character's
+            -- Animate script slots, the track then plays and REPLICATES to
+            -- every player (place-owned ids load for any account in this game)
+            _makeText(panel, yOff, "━━━ Walk / Run (Animate override) ━━━", 24) yOff = yOff + 30
+            do
+                local function _anSetMove(kind)
+                    local _aid = state._animSelId
+                    if not _aid then
+                        if _anStatus then _anStatus.Text = "Select a dance in the list first, then set Walk / Run" end
+                        return
+                    end
+                    local _ch = LocalPlayer.Character
+                    local _an = _ch and _ch:FindFirstChild("Animate")
+                    if not _an then
+                        if _anStatus then _anStatus.Text = "Animate script not found on the character" end
+                        return
+                    end
+                    local _node = _an:FindFirstChild(kind)
+                    local _mo = _node and (_node:FindFirstChild(kind .. "Anim") or _node:FindFirstChildOfClass("Animation"))
+                    if not _mo then
+                        if _anStatus then _anStatus.Text = kind .. " animation slot not found" end
+                        return
+                    end
+                    state._anWalkSaved = state._anWalkSaved or {}
+                    if not state._anWalkSaved[kind] then state._anWalkSaved[kind] = _mo.AnimationId end
+                    state._anMoveOverride = state._anMoveOverride or {}
+                    state._anMoveOverride[kind] = tostring(_aid)
+                    _mo.AnimationId = "rbxassetid://" .. tostring(_aid)
+                    if _anStatus then _anStatus.Text = kind .. " animation replaced - visible to other players when the game owns the id" end
+                end
+                local _moveDefs = {
+                    { "Walk", "🚶  Set as Walk" },
+                    { "Run", "🏃  Set as Run" },
+                }
+                for _mi, _md in ipairs(_moveDefs) do
+                    local _mb = Instance.new("TextButton")
+                    _mb.Size = UDim2.new(0.5, -14, 0, 32)
+                    _mb.Position = UDim2.new(_mi == 2 and 0.5 or 0, 10, 0, yOff)
+                    _mb.BackgroundColor3 = _inputColor()
+                    _mb.BackgroundTransparency = 0.35
+                    _mb.Text = _md[2]
+                    _mb.TextColor3 = themes[state.Current].Text
+                    _mb.Font = Enum.Font.GothamBold
+                    _mb.TextSize = 13
+                    _mb.Parent = panel
+                    Instance.new("UICorner", _mb).CornerRadius = UDim.new(0, 8)
+                    table.insert(state.Elements, { type = "button", btn = _mb })
+                    _mb.MouseButton1Click:Connect(function()
+                        _playClick()
+                        _anSetMove(_md[1])
+                    end)
+                end
+                yOff = yOff + 38
+                local _rb = Instance.new("TextButton")
+                _rb.Size = UDim2.new(1, -20, 0, 32)
+                _rb.Position = UDim2.new(0, 10, 0, yOff)
+                _rb.BackgroundColor3 = _inputColor()
+                _rb.BackgroundTransparency = 0.35
+                _rb.Text = "↺  Reset Walk / Run"
+                _rb.TextColor3 = themes[state.Current].Text
+                _rb.Font = Enum.Font.GothamBold
+                _rb.TextSize = 13
+                _rb.Parent = panel
+                Instance.new("UICorner", _rb).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = _rb })
+                yOff = yOff + 38
+                _rb.MouseButton1Click:Connect(function()
+                    _playClick()
+                    local _ch = LocalPlayer.Character
+                    local _an = _ch and _ch:FindFirstChild("Animate")
+                    local _sv = state._anWalkSaved
+                    if _an and _sv then
+                        for _mk, _mid in pairs(_sv) do
+                            pcall(function()
+                                local _node = _an:FindFirstChild(_mk)
+                                local _mo = _node and (_node:FindFirstChild(_mk .. "Anim") or _node:FindFirstChildOfClass("Animation"))
+                                if _mo then _mo.AnimationId = _mid end
+                            end)
+                        end
+                    end
+                    state._anMoveOverride = nil
+                    if _anStatus then _anStatus.Text = "Walk / Run restored to the game defaults" end
+                end)
+            end
             table.insert(state.Connections, state._danceReconn)
+            -- v433: claim helper - the ONLY legitimate way to load marketplace
+            -- emotes is to own them; free Roblox emotes cost 0 and are claimed
+            -- through the standard purchase prompt (no Robux involved). After
+            -- claiming, they load on any account and are added to the list
+            do
+                local _freeEmotes = {
+                    { "Salute", 3360689775 },
+                    { "Tilt", 3360692915 },
+                    { "Applaud", 5915779043 },
+                    { "Shrug", 3576968026 },
+                    { "Stadium", 3360686498 },
+                    { "Hello", 3576686446 },
+                    { "Point2", 3576823880 },
+                }
+                local cb = Instance.new("TextButton")
+                cb.Size = UDim2.new(1, -20, 0, 32)
+                cb.Position = UDim2.new(0, 10, 0, yOff)
+                cb.BackgroundColor3 = _inputColor()
+                cb.BackgroundTransparency = 0.35
+                cb.Text = "🛒  Claim free Roblox emotes (7, price 0)"
+                cb.TextColor3 = themes[state.Current].Text
+                cb.Font = Enum.Font.GothamBold
+                cb.TextSize = 13
+                cb.Parent = panel
+                Instance.new("UICorner", cb).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = cb })
+                yOff = yOff + 38
+                cb.MouseButton1Click:Connect(function()
+                    _playClick()
+                    task.spawn(function()
+                        for _, e in ipairs(_freeEmotes) do
+                            pcall(function() services.MarketplaceService:PromptPurchase(LocalPlayer, e[2]) end)
+                            task.wait(2.5)
+                        end
+                        local _added = 0
+                        for _, e in ipairs(_freeEmotes) do
+                            local _dup = false
+                            for _, ld in ipairs(_anList or {}) do
+                                if tostring(ld[2]) == tostring(e[2]) then _dup = true break end
+                            end
+                            if not _dup then
+                                _anList = _anList or {}
+                                _anList[#_anList + 1] = { e[1], tostring(e[2]) }
+                                _added = _added + 1
+                            end
+                        end
+                        if _added > 0 then
+                            state._anCatalogCache = _anList
+                            pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                        end
+                        if _anStatus then _anStatus.Text = "Claim prompts sent - confirm each dialog (price 0); claimed emotes were added to the list" end
+                    end)
+                end)
+            end
             _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
             if writefile and readfile and makefolder and isfolder then
                 local nmBox = Instance.new("TextBox")
@@ -10995,8 +11161,14 @@ end
                     -- v425: a failed asset must not be retried every 0.25s -
                     -- back off 10s after an engine load failure
                     if os.clock() < (state._godAssetNext or 0) then return end
+                    -- v432: the leaked ditsy freeze id 70883871260184 belongs
+                    -- to ANOTHER place owner - in Hood Customs the engine
+                    -- prints "Failed to load animation" on every retry. The
+                    -- freeze anim is now the DEFAULT Roblox emote Dance 1
+                    -- (507771019) - the only Roblox-made animations that load
+                    -- without catalog ownership are the default /e pack
                     local aA = Instance.new("Animation")
-                    aA.AnimationId = "rbxassetid://70883871260184"
+                    aA.AnimationId = "rbxassetid://507771019"
                     local okA, trN = pcall(function()
                         local anA = humA:FindFirstChildOfClass("Animator") or Instance.new("Animator", humA)
                         return anA:LoadAnimation(aA)
@@ -11017,6 +11189,20 @@ end
                     trN.Priority = Enum.AnimationPriority.Action4
                     state._godTrack = trN
                     tr = trN
+                    -- v432: engine asset failures are ASYNC - LoadAnimation
+                    -- returns a dead track and the real "Failed to load
+                    -- animation" error only appears in the console afterwards
+                    -- (the pcall above never fires). Detect it via Length == 0
+                    -- shortly after the first Play: drop the dead track and
+                    -- stay on the state block for the rest of the session
+                    task.delay(0.5, function()
+                        if state._godTrack == trN and trN.Length == 0 then
+                            pcall(function() trN:Stop() end)
+                            if state._godTrack == trN then state._godTrack = nil end
+                            state._godAssetNext = os.clock() + 3600
+                            print("[Vavilon] Godmode: freeze anim asset dead (engine async load failure) - running on state block only (send this line from F9)")
+                        end
+                    end)
                 end
                 pcall(function()
                     tr:Play(0, 1, 1)
