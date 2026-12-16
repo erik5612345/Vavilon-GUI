@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v427"
+state.Version = "v428"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V427: the Cysense dance mechanic - game-owned animations load for ANY account inside their game, so the DH pack is back for Da Hood only, and Hood Customs now gets its own place-owned animations via a one-shot ReplicatedStorage scan merged into the dance list; Roblox-owned emotes stay universal in both games; dead ids keep auto-hiding")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V428: Kill Shooters / retaliation no longer marks just the nearest armed player - the marked player must have a tool equipped AND be aiming at us (facing check, or within 20 studs); nearby untagged players who never shot are never attacked by Auto Target anymore")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -13174,8 +13174,21 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
             if tr and h and h.Health > 0 and not (ko and ko.Value) and c:FindFirstChildOfClass("Tool") then
                 local okD, d = pcall(function() return (tr.Position - rootR.Position).Magnitude end)
                 if okD and d <= 150 and d < (bestD or math.huge) then
-                    best = plr
-                    bestD = d
+                    -- v428: the candidate must actually be AIMING at us - a
+                    -- bystander who just stands nearby with a tool equipped is
+                    -- never marked (the old "nearest armed player" pick made
+                    -- AT attack untagged players who never shot us)
+                    local _aiming = d <= 20
+                    if not _aiming then
+                        local okF, dotF = pcall(function()
+                            return tr.CFrame.LookVector:Dot((rootR.Position - tr.Position).Unit)
+                        end)
+                        _aiming = okF and dotF ~= nil and dotF > 0.2
+                    end
+                    if _aiming then
+                        best = plr
+                        bestD = d
+                    end
                 end
             end
         end
