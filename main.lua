@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v419"
+state.Version = "v420"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V419: godmode ghost-root is now OFF by default (opt-in toggle) - Da Hood destroyed the cloned root once per second, that was the broken pose and the error flood, the default is the clean state block and the watcher no longer restarts godmode when ghost is off; damage feed is a persistent HUD panel above the keybinds HUD now (last 6 hits, fade over 6s) instead of a one-shot toast; Auto Target gun detection is normalized - renamed/reskinned guns like Double Barrage match by name and any tool with readable Ammo counts, melee still excluded; tabs Top layout renders the same 40x40 icon chips with hover slide-out as the Side dock - the old label-width sizing wrapped long names like SESSI/TINGS; dances - bigger fallback list of Roblox-owned emotes (always playable), legacy search.roblox.com endpoint as second try when catalog is blocked, and the Length=0 message now says honestly that the account does not own that animation; eject now returns EVERYTHING - the looping dance track is stopped, spectate releases the camera and its hidden respawn hook, godmode state block is removed, the damage feed HUD gui is destroyed")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V420: dances - the fallback list is now the classic Da Hood animation pack (Lean, Lay, Dance 1/2, Greet, Chest Pump, Praying, Griddy, Sturdy, Rossy, T Pose, Speed Blitz - the same set cysense-style scripts ship, all owned by the game so they actually play); every default /e emote (wave, point, cheer, laugh, salute, tilt, applaud, dance1-3) is removed from the list - type them in chat instead; custom ids still go through My Dances; scroll fix - hovering the dance list now locks the menu page scroller, so only the list scrolls and the wheel no longer moves the whole page at the same time")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8570,21 +8570,24 @@ local function _buildPageContent(page, tabName)
             -- The old hardcoded list mixed R6-only assets and stale ids; the
             -- five default /e emotes are gone by request. The fallback trio
             -- below only shows if the catalog request fails.
-            -- v419: the fallback list is now REAL Roblox-owned emote
-            -- animations (the standard R15 emote pack) - they play in every
-            -- game for every account, unlike ids picked from Rolimon's
-            -- (item pages, not animations) which load as Length=0
+            -- v420: fallback is the classic DA HOOD ANIMATION PACK set - the
+            -- same emotes every script (cysense etc.) ships. NO default /e
+            -- emotes (wave/point/cheer/laugh/dance1-3/salute/tilt/applaud are
+            -- all typeable in chat already). These ids are owned by the game,
+            -- so they actually play; anything else goes in by ID below.
             local _anFallback = {
-                { "Salute", 3360689775 },
-                { "Tilt", 3360692915 },
-                { "Applaud", 5915779043 },
-                { "Wave", 507770239 },
-                { "Point", 507770453 },
-                { "Cheer", 507770677 },
-                { "Laugh", 507770837 },
-                { "Dance 1", 507771019 },
-                { "Dance 2", 507771955 },
-                { "Dance 3", 507772104 },
+                { "Lean", 3152375249 },
+                { "Lay", 3152378852 },
+                { "Dance 1", 3189773368 },
+                { "Dance 2", 3189776546 },
+                { "Greet", 3189777795 },
+                { "Chest Pump", 3189779152 },
+                { "Praying", 3487719500 },
+                { "Griddy", 11710529220 },
+                { "Sturdy", 11710524717 },
+                { "Rossy", 11710527244 },
+                { "T Pose", 11710524200 },
+                { "Speed Blitz", 11710541744 },
             }
             local _anList = state._anCatalogCache
             local _anRows = {}
@@ -8647,6 +8650,27 @@ local function _buildPageContent(page, tabName)
             end
             _anSearch:GetPropertyChangedSignal("Text"):Connect(_anRebuild)
             _anRebuild()
+            -- v420: scroll lock - scrolling the dance list also scrolled the
+            -- whole menu page (wheel chained from the inner frame to the
+            -- outer one). While the cursor is over the dance list the page
+            -- scroller is disabled, so ONLY the list scrolls; leaving the
+            -- list restores the page scroll.
+            do
+                local _anPageScroll
+                do
+                    local p = _anHolder.Parent
+                    while p and not p:IsA("ScrollingFrame") do p = p.Parent end
+                    _anPageScroll = p
+                end
+                if _anPageScroll then
+                    _anHolder.MouseEnter:Connect(function()
+                        pcall(function() _anPageScroll.ScrollingEnabled = false end)
+                    end)
+                    _anHolder.MouseLeave:Connect(function()
+                        pcall(function() _anPageScroll.ScrollingEnabled = true end)
+                    end)
+                end
+            end
             if not _anList then
                 task.spawn(function()
                     local got = {}
