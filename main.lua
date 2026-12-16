@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v431"
+state.Version = "v432"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V431: dance lists are now GAME-SCOPED - game-owned animations and saved dances show ONLY in the game they belong to (no HC/DH mixing), the Roblox-made 35-dance pack is ALWAYS in the list in every game, saved dances go to per-game subfolders")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V432: dances rebuilt around what ACTUALLY loads - marketplace emotes (even Roblox-made ones) fail without ownership, so the fallback is the 7 default /e emotes; the real packs come from the game scan (place-owned, +38 in HC) and your catalog/saved dances; godmode freeze anim moved from the foreign ditsy id to the default Dance 1 + async dead-asset detection ends the Failed-to-load spam")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8657,48 +8657,23 @@ local function _buildPageContent(page, tabName)
             -- Cysense dances work on zero accounts) - they are added back, but
             -- ONLY when we are actually in Da Hood; Hood Customs gets its own
             -- place-owned animations via the game scan below
-            -- v429: the fallback is the FULL Roblox-made emote pack - every id
-            -- here is OWNED BY ROBLOX itself, so it loads for ANY account in
-            -- ANY game (same mechanic as the free floss: "price" in the
-            -- catalog is for the emote slot, the animation asset is Roblox
-            -- property). Basic /e moves (wave, cheer, dance1-3) are dropped -
-            -- they are playable from chat anyway
+            -- v432: the fallback is now ONLY the DEFAULT Roblox emote pack -
+            -- these 7 ids are granted to EVERY account and are the only
+            -- Roblox-made animations that load without catalog ownership.
+            -- Marketplace emotes, even Roblox-made ones (Monkey, Floss Dance,
+            -- Celebrate, the whole paid catalog), fail with "not owned" on
+            -- accounts that never claimed them - confirmed in F9 logs. The
+            -- cool dances come from the game scan below: place-owned
+            -- animations load for anyone inside that game (the Cysense
+            -- mechanic), plus your own saved / catalog-owned emotes
             local _anFallback = {
-                { "Floss", 10714340543 },
-                { "Floss Dance", 5917570207 },
-                { "Salute", 3360689775 },
-                { "Tilt", 3360692915 },
-                { "Applaud", 5915779043 },
-                { "Shrug", 3576968026 },
-                { "Stadium", 3360686498 },
-                { "Monkey", 3716636630 },
-                { "Curtsy", 4646306583 },
-                { "Happy", 4849499887 },
-                { "Godlike", 3823158750 },
-                { "Sleep", 4689362868 },
-                { "Shy", 3576717965 },
-                { "Hero Landing", 5104377791 },
-                { "Bored", 5230661597 },
-                { "Cower", 4940597758 },
-                { "Baby Dance", 4272484885 },
-                { "Celebrate", 3994127840 },
-                { "Sad", 4849502101 },
-                { "Haha", 4102315500 },
-                { "Greatest", 3762654854 },
-                { "Line Dance", 4049646104 },
-                { "Side to Side", 3762641826 },
-                { "Fast Hands", 4272351660 },
-                { "Dolphin Dance", 5938365243 },
-                { "Break Dance", 5915773992 },
-                { "Dizzy", 3934986896 },
-                { "Twirl", 3716633898 },
-                { "Zombie", 4212496830 },
-                { "Shuffle", 4391208058 },
-                { "Bodybuilder", 3994130516 },
-                { "Agree", 4849487550 },
-                { "High Wave", 5915776835 },
-                { "Jumping Wave", 4940602656 },
-                { "Quiet Waves", 7466046574 },
+                { "Wave", 507770239 },
+                { "Point", 507770453 },
+                { "Cheer", 507770677 },
+                { "Laugh", 507770819 },
+                { "Dance 1", 507771019 },
+                { "Dance 2", 507771955 },
+                { "Dance 3", 507772104 },
             }
             if state.GameProfile ~= "HoodCustoms" then
                 local _dhPack = {
@@ -10995,8 +10970,14 @@ end
                     -- v425: a failed asset must not be retried every 0.25s -
                     -- back off 10s after an engine load failure
                     if os.clock() < (state._godAssetNext or 0) then return end
+                    -- v432: the leaked ditsy freeze id 70883871260184 belongs
+                    -- to ANOTHER place owner - in Hood Customs the engine
+                    -- prints "Failed to load animation" on every retry. The
+                    -- freeze anim is now the DEFAULT Roblox emote Dance 1
+                    -- (507771019) - the only Roblox-made animations that load
+                    -- without catalog ownership are the default /e pack
                     local aA = Instance.new("Animation")
-                    aA.AnimationId = "rbxassetid://70883871260184"
+                    aA.AnimationId = "rbxassetid://507771019"
                     local okA, trN = pcall(function()
                         local anA = humA:FindFirstChildOfClass("Animator") or Instance.new("Animator", humA)
                         return anA:LoadAnimation(aA)
@@ -11017,6 +10998,20 @@ end
                     trN.Priority = Enum.AnimationPriority.Action4
                     state._godTrack = trN
                     tr = trN
+                    -- v432: engine asset failures are ASYNC - LoadAnimation
+                    -- returns a dead track and the real "Failed to load
+                    -- animation" error only appears in the console afterwards
+                    -- (the pcall above never fires). Detect it via Length == 0
+                    -- shortly after the first Play: drop the dead track and
+                    -- stay on the state block for the rest of the session
+                    task.delay(0.5, function()
+                        if state._godTrack == trN and trN.Length == 0 then
+                            pcall(function() trN:Stop() end)
+                            if state._godTrack == trN then state._godTrack = nil end
+                            state._godAssetNext = os.clock() + 3600
+                            print("[Vavilon] Godmode: freeze anim asset dead (engine async load failure) - running on state block only (send this line from F9)")
+                        end
+                    end)
                 end
                 pcall(function()
                     tr:Play(0, 1, 1)
