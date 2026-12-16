@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v409"
+state.Version = "v410"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V409: GODMODE added to the Rage tab - the HRP ghost-clone trick from the leaked larptic FFA source (invisible cloned HumanoidRootPart becomes the PrimaryPart, the real root goes non-collidable, a frozen core animation locks the pose) - it is the same trick the public FFA scripts run, it turns off cleanly and re-applies after respawn; everything else from v406-v408 unchanged - dances select+Play/Stop, wall-check cache, full anti-stomp packet set")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V410: dance list rebuilt - names+ids now load straight from the Roblox catalog at runtime (search box + scrollable list, the five default /e emotes removed by request), dance speed FIXED (AdjustSpeed - the PlaybackSpeed property write silently did nothing on some executors), cursor no longer disappears when the menu is closed (Hood Customs ships a blank Mouse.Icon and restoring it left no cursor at all - we now restore the default arrow), Auto Reset removed by request, plain gray outline on the tab chips that follows the hover slide-out, real Animations tab icon (the old id was a Roblox place, not an image - found the real music glyph 7734020554), ESP HP bar+text now read BodyEffects.Health - Hood Customs does not replicate humanoid Health on hit")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1408,7 +1408,8 @@ local function _defaultSettings()
     AntiStomp = { Enabled = false },
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, SaveReset = false, ClickTP = false, ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side" },
+    Misc = { InfJump = false, ClickTP = false,
+ ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side" },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -4029,8 +4030,9 @@ do
     local _curDbg = false
     table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
         if state._killed then
-            if _savedIcon ~= nil then pcall(function() services.UIS.MouseIcon = _savedIcon end) _savedIcon = nil end
-            if _cur then _cur.Visible = false end
+            pcall(function() services.UIS.MouseIcon = "" end)
+            pcall(function() mouse.Icon = "" end)
+            _savedIcon = nil            if _cur then _cur.Visible = false end
             if _shadow then _shadow.Visible = false end
             return
         end
@@ -4058,7 +4060,14 @@ do
                     end
                 end)
             else
-                pcall(function() services.UIS.MouseIcon = _savedIcon or "" end)
+                -- v410: restore the DEFAULT cursor, never the saved game
+                -- texture - Hood Customs ships a blank Mouse.Icon, restoring
+                -- it left the user with no cursor at all while the menu
+                -- was closed
+                pcall(function()
+                    services.UIS.MouseIcon = ""
+                    mouse.Icon = ""
+                end)
                 _savedIcon = nil
             end
         end
@@ -7837,8 +7846,6 @@ local function _buildPageContent(page, tabName)
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Reset", "misc_savereset", settings.Misc.SaveReset, function(v) settings.Misc.SaveReset = v end) yOff = yOff + 42
-            _makeText(panel, yOff, "Auto Reset resets your character as soon as the invincibility after the server save ends.", 40) yOff = yOff + 46
 
             _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 38
@@ -8211,14 +8218,19 @@ local function _buildPageContent(page, tabName)
                     -- not a valid member), the pcall died before Play ever ran
                     -- and NO dance played; own pcall + one retry in the check
                     local _spD = (settings.Animations and settings.Animations.Speed) or 1
-                    local _spOkD = pcall(function() tr.PlaybackSpeed = _spD end)
-                    state._animTrack = tr
+                    -- v410: AdjustSpeed is the METHOD executors respect - the
+                    -- PlaybackSpeed property write went through pcall without
+                    -- erroring but had no effect, so the slider did nothing
+                    local _spOkD = pcall(function() tr:AdjustSpeed(_spD) end)
+                    if not _spOkD then _spOkD = pcall(function() tr.PlaybackSpeed = _spD end) end                    state._animTrack = tr
                     state._animId = aid
                     _anStat("Playing id " .. tostring(aid) .. " (rig " .. rig .. ")")
                     task.delay(0.8, function()
                         if state._animTrack ~= tr then return end
-                        if not _spOkD and _spD ~= 1 then pcall(function() tr.PlaybackSpeed = _spD end) end
-                        if not tr.IsPlaying then
+                        if not _spOkD and _spD ~= 1 then
+                            pcall(function() tr:AdjustSpeed(_spD) end)
+                            pcall(function() tr.PlaybackSpeed = _spD end)
+                        end                        if not tr.IsPlaying then
                             _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
                         elseif (tr.Length or 0) == 0 then
                             _anStat("Playing but length=0 (rig " .. rig .. ") - if nothing moves, the animation is made for the other rig type")
@@ -8303,27 +8315,56 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
                 settings.Animations = settings.Animations or {}
                 settings.Animations.Speed = v
-                if state._animTrack then pcall(function() state._animTrack.PlaybackSpeed = v end) end
-            end) yOff = yOff + 42
+                if state._animTrack then
+                    pcall(function() state._animTrack:AdjustSpeed(v) end)
+                    pcall(function() state._animTrack.PlaybackSpeed = v end)
+                end            end) yOff = yOff + 42
             _makeText(panel, yOff, "━━━ Dances ━━━", 24) yOff = yOff + 30
-            local _anPresets = {
-                { "Floss", 10714340543 },
-                { "Hype", 3695336131 },
-                { "Take The L", 4101966434 },
-                { "Macarena", 12609316549 },
-                { "Gangnam Style", 10714356920 },
-                { "Get Griddy", 120452122477461 },
-                { "Feel Special", 14899980745 },
-                { "Fashion Roadkill", 13694096724 },
-                { "SpongeBob Imaginaaation", 18526288497 },
-                -- v405: the default R15 emotes - guaranteed to exist, load
-                -- and actually move an R15 rig (catalog emotes vary)
-                { "Cheer", 507770677 },
-                { "Laugh", 507770837 },
-                { "Dance 1", 507771019 },
-                { "Dance 2", 507771955 },
-                { "Dance 3", 507772104 },
+            -- v410: search box + fixed-height scrollable list - the old
+            -- absolute rows grew the page by 40px per dance
+            local _anSearch = Instance.new("TextBox")
+            _anSearch.Size = UDim2.new(1, -20, 0, 32)
+            _anSearch.Position = UDim2.new(0, 10, 0, yOff)
+            _anSearch.BackgroundColor3 = _inputColor()
+            _anSearch.BackgroundTransparency = 0.4
+            _anSearch.PlaceholderText = "Search dances..."
+            _anSearch.PlaceholderColor3 = themes[state.Current].Text
+            _anSearch.Text = ""
+            _anSearch.TextColor3 = themes[state.Current].Text
+            _anSearch.TextSize = 13
+            _anSearch.Font = Enum.Font.Gotham
+            _anSearch.TextXAlignment = Enum.TextXAlignment.Left
+            _anSearch.ClearTextOnFocus = false
+            _anSearch.ZIndex = 5
+            _anSearch.Parent = panel
+            Instance.new("UICorner", _anSearch).CornerRadius = UDim.new(0, 6)
+            table.insert(state.Elements, { type = "button", btn = _anSearch })
+            yOff = yOff + 40
+            local _anHolder = Instance.new("ScrollingFrame")
+            _anHolder.Size = UDim2.new(1, -20, 0, 260)
+            _anHolder.Position = UDim2.new(0, 10, 0, yOff)
+            _anHolder.BackgroundColor3 = themes["Dark"].Content
+            _anHolder.BackgroundTransparency = 0.5
+            _anHolder.BorderSizePixel = 0
+            _anHolder.ScrollBarThickness = 4
+            _anHolder.ScrollBarImageColor3 = themes["Dark"].Accent
+            _anHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
+            _anHolder.ScrollingDirection = Enum.ScrollingDirection.Y
+            _anHolder.ZIndex = 5
+            _anHolder.Parent = panel
+            Instance.new("UICorner", _anHolder).CornerRadius = UDim.new(0, 8)
+            yOff = yOff + 268
+            -- v410: names+ids come straight from the Roblox catalog at
+            -- runtime (Keyword=dance/emote search) - real names, real ids.
+            -- The old hardcoded list mixed R6-only assets and stale ids; the
+            -- five default /e emotes are gone by request. The fallback trio
+            -- below only shows if the catalog request fails.
+            local _anFallback = {
+                { "Salute", 3360689775 },
+                { "Tilt", 3360692915 },
+                { "Applaud", 5915779043 },
             }
+            local _anList = state._anCatalogCache
             local _anRows = {}
             local function _anSyncSel()
                 for _, r in ipairs(_anRows) do
@@ -8332,17 +8373,82 @@ local function _buildPageContent(page, tabName)
                     end)
                 end
             end
-            for _, d in ipairs(_anPresets) do
-                local rb = _makeButton(panel, yOff, "▶  " .. d[1], function()
-                    state._animSelId = d[2]
-                    state._animSelName = d[1]
-                    _anSyncSel()
-                    if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
-                end)
-                _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
-                yOff = yOff + 40
+            local _anRebuild
+            _anRebuild = function()
+                for _, ch in ipairs(_anHolder:GetChildren()) do
+                    if ch:IsA("TextButton") then ch:Destroy() end
+                end
+                _anRows = {}
+                local filter = string.lower(_anSearch.Text or "")
+                local ry = 0
+                for _, d in ipairs(_anList or {}) do
+                    if filter == "" or string.find(string.lower(d[1]), filter, 1, true) then
+                        local rb = Instance.new("TextButton")
+                        rb.Size = UDim2.new(1, -12, 0, 32)
+                        rb.Position = UDim2.new(0, 6, 0, ry)
+                        rb.BackgroundColor3 = _inputColor()
+                        rb.BackgroundTransparency = 0.35
+                        rb.Text = "▶  " .. d[1]
+                        rb.TextColor3 = themes[state.Current].Text
+                        rb.Font = Enum.Font.GothamBold
+                        rb.TextSize = 13
+                        rb.TextXAlignment = Enum.TextXAlignment.Left
+                        rb.ZIndex = 6
+                        rb.Parent = _anHolder
+                        Instance.new("UICorner", rb).CornerRadius = UDim.new(0, 8)
+                        rb.MouseButton1Click:Connect(function()
+                            _playClick()
+                            state._animSelId = d[2]
+                            state._animSelName = d[1]
+                            _anSyncSel()
+                            if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                        end)
+                        _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
+                        ry = ry + 36
+                    end
+                end
+                if #_anRows == 0 then
+                    local empty = Instance.new("TextLabel")
+                    empty.Size = UDim2.new(1, -12, 0, 26)
+                    empty.Position = UDim2.new(0, 6, 0, ry)
+                    empty.BackgroundTransparency = 1
+                    empty.Text = (_anList and #_anList == 0) and "Catalog failed to load - save your own ID below." or "No dances match the search."
+                    empty.TextColor3 = themes[state.Current].Text
+                    empty.TextSize = 12
+                    empty.Font = Enum.Font.Gotham
+                    empty.TextXAlignment = Enum.TextXAlignment.Left
+                    empty.ZIndex = 6
+                    empty.Parent = _anHolder
+                    ry = ry + 30
+                end
+                _anHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
             end
-            pcall(_anSyncSel)
+            _anSearch:GetPropertyChangedSignal("Text"):Connect(_anRebuild)
+            _anRebuild()
+            if not _anList then
+                task.spawn(function()
+                    local got = {}
+                    local seen = {}
+                    for _, kw in ipairs({ "dance", "emote" }) do
+                        pcall(function()
+                            local res = game:HttpGet("https://catalog.roblox.com/v1/search/items/details?Keyword=" .. kw .. "&Limit=30")
+                            local data = services.HttpService:JSONDecode(res)
+                            for _, e in ipairs(data.data or {}) do
+                                if e.id and e.name and e.itemType == "Asset" and not seen[e.id] and #got < 50 then
+                                    seen[e.id] = true
+                                    got[#got + 1] = { e.name, e.id }
+                                end
+                            end
+                        end)
+                    end
+                    if #got == 0 then got = _anFallback end
+                    state._anCatalogCache = got
+                    _anList = got
+                    pcall(function()
+                        if _anHolder.Parent then _anRebuild() end
+                    end)
+                end)
+            end
             -- v407: the dance survives death - after respawn the same
             -- animation is replayed on the new character Animator
             if state._danceReconn then pcall(function() state._danceReconn:Disconnect() end) end
@@ -9236,7 +9342,8 @@ _saveConfig = function(name)
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, SaveReset = settings.Misc.SaveReset, ClickTP = settings.Misc.ClickTP, ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", CustomCursor = settings.Misc.CustomCursor ~= false, TabsLayout = settings.Misc.TabsLayout },
+            Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP,
+ ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", CustomCursor = settings.Misc.CustomCursor ~= false, TabsLayout = settings.Misc.TabsLayout },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -9464,7 +9571,6 @@ _loadConfig = function(name)
         end
         if type(data.Misc) == "table" then
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
-            if data.Misc.SaveReset ~= nil then settings.Misc.SaveReset = data.Misc.SaveReset end
             if data.Misc.ClickTP ~= nil then settings.Misc.ClickTP = data.Misc.ClickTP end
             -- v203: keybinds HUD visibility
             if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
@@ -9651,7 +9757,7 @@ local _tabIcons = {
     Settings = "rbxassetid://7734053495",
     Configs = "rbxassetid://7733799185",
     Session = "rbxassetid://7733655755",
-    Animations = "rbxassetid://7734053025",
+    Animations = "rbxassetid://7734020554",
 }
 
 -- v403: candidate icons for the Animations tab - the previous single ids
@@ -9771,13 +9877,15 @@ for _tabIdx, tabName in ipairs(_tabList) do
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     do
         local _btnStroke = Instance.new("UIStroke")
-        -- v403: outline belongs on the tab CHIP, not the icon - and it
-        -- must be visible (0.3 washed it out into the sidebar bg)
-        _btnStroke.Color = themes["Dark"].Outline
+        -- v410: plain gray outline on every tab chip - the theme-styled
+        -- Outline color was too dark to see on the sidebar. NOT in
+        -- state.Elements, so a theme switch keeps it gray. UIStroke rides
+        -- the button frame, so it stretches with the hover slide-out
+        -- automatically; hover brightens it below.
+        _btnStroke.Color = Color3.fromRGB(120, 120, 130)
         _btnStroke.Thickness = 1
-        _btnStroke.Transparency = 0.1
+        _btnStroke.Transparency = 0
         _btnStroke.Parent = btn
-        table.insert(state.Elements, { type = "stroke", label = _btnStroke })
     end
     local _btnPad = Instance.new("UIPadding")
     _btnPad.PaddingLeft = UDim.new(0, 12)
@@ -9880,6 +9988,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.55, BackgroundColor3 = themes[state.Current].Outline }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
+            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(175, 175, 185) }):Play()
         end)
         -- v319: slide THIS tab's name out on hover (selected tab stays out)
         pcall(function()
@@ -9894,6 +10003,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
+            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(120, 120, 130) }):Play()
         end)
         pcall(function()
             if state._railMode and state.CurrentTab ~= tabName then
@@ -10819,37 +10929,6 @@ table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
     end
 end))
 
-local _arSpawnCycle = false
-local _arPending = false
-table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
-    _arSpawnCycle = true
-    _arPending = false
-    task.delay(10, function()
-        if LocalPlayer.Character == char then _arSpawnCycle = false end
-    end)
-end))
-task.spawn(function()
-    while true do
-        task.wait(0.5)
-        if not settings.Misc.SaveReset then
-            _arPending = false
-        else
-            local char = LocalPlayer.Character
-            if char then
-                local ff = char:FindFirstChildOfClass("ForceField")
-                if _arSpawnCycle then
-                    if not ff then _arSpawnCycle = false end
-                elseif ff then
-                    _arPending = true
-                elseif _arPending then
-                    _arPending = false
-                    local h = char:FindFirstChildOfClass("Humanoid")
-                    if h and h.Health > 0 then h.Health = 0 end
-                end
-            end
-        end
-    end
-end)
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
     local _nowK = os.clock()
@@ -11151,8 +11230,16 @@ end
 
 local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showArmor, showDist, myRoot, root)
     local parts = {}
-    if showHp and hum then
-        parts[#parts + 1] = tostring(math.round(hum.Health)) .. "hp"
+    if showHp then
+        -- v410: same BodyEffects.Health source as the bar - humanoid Health
+        -- sits at 100 in Hood Customs even mid-fight
+        local _hpT = hum and hum.Health or 0
+        pcall(function()
+            local be5 = v.Character and v.Character:FindFirstChild("BodyEffects")
+            local hv5 = be5 and be5:FindFirstChild("Health")
+            if hv5 then _hpT = hv5.Value end
+        end)
+        parts[#parts + 1] = tostring(math.round(_hpT)) .. "hp"
     end
     if showArmor and state.GameProfile ~= "HoodCustoms" then
         local be = v.Character and v.Character:FindFirstChild("BodyEffects")
@@ -11314,8 +11401,19 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         elseif d.c[1].Visible then
                             for i = 1, 8 do d.c[i].Visible = false end
                         end
-                        if espHealth and hum then
-                            local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                        if espHealth then
+                            -- v410: Hood Customs does not replicate humanoid
+                            -- Health on hit - BodyEffects.Health is the value
+                            -- that actually drops when the player takes damage
+                            local _hpV, _hpMax = (hum and hum.Health or 0), (hum and hum.MaxHealth or 100)
+                            pcall(function()
+                                local be4 = char:FindFirstChild("BodyEffects")
+                                local hv4 = be4 and be4:FindFirstChild("Health")
+                                if hv4 then _hpV = hv4.Value end
+                                local mv4 = be4 and be4:FindFirstChild("MaxHealth")
+                                if mv4 and mv4.Value and mv4.Value > 0 then _hpMax = mv4.Value end
+                            end)
+                            local frac = math.clamp(_hpV / math.max(_hpMax, 1), 0, 1)
                             local hpKey = math.floor(frac * 20 + 0.5)
                             if o.lastHpKey ~= hpKey then
                                 o.lastHpKey = hpKey
