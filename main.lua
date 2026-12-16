@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v449"
+state.Version = "v450"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V449: dance list = ONLY what you add - DH place-owned pack and game-scan animations removed from the list (add-by-ID box stays), Cysense pack auto-renamed to real asset names via MarketplaceService")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V450: cysense-style Instant Play checkbox - LMB on any dance in the list plays/switches it instantly, unchecking stops the dance")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8667,6 +8667,15 @@ local function _buildPageContent(page, tabName)
                 end)
             end
             yOff = yOff + 40
+            -- v450: cysense-style instant play - with the checkbox ON a plain
+            -- LMB on any dance in the list (catalog or saved) plays it RIGHT
+            -- away and clicking another dance switches instantly; unchecking
+            -- the box stops the current dance
+            _makeToggle(panel, yOff, "Instant Play (LMB on dance = play)", "anims_instant", (settings.Animations and settings.Animations.InstantPlay) or false, function(v)
+                settings.Animations = settings.Animations or {}
+                settings.Animations.InstantPlay = v
+                if not v then _anStop() end
+            end) yOff = yOff + 38
             -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
             _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
                 settings.Animations = settings.Animations or {}
@@ -8828,7 +8837,14 @@ local function _buildPageContent(page, tabName)
                             state._animSelId = d[2]
                             state._animSelName = d[1]
                             _anSyncSel()
-                            if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            -- v450: instant play - the checkbox turns list
+                            -- clicks into cysense-style dance switching
+                            if settings.Animations and settings.Animations.InstantPlay then
+                                _anPlay(d[2])
+                                if _anStatus then _anStatus.Text = "Playing: " .. d[1] .. " (instant mode - click another to switch)" end
+                            else
+                                if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            end
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
                         ry = ry + 36
@@ -9374,7 +9390,13 @@ local function _buildPageContent(page, tabName)
                             state._animSelId = d[2]
                             state._animSelName = d[1]
                             _anSyncSel()
-                            if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            -- v450: instant play for saved dances too
+                            if settings.Animations and settings.Animations.InstantPlay then
+                                _anPlay(d[2])
+                                if _anStatus then _anStatus.Text = "Playing: " .. d[1] .. " (instant mode - click another to switch)" end
+                            else
+                                if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                            end
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = row }
                         if delfile then
