@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v413"
+state.Version = "v414"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V413: polish pass - dances: the catalog query now uses Category=12 (the Emotes section) - the bare keyword search returned random assets (models, R6-only animations, wrong names/ids), which is why many dances had other names or did not play at all; dance speed is now passed as the Play() argument itself (the most reliable path - AdjustSpeed is silently ignored on some executors) with AdjustSpeed kept as slider backup; godmode: OFF clicked during the 0.1s setup wait is no longer swallowed (generation token), and a Length=0 frozen animation is reported in F9; silent: a failed scan tick no longer instantly nils the aim - the last good position is held for the same 0.5s window the Hit hook already tolerates (no more flicker to the real mouse mid-fight)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -961,16 +961,18 @@ state._loadHcLayer = function()
                 local mt = getrawmetatable(game)
                 local old = mt.__namecall
                 setreadonly(mt, false)
-                mt.__namecall = CTN_NO_VIRTUALIZE(function(self, ...)
+                -- v414: plain closure again - v412 wrapped it in CTN and
+                -- moved _restore inside the MainEvent branch, but the hook has
+                -- a SECOND return path after the branch: on every non-MainEvent
+                -- namecall _restore() was a nil call and the game flooded
+                -- "attempt to call a nil value" (the v413 freeze)
+                mt.__namecall = function(self, ...)
                     local okC, method = pcall(getnamecallmethod)
+                    local _restore = function()
+                        if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
+                    end
                     local _isMain = okC and (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" and self.Name == "MainEvent"
                     if _isMain then
-                        -- v412: _restore is only ever called on the MainEvent
-                        -- path - a per-namecall closure allocation on every
-                        -- call of any instance was pure overhead
-                        local _restore = function()
-                            if okC and type(setnamecallmethod) == "function" then pcall(setnamecallmethod, method) end
-                        end
                         local args = { ... }
                         local cmd = args[1]
                         if type(cmd) == "string" then
@@ -1219,7 +1221,7 @@ state._loadHcLayer = function()
                     end
                     _restore()
                     return old(self, ...)
-                end)
+                end
                 setreadonly(mt, true)
                 hcState._hcSilentHooked = true
                 getgenv().VAVILON_HC_UNHOOK = function()
@@ -1295,7 +1297,7 @@ state._loadHcLayer = function()
                     end)
                     _inRefresh = false
                 end
-                task.spawn(CTN_NO_VIRTUALIZE(function()
+                task.spawn(function()
                     local _loopDbgAt = 0
                     while hcState._hcLayerGen == _camGen and not hcState._killed do
                         task.wait(0.05)
@@ -1307,9 +1309,9 @@ state._loadHcLayer = function()
                             dbg("scan loop alive: enabled=" .. tostring(_sL and _sL.Enabled) .. " mode=" .. tostring(_sL and _sL.Mode) .. " active=" .. tostring(_sL and _sL.Active) .. " aimCaptured=" .. tostring(_scanPos ~= nil))
                         end
                     end
-                end))
+                end)
                 local oldIndex
-                local _idxImpl; _idxImpl = CTN_NO_VIRTUALIZE(function(self, idx)
+                local _idxImpl = function(self, idx)
                     -- v384: a single clock read per hook call (this hook runs
                     -- for every property read on any instance)
                     local _nowIdx
@@ -1340,8 +1342,9 @@ state._loadHcLayer = function()
                         end
                     end
                     return oldIndex(self, idx)
-                end)
-                local _idxHook = (type(newcclosure) == "function") and newcclosure(_idxImpl) or _idxImpl
+                end
+                local _okNC2, _idxHook = pcall(newcclosure, _idxImpl)
+                _idxHook = (_okNC2 and _idxHook) or _idxImpl
                 oldIndex = hookmetamethod(game, "__index", _idxHook)
                 hcState._hcMouseHooked = true
                 local _prevUnhook = getgenv().VAVILON_HC_UNHOOK
@@ -2263,7 +2266,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
     local _unpack = unpack or table.unpack
     local _namecall
-    local _ncWrap = newcclosure(CTN_NO_VIRTUALIZE(function(self, ...)
+    local _ncWrap = newcclosure(function(self, ...)
         local _mth = getnamecallmethod()
         if self == _mainEvent then
             -- v207 (LuaProtect): the MainEvent branch keeps its checks; the
@@ -2288,7 +2291,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             return _namecall(self, _unpack(args, 1, _n))
         end
         return _namecall(self, ...)
-    end))
+    end)
     _namecall = hookmetamethod(game, "__namecall", _ncWrap)
     state._unhookNamecall = function()
         pcall(function() hookmetamethod(game, "__namecall", _namecall) end)
@@ -2312,7 +2315,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local okH = pcall(function()
         local _oldIndex
         local _idxWrap
-        _idxWrap = newcclosure(CTN_NO_VIRTUALIZE(function(t, k)
+        _idxWrap = newcclosure(function(t, k)
             -- v207 (LuaProtect): the overwhelming majority of property reads
             -- never touch the silent-aim path - compare the cheap userdata
             -- identity FIRST so the common path is one comparison + direct
@@ -2329,7 +2332,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                 end
             end
             return _oldIndex(t, k)
-        end))
+        end)
         _oldIndex = hookmetamethod(game, "__index", _idxWrap)
         state._unhookIndex = function()
             pcall(function() hookmetamethod(game, "__index", _oldIndex) end)
