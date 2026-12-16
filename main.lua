@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v416"
+state.Version = "v417"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V416: feedback pass - the tab chips got a faint fill so the black outline is actually visible (a stroke on a fully transparent chip cannot be seen on the dark content), the selected tab is brighter (92,92,104) with a 1.5 black stroke; godmode no longer dies when the freeze animation fails to load - the ghost root trick plus Ragdoll/FallingDown/Physics state blocking stay applied and every failure prints to F9 unconditionally; dances - a Play ID button plays a pasted animation id immediately without a name, Save to list works with an auto name (Custom <id>), shows the real file-save error instead of failing silently, and adds to the list in real time either way; silent - the first 3 Shoot/UpdateMousePos/GetMousePos packets always print a shot diag line to F9 (command, silentOn, computed aimPos, arg type, profile) so a miss report comes with data; Settings got a Debug Mode toggle that enables every F9 diagnostic without editing the script")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V417: tab chips finally show the outline - v416 used a chip fill almost identical to the content background so the black stroke drowned in it; now unselected chips are (38,38,46) at 0.25 transparency with a 1px black stroke, hover lifts them to (70,70,80), and the selected tab is a solid bright (115,115,125) with a 2px black stroke that follows the slide-out; if this build still looks like v414 in the topbar tag, the executor is serving a cached file - the loadstring now appends a cache-buster query")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -9092,8 +9092,8 @@ _applyTheme = function(name)
     _footerName.TextColor3 = t.Text
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and Color3.fromRGB(92, 92, 104) or Color3.fromRGB(24, 24, 30)
-        btn.BackgroundTransparency = selected and 0.1 or 0.55
+        btn.BackgroundColor3 = selected and Color3.fromRGB(115, 115, 125) or Color3.fromRGB(38, 38, 46)
+        btn.BackgroundTransparency = selected and 0 or 0.25
         btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
@@ -9210,8 +9210,8 @@ local function _showPage(name)
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and Color3.fromRGB(92, 92, 104) or Color3.fromRGB(24, 24, 30),
-            BackgroundTransparency = sel and 0.1 or 0.55
+            BackgroundColor3 = sel and Color3.fromRGB(115, 115, 125) or Color3.fromRGB(38, 38, 46),
+            BackgroundTransparency = sel and 0 or 0.25
         }):Play()
         btn.TextColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text
         local icon = btn:FindFirstChildOfClass("ImageLabel")
@@ -9219,7 +9219,7 @@ local function _showPage(name)
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
         local stb = btn:FindFirstChildOfClass("UIStroke")
-        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = sel and 1.5 or 1, Color = Color3.fromRGB(12, 12, 14) }):Play() end
+        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = sel and 2 or 1, Color = Color3.fromRGB(12, 12, 14) }):Play() end
     end
     pcall(function() if state._railTabSync then state._railTabSync() end end)
 end
@@ -9982,10 +9982,11 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.Name = tabName .. "_btn"
     btn.LayoutOrder = _tabIdx
     btn.Size = UDim2.new(1, 0, 0, 34)
-    -- v416: chips get a faint fill so the black outline reads on the dark
-    -- content (a stroke on a fully transparent chip is invisible)
-    btn.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-    btn.BackgroundTransparency = 0.55
+    -- v417: chips got a REAL fill so the black outline reads on the dark
+    -- content - v416 used a fill almost identical to the background and the
+    -- stroke disappeared into it
+    btn.BackgroundColor3 = Color3.fromRGB(38, 38, 46)
+    btn.BackgroundTransparency = 0.25
     btn.BorderSizePixel = 0
     btn.Text = ""
     btn.TextColor3 = themes["Dark"].Text
@@ -10102,7 +10103,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         _playHover()
         pcall(function()
             if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.55, BackgroundColor3 = themes[state.Current].Outline }):Play()
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15, BackgroundColor3 = Color3.fromRGB(70, 70, 80) }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = state.CurrentTab == tabName and 1.5 or 1.3 }):Play()
@@ -10117,7 +10118,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.MouseLeave:Connect(function()
         pcall(function()
             if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.25, BackgroundColor3 = Color3.fromRGB(38, 38, 46) }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = 1 }):Play()
