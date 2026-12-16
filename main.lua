@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v436"
+state.Version = "v437"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V436: the game scan now covers ReplicatedStorage + PlayerScripts + StarterGui, so every place-owned emote of the game (Orbit / GangStyle in Da Hood included) lands at the top of the dance list - that is the whole Cysense trick, ownership checks stay server-side and cannot be bypassed")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V437: Walk / Run override added to the Animations tab - select any dance and set it as your walk or run animation (the animation-pack mechanic: the track plays on the Animate script and replicates to every player); it survives respawn, Reset restores the game defaults")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8953,8 +8953,105 @@ local function _buildPageContent(page, tabName)
             state._danceReconn = LocalPlayer.CharacterAdded:Connect(function()
                 task.delay(1.0, function()
                     if state._animId then _anPlay(state._animId) end
+                    -- v437: re-apply the walk/run override on the new character
+                    local _anCh = LocalPlayer.Character
+                    local _anAnim = _anCh and _anCh:FindFirstChild("Animate")
+                    if _anAnim and state._anMoveOverride then
+                        for _mk, _mid in pairs(state._anMoveOverride) do
+                            pcall(function()
+                                local _node = _anAnim:FindFirstChild(_mk)
+                                local _mo = _node and (_node:FindFirstChild(_mk .. "Anim") or _node:FindFirstChildOfClass("Animation"))
+                                if _mo then _mo.AnimationId = "rbxassetid://" .. tostring(_mid) end
+                            end)
+                        end
+                    end
                 end)
             end)
+            -- v437: walk / run override - the exact mechanic the animation-pack
+            -- scripts use: the SELECTED dance id is written into the character's
+            -- Animate script slots, the track then plays and REPLICATES to
+            -- every player (place-owned ids load for any account in this game)
+            _makeText(panel, yOff, "━━━ Walk / Run (Animate override) ━━━", 24) yOff = yOff + 30
+            do
+                local function _anSetMove(kind)
+                    local _aid = state._animSelId
+                    if not _aid then
+                        if _anStatus then _anStatus.Text = "Select a dance in the list first, then set Walk / Run" end
+                        return
+                    end
+                    local _ch = LocalPlayer.Character
+                    local _an = _ch and _ch:FindFirstChild("Animate")
+                    if not _an then
+                        if _anStatus then _anStatus.Text = "Animate script not found on the character" end
+                        return
+                    end
+                    local _node = _an:FindFirstChild(kind)
+                    local _mo = _node and (_node:FindFirstChild(kind .. "Anim") or _node:FindFirstChildOfClass("Animation"))
+                    if not _mo then
+                        if _anStatus then _anStatus.Text = kind .. " animation slot not found" end
+                        return
+                    end
+                    state._anWalkSaved = state._anWalkSaved or {}
+                    if not state._anWalkSaved[kind] then state._anWalkSaved[kind] = _mo.AnimationId end
+                    state._anMoveOverride = state._anMoveOverride or {}
+                    state._anMoveOverride[kind] = tostring(_aid)
+                    _mo.AnimationId = "rbxassetid://" .. tostring(_aid)
+                    if _anStatus then _anStatus.Text = kind .. " animation replaced - visible to other players when the game owns the id" end
+                end
+                local _moveDefs = {
+                    { "Walk", "🚶  Set as Walk" },
+                    { "Run", "🏃  Set as Run" },
+                }
+                for _mi, _md in ipairs(_moveDefs) do
+                    local _mb = Instance.new("TextButton")
+                    _mb.Size = UDim2.new(0.5, -14, 0, 32)
+                    _mb.Position = UDim2.new(_mi == 2 and 0.5 or 0, 10, 0, yOff)
+                    _mb.BackgroundColor3 = _inputColor()
+                    _mb.BackgroundTransparency = 0.35
+                    _mb.Text = _md[2]
+                    _mb.TextColor3 = themes[state.Current].Text
+                    _mb.Font = Enum.Font.GothamBold
+                    _mb.TextSize = 13
+                    _mb.Parent = panel
+                    Instance.new("UICorner", _mb).CornerRadius = UDim.new(0, 8)
+                    table.insert(state.Elements, { type = "button", btn = _mb })
+                    _mb.MouseButton1Click:Connect(function()
+                        _playClick()
+                        _anSetMove(_md[1])
+                    end)
+                end
+                yOff = yOff + 38
+                local _rb = Instance.new("TextButton")
+                _rb.Size = UDim2.new(1, -20, 0, 32)
+                _rb.Position = UDim2.new(0, 10, 0, yOff)
+                _rb.BackgroundColor3 = _inputColor()
+                _rb.BackgroundTransparency = 0.35
+                _rb.Text = "↺  Reset Walk / Run"
+                _rb.TextColor3 = themes[state.Current].Text
+                _rb.Font = Enum.Font.GothamBold
+                _rb.TextSize = 13
+                _rb.Parent = panel
+                Instance.new("UICorner", _rb).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = _rb })
+                yOff = yOff + 38
+                _rb.MouseButton1Click:Connect(function()
+                    _playClick()
+                    local _ch = LocalPlayer.Character
+                    local _an = _ch and _ch:FindFirstChild("Animate")
+                    local _sv = state._anWalkSaved
+                    if _an and _sv then
+                        for _mk, _mid in pairs(_sv) do
+                            pcall(function()
+                                local _node = _an:FindFirstChild(_mk)
+                                local _mo = _node and (_node:FindFirstChild(_mk .. "Anim") or _node:FindFirstChildOfClass("Animation"))
+                                if _mo then _mo.AnimationId = _mid end
+                            end)
+                        end
+                    end
+                    state._anMoveOverride = nil
+                    if _anStatus then _anStatus.Text = "Walk / Run restored to the game defaults" end
+                end)
+            end
             table.insert(state.Connections, state._danceReconn)
             -- v433: claim helper - the ONLY legitimate way to load marketplace
             -- emotes is to own them; free Roblox emotes cost 0 and are claimed
