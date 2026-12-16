@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v446"
+state.Version = "v447"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V446: Cysense pack added - the 25 dance ids captured by the sniffer from the running cysense script (Cysense 1..Cysense 25 at the bottom of the list, Da Hood only); if one fails to load it is skipped automatically")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V447: dance player persistence - slow-loading assets (UGC emotes etc.) are no longer killed at 0.8s: 6s polling + 3 full retries with a fresh Animation instance before an id is marked NOT PLAYABLE, exactly how cysense waits out the asset download")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8505,7 +8505,8 @@ local function _buildPageContent(page, tabName)
                         if not _spOkD and _spD ~= 1 then
                             pcall(function() tr:AdjustSpeed(_spD) end)
                             pcall(function() tr.PlaybackSpeed = _spD end)
-                        end                        if not tr.IsPlaying then
+                        end
+                        if not tr.IsPlaying then
                             local _okR2 = pcall(function()
                                 local tr2 = an:LoadAnimation(a)
                                 tr2.Looped = true
@@ -8523,15 +8524,60 @@ local function _buildPageContent(page, tabName)
                                 _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
                             end
                         elseif (tr.Length or 0) == 0 then
-                            -- v419: honest reason - Roblox only lets an account
-                            -- play animations it (or the game / Roblox) owns;
-                            -- ids from Rolimon's are ITEM pages, not animations
-                            -- v426: the dead id is hidden from the list for the
-                            -- whole session, so the list only shows what really
-                            -- plays in THIS game
-                            state._anDeadIds[tostring(aid)] = true
-                            _anStat("NOT PLAYABLE (rig " .. rig .. "): your account does not own this animation - Roblox blocks other people's animation assets. Removed from the list this session")
-                            pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                            -- v447: UGC emotes and big new-format assets load
+                            -- SLOWLY - Length stays 0 for seconds while the
+                            -- keyframes download, and cysense just plays and
+                            -- waits. v426 gave up at 0.8s and killed the id:
+                            -- now poll for 6s, then retry with a FRESH
+                            -- Animation instance up to 3 times (each retry
+                            -- re-triggers the asset download), and only mark
+                            -- the id dead when every retry stays silent
+                            local _anPoll = 0
+                            local function _anWait()
+                                if state._animTrack ~= tr then return end
+                                if (tr.Length or 0) > 0 then
+                                    _anStat("Playing id " .. tostring(aid) .. " - loaded (Length=" .. string.format("%.1f", tr.Length) .. ")")
+                                    return
+                                end
+                                _anPoll = _anPoll + 1
+                                if _anPoll < 12 then task.delay(0.5, _anWait) return end
+                                local _anTry = 0
+                                local function _anRetry()
+                                    if state._animTrack ~= tr then return end
+                                    _anTry = _anTry + 1
+                                    if _anTry > 3 then
+                                        state._anDeadIds[tostring(aid)] = true
+                                        _anStat("NOT PLAYABLE (rig " .. rig .. "): still silent after 6s + 3 retries - your account does not own this animation. Removed from the list this session")
+                                        pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                                        return
+                                    end
+                                    _anStat("retry " .. _anTry .. "/3: reloading id " .. tostring(aid) .. " - asset may still be downloading")
+                                    local _okR3 = pcall(function()
+                                        local a3 = Instance.new("Animation")
+                                        a3.AnimationId = "rbxassetid://" .. tostring(aid)
+                                        local tr3 = an:LoadAnimation(a3)
+                                        tr3.Looped = true
+                                        tr3.Priority = Enum.AnimationPriority.Action
+                                        tr3:Play(0.1, 1, _spD)
+                                        if state._animTrack == tr then state._animTrack = tr3 end
+                                    end)
+                                    if not _okR3 then
+                                        task.delay(1.5, _anRetry)
+                                        return
+                                    end
+                                    task.delay(2, function()
+                                        local cur = state._animTrack
+                                        if cur ~= tr3 then return end
+                                        if (tr3.Length or 0) > 0 then
+                                            _anStat("Playing id " .. tostring(aid) .. " - retry " .. _anTry .. " worked, animation is live")
+                                        else
+                                            _anRetry()
+                                        end
+                                    end)
+                                end
+                                task.delay(0.5, _anRetry)
+                            end
+                            task.delay(0.5, _anWait)
                         end
                     end)
                 end)
