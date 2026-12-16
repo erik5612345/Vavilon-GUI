@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v428"
+state.Version = "v429"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V428: Kill Shooters / retaliation no longer marks just the nearest armed player - the marked player must have a tool equipped AND be aiming at us (facing check, or within 20 studs); nearby untagged players who never shot are never attacked by Auto Target anymore")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V429: the dance fallback is now the FULL Roblox-made emote pack (35 dances: floss, break dance, shuffle, line dance, dolphin, baby dance, godlike, twirl, zombie and more) - every id is owned by Roblox itself, so it loads for ANY account in BOTH games; basic /e moves dropped; DH pack still Da Hood only, HC place-owned scan unchanged")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8645,15 +8645,48 @@ local function _buildPageContent(page, tabName)
             -- Cysense dances work on zero accounts) - they are added back, but
             -- ONLY when we are actually in Da Hood; Hood Customs gets its own
             -- place-owned animations via the game scan below
+            -- v429: the fallback is the FULL Roblox-made emote pack - every id
+            -- here is OWNED BY ROBLOX itself, so it loads for ANY account in
+            -- ANY game (same mechanic as the free floss: "price" in the
+            -- catalog is for the emote slot, the animation asset is Roblox
+            -- property). Basic /e moves (wave, cheer, dance1-3) are dropped -
+            -- they are playable from chat anyway
             local _anFallback = {
-                { "Salute", 10714340543 },
-                { "Wave", 507770239 },
-                { "Point", 507770453 },
-                { "Cheer", 507770677 },
-                { "Laugh", 507770819 },
-                { "Dance 1", 507771019 },
-                { "Dance 2", 507771955 },
-                { "Dance 3", 507772104 },
+                { "Floss", 10714340543 },
+                { "Floss Dance", 5917570207 },
+                { "Salute", 3360689775 },
+                { "Tilt", 3360692915 },
+                { "Applaud", 5915779043 },
+                { "Shrug", 3576968026 },
+                { "Stadium", 3360686498 },
+                { "Monkey", 3716636630 },
+                { "Curtsy", 4646306583 },
+                { "Happy", 4849499887 },
+                { "Godlike", 3823158750 },
+                { "Sleep", 4689362868 },
+                { "Shy", 3576717965 },
+                { "Hero Landing", 5104377791 },
+                { "Bored", 5230661597 },
+                { "Cower", 4940597758 },
+                { "Baby Dance", 4272484885 },
+                { "Celebrate", 3994127840 },
+                { "Sad", 4849502101 },
+                { "Haha", 4102315500 },
+                { "Greatest", 3762654854 },
+                { "Line Dance", 4049646104 },
+                { "Side to Side", 3762641826 },
+                { "Fast Hands", 4272351660 },
+                { "Dolphin Dance", 5938365243 },
+                { "Break Dance", 5915773992 },
+                { "Dizzy", 3934986896 },
+                { "Twirl", 3716633898 },
+                { "Zombie", 4212496830 },
+                { "Shuffle", 4391208058 },
+                { "Bodybuilder", 3994130516 },
+                { "Agree", 4849487550 },
+                { "High Wave", 5915776835 },
+                { "Jumping Wave", 4940602656 },
+                { "Quiet Waves", 7466046574 },
             }
             if state.GameProfile ~= "HoodCustoms" then
                 local _dhPack = {
