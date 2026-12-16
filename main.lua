@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v445"
+state.Version = "v446"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V445: the scan now prints ALL found names (120 dances / 80 weapon anims) and RESCANS + rebuilds automatically 20s after load; the cysense dances are NOT in the game files - use the SNIFFER: load cysense, click its dances, send the -sniff: animation id N- lines from F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V446: Cysense pack added - the 25 dance ids captured by the sniffer from the running cysense script (Cysense 1..Cysense 25 at the bottom of the list, Da Hood only); if one fails to load it is skipped automatically")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8719,6 +8719,38 @@ local function _buildPageContent(page, tabName)
                     { "Speed Blitz", 11710541744 },
                 }
                 for _, d in ipairs(_dhPack) do table.insert(_anFallback, d) end
+                -- v446: Cysense pack - the 25 dance ids SNIFFED off the running
+                -- cysense script in Da Hood (sniffer v444). They are played
+                -- through the same Animator and replicate to other players;
+                -- names are in click order - rename favorites freely
+                local _cyPack = {
+                    { "Cysense 1", 10921258489 },
+                    { "Cysense 2", 10921259953 },
+                    { "Cysense 3", 127750948928504 },
+                    { "Cysense 4", 15609995579 },
+                    { "Cysense 5", 129470135909814 },
+                    { "Cysense 6", 14618196485 },
+                    { "Cysense 7", 10370362157 },
+                    { "Cysense 8", 10713983178 },
+                    { "Cysense 9", 114872820353992 },
+                    { "Cysense 10", 139771007418981 },
+                    { "Cysense 11", 122884053950359 },
+                    { "Cysense 12", 82293338535013 },
+                    { "Cysense 13", 101944868952743 },
+                    { "Cysense 14", 128160283445749 },
+                    { "Cysense 15", 77840765435893 },
+                    { "Cysense 16", 122933004953259 },
+                    { "Cysense 17", 86357978981014 },
+                    { "Cysense 18", 79757971761739 },
+                    { "Cysense 19", 109873544976020 },
+                    { "Cysense 20", 78927657777256 },
+                    { "Cysense 21", 73130892183726 },
+                    { "Cysense 22", 121966805049108 },
+                    { "Cysense 23", 10714340543 },
+                    { "Cysense 24", 139658061151500 },
+                    { "Cysense 25", 85916053135662 },
+                }
+                for _, d in ipairs(_cyPack) do table.insert(_anFallback, d) end
             end
             state._anDeadIds = state._anDeadIds or {}
             local _anList = state._anCatalogCache
