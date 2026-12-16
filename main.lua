@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v412"
+state.Version = "v413"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V412: LuaProtect optimization pass - every per-frame / per-namecall hot path is now a CTN_NO_VIRTUALIZE function literal (.. HC silent scan getHcAimPos, wall clear, lead, the HC __namecall and __index Mouse hooks, the 20Hz refresh loop, and the main __namecall / __index silent hooks) - under a VM obfuscator those ran as interpreted VM instructions thousands of times per second (this is what made the obfuscated build lag); in source mode they additionally get the storm pcall wrapper (C-stack overflow protection on the hook chain); per-namecall closure allocation moved out of the hot path; LuaProtect tip: build with Performance mode and run getgenv().LUAPROTECT_TIMING = true to verify load times")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V413: polish pass - dances: the catalog query now uses Category=12 (the Emotes section) - the bare keyword search returned random assets (models, R6-only animations, wrong names/ids), which is why many dances had other names or did not play at all; dance speed is now passed as the Play() argument itself (the most reliable path - AdjustSpeed is silently ignored on some executors) with AdjustSpeed kept as slider backup; godmode: OFF clicked during the 0.1s setup wait is no longer swallowed (generation token), and a Length=0 frozen animation is reported in F9; silent: a failed scan tick no longer instantly nils the aim - the last good position is held for the same 0.5s window the Hit hook already tolerates (no more flicker to the real mouse mid-fight)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1259,7 +1259,7 @@ state._loadHcLayer = function()
         if _hooksFresh and not hcState._hcMouseHooked and type(hookmetamethod) == "function" then
             pcall(function()
                 local hcMouse = lp:GetMouse()
-                local _scanPos, _scanAt = nil, 0
+                local _scanPos, _scanAt, _scanGoodAt = nil, 0, 0
                 local _scanScreenX, _scanScreenY = nil, nil
                 local _scanInset = 36
                 pcall(function()
@@ -1273,7 +1273,17 @@ state._loadHcLayer = function()
                     pcall(function()
                         _scanAt = os.clock()
                         local okP, pos = pcall(getHcAimPos)
-                        _scanPos = (okP and pos) or nil
+                        -- v413: a failed scan tick (target 1 tick behind a
+                        -- wall, mid-respawn, off screen for a frame) used to
+                        -- nil the aim instantly and the shot went from the
+                        -- real mouse - hold the last good position for the
+                        -- same 0.5s window the Hit hook already tolerates
+                        if okP and pos then
+                            _scanPos = pos
+                            _scanGoodAt = _scanAt
+                        elseif not _scanPos or _scanAt - _scanGoodAt > 0.5 then
+                            _scanPos = nil
+                        end
                         local _nowR = os.clock()
                         if _nowR - (hcState._hcRefDbgAt or 0) > 5 then
                             hcState._hcRefDbgAt = _nowR
@@ -8226,15 +8236,18 @@ local function _buildPageContent(page, tabName)
                     local tr = an:LoadAnimation(a)
                     tr.Looped = true
                     tr.Priority = Enum.AnimationPriority.Action
-                    tr:Play(0.1)
+                    local _spD = (settings.Animations and settings.Animations.Speed) or 1
+                    -- v413: speed as the Play() argument itself - the most
+                    -- reliable path; AdjustSpeed is silently ignored on some
+                    -- executors
+                    tr:Play(0.1, 1, _spD)
                     -- v406: speed AFTER Play - v405 set it before and the
                     -- assignment itself errored on some executors (PlaybackSpeed
                     -- not a valid member), the pcall died before Play ever ran
                     -- and NO dance played; own pcall + one retry in the check
-                    local _spD = (settings.Animations and settings.Animations.Speed) or 1
-                    -- v410: AdjustSpeed is the METHOD executors respect - the
-                    -- PlaybackSpeed property write went through pcall without
-                    -- erroring but had no effect, so the slider did nothing
+                    -- v410/v413: AdjustSpeed as the backup for the slider -
+                    -- the PlaybackSpeed property write went through pcall
+                    -- without erroring but had no effect
                     local _spOkD = pcall(function() tr:AdjustSpeed(_spD) end)
                     if not _spOkD then _spOkD = pcall(function() tr.PlaybackSpeed = _spD end) end                    state._animTrack = tr
                     state._animId = aid
@@ -8445,7 +8458,11 @@ local function _buildPageContent(page, tabName)
                     local seen = {}
                     for _, kw in ipairs({ "dance", "emote" }) do
                         pcall(function()
-                            local res = game:HttpGet("https://catalog.roblox.com/v1/search/items/details?Keyword=" .. kw .. "&Limit=30")
+                            -- v413: Category=12 is the Emotes catalog
+                            -- section - without it the search returned random
+                            -- assets (models, R6-only animations, mismatched
+                            -- names/ids) and most dances did not play
+                            local res = game:HttpGet("https://catalog.roblox.com/v1/search/items/details?Category=12&Keyword=" .. kw .. "&Limit=30")
                             local data = services.HttpService:JSONDecode(res)
                             for _, e in ipairs(data.data or {}) do
                                 if e.id and e.name and e.itemType == "Asset" and not seen[e.id] and #got < 50 then
@@ -10424,6 +10441,11 @@ end
         -- FFA scripts run.
         state._godStart = function()
             if state._godOn then return end
+            -- v413: generation token - OFF clicked during the 0.1s wait used
+            -- to be swallowed (stop ran while _godOn was still false) and the
+            -- start finished afterwards, leaving godmode stuck on
+            state._godGen = (state._godGen or 0) + 1
+            local _genG = state._godGen
             local ch = LocalPlayer.Character
             local hum = ch and ch:FindFirstChildOfClass("Humanoid")
             if not (ch and hum) or hum.Health <= 0 then return end
@@ -10447,6 +10469,11 @@ end
             tr.Priority = Enum.AnimationPriority.Core
             tr:Play(0, 1, 0)
             state._godTrack = tr
+            task.delay(0.5, function()
+                if state._godTrack == tr and (tr.Length or 0) == 0 then
+                    VAVILON_LOG("[Vavilon] Godmode: frozen anim Length=0 - the animation did not load for this rig, send F9")
+                end
+            end)
             task.delay(0, function()
                 pcall(function() tr.TimePosition = 0.7 end)
                 task.delay(0.3, function()
@@ -10454,6 +10481,11 @@ end
                 end)
             end)
             task.wait(0.1)
+            if _genG ~= state._godGen or not settings.Godmode.Enabled then
+                pcall(function() tr:Stop() end)
+                if state._godTrack == tr then state._godTrack = nil end
+                return
+            end
             local root = ch:FindFirstChild("HumanoidRootPart")
             if not root then
                 VAVILON_LOG("[Vavilon] Godmode: no HumanoidRootPart - NOT enabled")
@@ -10480,6 +10512,7 @@ end
             VAVILON_LOG("[Vavilon] Godmode: ON (ghost root + frozen core anim)")
         end
         state._godStop = function()
+            state._godGen = (state._godGen or 0) + 1
             if not state._godOn then return end
             state._godOn = false
             pcall(function()
