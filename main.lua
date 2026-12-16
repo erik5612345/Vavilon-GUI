@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v443"
+state.Version = "v444"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V443: the scan now also collects GUN/KNIFE animations (equip/fire/reload/draw...) - see the new -weapon anims- F9 line; they feed the Skin Changer weapon-animation system next")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V444: ANIMATION SNIFFER ON - every animation played on your character by ANY script (cysense included) is logged once as -sniff: animation id N-; play the cysense dances and send those lines; dance filter extended (Slash/Karambit/Sword/Fire/Charge/Drum/... are weapon-skin anims); scan re-arms after 20s for late ClientAnimations")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8921,7 +8921,7 @@ local function _buildPageContent(page, tabName)
                     -- CartRide, PackAnim, Laugh) - added to the words; the
                     -- 150 cap was truncating real dances behind that junk -
                     -- raised to 500
-                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri", "anim", "rev", "rpg", "db", "wings", "tanto", "bayonet", "scythe", "chain", "gpo", "twizz", "dribble", "cross", "btb", "slide", "roll", "bicycle", "cartride", "ride", "pack", "laugh" }
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation", "carri", "anim", "rev", "rpg", "db", "wings", "tanto", "bayonet", "scythe", "chain", "gpo", "twizz", "dribble", "cross", "btb", "slide", "roll", "bicycle", "cartride", "ride", "pack", "laugh", "slash", "karambit", "sword", "fire", "charge", "drum", "ornament", "banana", "peel", "crown", "pixel", "mummy", "tact", "rgb", "bear", "draw", "shadow", "ft" }
                     local okS = pcall(function()
                         -- v436: scan ALL client-visible containers -
                         -- ReplicatedStorage, PlayerScripts and StarterGui - so
@@ -9007,6 +9007,10 @@ local function _buildPageContent(page, tabName)
                             if _anHolder.Parent then _anRebuild() end
                         end)
                     end
+                    -- v444: DH populates ClientAnimations LATE - the first scan
+                    -- (03:24 log) can run before the emotes exist; re-arm the
+                    -- scan so the next Animations tab open rescans and merges
+                    task.delay(20, function() state._anGameScanDone = false end)
                 end)
             end
             -- v407: the dance survives death - after respawn the same
@@ -14498,6 +14502,29 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
         end
     end
 end))
+
+-- v444: animation sniffer - EVERY animation played on the local character by
+-- ANY script (cysense, juju, the game itself) is logged ONCE with its id. The
+-- cysense dance ids are hardcoded in its obfuscated source and exist nowhere
+-- else - playing them with the sniffer on is the only way to capture them.
+-- Click each cysense dance, then send the "sniff:" lines from F9.
+state._anSniffed = {}
+state._anSniffChar = function(char)
+    task.spawn(function()
+        local hum = char:WaitForChild("Humanoid", 10)
+        if not hum then return end
+        hum.AnimationPlayed:Connect(function(track)
+            local _sa = track and track.Animation
+            local _sid = _sa and tostring(_sa.AnimationId):match("%d+")
+            if _sid and not state._anSniffed[_sid] then
+                state._anSniffed[_sid] = true
+                print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ") - if this was a cysense dance, send this line")
+            end
+        end)
+    end)
+end
+if LocalPlayer.Character then state._anSniffChar(LocalPlayer.Character) end
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) state._anSniffChar(char) end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
     task.spawn(function()
