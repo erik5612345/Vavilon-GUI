@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v438"
+state.Version = "v440"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V438: the game scan log now prints the NAMES of every game-owned animation it found - the session log shows exactly which emotes (Orbit, GangStyle, Floss, ...) are available in this game for any account")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V440: the dance filter is complete - Aim, Dash, PickUp, MakeSnowball, Interact, Piggyback, Sit and every Face animation are removed from the scan; ONLY dances and poses stay (Dance1/Dance2/Lean/Lay/Greet/ChestPump/Praying/Cartwheel...)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8872,7 +8872,15 @@ local function _buildPageContent(page, tabName)
                     -- v435: combat/system animations (Stomp, Punch, Shoot...)
                     -- are game-owned too but they are NOT dances - they never
                     -- enter the list
-                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko" }
+                    -- v439: extended with GAME MECHANIC animations (Eat, Drink,
+                    -- Smoke, Spray, Phone, Mask...) - they are named Animation
+                    -- instances in HC/DH but they are tools of the game, not
+                    -- emotes; source-mining (unnamed "Game anim" ids) removed
+                    -- entirely - the list only holds named dance/pose animations
+                    -- v440: also Aim, Dash, PickUp, MakeSnowball, Interact,
+                    -- Piggyback, Sit* and every Face animation - the HC scan
+                    -- log showed them slipping through v439
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko", "eat", "drink", "food", "smoke", "cigar", "spray", "phone", "mask", "bag", "cash", "money", "lockpick", "drill", "atm", "heal", "bandage", "medic", "drug", "weed", "fuel", "gas", "vault", "door", "hose", "arrest", "cuff", "taze", "taser", "bat", "knife", "shank", "melee", "swing", "crouch", "sprint", "climb", "swim", "sitdown", "getup", "turn", "aim", "dash", "pickup", "pick", "snowball", "snow", "interact", "piggy", "face", "sit", "animation" }
                     local okS = pcall(function()
                         -- v436: scan ALL client-visible containers -
                         -- ReplicatedStorage, PlayerScripts and StarterGui - so
@@ -8900,19 +8908,6 @@ local function _buildPageContent(page, tabName)
                                 end
                             end
                         end
-                        end
-                        for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
-                            if (inst:IsA("ModuleScript") or inst:IsA("LocalScript") or inst:IsA("Script")) and #found < 150 then
-                                local src = inst.Source
-                                if src and #src > 0 then
-                                    for aid2 in string.gmatch(src, "rbxassetid://(%d+)") do
-                                        if not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
-                                            seenG[aid2] = true
-                                            found[#found + 1] = { "Game anim " .. string.sub(aid2, -6), aid2 }
-                                        end
-                                    end
-                                end
-                            end
                         end
                     end)
                     if okS and #found > 0 then
