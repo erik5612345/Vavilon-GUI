@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v432"
+state.Version = "v433"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V432: dances rebuilt around what ACTUALLY loads - marketplace emotes (even Roblox-made ones) fail without ownership, so the fallback is the 7 default /e emotes; the real packs come from the game scan (place-owned, +38 in HC) and your catalog/saved dances; godmode freeze anim moved from the foreign ditsy id to the default Dance 1 + async dead-asset detection ends the Failed-to-load spam")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V433: claim helper in the Animations tab - free Roblox emotes (Salute, Tilt, Applaud, Shrug, Stadium, Hello, Point2, price 0) are claimed through the standard purchase prompt and added to the dance list; ownership itself cannot be spoofed - the asset bytes are only sent by Roblox servers to owned accounts")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8921,6 +8921,60 @@ local function _buildPageContent(page, tabName)
                 end)
             end)
             table.insert(state.Connections, state._danceReconn)
+            -- v433: claim helper - the ONLY legitimate way to load marketplace
+            -- emotes is to own them; free Roblox emotes cost 0 and are claimed
+            -- through the standard purchase prompt (no Robux involved). After
+            -- claiming, they load on any account and are added to the list
+            do
+                local _freeEmotes = {
+                    { "Salute", 3360689775 },
+                    { "Tilt", 3360692915 },
+                    { "Applaud", 5915779043 },
+                    { "Shrug", 3576968026 },
+                    { "Stadium", 3360686498 },
+                    { "Hello", 3576686446 },
+                    { "Point2", 3576823880 },
+                }
+                local cb = Instance.new("TextButton")
+                cb.Size = UDim2.new(1, -20, 0, 32)
+                cb.Position = UDim2.new(0, 10, 0, yOff)
+                cb.BackgroundColor3 = _inputColor()
+                cb.BackgroundTransparency = 0.35
+                cb.Text = "🛒  Claim free Roblox emotes (7, price 0)"
+                cb.TextColor3 = themes[state.Current].Text
+                cb.Font = Enum.Font.GothamBold
+                cb.TextSize = 13
+                cb.Parent = panel
+                Instance.new("UICorner", cb).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = cb })
+                yOff = yOff + 38
+                cb.MouseButton1Click:Connect(function()
+                    _playClick()
+                    task.spawn(function()
+                        for _, e in ipairs(_freeEmotes) do
+                            pcall(function() services.MarketplaceService:PromptPurchase(LocalPlayer, e[2]) end)
+                            task.wait(2.5)
+                        end
+                        local _added = 0
+                        for _, e in ipairs(_freeEmotes) do
+                            local _dup = false
+                            for _, ld in ipairs(_anList or {}) do
+                                if tostring(ld[2]) == tostring(e[2]) then _dup = true break end
+                            end
+                            if not _dup then
+                                _anList = _anList or {}
+                                _anList[#_anList + 1] = { e[1], tostring(e[2]) }
+                                _added = _added + 1
+                            end
+                        end
+                        if _added > 0 then
+                            state._anCatalogCache = _anList
+                            pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                        end
+                        if _anStatus then _anStatus.Text = "Claim prompts sent - confirm each dialog (price 0); claimed emotes were added to the list" end
+                    end)
+                end)
+            end
             _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
             if writefile and readfile and makefolder and isfolder then
                 local nmBox = Instance.new("TextBox")
