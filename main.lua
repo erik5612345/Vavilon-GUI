@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v434"
+state.Version = "v435"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V434: game-owned dances (the Cysense mechanic - place-owned, load for anyone in that game) are now at the TOP of the dance list, right under the search box; Roblox defaults and catalog emotes below")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V435: DH pack extended with the missing Free-Animations entries (Dance 1, Dance 2, The Default), combat/system animations (Stomp, Punch, Shoot...) are filtered OUT of the game scan - only dances and poses stay in the list")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8679,9 +8679,12 @@ local function _buildPageContent(page, tabName)
                 local _dhPack = {
                     { "Lean", 3152375249 },
                     { "Lay", 3152378852 },
+                    { "Dance 1", 3189773368 },
+                    { "Dance 2", 3189776546 },
                     { "Greet", 3189777795 },
                     { "Chest Pump", 3189779152 },
                     { "Praying", 3487719500 },
+                    { "The Default", 11710529975 },
                     { "Griddy", 11710529220 },
                     { "Sturdy", 11710524717 },
                     { "Rossy", 11710527244 },
@@ -8866,11 +8869,20 @@ local function _buildPageContent(page, tabName)
                 task.spawn(function()
                     local found = {}
                     local seenG = {}
+                    -- v435: combat/system animations (Stomp, Punch, Shoot...)
+                    -- are game-owned too but they are NOT dances - they never
+                    -- enter the list
+                    local _anCombatWords = { "stomp", "punch", "shoot", "reload", "block", "carry", "grab", "hit", "attack", "gun", "knock", "stun", "land", "jump", "fall", "run", "walk", "idle", "equip", "mug", "slam", "throw", "dodge", "crawl", "ragdoll", "dead", "death", "hurt", "damage", "ko" }
                     local okS = pcall(function()
                         for _, inst in ipairs(services.ReplicatedStorage:GetDescendants()) do
                             if inst:IsA("Animation") and inst.AnimationId then
                                 local aid2 = tostring(inst.AnimationId):match("%d+")
-                                if aid2 and aid2 ~= "" and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
+                                local _nm = string.lower(tostring(inst.Name))
+                                local _combat = false
+                                for _, w in ipairs(_anCombatWords) do
+                                    if string.find(_nm, w, 1, true) then _combat = true break end
+                                end
+                                if aid2 and aid2 ~= "" and not _combat and not seenG[aid2] and not state._anDeadIds[aid2] and #found < 150 then
                                     seenG[aid2] = true
                                     found[#found + 1] = { tostring(inst.Name), aid2 }
                                 end
