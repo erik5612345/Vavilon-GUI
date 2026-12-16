@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v410"
+state.Version = "v411"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V410: dance list rebuilt - names+ids now load straight from the Roblox catalog at runtime (search box + scrollable list, the five default /e emotes removed by request), dance speed FIXED (AdjustSpeed - the PlaybackSpeed property write silently did nothing on some executors), cursor no longer disappears when the menu is closed (Hood Customs ships a blank Mouse.Icon and restoring it left no cursor at all - we now restore the default arrow), Auto Reset removed by request, plain gray outline on the tab chips that follows the hover slide-out, real Animations tab icon (the old id was a Roblox place, not an image - found the real music glyph 7734020554), ESP HP bar+text now read BodyEffects.Health - Hood Customs does not replicate humanoid Health on hit")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V411: Godmode rebuilt to the exact larptic order (.. frozen core anim fully loaded and started first, 0.1s wait, only then the PrimaryPart swap; .. TimePosition now set inside task.delay like the original - the old synchronous write was overwritten when the track started stepping, so the pose was never frozen; .. a failed animation load is REPORTED in F9 instead of silently half-applying); silent wall cache: visible TTL 0.15s -> 0.08s (stale visible for targets that ducked behind cover = shots straight into the wall), transparent-part exclude list now resets on the 10s wipe instead of growing forever; .. ESP HP takes the lower of BodyEffects.Health / Health_CLIENT (Health sits at 100 for other players), per-frame pcall closures removed; .. debug flood throttled 1s -> 3s - keep getgenv().VAVILON_DEBUG = false, the F9 spam itself eats FPS")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -607,7 +607,8 @@ state._loadHcLayer = function()
         -- for EVERY player on screen EVERY scan tick - with a wide FOV that
         -- meant hundreds of casts a second. Params are shared now (rebuilt
         -- only when own char / spectate changes) and every character result
-        -- is cached: visible 0.15s, behind a wall 0.3s - a blocked player
+        -- is cached: visible 0.08s, behind a wall 0.25s (v411: a stale "visible"
+        -- for a target that ran behind cover meant silent aimed into the wall) - a blocked player
         -- costs one pass per 0.3s and is skipped before any target math.
         local _wallFilter = {}
         local _wallParams = nil
@@ -616,10 +617,17 @@ state._loadHcLayer = function()
         local function _hcWallClear(part, c)
             local nowW = os.clock()
             local ent = _wallCache[c]
-            if ent and nowW - ent[1] < (ent[2] and 0.15 or 0.3) then return ent[2] end
+            if ent and nowW - ent[1] < (ent[2] and 0.08 or 0.25) then return ent[2] end
             if nowW - (hcState._hcWallCacheWipe or 0) > 10 then
                 hcState._hcWallCacheWipe = nowW
                 _wallCache = {}
+                -- v411: drop the grown transparent-part exclude list too - it
+                -- only ever grew (every transparent part hit was appended
+                -- forever), and a huge FilterDescendantsInstances makes every
+                -- raycast slower over time
+                _wallFilter = {}
+                _wallParams = nil
+                _wpMine, _wpSpec = nil, nil
             end
             local okW, res = pcall(function()
                 local cam = workspace.CurrentCamera
@@ -880,7 +888,7 @@ state._loadHcLayer = function()
                         if _md > 0 and _wd > _md then return end
                         if s.Wall and not _hcWallClear(part, c) then
                             local _nowW = os.clock()
-                            if _nowW - (hcState._hcWallDbgAt or 0) > 1 then
+                            if _nowW - (hcState._hcWallDbgAt or 0) > 3 then
                                 hcState._hcWallDbgAt = _nowW
                                 dbg("wall check blocked " .. plr.Name .. " on part " .. tostring(hcState._hcLastBlock))
                             end
@@ -915,7 +923,7 @@ state._loadHcLayer = function()
             _lastTarget = bestPlr
             do
                 local _nowP = os.clock()
-                if _nowP - (hcState._hcPickDbgAt or 0) > 1 then
+                if _nowP - (hcState._hcPickDbgAt or 0) > 3 then
                     hcState._hcPickDbgAt = _nowP
                     dbg("silent target: " .. bestPlr.Name .. " dist=" .. string.format("%.0f", (bestPart.Position - cam.CFrame.Position).Magnitude) .. " fovPx=" .. string.format("%.0f", bestDist) .. " FOV=" .. tostring(fov) .. " maxDist=" .. tostring(s.MaxDist or 0))
                 end
@@ -10412,39 +10420,57 @@ end
             if state._godOn then return end
             local ch = LocalPlayer.Character
             local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-            local root = ch and ch:FindFirstChild("HumanoidRootPart")
-            if not (ch and hum and root) or hum.Health <= 0 then return end
-            state._godOn = true
-            pcall(function()
-                local an = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
-                local a = Instance.new("Animation")
-                a.AnimationId = "rbxassetid://70883871260184"
-                local tr = an:LoadAnimation(a)
-                tr.Priority = Enum.AnimationPriority.Core
-                tr:Play(0, 1, 0)
-                tr.TimePosition = 0.7
+            if not (ch and hum) or hum.Health <= 0 then return end
+            -- v411: exact order of the leaked larptic source - the frozen core
+            -- animation is loaded and STARTED first, then a 0.1s wait, and only
+            -- then the PrimaryPart swap. TimePosition is written inside
+            -- task.delay(0): a synchronous write right after Play(0,1,0) gets
+            -- overwritten when the track starts stepping, so the pose was never
+            -- frozen. A failed LoadAnimation is reported instead of silently
+            -- half-applying the trick under pcall.
+            local an = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+            local a = Instance.new("Animation")
+            a.AnimationId = "rbxassetid://70883871260184"
+            local okA, tr = pcall(function() return an:LoadAnimation(a) end)
+            if not okA or not tr then
+                VAVILON_LOG("[Vavilon] Godmode: animation failed to load (" .. tostring(tr) .. ") - NOT enabled, send this line from F9")
+                a:Destroy()
+                return
+            end
+            a:Destroy()
+            tr.Priority = Enum.AnimationPriority.Core
+            tr:Play(0, 1, 0)
+            state._godTrack = tr
+            task.delay(0, function()
+                pcall(function() tr.TimePosition = 0.7 end)
                 task.delay(0.3, function()
                     pcall(function() tr:AdjustSpeed(math.huge) end)
                 end)
-                state._godTrack = tr
             end)
-            pcall(function()
-                state._godHip = hum.HipHeight
-                local ghost = root:Clone()
-                ghost.Name = "r"
-                ghost.Transparency = 1
-                ghost.CanCollide = false
-                ghost.Anchored = false
-                ghost.CastShadow = false
-                ghost.Massless = true
-                ghost.CFrame = root.CFrame
-                ghost.Parent = ch
-                state._godGhost = ghost
-                root.Transparency = 1
-                root.CanCollide = false
-                root.CastShadow = false
-                ch.PrimaryPart = ghost
-            end)
+            task.wait(0.1)
+            local root = ch:FindFirstChild("HumanoidRootPart")
+            if not root then
+                VAVILON_LOG("[Vavilon] Godmode: no HumanoidRootPart - NOT enabled")
+                pcall(function() tr:Stop() end)
+                state._godTrack = nil
+                return
+            end
+            state._godHip = hum.HipHeight
+            local ghost = root:Clone()
+            ghost.Name = "r"
+            ghost.Parent = ch
+            ghost.CFrame = root.CFrame
+            ghost.Transparency = 1
+            ghost.CanCollide = false
+            ghost.Anchored = false
+            ghost.CastShadow = false
+            ghost.Massless = true
+            state._godGhost = ghost
+            root.Transparency = 1
+            root.CanCollide = false
+            root.CastShadow = false
+            ch.PrimaryPart = ghost
+            state._godOn = true
             VAVILON_LOG("[Vavilon] Godmode: ON (ghost root + frozen core anim)")
         end
         state._godStop = function()
@@ -11233,12 +11259,11 @@ local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showA
     if showHp then
         -- v410: same BodyEffects.Health source as the bar - humanoid Health
         -- sits at 100 in Hood Customs even mid-fight
-        local _hpT = hum and hum.Health or 0
-        pcall(function()
-            local be5 = v.Character and v.Character:FindFirstChild("BodyEffects")
-            local hv5 = be5 and be5:FindFirstChild("Health")
-            if hv5 then _hpT = hv5.Value end
-        end)
+        local be5 = v.Character and v.Character:FindFirstChild("BodyEffects")
+        local hv5 = be5 and be5:FindFirstChild("Health")
+        local hc5 = be5 and be5:FindFirstChild("Health_CLIENT")
+        local _hpT = (hv5 and hv5.Value) or (hum and hum.Health or 0)
+        if hc5 and hc5.Value < _hpT then _hpT = hc5.Value end
         parts[#parts + 1] = tostring(math.round(_hpT)) .. "hp"
     end
     if showArmor and state.GameProfile ~= "HoodCustoms" then
@@ -11402,17 +11427,18 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             for i = 1, 8 do d.c[i].Visible = false end
                         end
                         if espHealth then
-                            -- v410: Hood Customs does not replicate humanoid
-                            -- Health on hit - BodyEffects.Health is the value
-                            -- that actually drops when the player takes damage
-                            local _hpV, _hpMax = (hum and hum.Health or 0), (hum and hum.MaxHealth or 100)
-                            pcall(function()
-                                local be4 = char:FindFirstChild("BodyEffects")
-                                local hv4 = be4 and be4:FindFirstChild("Health")
-                                if hv4 then _hpV = hv4.Value end
-                                local mv4 = be4 and be4:FindFirstChild("MaxHealth")
-                                if mv4 and mv4.Value and mv4.Value > 0 then _hpMax = mv4.Value end
-                            end)
+                            -- v411: BodyEffects.Health sits at 100 for OTHER
+                            -- players in Hood Customs - the value that drops on
+                            -- your screen is Health_CLIENT, so take the lower
+                            -- of the two. Direct reads only: the old form built
+                            -- 2 closures per player per frame via pcall.
+                            local be4 = char:FindFirstChild("BodyEffects")
+                            local hv4 = be4 and be4:FindFirstChild("Health")
+                            local hc4 = be4 and be4:FindFirstChild("Health_CLIENT")
+                            local _hpV = (hv4 and hv4.Value) or (hum and hum.Health or 0)
+                            if hc4 and hc4.Value < _hpV then _hpV = hc4.Value end
+                            local mv4 = be4 and be4:FindFirstChild("MaxHealth")
+                            local _hpMax = (mv4 and mv4.Value and mv4.Value > 0) and mv4.Value or (hum and hum.MaxHealth or 100)
                             local frac = math.clamp(_hpV / math.max(_hpMax, 1), 0, 1)
                             local hpKey = math.floor(frac * 20 + 0.5)
                             if o.lastHpKey ~= hpKey then
