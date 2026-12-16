@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v425"
+state.Version = "v426"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V425: godmode error-storm fixed - the v424 reload loop loaded a NEW animation track on every game animation and blew the 64-track Animator limit (the track-flood that broke the client); the track is now REUSED, re-pins are debounced to one per 0.25s, and a failed freeze-anim asset backs off 10s and prints ONCE - godmode falls back to the state block with no error storm")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V426: dances fixed for BOTH games - the v420 fallback used Da Hood pack ids which are place-locked and die with engine Failed-to-load in Hood Customs; the fallback is now ONLY Roblox-owned animations (Salute / Wave / Point / Cheer / Laugh / Dance 1-3) that Roblox delivers to every account in every game, plus your own saved ids; a dance that fails to load is auto-hidden from the list for the session, so the list only shows what actually plays in the current game")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8499,7 +8499,12 @@ local function _buildPageContent(page, tabName)
                             -- v419: honest reason - Roblox only lets an account
                             -- play animations it (or the game / Roblox) owns;
                             -- ids from Rolimon's are ITEM pages, not animations
-                            _anStat("NOT PLAYABLE (rig " .. rig .. "): your account does not own this animation - Roblox blocks other people's animation assets. Use the catalog emotes above or an id you own")
+                            -- v426: the dead id is hidden from the list for the
+                            -- whole session, so the list only shows what really
+                            -- plays in THIS game
+                            state._anDeadIds[tostring(aid)] = true
+                            _anStat("NOT PLAYABLE (rig " .. rig .. "): your account does not own this animation - Roblox blocks other people's animation assets. Removed from the list this session")
+                            pcall(function() if _anHolder.Parent then _anRebuild() end end)
                         end
                     end)
                 end)
@@ -8629,18 +8634,23 @@ local function _buildPageContent(page, tabName)
             -- same emotes every script (cysense etc.) ships. NO default /e
             -- emotes (wave/point/cheer/laugh/salute/tilt/applaud AND
             -- dance1/dance2 - those are just /e dance and /e dance2).
+            -- v426: the fallback is now ONLY Roblox-owned animations - they are
+            -- the only ids Roblox delivers in EVERY game (the v420 Da Hood pack
+            -- ids are place-locked to Da Hood and die with "Failed to load
+            -- animation" in Hood Customs; ids from Rolimon's item pages are
+            -- not owned by the account at all). Own catalog emotes load on top
+            -- when the executor lets catalog requests through.
             local _anFallback = {
-                { "Lean", 3152375249 },
-                { "Lay", 3152378852 },
-                { "Greet", 3189777795 },
-                { "Chest Pump", 3189779152 },
-                { "Praying", 3487719500 },
-                { "Griddy", 11710529220 },
-                { "Sturdy", 11710524717 },
-                { "Rossy", 11710527244 },
-                { "T Pose", 11710524200 },
-                { "Speed Blitz", 11710541744 },
+                { "Salute", 10714340543 },
+                { "Wave", 507770239 },
+                { "Point", 507770453 },
+                { "Cheer", 507770677 },
+                { "Laugh", 507770819 },
+                { "Dance 1", 507771019 },
+                { "Dance 2", 507771955 },
+                { "Dance 3", 507772104 },
             }
+            state._anDeadIds = state._anDeadIds or {}
             local _anList = state._anCatalogCache
             local _anRows = {}
             local function _anSyncSel()
@@ -8659,6 +8669,9 @@ local function _buildPageContent(page, tabName)
                 local filter = string.lower(_anSearch.Text or "")
                 local ry = 0
                 for _, d in ipairs(_anList or {}) do
+                    -- v426: ids that failed to load this session are hidden -
+                    -- the list only shows dances that actually play here
+                    if not state._anDeadIds[tostring(d[2])] then
                     if filter == "" or string.find(string.lower(d[1]), filter, 1, true) then
                         local rb = Instance.new("TextButton")
                         rb.Size = UDim2.new(1, -12, 0, 32)
@@ -8682,6 +8695,7 @@ local function _buildPageContent(page, tabName)
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
                         ry = ry + 36
+                    end
                     end
                 end
                 if #_anRows == 0 then
