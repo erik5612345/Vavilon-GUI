@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v406"
+state.Version = "v407"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V406: dances FIXED - the v405 speed assignment ran BEFORE Play and on some executors it errors (PlaybackSpeed is not a valid member), which killed the whole pcall so NO dance ever started - speed is now applied after Play in its own pcall with one retry; Auto Target Gun picker FIXED - the gun list was frozen at the moment the whitelist page was built, guns bought later never entered it and the button cycled All -> All without changing, it now rescans the backpack + character on every click; FPS: if you still run with VAVILON_DEBUG = true, turn it OFF - the debug console printing is expensive and the K.O flow dump no longer needs debug mode, it prints on every knock anyway; a big FOV (1000) makes silent wall-check most players on screen - lower it if FPS matters")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V407: Animations reworked - clicking a dance now only SELECTS it (dot marker on the chosen one), the small Play button starts it and Stop stops it - no more instant play on click; the dance SURVIVES DEATH - after respawn the same animation is replayed on the new character; silent wall-check fully cached - RaycastParams are shared instead of being rebuilt for every player every tick and each character result is cached (visible 0.15s, behind a wall 0.3s), so a blocked player costs one raycast pass per 0.3s instead of up to 6 rays EVERY scan tick - big FPS win with a wide FOV; a player behind a wall is skipped before any target math - your silent never processes what you cannot see, there is no wallbang")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -603,28 +603,50 @@ state._loadHcLayer = function()
             return nil
         end
 
+        -- v407: the old form built a fresh RaycastParams and cast up to 6 rays
+        -- for EVERY player on screen EVERY scan tick - with a wide FOV that
+        -- meant hundreds of casts a second. Params are shared now (rebuilt
+        -- only when own char / spectate changes) and every character result
+        -- is cached: visible 0.15s, behind a wall 0.3s - a blocked player
+        -- costs one pass per 0.3s and is skipped before any target math.
+        local _wallFilter = {}
+        local _wallParams = nil
+        local _wpMine, _wpSpec = nil, nil
+        local _wallCache = {}
         local function _hcWallClear(part, c)
+            local nowW = os.clock()
+            local ent = _wallCache[c]
+            if ent and nowW - ent[1] < (ent[2] and 0.15 or 0.3) then return ent[2] end
+            if nowW - (hcState._hcWallCacheWipe or 0) > 10 then
+                hcState._hcWallCacheWipe = nowW
+                _wallCache = {}
+            end
             local okW, res = pcall(function()
                 local cam = workspace.CurrentCamera
                 if not cam then return false end
-                local rParams = RaycastParams.new()
-                rParams.FilterType = Enum.RaycastFilterType.Exclude
                 local mine = lp.Character
-                local filter = { cam }
-                if mine then table.insert(filter, mine) end
-                -- v396: while spectating, the camera sits inside the
-                -- spectated player's head - without filtering their
-                -- character out the wall ray hit THEIR body first and
-                -- every target flunked as "behind a wall" (silent was
-                -- inert the whole time Spectate was on)
                 local _specPlr = hcState._hcSpectating
                 local _specChar = _specPlr and _specPlr.Character
-                if _specChar then table.insert(filter, _specChar) end
-                rParams.FilterDescendantsInstances = filter
+                if not _wallParams or _wpMine ~= mine or _wpSpec ~= _specChar then
+                    _wpMine, _wpSpec = mine, _specChar
+                    _wallFilter = { cam }
+                    if mine then _wallFilter[#_wallFilter + 1] = mine end
+                    -- v396: while spectating, the camera sits inside the
+                    -- spectated player head - without filtering their
+                    -- character out the wall ray hit THEIR body first and
+                    -- every target flunked as behind a wall (silent was
+                    -- inert the whole time Spectate was on)
+                    if _specChar then _wallFilter[#_wallFilter + 1] = _specChar end
+                    _wallParams = RaycastParams.new()
+                    _wallParams.FilterType = Enum.RaycastFilterType.Exclude
+                    _wallParams.FilterDescendantsInstances = _wallFilter
+                end
+                local rParams = _wallParams
+                local filter = _wallFilter
                 -- v370: skip fully transparent parts - Hood Customs streets the
                 -- map with invisible barrier/decoration parts (Transparency 1),
                 -- and the old single-ray form treated them as solid walls: far
-                -- VISIBLE targets were flunked as "behind a wall" and the scan
+                -- VISIBLE targets were flunked as behind a wall and the scan
                 -- silently dropped them. Re-cast past every transparent part.
                 local dir = part.Position - cam.CFrame.Position
                 for _i = 1, 6 do
@@ -656,7 +678,9 @@ state._loadHcLayer = function()
                 end
                 return false
             end)
-            return okW and res or false
+            local _okW = okW and res or false
+            _wallCache[c] = { nowW, _okW }
+            return _okW
         end
 
         local _hcPingTable = {
@@ -8154,6 +8178,7 @@ local function _buildPageContent(page, tabName)
             local function _anStop()
                 local tr = state._animTrack
                 state._animTrack = nil
+                state._animId = nil
                 if tr then pcall(function() tr:Stop(0.1) end) end
             end
             local function _anPlay(aid)
@@ -8182,6 +8207,7 @@ local function _buildPageContent(page, tabName)
                     local _spD = (settings.Animations and settings.Animations.Speed) or 1
                     local _spOkD = pcall(function() tr.PlaybackSpeed = _spD end)
                     state._animTrack = tr
+                    state._animId = aid
                     _anStat("Playing id " .. tostring(aid) .. " (rig " .. rig .. ")")
                     task.delay(0.8, function()
                         if state._animTrack ~= tr then return end
@@ -8228,7 +8254,45 @@ local function _buildPageContent(page, tabName)
                 _anStatus = lbl
             end
             yOff = yOff + 36
-            _makeButton(panel, yOff, "Stop Dance", _anStop) yOff = yOff + 40
+            do
+                local pb = Instance.new("TextButton")
+                pb.Size = UDim2.new(0.5, -14, 0, 32)
+                pb.Position = UDim2.new(0, 10, 0, yOff)
+                pb.BackgroundColor3 = _inputColor()
+                pb.BackgroundTransparency = 0.35
+                pb.Text = "▶  Play"
+                pb.TextColor3 = themes[state.Current].Text
+                pb.Font = Enum.Font.GothamBold
+                pb.TextSize = 13
+                pb.Parent = panel
+                Instance.new("UICorner", pb).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = pb })
+                pb.MouseButton1Click:Connect(function()
+                    _playClick()
+                    if state._animSelId then
+                        _anPlay(state._animSelId)
+                    elseif _anStatus then
+                        _anStatus.Text = "Select a dance first - click one in the list"
+                    end
+                end)
+                local sbt = Instance.new("TextButton")
+                sbt.Size = UDim2.new(0.5, -14, 0, 32)
+                sbt.Position = UDim2.new(0.5, 4, 0, yOff)
+                sbt.BackgroundColor3 = _inputColor()
+                sbt.BackgroundTransparency = 0.35
+                sbt.Text = "■  Stop"
+                sbt.TextColor3 = themes[state.Current].Text
+                sbt.Font = Enum.Font.GothamBold
+                sbt.TextSize = 13
+                sbt.Parent = panel
+                Instance.new("UICorner", sbt).CornerRadius = UDim.new(0, 8)
+                table.insert(state.Elements, { type = "button", btn = sbt })
+                sbt.MouseButton1Click:Connect(function()
+                    _playClick()
+                    _anStop()
+                end)
+            end
+            yOff = yOff + 40
             -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
             _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
                 settings.Animations = settings.Animations or {}
@@ -8254,9 +8318,34 @@ local function _buildPageContent(page, tabName)
                 { "Dance 2", 507771955 },
                 { "Dance 3", 507772104 },
             }
-            for _, d in ipairs(_anPresets) do
-                _makeButton(panel, yOff, "▶  " .. d[1], function() _anPlay(d[2]) end) yOff = yOff + 40
+            local _anRows = {}
+            local function _anSyncSel()
+                for _, r in ipairs(_anRows) do
+                    pcall(function()
+                        r.btn.Text = (state._animSelId == r.aid and "●  " or "▶  ") .. r.name
+                    end)
+                end
             end
+            for _, d in ipairs(_anPresets) do
+                local rb = _makeButton(panel, yOff, "▶  " .. d[1], function()
+                    state._animSelId = d[2]
+                    state._animSelName = d[1]
+                    _anSyncSel()
+                    if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
+                end)
+                _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
+                yOff = yOff + 40
+            end
+            pcall(_anSyncSel)
+            -- v407: the dance survives death - after respawn the same
+            -- animation is replayed on the new character Animator
+            if state._danceReconn then pcall(function() state._danceReconn:Disconnect() end) end
+            state._danceReconn = LocalPlayer.CharacterAdded:Connect(function()
+                task.delay(1.0, function()
+                    if state._animId then _anPlay(state._animId) end
+                end)
+            end)
+            table.insert(state.Connections, state._danceReconn)
             _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
             if writefile and readfile and makefolder and isfolder then
                 local nmBox = Instance.new("TextBox")
@@ -8319,7 +8408,7 @@ local function _buildPageContent(page, tabName)
                         row.Position = UDim2.new(0, 10, 0, yOff)
                         row.BackgroundColor3 = _inputColor()
                         row.BackgroundTransparency = 0.35
-                        row.Text = "▶  " .. d[1]
+                        row.Text = (state._animSelId == d[2] and "●  " or "▶  ") .. d[1]
                         row.TextColor3 = themes[state.Current].Text
                         row.Font = Enum.Font.GothamBold
                         row.TextSize = 13
@@ -8329,8 +8418,12 @@ local function _buildPageContent(page, tabName)
                         table.insert(state.Elements, { type = "button", btn = row })
                         row.MouseButton1Click:Connect(function()
                             _playClick()
-                            _anPlay(d[2])
+                            state._animSelId = d[2]
+                            state._animSelName = d[1]
+                            _anSyncSel()
+                            if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
                         end)
+                        _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = row }
                         if delfile then
                             local del = Instance.new("TextButton")
                             del.Size = UDim2.new(0, 40, 0, 34)
