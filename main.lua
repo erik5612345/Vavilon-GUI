@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v418"
+state.Version = "v419"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V418: godmode stopped restarting every second - the game keeps resetting PrimaryPart, so the watcher now cheaply re-pins it (0.25s) and only fully restarts when the ghost part is actually removed, and the Length=0 warning prints once; godmode honestly runs on ghost root + ragdoll/falling/physics state block because the freeze animation asset does not load; headless prints once to F9 if Hitbox Expander is holding the head part; rapid fire floor clamped to 0.05s minimum - Floor 0 meant unlimited fire rate and that was the FPS drop while holding the bind; dances log every status to F9 unconditionally plus a catalog result line (emotes loaded / request failed) so a broken Animations tab comes with data; silent - slow walkers (under 20 studs/s) now get proportionally reduced lead instead of the full ping-table value, so small steps are analyzed in real time without overshooting")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V414: hotfix for the v413 freeze - the v412 namecall hook edit moved _restore inside the MainEvent branch, but the hook has a second return path after the branch, so every non-MainEvent namecall hit a nil _restore() call and the game flooded 'attempt to call a nil value' until the storm breaker froze everything; _restore is back on top of the hook (single definition, both paths), and all metamethod hooks / the refresh loop are plain closures again - the CTN_NO_VIRTUALIZE wraps stay only on the pure scan functions (wall clear, lead, getHcAimPos) whose errors are already caught by the surrounding pcalls; the Mouse.Hit hook install is pcall-tolerant: if newcclosure fails the raw Lua closure is hooked instead of aborting the install")VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V419: godmode ghost-root is now OFF by default (opt-in toggle) - Da Hood destroyed the cloned root once per second, that was the broken pose and the error flood, the default is the clean state block and the watcher no longer restarts godmode when ghost is off; damage feed is a persistent HUD panel above the keybinds HUD now (last 6 hits, fade over 6s) instead of a one-shot toast; Auto Target gun detection is normalized - renamed/reskinned guns like Double Barrage match by name and any tool with readable Ammo counts, melee still excluded; tabs Top layout renders the same 40x40 icon chips with hover slide-out as the Side dock - the old label-width sizing wrapped long names like SESSI/TINGS; dances - bigger fallback list of Roblox-owned emotes (always playable), legacy search.roblox.com endpoint as second try when catalog is blocked, and the Length=0 message now says honestly that the account does not own that animation; eject now returns EVERYTHING - the looping dance track is stopped, spectate releases the camera and its hidden respawn hook, godmode state block is removed, the damage feed HUD gui is destroyed")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1426,7 +1426,7 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
-    Godmode = { Enabled = false },
+    Godmode = { Enabled = false, Ghost = false },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
     SpamStomp = { Enabled = false },
@@ -1522,6 +1522,35 @@ local weaponConfigs = {
     ['[Flamethrower]'] = { name = "Flamethrower" },
     ['[Knife]'] = { name = "Knife" },
 }
+
+-- v419: gun detection is no longer an exact-name table hit. Da Hood / HC ship
+-- renamed and reskinned guns ("Double Barrage", bracketless names, different
+-- case) that the old weaponConfigs[t.Name] check dropped from the Auto Target
+-- gun picker and the arm/fire passes. A tool counts as a gun when its name
+-- matches a known config (brackets/case/spaces normalized, partial match too)
+-- OR it reports a readable numeric Ammo - melee/phone/printer report nil.
+state._gunCfgOf = function(toolName)
+    if weaponConfigs[toolName] then return weaponConfigs[toolName] end
+    local norm = tostring(toolName):gsub("%[", ""):gsub("%]", ""):gsub("%s+", " ")
+    norm = norm:match("^%s*(.-)%s*$"):lower()
+    if norm == "" then return nil end
+    if norm == "knife" then return nil end
+    for k, v in pairs(weaponConfigs) do
+        local kn = k:gsub("%[", ""):gsub("%]", ""):gsub("%s+", " "):match("^%s*(.-)%s*$"):lower()
+        if kn == norm then return v end
+    end
+    for k, v in pairs(weaponConfigs) do
+        local kn = k:gsub("%[", ""):gsub("%]", ""):gsub("%s+", " "):match("^%s*(.-)%s*$"):lower()
+        if #kn > 3 and (norm:find(kn, 1, true) or kn:find(norm, 1, true)) then return v end
+    end
+    return nil
+end
+state._isGunTool = function(t)
+    if not (t and t:IsA("Tool")) then return false end
+    if state._gunCfgOf(t.Name) then return true end
+    local okAm, am = pcall(state._gunAmmoOf, t)
+    return okAm and type(am) == "number"
+end
 
 
 
@@ -3874,6 +3903,7 @@ do
     hud.BorderSizePixel = 0
     hud.ZIndex = 40
     hud.Parent = ScreenGui
+    state._kbHud = hud
     Instance.new("UICorner", hud).CornerRadius = UDim.new(0, 10)
     -- v281: live-resizable HUD (Settings > HUD Size)
     local hudScale = Instance.new("UIScale")
@@ -4017,6 +4047,112 @@ do
                 for _, fn in ipairs(hudRows) do pcall(fn) end
             end
         end)
+    end)))
+end
+
+-- =====================================================================
+-- v419: damage feed HUD - the one-shot toast was too easy to miss, the
+-- feed is a persistent panel sitting right ABOVE the keybinds HUD
+-- (same bottom-left anchor, same style). Every entry is a
+-- "u got damaged from <Name>" line that fades out over ~6 seconds,
+-- newest on top. Toggle: Misc > Damage Feed (existing).
+-- =====================================================================
+do
+    local _dfGui = Instance.new("ScreenGui")
+    _dfGui.Name = "_vavilonDmgFeed"
+    _dfGui.IgnoreGuiInset = true
+    _dfGui.ResetOnSpawn = false
+    _dfGui.DisplayOrder = 995
+    _dfGui.Parent = (function()
+        if type(gethui) == "function" then
+            local okH, hui = pcall(gethui)
+            if okH and hui then return hui end
+        end
+        return services.CoreGui
+    end)()
+    state._dmgFeedGui = _dfGui
+    local _dfFrame = Instance.new("Frame")
+    _dfFrame.Name = "_dmgFeed"
+    _dfFrame.AutomaticSize = Enum.AutomaticSize.XY
+    _dfFrame.Size = UDim2.new(0, 0, 0, 0)
+    _dfFrame.AnchorPoint = Vector2.new(0, 1)
+    _dfFrame.BackgroundColor3 = Color3.fromRGB(24, 14, 16)
+    _dfFrame.BackgroundTransparency = 0.25
+    _dfFrame.BorderSizePixel = 0
+    _dfFrame.ZIndex = 40
+    _dfFrame.Visible = false
+    _dfFrame.Parent = _dfGui
+    Instance.new("UICorner", _dfFrame).CornerRadius = UDim.new(0, 10)
+    local _dfSt = Instance.new("UIStroke")
+    _dfSt.Color = Color3.fromRGB(255, 120, 120)
+    _dfSt.Transparency = 0.5
+    _dfSt.Parent = _dfFrame
+    local _dfList = Instance.new("UIListLayout")
+    _dfList.Padding = UDim.new(0, 2)
+    _dfList.SortOrder = Enum.SortOrder.LayoutOrder
+    _dfList.Parent = _dfFrame
+    local _dfPad = Instance.new("UIPadding")
+    _dfPad.PaddingTop = UDim.new(0, 5)
+    _dfPad.PaddingBottom = UDim.new(0, 6)
+    _dfPad.PaddingLeft = UDim.new(0, 8)
+    _dfPad.PaddingRight = UDim.new(0, 8)
+    _dfPad.Parent = _dfFrame
+    local _dfTitle = Instance.new("TextLabel")
+    _dfTitle.AutomaticSize = Enum.AutomaticSize.X
+    _dfTitle.Size = UDim2.new(0, 0, 0, 13)
+    _dfTitle.BackgroundTransparency = 1
+    _dfTitle.Text = "DAMAGE"
+    _dfTitle.TextColor3 = Color3.fromRGB(255, 120, 120)
+    _dfTitle.TextSize = 10
+    _dfTitle.Font = Enum.Font.GothamBold
+    _dfTitle.TextXAlignment = Enum.TextXAlignment.Left
+    _dfTitle.ZIndex = 41
+    _dfTitle.LayoutOrder = 0
+    _dfTitle.Parent = _dfFrame
+    state._dmgFeedRows = {}
+    -- newest first, max 6 entries, each lives 6s
+    state._dmgFeedAdd = function(text)
+        table.insert(state._dmgFeedRows, 1, { text = tostring(text), at = os.clock() })
+        if #state._dmgFeedRows > 6 then table.remove(state._dmgFeedRows) end
+    end
+    local _dfLabels = {}
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        local nowF = os.clock()
+        while #state._dmgFeedRows > 0 and (nowF - state._dmgFeedRows[#state._dmgFeedRows].at) > 6 do
+            table.remove(state._dmgFeedRows)
+        end
+        local _want = settings.Misc.DamageFeed ~= false and #state._dmgFeedRows > 0
+        _dfFrame.Visible = _want
+        if not _want then return end
+        -- sit directly above the keybinds HUD (which may be resized/scaled live)
+        local kbH = state._kbHud and state._kbHud.AbsoluteSize.Y or 0
+        _dfFrame.Position = UDim2.new(0, 8, 1, -95 - kbH - 6)
+        for i = 1, 6 do
+            local row = state._dmgFeedRows[i]
+            local lb = _dfLabels[i]
+            if not lb then
+                lb = Instance.new("TextLabel")
+                lb.AutomaticSize = Enum.AutomaticSize.X
+                lb.Size = UDim2.new(0, 0, 0, 14)
+                lb.BackgroundTransparency = 1
+                lb.TextSize = 12
+                lb.Font = Enum.Font.GothamBold
+                lb.TextXAlignment = Enum.TextXAlignment.Left
+                lb.ZIndex = 41
+                lb.LayoutOrder = i
+                lb.Parent = _dfFrame
+                _dfLabels[i] = lb
+            end
+            if row then
+                local age = nowF - row.at
+                lb.Text = row.text
+                lb.TextColor3 = Color3.fromRGB(255, 130, 130)
+                lb.TextTransparency = math.clamp(age / 6, 0, 0.85)
+                lb.Visible = true
+            else
+                lb.Visible = false
+            end
+        end
     end)))
 end
 
@@ -4185,6 +4321,7 @@ local function _spectateStart(plr)
             _spectate.apply()
         end
     end))
+    table.insert(state.Connections, _spectate.conn)
 end
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(state._sfy(function()
@@ -5783,6 +5920,19 @@ local function _killAll()
             state._accSetHidden(LocalPlayer.Character, false)
         end
         _camDisable()
+        -- v419: eject must undo EVERYTHING still visible/active - the dance
+        -- track looped on the Animator forever, spectate kept the camera
+        -- locked on the other player (its CharacterAdded conn is NOT in
+        -- state.Connections so it survived eject), godmode kept the state
+        -- block on, and the damage feed HUD gui lived outside the sweep
+        pcall(function() if state._animTrack then state._animTrack:Stop(0.1) end end)
+        state._animTrack = nil
+        state._animId = nil
+        state._animSelId = nil
+        pcall(function() _spectateStop() end)
+        pcall(function() if state._godStop then state._godStop() end end)
+        state._dmgFeedRows = {}
+        pcall(function() if state._dmgFeedGui then state._dmgFeedGui:Destroy() end end)
         if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
         settings.Silent.ShowCircle = false
         if _fovCircle then pcall(function() _fovCircle.Visible = false end) _fovCircle = nil end
@@ -7524,6 +7674,17 @@ local function _buildPageContent(page, tabName)
                 settings.Godmode.Enabled = v
                 if v then state._godStart() else state._godStop() end
             end, true) yOff = yOff + 38
+            -- v419: the ghost-root trick is opt-in - the game strips the cloned
+            -- root and the dangling PrimaryPart broke the pose and flooded F9
+            _makeToggle(panel, yOff, "Ghost Root (experimental)", "godmode_ghost", settings.Godmode.Ghost == true, function(v)
+                settings.Godmode.Ghost = v
+                if settings.Godmode.Enabled and state._godStop then
+                    state._godStop()
+                    task.delay(0.15, function()
+                        if settings.Godmode.Enabled and state._godStart then state._godStart() end
+                    end)
+                end
+            end, true) yOff = yOff + 38
             if state.GameProfile ~= "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
@@ -8184,7 +8345,7 @@ local function _buildPageContent(page, tabName)
                     local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
                     local _chG = LocalPlayer.Character
                     local function _addGun(t)
-                        if t:IsA("Tool") and weaponConfigs[t.Name] and not _seenG[t.Name] then
+                        if t:IsA("Tool") and not _seenG[t.Name] and state._isGunTool(t) then
                             _seenG[t.Name] = true
                             _gunList[#_gunList + 1] = t.Name
                         end
@@ -8280,7 +8441,10 @@ local function _buildPageContent(page, tabName)
                                 _anStat("Loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
                             end
                         elseif (tr.Length or 0) == 0 then
-                            _anStat("Playing but length=0 (rig " .. rig .. ") - if nothing moves, the animation is made for the other rig type")
+                            -- v419: honest reason - Roblox only lets an account
+                            -- play animations it (or the game / Roblox) owns;
+                            -- ids from Rolimon's are ITEM pages, not animations
+                            _anStat("NOT PLAYABLE (rig " .. rig .. "): your account does not own this animation - Roblox blocks other people's animation assets. Use the catalog emotes above or an id you own")
                         end
                     end)
                 end)
@@ -8406,10 +8570,21 @@ local function _buildPageContent(page, tabName)
             -- The old hardcoded list mixed R6-only assets and stale ids; the
             -- five default /e emotes are gone by request. The fallback trio
             -- below only shows if the catalog request fails.
+            -- v419: the fallback list is now REAL Roblox-owned emote
+            -- animations (the standard R15 emote pack) - they play in every
+            -- game for every account, unlike ids picked from Rolimon's
+            -- (item pages, not animations) which load as Length=0
             local _anFallback = {
                 { "Salute", 3360689775 },
                 { "Tilt", 3360692915 },
                 { "Applaud", 5915779043 },
+                { "Wave", 507770239 },
+                { "Point", 507770453 },
+                { "Cheer", 507770677 },
+                { "Laugh", 507770837 },
+                { "Dance 1", 507771019 },
+                { "Dance 2", 507771955 },
+                { "Dance 3", 507772104 },
             }
             local _anList = state._anCatalogCache
             local _anRows = {}
@@ -8482,6 +8657,9 @@ local function _buildPageContent(page, tabName)
                             -- section - without it the search returned random
                             -- assets (models, R6-only animations, mismatched
                             -- names/ids) and most dances did not play
+                            -- v419: legacy search.roblox.com JSON is tried as
+                            -- a second endpoint - some executors block
+                            -- catalog.roblox.com but let search through
                             local res = game:HttpGet("https://catalog.roblox.com/v1/search/items/details?Category=12&Keyword=" .. kw .. "&Limit=30")
                             local data = services.HttpService:JSONDecode(res)
                             for _, e in ipairs(data.data or {}) do
@@ -8491,10 +8669,24 @@ local function _buildPageContent(page, tabName)
                                 end
                             end
                         end)
+                        if #got == 0 then
+                            pcall(function()
+                                local res2 = game:HttpGet("https://search.roblox.com/catalog/json?Keyword=" .. kw .. "&Category=12&ResultsPerPage=30")
+                                local data2 = services.HttpService:JSONDecode(res2)
+                                for _, e in ipairs(data2 or {}) do
+                                    local eid = tonumber(e.AssetId) or tonumber(e.assetId)
+                                    local enm = e.Name or e.name
+                                    if eid and enm and not seen[eid] and #got < 50 then
+                                        seen[eid] = true
+                                        got[#got + 1] = { enm, eid }
+                                    end
+                                end
+                            end)
+                        end
                     end
                     if #got == 0 then got = _anFallback end
-                    if #got <= 3 and got == _anFallback then
-                        print("[Vavilon] dance catalog: request FAILED - executor likely blocks catalog.roblox.com, showing the 3-dance fallback")
+                    if #got > 0 and got == _anFallback then
+                        print("[Vavilon] dance catalog: request FAILED - executor likely blocks catalog.roblox.com, showing the " .. #got .. "-dance Roblox-owned fallback")
                     else
                         print("[Vavilon] dance catalog: " .. #got .. " emotes loaded")
                     end
@@ -9480,7 +9672,7 @@ _saveConfig = function(name)
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
-            Godmode = { Enabled = settings.Godmode.Enabled },
+            Godmode = { Enabled = settings.Godmode.Enabled, Ghost = settings.Godmode.Ghost == true },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, AutoReload = settings.AutoTarget.AutoReload ~= false, Gun = settings.AutoTarget.Gun or "" },
             SpamStomp = { Enabled = settings.SpamStomp.Enabled },
@@ -9658,6 +9850,7 @@ _loadConfig = function(name)
         end
         if type(data.Godmode) == "table" then
             if data.Godmode.Enabled ~= nil then settings.Godmode.Enabled = data.Godmode.Enabled end
+            if data.Godmode.Ghost ~= nil then settings.Godmode.Ghost = data.Godmode.Ghost end
         end
         if type(data.AutoArmor) == "table" then
             if data.AutoArmor.Enabled ~= nil then settings.AutoArmor.Enabled = data.AutoArmor.Enabled end
@@ -10152,24 +10345,29 @@ end
 state._applyTabLayout = function(mode)
     local top = (mode == "Top")
     if top then
-        _sidebar.Position = UDim2.new(0, 0, 0, 42)
-        _sidebar.Size = UDim2.new(1, 0, 0, 52)
-        -- v404: Top layout keeps its solid bar
-        _sidebar.BackgroundTransparency = 0
+        -- v419: Top mode now renders the SAME 40x40 icon chips with hover
+        -- slide-out names as the Side dock - the old top bar sized every
+        -- button from its label length, so long names wrapped ("SESSI/TINGS")
+        -- and the row overflowed. Only the dock position differs (top).
+        state._railMode = true
+        _sidebar.Position = UDim2.new(0, 10, 0, 42)
+        _sidebar.Size = UDim2.new(1, -20, 0, 56)
+        _sidebar.BackgroundTransparency = 1
         local _sbSt = _sidebar:FindFirstChildOfClass("UIStroke")
-        if _sbSt then _sbSt.Transparency = 0.5 end
+        if _sbSt then _sbSt.Transparency = 1 end
         _sidebarLine.Visible = false
-        _tabRow.Position = UDim2.new(0, 200, 0, 8)
-        _tabRow.Size = UDim2.new(1, -260, 0, 38)
+        _tabRow.Position = UDim2.new(0, 6, 0, 6)
+        _tabRow.Size = UDim2.new(1, -12, 0, 44)
+        _tabRow.ScrollBarThickness = 0
         _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
         _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
         _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
         _tabLayout.FillDirection = Enum.FillDirection.Horizontal
+        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
         _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Size = UDim2.new(1, -30, 1, -122)
-        _content.Position = UDim2.new(0, 15, 0, 106)
-        -- v306: Top layout keeps the wide header
-        state._railMode = false
+        _content.Size = UDim2.new(1, -24, 1, -128)
+        _content.Position = UDim2.new(0, 12, 0, 106)
         _title.Text = "VAVILON"
         _title.TextSize = 18
         _brandTag.Visible = true
@@ -10227,40 +10425,25 @@ state._applyTabLayout = function(mode)
     for _atli, _atlName in ipairs(_tabList) do
         local btn = state.Buttons[_atlName]
         if btn then
-            if top then
-                -- v210: width fits the label so the text never overflows/runs
-                btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(0, 48 + math.floor(string.len(string.upper(_atlName)) * 9), 0, 36)
-                btn.ClipsDescendants = false
-                local lbl = btn:FindFirstChild("_lbl")
-                if lbl then lbl.Visible = true end
-                local ic = btn:FindFirstChildOfClass("ImageLabel")
-                if ic then ic.Size = UDim2.fromOffset(16, 16) end
-                local lay = btn:FindFirstChildWhichIsA("UIListLayout")
-                if lay then
-                    lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
-                    lay.Padding = UDim.new(0, 6)
-                end
-            else
-                -- v322: 40x40 icon square - the label slides out on hover
-                -- (selected tab stays expanded via rail sync)
-                btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(0, 40, 0, 40)
-                btn.ClipsDescendants = true
-                local lbl = btn:FindFirstChild("_lbl")
-                if lbl then lbl.Visible = true end
-                local ic = btn:FindFirstChildOfClass("ImageLabel")
-                if ic then ic.Size = UDim2.fromOffset(16, 16) end
-                local lay = btn:FindFirstChildWhichIsA("UIListLayout")
-                if lay then
-                    lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
-                    -- v324: the label starts at x=40 - fully hidden while
-                    -- collapsed, slides out with the button on hover
-                    lay.Padding = UDim.new(0, 12)
-                end
-                local pad = btn:FindFirstChildWhichIsA("UIPadding")
-                if pad then pad.PaddingLeft = UDim.new(0, 12) end
+            -- v419: one chip style for BOTH layouts (Side dock and Top bar)
+            -- v322: 40x40 icon square - the label slides out on hover
+            -- (selected tab stays expanded via rail sync)
+            btn.AutomaticSize = Enum.AutomaticSize.None
+            btn.Size = UDim2.new(0, 40, 0, 40)
+            btn.ClipsDescendants = true
+            local lbl = btn:FindFirstChild("_lbl")
+            if lbl then lbl.Visible = true end
+            local ic = btn:FindFirstChildOfClass("ImageLabel")
+            if ic then ic.Size = UDim2.fromOffset(16, 16) end
+            local lay = btn:FindFirstChildWhichIsA("UIListLayout")
+            if lay then
+                lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
+                -- v324: the label starts at x=40 - fully hidden while
+                -- collapsed, slides out with the button on hover
+                lay.Padding = UDim.new(0, 12)
             end
+            local pad = btn:FindFirstChildWhichIsA("UIPadding")
+            if pad then pad.PaddingLeft = UDim.new(0, 12) end
         end
     end
     if state.CurrentTab then pcall(_showPage, state.CurrentTab) end
@@ -10547,17 +10730,19 @@ end
             local ch = LocalPlayer.Character
             local hum = ch and ch:FindFirstChildOfClass("Humanoid")
             if not (ch and hum) or hum.Health <= 0 then return end
-            -- v411: exact order of the leaked larptic source - the frozen core
-            -- animation is loaded and STARTED first, then a 0.1s wait, and only
-            -- then the PrimaryPart swap. TimePosition is written inside
-            -- task.delay(0): a synchronous write right after Play(0,1,0) gets
-            -- overwritten when the track starts stepping, so the pose was never
-            -- frozen. A failed LoadAnimation is reported instead of silently
-            -- half-applying the trick under pcall.
+            -- v419: the ghost-root trick is now opt-in and OFF by default.
+            -- Da Hood strips the cloned root from the character about once a
+            -- second, which left PrimaryPart dangling on a destroyed part -
+            -- that was the broken pose, the registration-error flood and the
+            -- F9 spam. Godmode now defaults to the non-destructive state
+            -- block (ragdoll / falling / physics disabled = no knockdowns).
+            local _wantGhost = settings.Godmode.Ghost == true
+            local okA, tr = false, nil
+            if _wantGhost then
             local an = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
             local a = Instance.new("Animation")
             a.AnimationId = "rbxassetid://70883871260184"
-            local okA, tr = pcall(function() return an:LoadAnimation(a) end)
+            okA, tr = pcall(function() return an:LoadAnimation(a) end)
             if not okA or not tr then
                 print("[Vavilon] Godmode: animation failed to load (" .. tostring(tr) .. ") - ghost root + state block still applied, send this line from F9")
             end
@@ -10581,6 +10766,7 @@ end
                     end)
                 end)
             end
+            end
             -- v416: block ragdoll / falling-down states - the knockdown is what
             -- turns damage into a free stomp; a failed animation no longer leaves
             -- godmode with no protection at all
@@ -10592,6 +10778,11 @@ end
             task.wait(0.1)
             if _genG ~= state._godGen or not settings.Godmode.Enabled then
                 if state._godTrack then pcall(function() state._godTrack:Stop() end) state._godTrack = nil end
+                return
+            end
+            if not _wantGhost then
+                state._godOn = true
+                print("[Vavilon] Godmode: ON (state block - no knockdowns; ghost root is OFF, enable 'Ghost Root' toggle for the experimental trick)")
                 return
             end
             local root = ch:FindFirstChild("HumanoidRootPart")
@@ -10683,6 +10874,9 @@ end
                 if not settings.Godmode.Enabled or not state._godOn then return end
                 if os.clock() < (state._godWatchNext or 0) then return end
                 state._godWatchNext = os.clock() + 0.25
+                -- v419: with ghost OFF the state block never loses anything -
+                -- without this guard the watcher restarted godmode every 0.25s
+                if not state._godGhost then return end
                 local ch = LocalPlayer.Character
                 local gh = state._godGhost
                 if not ch then return end
@@ -12504,6 +12698,8 @@ do
             end
             local best = bt or ba
             if best then
+                -- v419: persistent HUD row + the toast (the toast alone was too easy to miss)
+                pcall(function() if state._dmgFeedAdd then state._dmgFeedAdd("u got damaged from " .. best.Name) end end)
                 if state._toast then state._toast("u got damaged from " .. best.Name, Color3.fromRGB(255, 120, 120)) end
                 VAVILON_LOG("[Vavilon] u got damaged from " .. best.Name)
             end
@@ -13121,9 +13317,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 -- v221: arm GUNS only - melee/phone/printer tools
                                 -- report nil ammo as well and must never land in
                                 -- the hands ("holding a sword, cannot shoot" bug)
-                                local _wkey = weaponConfigs[t.Name] and t.Name or ("[" .. t.Name:gsub("%[", ""):gsub("%]", "") .. "]")
-                                -- v284: gun picker - arm only the chosen gun (empty = all)
-                                if _wkey ~= "[Knife]" and weaponConfigs[_wkey] and ((settings.AutoTarget.Gun or "") == "" or t.Name == settings.AutoTarget.Gun) then
+                                -- v419: gun check is normalized now (see _isGunTool)
+                                if state._isGunTool(t) and ((settings.AutoTarget.Gun or "") == "" or t.Name == settings.AutoTarget.Gun) then
                                     local am = state._gunAmmoOf(t)
                                     -- v298: an empty gun must STAY armed - reload
                                     -- happens in the hands; the old am>0 check
@@ -13198,9 +13393,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 local _fireQ = {}
                 for _, tool2 in ipairs(char:GetChildren()) do
                     if tool2:IsA("Tool") then
-                        local _wkey2 = weaponConfigs[tool2.Name] and tool2.Name or ("[" .. tool2.Name:gsub("%[", ""):gsub("%]", "") .. "]")
+                        -- v419: gun check is normalized now (see _isGunTool)
                         -- v284: gun picker - fire only the chosen gun (empty = all)
-                        if _wkey2 ~= "[Knife]" and weaponConfigs[_wkey2] and ((settings.AutoTarget.Gun or "") == "" or tool2.Name == settings.AutoTarget.Gun) then
+                        if state._isGunTool(tool2) and ((settings.AutoTarget.Gun or "") == "" or tool2.Name == settings.AutoTarget.Gun) then
                             local _am2 = state._gunAmmoOf(tool2)
                             -- v196/v199: empty gun (0/40) = reload inside Auto
                             -- Target - retries every 0.4s; one shared reload key
