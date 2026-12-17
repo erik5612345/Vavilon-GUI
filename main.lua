@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v480"
+state.Version = "v481"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V480: tracers now draw on the actual shot (gun shoot sound, not clicks - dry fire draws nothing) + cysense-style beam (white-hot core, smooth fade)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V481: the game's own default bullet visuals are hidden locally while Bullet Tracers is on (no more double bars on db/shotguns), cysense-style")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -13691,6 +13691,7 @@ state._drawTracer = function(char, hitPos)
         a1.Parent = workspace.Terrain
         a1.WorldPosition = hitPos
         local beam = Instance.new("Beam")
+        beam.Name = "VavilonTracer"
         beam.Attachment0 = a0
         beam.Attachment1 = a1
         beam.Color = ColorSequence.new(Color3.new(1, 1, 1), col)
@@ -13766,6 +13767,25 @@ services.UIS.InputBegan:Connect(function(input, gp)
     -- tracer per actual shot; the click fallback is only for soundless tools
     if tool:GetAttribute("VavTracerSound") then return end
     state._drawTracer(char, nil)
+end)
+
+-- v481: hide the game's own bullet visuals (parts / beams / trails named
+-- bullet, tracer, projectile) while our tracer is on, so only the
+-- cysense-style beam shows - no more double bars on db and shotguns
+local function _hideDefaultBullet(inst)
+    if inst:IsA("BasePart") then
+        pcall(function() inst.Transparency = 1 end)
+    elseif inst:IsA("Beam") or inst:IsA("Trail") then
+        pcall(function() inst.Enabled = false end)
+    end
+end
+workspace.DescendantAdded:Connect(function(inst)
+    local bt = settings.BulletTracers
+    if not (bt and bt.Enabled) then return end
+    local okN, nm = pcall(function() return string.lower(inst.Name) end)
+    if not okN or nm:find("vavilon") then return end
+    if not (nm:find("bullet") or nm:find("tracer") or nm:find("projectile")) then return end
+    _hideDefaultBullet(inst)
 end)
 end
 
