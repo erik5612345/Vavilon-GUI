@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v470"
+state.Version = "v471"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V470: the last used config now auto-loads on inject (Silent, Camlock etc. come back by themselves)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V471: saving a config now also marks it as the one that auto-loads on the next inject")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10203,6 +10203,8 @@ _saveConfig = function(name)
         if writefile then
             if makefolder and isfolder and not isfolder("Vavilon.cfg") then pcall(makefolder, "Vavilon.cfg") end
             writefile(_cfgPath, services.HttpService:JSONEncode(data))
+            -- v471: a fresh save becomes the config that auto-loads next inject
+            pcall(writefile, "Vavilon.cfg/_last.txt", name and name ~= "" and name or "default")
         end
     end)
     if _hint and _hint.Parent then
