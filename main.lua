@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v457"
+state.Version = "v458"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V457: dance list junk filter (idle/idlealt/default/mood are gone), longer dance load window (12s + 5 retries), cysense-style hover glow on rows, taller window (640px) and tighter spacing so pages fit more")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V458: new ESP tab (ESP + Damage Indicator), cysense-style damage numbers on enemies, damage feed renamed to Damage Indicator, ESP boxes shrink fully with distance, animation cache prewarm for instant first-click dances, UI minimum size limit")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1428,7 +1428,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
-    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, RenderDist = 500, ForceFrames = false, Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
+    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(255, 80, 80), Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
@@ -2932,8 +2932,10 @@ table.insert(state.Connections, services.UIS.InputChanged:Connect(function(input
     if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
     local dx = input.Position.X - _resizeStart.X
     local dy = input.Position.Y - _resizeStart.Y
-    local w = math.clamp(_startSize.X.Offset + dx, 640, 1600)
-    local h = math.clamp(_startSize.Y.Offset + dy, 380, 900)
+    -- v458: the window cannot be squashed below this - smaller sizes
+    -- collapsed rows and hid icons
+    local w = math.clamp(_startSize.X.Offset + dx, 760, 1600)
+    local h = math.clamp(_startSize.Y.Offset + dy, 500, 900)
     if _resizeMode == "both" then
         _main.Size = UDim2.fromOffset(w, h)
     elseif _resizeMode == "w" then
@@ -3743,7 +3745,8 @@ local _SEARCH_INDEX = {
     { label = "Resolver", tab = "Rage", words = "resolver forgiveness desync" },
     { label = "Auto Armor", tab = "Shop", words = "auto armor buy shop" },
     { label = "Auto Buy (after death)", tab = "Shop", words = "auto buy guns ammo shop after death" },
-    { label = "ESP", tab = "Misc", words = "esp box name health armor distance tracer drawing wallhack chams" },
+    { label = "ESP", tab = "ESP", words = "esp box name health armor distance tracer drawing wallhack chams" },
+    { label = "Damage Indicator", tab = "ESP", words = "damage indicator numbers feed hit marker cysense" },
     { label = "Speed / Jump / Spider", tab = "Misc", words = "speed jump spider walkspeed jumppower speedhack hack" },
     { label = "No Clip", tab = "Misc", words = "noclip no clip through walls noclipping" },
     { label = "Anti Stomp", tab = "Misc", words = "anti stomp protect reset" },
@@ -7566,7 +7569,7 @@ local function _buildPageContent(page, tabName)
                 end
             end
         end)
-        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
+        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
         local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 54), twoCol and UDim2.new(0.5, -8, 1, -58) or UDim2.new(1, 0, 1, -58))
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
@@ -8106,6 +8109,29 @@ local function _buildPageContent(page, tabName)
             _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 42
             end
 
+            leftYOff = yOff
+            panel = panelR
+            yOff = 0
+
+            _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
+                settings.AntiStomp.Enabled = v
+            end) yOff = yOff + 35
+
+            _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 35
+
+            _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 37
+            _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 37
+            -- v203: keybinds HUD (compact overlay while the menu is hidden)
+            _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 35
+
+        elseif tabName == "ESP" then
+            -- v458: the whole on-screen visual-aid pack lives here now -
+            -- ESP (moved out of Misc) + the damage indicator system
             _makeText(panel, yOff, "━━━ ESP ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "ESP", "esp_enabled", settings.ESP.Enabled, function(v)
                 settings.ESP.Enabled = v
@@ -8139,22 +8165,13 @@ local function _buildPageContent(page, tabName)
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
-                settings.AntiStomp.Enabled = v
-            end) yOff = yOff + 35
-
-            _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 35
-
-            _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 37
-            _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 37
-            -- v203: keybinds HUD (compact overlay while the menu is hidden)
-            _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Damage Feed", "misc_damagefeed", settings.Misc.DamageFeed ~= false, function(v) settings.Misc.DamageFeed = v end) yOff = yOff + 35
+            _makeText(panel, yOff, "━━━ Damage Indicator ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Damage Numbers (on enemies)", "esp_dmgnum", settings.ESP.DmgNumbers, function(v) settings.ESP.DmgNumbers = v end, true) yOff = yOff + 35
+            _makeColorPicker(panel, yOff, "Damage Number Color", settings.ESP.DmgColor, function(color)
+                settings.ESP.DmgColor = color
+            end) yOff = yOff + 44
+            _makeText(panel, yOff, "Incoming damage feed (damage taken by you):", 18) yOff = yOff + 22
+            _makeToggle(panel, yOff, "Damage Indicator", "misc_damagefeed", settings.Misc.DamageFeed ~= false, function(v) settings.Misc.DamageFeed = v end) yOff = yOff + 35
 
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
@@ -8646,6 +8663,23 @@ local function _buildPageContent(page, tabName)
             -- list (idle, idlealt, default, EmptyDefaultMood...) no matter
             -- which source they leak from - catalog, saved files, fallback
             local _anNameJunk = { ["idle"] = true, ["idle1"] = true, ["idle2"] = true, ["idlealt"] = true, ["idlealt1"] = true, ["idlealt2"] = true, ["default"] = true, ["emptydefaultmood"] = true, ["mood"] = true, ["none"] = true, ["toolnone"] = true, ["dances"] = true, ["emote"] = true, ["animation"] = true, ["animation1"] = true, ["animation2"] = true }
+            -- v458: warm the animation cache in the background so the
+            -- FIRST click plays instantly - no waiting for the asset download
+            local function _anPreload(list)
+                task.spawn(function()
+                    local okCP, CP = pcall(function() return game:GetService("ContentProvider") end)
+                    if not okCP or type(CP) ~= "table" and type(CP) ~= "userdata" then return end
+                    local uris, seen = {}, {}
+                    for _, d in ipairs(list or {}) do
+                        local aid = tostring(d[2] or ""):match("%d+")
+                        if aid and not seen[aid] and #uris < 120 then
+                            seen[aid] = true
+                            uris[#uris + 1] = "rbxassetid://" .. aid
+                        end
+                    end
+                    if #uris > 0 then pcall(function() CP:PreloadAsync(uris) end) end
+                end)
+            end
             local function _anSaved()
                 local out = {}
                 local _seenN = {}
@@ -9051,6 +9085,7 @@ local function _buildPageContent(page, tabName)
                     end
                     state._anCatalogCache = got
                     _anList = got
+                    _anPreload(got)
                     pcall(function()
                         if _anHolder.Parent then _anRebuild() end
                     end)
@@ -9291,6 +9326,7 @@ local function _buildPageContent(page, tabName)
                             _anList[#_anList + 1] = { nm, aid }
                             state._anCatalogCache = _anList
                         end
+                        _anPreload({ { nm, aid } })
                         pcall(_anRebuild)
                         idBox.Text = ""
                         if okW then
@@ -10125,7 +10161,7 @@ _saveConfig = function(name)
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
             CustomAvatar = { Enabled = settings.CustomAvatar.Enabled, Image = settings.CustomAvatar.Image, Name = settings.CustomAvatar.Name },
             TargetTags = targetTags,
-            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Armor = settings.ESP.Armor, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, RenderDist = settings.ESP.RenderDist, ForceFrames = settings.ESP.ForceFrames, Color = col(settings.ESP.Color) },
+            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Armor = settings.ESP.Armor, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, RenderDist = settings.ESP.RenderDist, ForceFrames = settings.ESP.ForceFrames, DmgNumbers = settings.ESP.DmgNumbers ~= false, DmgColor = col(settings.ESP.DmgColor), Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
@@ -10169,7 +10205,7 @@ _loadConfig = function(name)
             if _hint and _hint.Parent then _hint.Text = data.MenuKey .. " to toggle" end
         end
         if type(data.UIScale) == "number" then
-            settings.UIScale = math.clamp(data.UIScale, 0.7, 2)
+            settings.UIScale = math.clamp(data.UIScale, 0.8, 2)
             _uiScale.Scale = settings.UIScale
         end
         if type(data.Silent) == "table" then
@@ -10274,6 +10310,8 @@ _loadConfig = function(name)
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
             if type(data.ESP.Bind) == "string" then settings.ESP.Bind = data.ESP.Bind end
             if data.ESP.ForceFrames ~= nil then settings.ESP.ForceFrames = data.ESP.ForceFrames and true or false end
+            -- v458: damage indicator settings persist
+            if data.ESP.DmgNumbers ~= nil then settings.ESP.DmgNumbers = data.ESP.DmgNumbers and true or false end
             if data.ESP.Box ~= nil then settings.ESP.Box = data.ESP.Box end
             if data.ESP.Name ~= nil then settings.ESP.Name = data.ESP.Name end
             if data.ESP.Health ~= nil then settings.ESP.Health = data.ESP.Health end
@@ -10283,6 +10321,7 @@ _loadConfig = function(name)
             if data.ESP.Look ~= nil then settings.ESP.Look = data.ESP.Look end
             if type(data.ESP.RenderDist) == "number" then settings.ESP.RenderDist = data.ESP.RenderDist end
             settings.ESP.Color = col2(data.ESP.Color, settings.ESP.Color)
+            settings.ESP.DmgColor = col2(data.ESP.DmgColor, settings.ESP.DmgColor)
         end
         if type(data.Speed) == "table" then
             if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
@@ -10501,7 +10540,7 @@ end))
 state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower" }
 
 local _tabList = {
-    "Combat", "Rage", "Shop", "Visuals", "SkyBox", "Misc", "Whitelist",
+    "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
     "Skin Changer", "Animations",
     "Theme", "Settings", "Configs", "Session"
 }
@@ -12109,6 +12148,7 @@ local function _espNewText()
                 if k == "Visible" then return d.Visible end
                 if k == "Color" then return d.Color end
                 if k == "Text" then return d.Text end
+                if k == "Transparency" then return d.Transparency end
                 if k == "Remove" then return function() d:Remove() end end
                 return nil
             end,
@@ -12117,6 +12157,8 @@ local function _espNewText()
                 if k == "Color" then d.Color = v return end
                 if k == "Text" then d.Text = v return end
                 if k == "Position" then d.Position = v return end
+                if k == "Transparency" then pcall(function() d.Transparency = v end) return end
+                if k == "Size" then pcall(function() d.Size = v end) return end
                 rawset(o, k, v)
             end,
         })
@@ -12145,6 +12187,8 @@ local function _espNewText()
             if k == "Color" then t.TextColor3 = v return end
             if k == "Text" then t.Text = v return end
             if k == "Position" then t.Position = UDim2.new(0, v.X - 80, 0, v.Y - _espInsetY) return end
+            if k == "Transparency" then t.TextTransparency = v return end
+            if k == "Size" then t.TextSize = v return end
             rawset(o, k, v)
         end,
     })
@@ -12165,6 +12209,9 @@ local _espHideDraw; _espHideDraw = CTN_NO_VIRTUALIZE(function(o)
     if d.ll.Visible then d.ll.Visible = false end
     if d.tx.Visible then d.tx.Visible = false end
     if d.ix.Visible then d.ix.Visible = false end
+    if d.dmg then
+        for _, e in ipairs(d.dmg) do e.tx.Visible = false end
+    end
 end)
 
 local function _espDestroy(o)
@@ -12177,6 +12224,9 @@ local function _espDestroy(o)
             end
             for _, k in ipairs({ "hb", "hf", "ab", "af", "tr", "ll", "tx", "ix" }) do
                 o.d[k].Visible = false
+            end
+            if o.d.dmg then
+                for _, e in ipairs(o.d.dmg) do e.tx.Visible = false end
             end
         end)
         o.d = nil
@@ -12287,7 +12337,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     if not o or o.root ~= root then
                         if o then _espDestroy(o) end
                         o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, nextInfo = 0, lastHpKey = -1 }
-                        local d = { c = {} }
+                        local d = { c = {}, dmg = {} }
                         for i = 1, 8 do d.c[i] = _espNewLine() end
                         for i = 1, 8 do d.c[i].Thickness = 3 end
                         for i = 1, 8 do d.c[i].From = Vector2.new(-50, -50) d.c[i].To = Vector2.new(-50, -50) end
@@ -12331,13 +12381,52 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     local pdOk = not myRoot or (myRoot.Position - root.Position).Magnitude <= settings.ESP.RenderDist
                     if alive and onScr and pdOk then
                         local distV = (camPos - root.Position).Magnitude
-                        local boxH = math.clamp(6.5 * (vp.Y / 2) / (fovTan * distV), 24, 900)
+                        local boxH = math.clamp(6.5 * (vp.Y / 2) / (fovTan * distV), 10, 900)
                         local boxW = boxH * 0.7
                         local x0 = pos2d.X - boxW / 2
                         local y0 = pos2d.Y - boxH / 2
                         local x1 = x0 + boxW
                         local y1 = y0 + boxH
                         local cl = math.clamp(boxH / 3.2, 8, 90)
+                        -- v458: cysense-style damage numbers - every health
+                        -- drop on this player pops a "-N" above the box that
+                        -- rises and fades out over ~1.1s
+                        if settings.ESP.DmgNumbers then
+                            local _nowD = os.clock()
+                            local _beN = char:FindFirstChild("BodyEffects")
+                            local _hvN = _beN and _beN:FindFirstChild("Health")
+                            local _hcN = _beN and _beN:FindFirstChild("Health_CLIENT")
+                            local _hpN = (_hvN and _hvN.Value) or (hum and hum.Health or 0)
+                            if _hcN and _hcN.Value < _hpN then _hpN = _hcN.Value end
+                            if o.lastHpRaw == nil then o.lastHpRaw = _hpN end
+                            if _hpN < o.lastHpRaw - 0.5 and alive then
+                                local e = { tx = _espNewText(), t0 = _nowD, val = math.floor(o.lastHpRaw - _hpN + 0.5), dx = (math.random() * 2 - 1) * 18 }
+                                e.tx.Text = "-" .. tostring(e.val)
+                                e.tx.Color = settings.ESP.DmgColor or Color3.fromRGB(255, 80, 80)
+                                e.tx.Size = 16
+                                d.dmg[#d.dmg + 1] = e
+                                if #d.dmg > 4 then
+                                    local old = table.remove(d.dmg, 1)
+                                    pcall(function() old.tx.Remove() end)
+                                end
+                            end
+                            o.lastHpRaw = _hpN
+                            for i = #d.dmg, 1, -1 do
+                                local e = d.dmg[i]
+                                local age = _nowD - e.t0
+                                if age > 1.1 then
+                                    pcall(function() e.tx.Remove() end)
+                                    table.remove(d.dmg, i)
+                                else
+                                    e.tx.Position = Vector2.new(pos2d.X + e.dx, y0 - 6 - age * 42)
+                                    e.tx.Transparency = math.clamp(age / 1.1, 0, 1)
+                                    e.tx.Visible = true
+                                end
+                            end
+                        elseif #d.dmg > 0 then
+                            for _, e in ipairs(d.dmg) do pcall(function() e.tx.Remove() end) end
+                            d.dmg = {}
+                        end
                         if espBox then
                             local c = d.c
                             c[1].From = Vector2.new(x0, y0) c[1].To = Vector2.new(x0 + cl, y0)
