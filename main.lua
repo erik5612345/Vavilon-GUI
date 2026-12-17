@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v471"
+state.Version = "v472"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V471: saving a config now also marks it as the one that auto-loads on the next inject")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V472: no auto-load - config load reports success/failure in F9 and a UI error can no longer mask applied settings")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -9706,7 +9706,7 @@ local function _buildPageContent(page, tabName)
             _makeButton(panel, yOff, "Reset Default Config", function()
                 _resetToDefaults()
             end) yOff = yOff + 42
-            _makeText(panel, yOff, "Your last config auto-loads on inject. Use Load Config to switch.", 40) yOff = yOff + 50
+            _makeText(panel, yOff, "Use Load Config to apply a saved config.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
@@ -10203,8 +10203,6 @@ _saveConfig = function(name)
         if writefile then
             if makefolder and isfolder and not isfolder("Vavilon.cfg") then pcall(makefolder, "Vavilon.cfg") end
             writefile(_cfgPath, services.HttpService:JSONEncode(data))
-            -- v471: a fresh save becomes the config that auto-loads next inject
-            pcall(writefile, "Vavilon.cfg/_last.txt", name and name ~= "" and name or "default")
         end
     end)
     if _hint and _hint.Parent then
@@ -10497,12 +10495,17 @@ _loadConfig = function(name)
                 if data.SkinChanger.Enabled ~= nil then _scL.Enabled = data.SkinChanger.Enabled == true end
             end)
         end
+    end)
+    -- v472: page rebuild runs OUTSIDE the settings pcall - if the UI fails
+    -- here the settings are still applied, and the error is logged instead
+    -- of silently making the config look broken
+    pcall(function()
         if state.CurrentTab then _showPage(state.CurrentTab) end
     end)
     if _cfgOk then
-        pcall(function()
-            if writefile then writefile("Vavilon.cfg/_last.txt", name and name ~= "" and name or "default") end
-        end)
+        VAVILON_LOG("[Vavilon] config loaded: " .. tostring(name and name ~= "" and name or "default"))
+    else
+        VAVILON_LOG("[Vavilon] config load FAILED: " .. tostring(_cfgErr))
     end
     if state.GameProfile == "HoodCustoms" then
         task.spawn(function()
@@ -10761,7 +10764,9 @@ for _tabIdx, tabName in ipairs(_tabList) do
     local _btnIcon = Instance.new("ImageLabel")
     _btnIcon.BackgroundTransparency = 1
     _btnIcon.Size = UDim2.fromOffset(14, 14)
-    _btnIcon.Image = _tabIcons[tabName]
+    -- v472: fallback icon - a missing entry here used to kill the whole
+    -- script with "ContentId expected, got nil"
+    _btnIcon.Image = _tabIcons[tabName] or "rbxassetid://7733774602"
     _btnIcon.ImageColor3 = themes["Dark"].Text
     _btnIcon.ZIndex = 6
     _btnIcon.LayoutOrder = 1
@@ -13458,26 +13463,6 @@ do
         _dmgHp = hum.Health
     end)))
 end
-
--- v470: auto-load the last used config shortly after inject - Silent,
--- Camlock and the rest come back without pressing Load Config; failures
--- are logged to F9 instead of being silent
-task.delay(1.5, function()
-    pcall(function()
-        if not (isfile and readfile) then return end
-        local _lastPath = "Vavilon.cfg/_last.txt"
-        if not isfile(_lastPath) then return end
-        local nm = readfile(_lastPath)
-        if type(nm) == "string" and nm ~= "" then
-            local okA, errA = pcall(_loadConfig, nm)
-            if okA then
-                VAVILON_LOG("[Vavilon] auto-loaded config: " .. nm)
-            else
-                VAVILON_LOG("[Vavilon] config auto-load FAILED for '" .. nm .. "': " .. tostring(errA))
-            end
-        end
-    end)
-end)
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
