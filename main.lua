@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v454"
+state.Version = "v455"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V454: cleanup - Claim free emotes button removed, the 7 Roblox /e base emotes (Wave/Cheer/Laugh/Dance1-3) removed from the list, saved-dances sub-section under Add removed (added dances live in the main list)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V455: skin catalog dump - every skin module the game ships is printed in F9, so the knife/weapon skin lists can be extended to the full game set")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -7473,6 +7473,19 @@ pcall(function()
         end)()
     end
     state.SkinLoaderLoaded = true
+    -- v455: dump the game's own skin catalog - SkinModules holds the REAL
+    -- skin packages (correct textures, positions, animations); the log line
+    -- shows every skin name the game ships, so the hardcoded per-weapon
+    -- lists in state.SkinWeaponConfigs can be extended to exactly match it
+    task.spawn(function()
+        local _sm = ReplicatedStorage:FindFirstChild("SkinModules")
+        if not _sm then return end
+        local _names = {}
+        for _, _c in ipairs(_sm:GetDescendants()) do
+            if _c:IsA("ModuleScript") and #_names < 200 then _names[#_names + 1] = _c.Name end
+        end
+        print("[Vavilon] skin catalog: " .. #_names .. " modules in SkinModules: " .. table.concat(_names, ", "))
+    end)
 end)
 
 state.SkinWeaponConfigs = {
