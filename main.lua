@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v479"
+state.Version = "v480"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V479: bullet tracers FIXED (Beam has no Lifetime property - that line threw inside the pcall so the beam was never parented); ESP icon is now the real Lucide view asset (the old id was a 404)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V480: tracers now draw on the actual shot (gun shoot sound, not clicks - dry fire draws nothing) + cysense-style beam (white-hot core, smooth fade)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -13638,43 +13638,52 @@ do
     end)))
 end
 
--- v473: cysense-style bullet tracers - a short glowing beam from the
--- muzzle to the aim point on every local gunshot (gun-like tool equipped)
-services.UIS.InputBegan:Connect(function(input, gp)
-    if gp or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+-- v480: cysense-style bullet tracers - drawn on the actual SHOT (the gun's
+-- own shoot sound), not on every click, so dry fire draws nothing. The beam
+-- has a white-hot core fading into the chosen color and fades out smoothly
+-- (everything lives in a do-block: the main chunk is at the 200-local cap)
+do
+local function _isGunName(nm)
+    local l = string.lower(tostring(nm))
+    return l:find("gun") or l:find("revolver") or l:find("shotgun") or l:find("ak")
+        or l:find("rifle") or l:find("smg") or l:find("pistol") or l:find("uzi")
+        or l:find("silencer") or l:find("dual") or l:find("sawed") or l:find("flame")
+        or l:find("rpg") or l:find("ar-") or l:find("glock") or l:find("lmg")
+end
+
+local function _aimPoint(char)
+    if state._lastShotPos and (os.clock() - (state._lastShotT or 0)) < 0.6 then
+        return state._lastShotPos
+    end
+    local okA, pt = pcall(function()
+        local cam = workspace.CurrentCamera
+        local mloc = services.UIS:GetMouseLocation()
+        local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = { char }
+        local res = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+        return res and res.Position or (ray.Origin + ray.Direction * 2000)
+    end)
+    return okA and pt or nil
+end
+
+state._drawTracer = function(char, hitPos)
     local bt = settings.BulletTracers
     if not (bt and bt.Enabled) then return end
-    local char = LocalPlayer.Character
+    local now = os.clock()
+    if now < (state._tracerNext or 0) then return end
+    state._tracerNext = now + 0.06
+    hitPos = hitPos or _aimPoint(char)
+    if not hitPos then return end
     local tool = char and char:FindFirstChildOfClass("Tool")
-    if not tool then return end
-    local lname = string.lower(tool.Name)
-    if not (lname:find("gun") or lname:find("revolver") or lname:find("shotgun") or lname:find("ak")
-        or lname:find("rifle") or lname:find("smg") or lname:find("pistol") or lname:find("uzi")
-        or lname:find("silencer") or lname:find("dual") or lname:find("sawed") or lname:find("flame")
-        or lname:find("rpg") or lname:find("ar-")) then return end
+    local muzzle = tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart"))
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local origin = muzzle and muzzle.Position or (hrp and hrp.Position)
+    if not origin then return end
+    local life = bt.Life or 0.35
+    local col = bt.Color or Color3.fromRGB(255, 90, 90)
     pcall(function()
-        -- v475: prefer the aim point the server actually received (silent aim
-        -- included) - fall back to the cursor ray only when it is stale
-        local hitPos = nil
-        if state._lastShotPos and (os.clock() - (state._lastShotT or 0)) < 0.6 then
-            hitPos = state._lastShotPos
-        else
-            local cam = workspace.CurrentCamera
-            local mloc = services.UIS:GetMouseLocation()
-            local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
-            local params = RaycastParams.new()
-            params.FilterType = Enum.RaycastFilterType.Exclude
-            params.FilterDescendantsInstances = { char }
-            local res = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
-            hitPos = res and res.Position or (ray.Origin + ray.Direction * 2000)
-        end
-        local muzzle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local origin = muzzle and muzzle.Position or (hrp and hrp.Position) or hitPos
-        local life = bt.Life or 0.35
-        -- v477: parent FIRST, then set WorldPosition - setting it on a
-        -- parentless attachment throws and the pcall silently killed the
-        -- whole tracer
         local a0 = Instance.new("Attachment")
         a0.Parent = workspace.Terrain
         a0.WorldPosition = origin
@@ -13684,18 +13693,82 @@ services.UIS.InputBegan:Connect(function(input, gp)
         local beam = Instance.new("Beam")
         beam.Attachment0 = a0
         beam.Attachment1 = a1
-        beam.Color = ColorSequence.new(bt.Color)
-        beam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
-        beam.Width0 = 0.15
-        beam.Width1 = 0.05
+        beam.Color = ColorSequence.new(Color3.new(1, 1, 1), col)
+        beam.Transparency = NumberSequence.new(0.1)
+        beam.Width0 = 0.14
+        beam.Width1 = 0.02
         beam.LightEmission = 1
+        beam.Brightness = 4
         beam.FaceCamera = true
         beam.Parent = workspace.Terrain
         services.Debris:AddItem(beam, life + 0.05)
         services.Debris:AddItem(a0, life + 0.05)
         services.Debris:AddItem(a1, life + 0.05)
+        task.spawn(function()
+            local steps = 8
+            for i = 1, steps do
+                local f = i / steps
+                beam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1 + 0.9 * f), NumberSequenceKeypoint.new(1, 1) })
+                task.wait(life / steps)
+            end
+        end)
     end)
+end
+
+local function _hookShotSound(snd, tool)
+    local nm = string.lower(snd.Name)
+    if not (nm:find("shoot") or nm:find("shot") or nm:find("fire") or nm:find("bang")) then return end
+    tool:SetAttribute("VavTracerSound", true)
+    snd.Played:Connect(function()
+        local ch = LocalPlayer.Character
+        local tool2 = ch and ch:FindFirstChildOfClass("Tool")
+        if tool2 and _isGunName(tool2.Name) then
+            state._drawTracer(ch, nil)
+        end
+    end)
+end
+
+local function _watchTool(tool)
+    task.spawn(function()
+        local handle = tool:WaitForChild("Handle", 5)
+        if not handle then
+            task.wait(0.5)
+            handle = tool:FindFirstChildWhichIsA("BasePart")
+        end
+        if not handle then return end
+        for _, snd in ipairs(tool:GetDescendants()) do
+            if snd:IsA("Sound") then pcall(_hookShotSound, snd, tool) end
+        end
+        tool.DescendantAdded:Connect(function(c)
+            if c:IsA("Sound") then pcall(_hookShotSound, c, tool) end
+        end)
+    end)
+end
+
+local function _onChar(char)
+    char.ChildAdded:Connect(function(c)
+        if c:IsA("Tool") and _isGunName(c.Name) then _watchTool(c) end
+    end)
+    local t0 = char:FindFirstChildOfClass("Tool")
+    if t0 and _isGunName(t0.Name) then _watchTool(t0) end
+end
+if LocalPlayer.Character then pcall(_onChar, LocalPlayer.Character) end
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c) pcall(_onChar, c) end))
+
+services.UIS.InputBegan:Connect(function(input, gp)
+    if gp or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    local bt = settings.BulletTracers
+    if not (bt and bt.Enabled) then return end
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not (tool and _isGunName(tool.Name)) then return end
+    -- v480: when the gun has real shoot sounds the sound hook draws the
+    -- tracer per actual shot; the click fallback is only for soundless tools
+    if tool:GetAttribute("VavTracerSound") then return end
+    state._drawTracer(char, nil)
 end)
+end
+
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
