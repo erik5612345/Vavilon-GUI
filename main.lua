@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v467"
+state.Version = "v472"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V467: tab names are fully HIDDEN until you hover the chip (selected tab too) - nothing can peek out of a collapsed chip anymore")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V472: no auto-load - config load reports success/failure in F9 and a UI error can no longer mask applied settings")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -9388,11 +9388,6 @@ local function _buildPageContent(page, tabName)
                             _anStatus.Text = state._anDelMode and "Delete mode ON - click dances in the list to remove them" or "Delete mode off"
                         end
                     end)
-                    -- v458: memory scanner - dumps asset ids from other
-                    -- injected scripts (cysense dances/knife/gun anims)
-                    local _scab = _makeButton(panel, yOff, "Scan injected scripts (asset IDs in memory)", function()
-                        if state._assetScanRun then state._assetScanRun() end
-                    end) yOff = yOff + 37
                 end yOff = yOff + 37
             else
                 _makeText(panel, yOff, "Custom dances need writefile/readfile support in the executor.", 20) yOff = yOff + 26
@@ -9711,7 +9706,7 @@ local function _buildPageContent(page, tabName)
             _makeButton(panel, yOff, "Reset Default Config", function()
                 _resetToDefaults()
             end) yOff = yOff + 42
-            _makeText(panel, yOff, "Configs load only via the Load Config button. Fresh injects start with defaults.", 40) yOff = yOff + 50
+            _makeText(panel, yOff, "Use Load Config to apply a saved config.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
@@ -10500,8 +10495,18 @@ _loadConfig = function(name)
                 if data.SkinChanger.Enabled ~= nil then _scL.Enabled = data.SkinChanger.Enabled == true end
             end)
         end
+    end)
+    -- v472: page rebuild runs OUTSIDE the settings pcall - if the UI fails
+    -- here the settings are still applied, and the error is logged instead
+    -- of silently making the config look broken
+    pcall(function()
         if state.CurrentTab then _showPage(state.CurrentTab) end
     end)
+    if _cfgOk then
+        VAVILON_LOG("[Vavilon] config loaded: " .. tostring(name and name ~= "" and name or "default"))
+    else
+        VAVILON_LOG("[Vavilon] config load FAILED: " .. tostring(_cfgErr))
+    end
     if state.GameProfile == "HoodCustoms" then
         task.spawn(function()
             pcall(function()
@@ -10759,7 +10764,9 @@ for _tabIdx, tabName in ipairs(_tabList) do
     local _btnIcon = Instance.new("ImageLabel")
     _btnIcon.BackgroundTransparency = 1
     _btnIcon.Size = UDim2.fromOffset(14, 14)
-    _btnIcon.Image = _tabIcons[tabName]
+    -- v472: fallback icon - a missing entry here used to kill the whole
+    -- script with "ContentId expected, got nil"
+    _btnIcon.Image = _tabIcons[tabName] or "rbxassetid://7733774602"
     _btnIcon.ImageColor3 = themes["Dark"].Text
     _btnIcon.ZIndex = 6
     _btnIcon.LayoutOrder = 1
@@ -10867,7 +10874,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         end)
         pcall(function()
             if state._railMode then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 34 + (state._tabIconSz or 16), 0, 40) }):Play()
+                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 24 + (state._tabIconSz or 16), 0, 40) }):Play()
                 local _hlbl = btn:FindFirstChild("_lbl")
                 if _hlbl then _hlbl.Visible = false end
             end
@@ -10975,7 +10982,7 @@ state._applyTabLayout = function(mode)
             -- nothing can ever peek out of a collapsed chip
             local lbl = btn:FindFirstChild("_lbl")
             if lbl then lbl.Visible = false end
-            btn.Size = UDim2.new(0, 34 + (state._tabIconSz or 16), 0, 40)
+            btn.Size = UDim2.new(0, 24 + (state._tabIconSz or 16), 0, 40)
             local ic = btn:FindFirstChildOfClass("ImageLabel")
             if ic then ic.Size = UDim2.fromOffset(16, 16) end
             local lay = btn:FindFirstChildWhichIsA("UIListLayout")
@@ -11035,9 +11042,9 @@ do
             if not state._railMode then return end
             for tn, b in pairs(state.Buttons) do
                 if b and b.Parent then
-                    -- v467: every chip is icon-only until hovered - labels
-                    -- are hidden outright, nothing can ever peek
-                    local w = 34 + (state._tabIconSz or 16)
+                    -- v467/v468: icon-only chip, 12px padding both sides
+                    -- so the icon sits centered; labels stay hidden
+                    local w = 24 + (state._tabIconSz or 16)
                     local lbl = b:FindFirstChild("_lbl")
                     if lbl then lbl.Visible = false end
                     if math.abs(b.Size.X.Offset - w) > 1 then
@@ -13455,151 +13462,6 @@ do
         end
         _dmgHp = hum.Health
     end)))
-end
-
--- v458: injected-script memory scanner - walks getgenv/shared/getgc and
--- dumps every animation/sound-like asset id (rbxassetid strings and bare
--- 9-15 digit ids) with the table context it was found in. Point: run
--- cysense (or any other script) first, then press the button - its
--- hardcoded dance/knife/gun animation ids end up in F9.
-state._assetScanRun = function()
-    task.spawn(function()
-        if type(getgc) ~= "function" then
-            print("[Vavilon] scan: getgc() is not available in this executor")
-            return
-        end
-        local _dec = (type(decompile) == "function") and decompile or nil
-        local okDI = (type(debug) == "table" and type(debug.info) == "function")
-        local seenT, found, order = {}, {}, {}
-        local tCount = 0
-        local function ctxOf(t)
-            local ok, ctx = pcall(function()
-                for _, v in pairs(t) do
-                    if type(v) == "string" and #v >= 3 and #v <= 40 then return v end
-                end
-                return "?"
-            end)
-            return (ok and ctx or "?")
-        end
-        local function addId(id, t)
-            if not found[id] then
-                found[id] = true
-                order[#order + 1] = { id, t and ctxOf(t) or "?" }
-            end
-        end
-        local function scanVal(v, depth, t)
-            local tv = type(v)
-            if tv == "number" then
-                if v >= 1e9 and v <= 1e15 and v == math.floor(v) then addId(tostring(math.floor(v)), t) end
-            elseif tv == "string" then
-                for id in v:gmatch("rbxassetid://(%d%d%d%d%d%d%d%d%d+)") do addId(id, t) end
-                local bare = v:match("^(%d+)$")
-                if bare and #bare >= 9 and #bare <= 15 then addId(bare, t) end
-            elseif tv == "table" and depth < 8 then
-                if seenT[v] or tCount > 60000 then return end
-                seenT[v] = true
-                tCount = tCount + 1
-                if tCount % 4000 == 0 then task.wait() end
-                if rawget(v, "Version") or rawget(v, "_cyPack") or rawget(v, "Elements") then return end
-                for _, v2 in pairs(v) do
-                    scanVal(v2, depth + 1, v)
-                end
-            end
-        end
-        print("[Vavilon] scan: walking injected-script memory (getgenv/shared/getgc)...")
-        if type(getgenv) == "function" then scanVal(getgenv(), 1, nil) end
-        if type(shared) == "table" then scanVal(shared, 1, nil) end
-        local okGC, gc = pcall(getgc, true)
-        if not okGC or type(gc) ~= "table" then
-            print("[Vavilon] scan: getgc failed - aborted")
-            return
-        end
-        -- pass 1: asset ids out of tables
-        for i = 1, #gc do
-            local v = gc[i]
-            if type(v) == "table" then scanVal(v, 1, nil) end
-        end
-        print("[Vavilon] scan: " .. #order .. " asset ids found across " .. tCount .. " tables")
-        -- pass 2: group every function by its source script (debug.info)
-        local srcCount, srcFn = {}, {}
-        for i = 1, #gc do
-            local f = gc[i]
-            if type(f) == "function" then
-                local src, name
-                if okDI then
-                    pcall(function() src = debug.info(f, "s") end)
-                    pcall(function() name = debug.info(f, "n") end)
-                end
-                src = (type(src) == "string" and src ~= "" and src) or "?"
-                srcCount[src] = (srcCount[src] or 0) + 1
-                srcFn[src] = srcFn[src] or {}
-                if #srcFn[src] < 400 then srcFn[src][#srcFn[src] + 1] = { f, name } end
-            end
-        end
-        local srcs = {}
-        for src, n in pairs(srcCount) do srcs[#srcs + 1] = { src, n } end
-        table.sort(srcs, function(a, b) return a[2] > b[2] end)
-        print("[Vavilon] scan: " .. #srcs .. " loaded script sources (top 15):")
-        for i = 1, math.min(#srcs, 15) do
-            print("[Vavilon] scan: source \"" .. tostring(srcs[i][1]) .. "\" - " .. srcs[i][2] .. " functions")
-        end
-        -- pass 3: decompile EVERY function of the foreign sources into files
-        if writefile and makefolder then
-            pcall(function()
-                if not isfolder("Vavilon/Scans") then
-                    if not isfolder("Vavilon") then makefolder("Vavilon") end
-                    makefolder("Vavilon/Scans")
-                end
-            end)
-            local _dumps = 0
-            for _, se in ipairs(srcs) do
-                local src = tostring(se[1])
-                local low = string.lower(src)
-                -- our own script runs as the "loadstring" chunk - skip it,
-                -- everything else is a foreign script and gets dumped
-                if src ~= "?" and low ~= "loadstring" and not low:find("vavilon", 1, true) then
-                    _dumps = _dumps + 1
-                    if _dumps > 5 then break end
-                    local safe = src:gsub("[^%w%-_]", "_"):sub(1, 60)
-                    local out = { "-- Vavilon scan dump: " .. src, "-- functions: " .. tostring(se[2]), "" }
-                    local okW = true
-                    for _, fe in ipairs(srcFn[src] or {}) do
-                        if #out > 40000 then out[#out + 1] = "-- (dump size cap reached)" break end
-                        if _dec then
-                            local okD, code = pcall(_dec, fe[1])
-                            if okD and type(code) == "string" then
-                                out[#out + 1] = "-- [" .. tostring(fe[2] or "anonymous") .. "]"
-                                out[#out + 1] = code
-                                out[#out + 1] = ""
-                            end
-                        else
-                            okW = false
-                            break
-                        end
-                    end
-                    if okW and #out > 3 then
-                        pcall(writefile, "Vavilon/Scans/" .. safe .. "_dump.lua", table.concat(out, "\n"))
-                        print("[Vavilon] scan: decompiled dump written: Vavilon/Scans/" .. safe .. "_dump.lua (" .. tostring(#(srcFn[src] or {})) .. " functions)")
-                    end
-                end
-            end
-            -- asset id list as a file too
-            local ids = { "-- Vavilon asset-id scan " .. os.date("!%Y-%m-%d %H:%M:%S") }
-            for i = 1, #order do
-                ids[#ids + 1] = order[i][1] .. "  -- ctx: " .. tostring(order[i][2])
-            end
-            pcall(writefile, "Vavilon/Scans/asset_ids.txt", table.concat(ids, "\n"))
-            print("[Vavilon] scan: asset id list written: Vavilon/Scans/asset_ids.txt (" .. #order .. " ids)")
-        end
-        if not _dec then
-            print("[Vavilon] scan: this executor has no decompile() - function bodies cannot be dumped, only sources/lines above. Asset ids still work.")
-        end
-        for i = 1, math.min(#order, 200) do
-            print("[Vavilon] scan: id " .. order[i][1] .. " (ctx: " .. tostring(order[i][2]) .. ")")
-        end
-        if #order > 200 then print("[Vavilon] scan: ...and " .. (#order - 200) .. " more - full list in Vavilon/Scans/asset_ids.txt") end
-        pcall(function() if state._toast then state._toast("Scan done: " .. #order .. " asset ids - F9 + Vavilon/Scans", Color3.fromRGB(150, 150, 162)) end end)
-    end)
 end
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
