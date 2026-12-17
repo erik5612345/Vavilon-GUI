@@ -215,6 +215,32 @@ local state = {
 
 -- v225: C stack overflow storm guard for UI/event callbacks. The v205/v206
 -- storm gate covered the game-loop features only - the raw "C stack overflow"
+-- v484 (LuaProtect): getgenv() is a slow C call there - the storm env table
+-- reference is stable across re-injects (v239), so cache it once instead of
+-- calling getgenv() on every hover / click / frame
+-- (helpers live on __ctnEnv: the main chunk sits at the 200-local cap, so
+-- no new chunk-level locals are allowed)
+__ctnEnv.CTN_STORM_GET = (function()
+    local _c = nil
+    return function()
+        if _c == nil and type(getgenv) == "function" then
+            _c = getgenv().VAVILON_STORM
+        end
+        return _c
+    end
+end)()
+__ctnEnv.CTN_DEAD = (function()
+    local _f, _at = false, 0
+    return function()
+        local _now = os.clock()
+        if _now - _at > 2 then
+            _at = _now
+            _f = (type(getgenv) == "function" and getgenv().VAVILON_DEAD == true) or false
+        end
+        return _f
+    end
+end)()
+
 -- flood in F9 (traces at the resize/drag InputEnded, spectate CharacterAdded,
 -- checkbox/slider factories) came from callbacks that sat OUTSIDE the gate.
 -- state._sfy routes any callback through the same backoff: pause, drop the
@@ -222,7 +248,7 @@ local state = {
 -- backoff for an already-caught error message.
 do
     local function _stormHit()
-        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stE = __ctnEnv.CTN_STORM_GET()
         if not _stE then return end
         if os.clock() > (_stE.calm or 0) then _stE.n = 0 end
         _stE.n = (_stE.n or 0) + 1
@@ -255,7 +281,7 @@ do
     function state._sfy(fn)
         return function(a, b, c, d)
             -- v227: pure-Lua early return during an active storm pause
-            local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+            local _stE = __ctnEnv.CTN_STORM_GET()
             if _stE and os.clock() < (_stE.t or 0) then return end
             local _okS, _e1 = pcall(fn, a, b, c, d)
             if _okS then return end
@@ -277,7 +303,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v483"
+state.Version = "v484"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +312,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V483: custom dance ids play instantly via the local-asset bypass (patched AnimationId, request fallback); ids that are not animations are reported clearly")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V484: LuaProtect optimization - getgenv() cached out of every hot path (storm gate, hooks), namecall/index hot paths reordered so the cheapest check wins")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -395,13 +421,13 @@ local function _play(sound, dur)
     -- v227: UI sounds are storm-gated - hover fires on every mouse move and
     -- PlayLocalSound goes through the hooked namecall, so during a C stack
     -- storm every hover meant one more overflow + one more F9 line
-    local _stP = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    local _stP = __ctnEnv.CTN_STORM_GET()
     if _stP and os.clock() < (_stP.t or 0) then return end
     sound:Stop()
     sound.TimePosition = 0
     services.SoundService:PlayLocalSound(sound)
     if dur then task.delay(dur, function()
-        local _stD = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stD = __ctnEnv.CTN_STORM_GET()
         if _stD and os.clock() < (_stD.t or 0) then return end
         if sound.IsPlaying then sound:Stop() end
     end) end
@@ -2313,7 +2339,7 @@ if _ok then
     end
     _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist)
         -- v156: pass through untouched after eject - a stale hook layer broke all shooting
-        if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _old(origin, maxDist) end
+        if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist) end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos = _silentAimPos()
@@ -2349,7 +2375,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             -- v207 (LuaProtect): the MainEvent branch keeps its checks; the
             -- common path (any non-MainEvent namecall) is one method compare
             -- plus the v249 watch guard below
-            if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) or _mth ~= "FireServer" then return _namecall(self, ...) end
+            if _mth ~= "FireServer" or state._killed or __ctnEnv.CTN_DEAD() then return _namecall(self, ...) end
             local _n = select("#", ...)
             local args = { ... }
             -- v416: first 3 shots always print the silent state - this is the
@@ -2410,7 +2436,7 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             -- passthrough (no getgenv() call per property read)
             if t == mouse and (k == "Hit" or k == "Target") then
                 -- v156: a dead layer (after eject) must pass through instantly
-                if state._killed or (type(getgenv) == "function" and getgenv().VAVILON_DEAD) then return _oldIndex(t, k) end
+                if state._killed or __ctnEnv.CTN_DEAD() then return _oldIndex(t, k) end
                 if settings.Silent.Enabled and _silentOn() then
                     local pos, part = _silentAimData()
                     if part and part.Parent then
@@ -3301,7 +3327,7 @@ end
 local function _applyFooterAvatar()
     do
         -- v205: skip while a C stack overflow storm is active
-        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stE = __ctnEnv.CTN_STORM_GET()
         if _stE and os.clock() < (_stE.t or 0) then return false end
     end
     if state._avatarBusy then return false end
@@ -3693,7 +3719,7 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
     end
     -- v201: menu fades in with a staggered item reveal
     -- v206: skipped while a C-stack storm is active (tweens = C calls)
-    local _stMm = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    local _stMm = __ctnEnv.CTN_STORM_GET()
     if not (_stMm and os.clock() < (_stMm.t or 0)) then
         local lbls = {}
         for _, c in ipairs(pop:GetChildren()) do
@@ -3826,7 +3852,7 @@ local function _openSearchPanel()
     local function _render(q)
         -- v206: rebuilding result rows during a C-stack storm just feeds the
         -- saturated hook chain - skip until the pause window is over
-        local _stR = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stR = __ctnEnv.CTN_STORM_GET()
         if _stR and os.clock() < (_stR.t or 0) then return end
         for _, c in ipairs(sf:GetChildren()) do
             if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
@@ -5928,7 +5954,7 @@ state._desyncHits = 0
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     do
         -- v198: stay silent while a C stack overflow storm is active
-        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stE = __ctnEnv.CTN_STORM_GET()
         if _stE and os.clock() < (_stE.t or 0) then return end
     end
     if os.clock() < (state._desyncNext or 0) then return end
@@ -9950,7 +9976,7 @@ local function _showPage(name)
     -- rebuild issues hundreds of property C-calls into the saturated hook
     -- chain (that is exactly the 4127/4128 flood). Keep the existing panel.
     do
-        local _stPg = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stPg = __ctnEnv.CTN_STORM_GET()
         if _stPg and newPage and os.clock() < (_stPg.t or 0) and newPage:FindFirstChild("_panel", true) then
             newPage.Visible = true
             return
@@ -10849,7 +10875,7 @@ local _tabDescriptions = {
 do
     local _showPageImpl = _showPage
     _showPageFn = function(tab)
-        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stE = __ctnEnv.CTN_STORM_GET()
         if _stE and os.clock() < (_stE.t or 0) then return end
         local _okP, _errP = pcall(_showPageImpl, tab)
         if not _okP then
@@ -11235,7 +11261,7 @@ end)
 -- =====================================================================
 do
     local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
-    local _stGS = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+    local _stGS = __ctnEnv.CTN_STORM_GET()
     if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
         -- v305: the main menu stays hidden until a game is picked
         state._gameSelectOpen = true
@@ -12869,7 +12895,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     -- v211: stand down during a C stack overflow storm - shop teleports plus
     -- hooks were feeding the saturation (storms clustered around armor spam)
     do
-        local _stAA = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stAA = __ctnEnv.CTN_STORM_GET()
         if _stAA and os.clock() < (_stAA.t or 0) then return end
     end
     if state._shopBusy then return end
@@ -13412,7 +13438,7 @@ end
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     -- v211: stand down during a C stack overflow storm (same reason as Auto Armor)
     do
-        local _stSC = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stSC = __ctnEnv.CTN_STORM_GET()
         if _stSC and os.clock() < (_stSC.t or 0) then return end
     end
     state.ShopCooldown = state.ShopCooldown or {}
@@ -13894,7 +13920,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     -- hook consumer (20 FindFirstChild calls/sec) - stand down until the
     -- breaker restores the hooks
     do
-        local _stAT = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stAT = __ctnEnv.CTN_STORM_GET()
         if _stAT and os.clock() < (_stAT.t or 0) then return end
     end
     -- v300: a shop purchase (Auto Armor / ammo restock) is teleporting us right
@@ -14494,7 +14520,7 @@ end))
 table.insert(state.Connections, services.RunService.Stepped:Connect(CTN_NO_VIRTUALIZE(function()
     do
         -- v198: stay silent while a C stack overflow storm is active
-        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stE = __ctnEnv.CTN_STORM_GET()
         if _stE and os.clock() < (_stE.t or 0) then return end
     end
     local char = LocalPlayer.Character
@@ -14713,7 +14739,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     if gpe then return end
     do
         -- v205: pause input handling while a C stack overflow storm is active
-        local _stE = type(getgenv) == "function" and getgenv().VAVILON_STORM or nil
+        local _stE = __ctnEnv.CTN_STORM_GET()
         if _stE and os.clock() < (_stE.t or 0) then return end
     end
     -- v305: the game-select overlay must be answered first
