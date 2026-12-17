@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v478"
+state.Version = "v479"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V478: ESP icon resolver now checks ImageLabel.IsLoaded (PreloadAsync callbacks are dead on some executors)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V479: bullet tracers FIXED (Beam has no Lifetime property - that line threw inside the pcall so the beam was never parented); ESP icon is now the real Lucide view asset (the old id was a 404)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10692,9 +10692,9 @@ local _tabIcons = {
     Shop = "rbxassetid://7734056813",
     Rage = "rbxassetid://7733798747",
     Visuals = "rbxassetid://7733774602",
-    -- v460: the ESP tab needs its own icon or _btnIcon.Image = nil kills the
-    -- whole load ("ContentId expected, got nil") - same proven eye asset
-    ESP = "rbxassetid://7733718695",
+    -- v479: real Lucide pack asset ("scan"); the old 7733718695 guess is
+    -- not in the pack at all and rendered blank
+    ESP = "rbxassetid://8997386861",
     SkyBox = "rbxassetid://7733746880",
     Misc = "rbxassetid://7733970390",
     Whitelist = "rbxassetid://7743876054",
@@ -10763,20 +10763,27 @@ task.spawn(function()
             end
         end
     end)
-    -- v478: ESP icon resolver - PreloadAsync callbacks are NOT fired on
-    -- some executors, which left the tab with a blank visible icon. This
-    -- walks the candidates and checks the ENGINE-side ImageLabel.IsLoaded,
-    -- which always tells the truth; the last resort is the letter fallback
-    task.spawn(function()
-        local b3 = state.Buttons.ESP
-        local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
-        if not (b3 and ic3) then return end
-        for _, cand in ipairs({ "rbxassetid://7733718695", "rbxassetid://7733969647", "rbxassetid://7733989004", "rbxassetid://7733655755" }) do
+end)
+
+-- v479: ESP icon resolver - runs in its OWN task.spawn now (the v403 block
+-- above can stall inside PreloadAsync on some executors, which starved the
+-- old nested resolver) and every engine call is pcall-guarded. Candidates
+-- are real Lucide pack assets: scan / view / eye
+task.spawn(function()
+    local ok0, b3 = pcall(function() return state.Buttons.ESP end)
+    if not ok0 or not b3 then return end
+    local ic3 = b3:FindFirstChildOfClass("ImageLabel")
+    if not ic3 then return end
+    for _, cand in ipairs({ "rbxassetid://8997386861", "rbxassetid://7743876754", "rbxassetid://7733774602" }) do
+        local okS = pcall(function()
             ic3.Image = cand
             ic3.Visible = true
+        end)
+        if okS then
             local t0 = os.clock()
             while os.clock() - t0 < 6 do
-                if ic3.IsLoaded then
+                local okL, loaded = pcall(function() return ic3.IsLoaded end)
+                if okL and loaded then
                     local fbL = b3:FindFirstChild("_icon")
                     if fbL then fbL:Destroy() end
                     return
@@ -10784,6 +10791,8 @@ task.spawn(function()
                 task.wait(0.25)
             end
         end
+    end
+    pcall(function()
         ic3.Visible = false
         if not b3:FindFirstChild("_icon") then
             local fb = Instance.new("TextLabel")
@@ -13681,7 +13690,6 @@ services.UIS.InputBegan:Connect(function(input, gp)
         beam.Width1 = 0.05
         beam.LightEmission = 1
         beam.FaceCamera = true
-        beam.Lifetime = life
         beam.Parent = workspace.Terrain
         services.Debris:AddItem(beam, life + 0.05)
         services.Debris:AddItem(a0, life + 0.05)
