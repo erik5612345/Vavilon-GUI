@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v452"
+state.Version = "v453"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V452: Delete mode - press the Delete button, then click dances in the list to remove them one by one (saved files wiped in both folders, base pack entries hidden for the session)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V453: the add button is now just Add (next to Delete)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -9231,7 +9231,7 @@ local function _buildPageContent(page, tabName)
                     sbid.Position = UDim2.new(0, 10, 0, yOff)
                     sbid.BackgroundColor3 = _inputColor()
                     sbid.BackgroundTransparency = 0.35
-                    sbid.Text = "Save to list"
+                    sbid.Text = "Add"
                     sbid.TextColor3 = themes[state.Current].Text
                     sbid.Font = Enum.Font.GothamBold
                     sbid.TextSize = 13
