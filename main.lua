@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v456"
+state.Version = "v457"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V456: Trigger Bot reworked into the check-circle control with Always/Toggle/Hold like Silent Aim and Camlock, popup opens under the circle with a smooth fade, Rapid Fire is its own section, crisp frame-built checkmarks")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V457: dance list junk filter (idle/idlealt/default/mood are gone), longer dance load window (12s + 5 retries), cysense-style hover glow on rows, taller window (640px) and tighter spacing so pages fit more")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2625,7 +2625,7 @@ end
 
 local _main = Instance.new("Frame")
 _main.Name = "_main"
-_main.Size = UDim2.fromOffset(980, 520)
+_main.Size = UDim2.fromOffset(980, 640)
 _main.Position = UDim2.fromScale(0.5, 0.5)
 _main.AnchorPoint = Vector2.new(0.5, 0.5)
 _main.BackgroundColor3 = themes["Dark"].Main
@@ -3505,16 +3505,26 @@ state._rowFx = function(row, title, body)
         row.BackgroundColor3 = themes[state.Current].Main
         row.BackgroundTransparency = 1
         Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
+        -- v457: cysense-style hover - an accent outline fades in around the
+        -- row and the fill brightens, so the button "gains volume"
+        local _hst = Instance.new("UIStroke")
+        _hst.Color = themes[state.Current].Accent
+        _hst.Thickness = 1
+        _hst.Transparency = 1
+        _hst.Parent = row
+        table.insert(state.Elements, { type = "stroke", label = _hst })
         row.MouseEnter:Connect(function()
             _playHover()
             pcall(function()
-                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.78 }):Play()
+                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.68 }):Play()
+                services.TweenService:Create(_hst, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 0.25 }):Play()
             end)
             if body then state._tipShow(row, title, body) end
         end)
         row.MouseLeave:Connect(function()
             pcall(function()
                 services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
+                services.TweenService:Create(_hst, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
             end)
             state._tipHide()
         end)
@@ -7622,7 +7632,7 @@ local function _buildPageContent(page, tabName)
         local yOff = 0
 
         if tabName == "Combat" then
-            _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 27
             _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
                 if m then
                     settings.Silent.Mode = m
@@ -7632,40 +7642,40 @@ local function _buildPageContent(page, tabName)
                     settings.Silent.Enabled = v
                     if _updateFovCircle then _updateFovCircle() end
                 end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.Silent.Enabled then
             if settings.Silent.Mode ~= "Always" then
-                _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 40
+                _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
             end
-            _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 37
+            _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 35
             -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
-            end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 42
+            end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 38
             -- v386: no Spread module exists in Hood Customs - the hook never
             -- found one, so the slider is Da Hood only
             if state.GameProfile ~= "HoodCustoms" then
-            _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 37
             end
-            _makeSlider(panel, yOff, "Lead Scale (HC)", "silent_leadscale", settings.Silent.LeadScale or 1, 0, 2, 0.05, function(v) settings.Silent.LeadScale = v end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Lead Scale (HC)", "silent_leadscale", settings.Silent.LeadScale or 1, 0, 2, 0.05, function(v) settings.Silent.LeadScale = v end) yOff = yOff + 38
             do
                 local _apOpts = { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }
-                _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 46
+                _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 42
             end
             end
-            _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end, true) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end, true) yOff = yOff + 35
             if settings.Silent.PriorityOnly then
                 _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
                 yOff = yOff + _makePriorityPicker(panel, yOff)
             end
-            _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 27
             -- v456: same check-circle + Always/Toggle/Hold control as Silent Aim and Camlock
             _makeCheck(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, settings.TriggerBot.Mode, function(v, m)
                 if m then
@@ -7674,30 +7684,30 @@ local function _buildPageContent(page, tabName)
                 else
                     settings.TriggerBot.Enabled = v
                 end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.TriggerBot.Enabled then
             if settings.TriggerBot.Mode ~= "Always" then
-            _makeKeybind(panel, yOff, "Trigger Keybind", settings.TriggerBot.Bind, function(v) settings.TriggerBot.Bind = v end) yOff = yOff + 40
+            _makeKeybind(panel, yOff, "Trigger Keybind", settings.TriggerBot.Bind, function(v) settings.TriggerBot.Bind = v end) yOff = yOff + 37
             end
-            _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.TriggerBot.FOV, 10, 500, 1, function(v) settings.TriggerBot.FOV = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Trigger Delay", "trigger_delay", settings.TriggerBot.Delay, 0.05, 1, 0.05, function(v) settings.TriggerBot.Delay = v end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.TriggerBot.FOV, 10, 500, 1, function(v) settings.TriggerBot.FOV = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Trigger Delay", "trigger_delay", settings.TriggerBot.Delay, 0.05, 1, 0.05, function(v) settings.TriggerBot.Delay = v end) yOff = yOff + 38
             end
 
-            _makeText(panel, yOff, "━━━ Rapid Fire ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Rapid Fire ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v)
                 settings.RapidFire.Enabled = v
                 if _rfRearm then _rfRearm(v) end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             _makeSlider(panel, yOff, "Fire Rate Floor (s)", "rapid_floor", settings.RapidFire.Floor, 0, 0.2, 0.01, function(v)
                 settings.RapidFire.Floor = v
-            end) yOff = yOff + 42
+            end) yOff = yOff + 38
 
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 27
             _makeCheck(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, settings.Camlock.Mode, function(v, m)
                 if m then
                     settings.Camlock.Mode = m
@@ -7706,25 +7716,25 @@ local function _buildPageContent(page, tabName)
                     settings.Camlock.Enabled = v
                     if not v then _camDisable() end
                 end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.Camlock.Enabled then
             if settings.Camlock.Mode ~= "Always" then
-                _makeKeybind(panel, yOff, "Camlock Keybind", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 40
+                _makeKeybind(panel, yOff, "Camlock Keybind", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 37
             end
-            _makeDropdown(panel, yOff, "Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(i, v) settings.Camlock.HitPart = v end) yOff = yOff + 40
-            _makeSlider(panel, yOff, "Camlock FOV Radius", "cam_fov", settings.Camlock.FOVRadius, 0, 1000, 1, function(v) settings.Camlock.FOVRadius = v end) yOff = yOff + 38
+            _makeDropdown(panel, yOff, "Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(i, v) settings.Camlock.HitPart = v end) yOff = yOff + 37
+            _makeSlider(panel, yOff, "Camlock FOV Radius", "cam_fov", settings.Camlock.FOVRadius, 0, 1000, 1, function(v) settings.Camlock.FOVRadius = v end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Show FOV Circle", "cam_showcircle", settings.Camlock.ShowCircle, function(v)
                 settings.Camlock.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
-            end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance, 0, 100000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Smoothness", "cam_smooth", settings.Camlock.Smooth, 0, 1, 0.001, function(v) settings.Camlock.Smooth = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 38
+            end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance, 0, 100000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Smoothness", "cam_smooth", settings.Camlock.Smooth, 0, 1, 0.001, function(v) settings.Camlock.Smooth = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Prediction Value", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v)
                 settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
-            end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 38
+            end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 35
             end
 
         elseif tabName == "Rage" then
@@ -7743,48 +7753,48 @@ local function _buildPageContent(page, tabName)
                 table.insert(state.Elements, { type = "text", label = bl })
             end
             yOff = yOff + 28
-            _makeText(panel, yOff, "━━━ Orbit ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Orbit ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Orbit", "strafe_enabled", settings.Strafe.Enabled, function(v)
                 settings.Strafe.Enabled = v
                 if not v then _strafeTarget = nil end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             -- v132: sections collapse when their toggle is off
             if settings.Strafe.Enabled then
-                _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 40
-                _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 500, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 38
-                _makeSlider(panel, yOff, "Orbit Height", "strafe_height", settings.Strafe.Height, 0, 200, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 42
+                _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 37
+                _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 35
+                _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 35
+                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 500, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 35
+                _makeSlider(panel, yOff, "Orbit Height", "strafe_height", settings.Strafe.Height, 0, 200, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
             end
-            _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 38
+            _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 35
             if settings.Resolver.Enabled then
-            _makeSlider(panel, yOff, "Forgiveness", "resolver_forg", settings.Resolver.Forgiveness, 0, 20, 0.1, function(v) settings.Resolver.Forgiveness = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Refresh Time (s)", "resolver_refr", settings.Resolver.Refresh, 0.1, 10, 0.1, function(v) settings.Resolver.Refresh = v end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Forgiveness", "resolver_forg", settings.Resolver.Forgiveness, 0, 20, 0.1, function(v) settings.Resolver.Forgiveness = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Refresh Time (s)", "resolver_refr", settings.Resolver.Refresh, 0.1, 10, 0.1, function(v) settings.Resolver.Refresh = v end) yOff = yOff + 38
             end
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 38
+            _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 35
             if settings.Hitbox.Enabled then
-            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 46
+            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 42
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
             end) yOff = yOff + 44
             _makeHexInput(panel, yOff, "Only these players (empty = all)", settings.Hitbox.Targets or "", function(text)
                 settings.Hitbox.Targets = text
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             end
 
-            _makeText(panel, yOff, "━━━ Godmode ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Godmode ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Godmode", "godmode_enabled", settings.Godmode.Enabled, function(v)
                 settings.Godmode.Enabled = v
                 if v then state._godStart() else state._godStop() end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             -- v419: the ghost-root trick is opt-in - the game strips the cloned
             -- root and the dangling PrimaryPart broke the pose and flooded F9
             _makeToggle(panel, yOff, "Ghost Root (experimental)", "godmode_ghost", settings.Godmode.Ghost == true, function(v)
@@ -7795,24 +7805,24 @@ local function _buildPageContent(page, tabName)
                         if settings.Godmode.Enabled and state._godStart then state._godStart() end
                     end)
                 end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if state.GameProfile ~= "HoodCustoms" then
-            _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
                 settings.AutoArmor.Enabled = v
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.AutoArmor.Enabled then
-            _makeText(panel, yOff, "Buys armor when it drops to 20%", 40) yOff = yOff + 46
+            _makeText(panel, yOff, "Buys armor when it drops to 20%", 40) yOff = yOff + 42
             end
-            _makeText(panel, yOff, "━━━ Death ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Death ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
                 settings.Misc.ReturnDeath = v
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             end
         elseif tabName == "Skin Changer" then
             -- v314: the Avatar tab merged in - avatar toggles sit in the left
             -- column so they are visible immediately, skins stay on the right
-            _makeText(panel, yOff, "━━━ Avatar ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Avatar ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
                 settings.Avatar.Headless = v
                 if LocalPlayer.Character then
@@ -7821,15 +7831,15 @@ local function _buildPageContent(page, tabName)
                     if head then head.Transparency = v and 1 or 0 end
                     if face then face.Transparency = v and 1 or 0 end
                 end
-            end) yOff = yOff + 40
+            end) yOff = yOff + 37
             _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
                 settings.Avatar.NoAccessories = v
                 -- v152: reversible hide (transparency), Eject can fully restore it
                 if LocalPlayer.Character then
                     state._accSetHidden(LocalPlayer.Character, v)
                 end
-            end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 40
+            end) yOff = yOff + 37
+            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 37
 
             -- v394: the gun-skin loader hooks Da Hood skin modules that
             -- do not exist in Hood Customs - the whole skins column is
@@ -7843,8 +7853,8 @@ local function _buildPageContent(page, tabName)
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
                     shared.Saved.GunModifiers.SkinChanger.Enabled = v
                 end
-            end, true) yOff = yOff + 38
-            _makeText(panel, yOff, "Pick a skin for each weapon - changes apply live.", 24) yOff = yOff + 30
+            end, true) yOff = yOff + 35
+            _makeText(panel, yOff, "Pick a skin for each weapon - changes apply live.", 24) yOff = yOff + 27
             local _wcfg = state.SkinWeaponConfigs or {}
             local _scGroups = {
                 { "Pistols", { "[Revolver]", "[Glock]", "[Silencer]", "[Deagle]", "[Flintlock]" } },
@@ -7853,14 +7863,14 @@ local function _buildPageContent(page, tabName)
                 { "Knife", { "[Knife]" } },
             }
             for _, _scg in ipairs(_scGroups) do
-                _makeText(panel, yOff, "━━━ " .. _scg[1] .. " ━━━", 24) yOff = yOff + 30
+                _makeText(panel, yOff, "━━━ " .. _scg[1] .. " ━━━", 24) yOff = yOff + 27
                 for _, _wkey in ipairs(_scg[2]) do
                     local _wdef = _wcfg[_wkey]
                     if _wdef then
                         local _cur = (_scTab and _scTab.Skins and _scTab.Skins[_wkey]) or "Default"
                         _makeDropdown(panel, yOff, _wdef.name, _wdef.skins, table.find(_wdef.skins, _cur) or 1, function(i, v)
                             if _scTab then _scTab.Skins[_wkey] = v end
-                        end) yOff = yOff + 46
+                        end) yOff = yOff + 42
                     end
                 end
             end
@@ -7868,11 +7878,11 @@ local function _buildPageContent(page, tabName)
                 if _scTab and _scTab.Skins then
                     for _wkey in pairs(_scTab.Skins) do _scTab.Skins[_wkey] = "Default" end
                 end
-            end) yOff = yOff + 40
-            _makeText(panel, yOff, state.SkinLoaderLoaded and "Skin loader: loaded" or "Skin loader: failed (SkinModules/SkinAssets missing in game)", 24) yOff = yOff + 30
+            end) yOff = yOff + 37
+            _makeText(panel, yOff, state.SkinLoaderLoaded and "Skin loader: loaded" or "Skin loader: failed (SkinModules/SkinAssets missing in game)", 24) yOff = yOff + 27
             end
         elseif tabName == "Shop" then
-            _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 27
             for _, gun in ipairs(state.ShopGuns) do
                 _makeButton(panel, yOff, "Buy [" .. gun .. "]", function()
                     task.spawn(function()
@@ -7882,7 +7892,7 @@ local function _buildPageContent(page, tabName)
                             VAVILON_LOG("[Vavilon] Shop: [" .. gun .. "] not found in Ignored.Shop")
                         end
                     end)
-                end) yOff = yOff + 40
+                end) yOff = yOff + 37
             end
             do
                 _makeButton(panel, yOff, "Buy [Ammo] x " .. tostring(settings.Shop.AmmoCount or 2), function()
@@ -7893,17 +7903,17 @@ local function _buildPageContent(page, tabName)
                             VAVILON_LOG("[Vavilon] Shop: no ammo stands found for owned guns")
                         end
                     end)
-                end) yOff = yOff + 40
+                end) yOff = yOff + 37
             end
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 27
             _makeSlider(panel, yOff, "Ammo Buy Count (0 = off)", "shop_ammo_count", settings.Shop.AmmoCount, 0, 10, 1, function(v)
                 settings.Shop.AmmoCount = v
-            end) yOff = yOff + 38
+            end) yOff = yOff + 35
             for _, gun in ipairs(state.ShopGuns) do
                 _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
                     if v then
@@ -7911,12 +7921,12 @@ local function _buildPageContent(page, tabName)
                     else
                         settings.Shop.Auto[gun] = nil
                     end
-                end, true) yOff = yOff + 38
+                end, true) yOff = yOff + 35
             end
             yOff = yOff + 4
         elseif tabName == "Visuals" then
-            _makeText(panel, yOff, "━━━ Hit Sounds ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Hit Sounds", "hitsounds_enabled", settings.HitSounds.Enabled, function(v) settings.HitSounds.Enabled = v end, true) yOff = yOff + 38
+            _makeText(panel, yOff, "━━━ Hit Sounds ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Hit Sounds", "hitsounds_enabled", settings.HitSounds.Enabled, function(v) settings.HitSounds.Enabled = v end, true) yOff = yOff + 35
             do
                 local _defIdx = 1
                 for i, n in ipairs(_hitSoundNames) do
@@ -7924,12 +7934,12 @@ local function _buildPageContent(page, tabName)
                 end
                 _makeDropdown(panel, yOff, "Hit Sound", _hitSoundNames, _defIdx, function(i, v)
                     settings.HitSounds.Sound = v
-                end) yOff = yOff + 46
+                end) yOff = yOff + 42
             end
-            _makeSlider(panel, yOff, "Hit Sound Volume", "hitsounds_volume", settings.HitSounds.Volume, 0, 10, 0.1, function(v) settings.HitSounds.Volume = v end) yOff = yOff + 42
+            _makeSlider(panel, yOff, "Hit Sound Volume", "hitsounds_volume", settings.HitSounds.Volume, 0, 10, 0.1, function(v) settings.HitSounds.Volume = v end) yOff = yOff + 38
 
-            _makeText(panel, yOff, "━━━ Hit Effect ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Hit Effect (highlight)", "hiteffect_enabled", settings.HitEffect.Enabled, function(v) settings.HitEffect.Enabled = v end, true) yOff = yOff + 38
+            _makeText(panel, yOff, "━━━ Hit Effect ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Hit Effect (highlight)", "hiteffect_enabled", settings.HitEffect.Enabled, function(v) settings.HitEffect.Enabled = v end, true) yOff = yOff + 35
             _makeSlider(panel, yOff, "Hit Effect Time", "hiteffect_time", settings.HitEffect.Time, 0.1, 2, 0.1, function(v) settings.HitEffect.Time = v end) yOff = yOff + 44
             _makeColorPicker(panel, yOff, "Hit Effect Color", settings.HitEffect.Color, function(color)
                 settings.HitEffect.Color = color
@@ -7939,19 +7949,19 @@ local function _buildPageContent(page, tabName)
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ World Visuals ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ World Visuals ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Fullbright", "world_fb", settings.WorldVisuals.Fullbright, function(v)
                 settings.WorldVisuals.Fullbright = v
                 _vis.applyWorldVisuals()
-            end) yOff = yOff + 38
+            end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Disable Shadows (FPS+)", "world_noshadows", settings.WorldVisuals.NoShadows, function(v)
                 settings.WorldVisuals.NoShadows = v
                 _vis.applyWorldVisuals()
-            end) yOff = yOff + 38
+            end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Custom Ambient", "world_amb_on", settings.WorldVisuals.AmbientEnabled, function(v)
                 settings.WorldVisuals.AmbientEnabled = v
                 _vis.applyWorldVisuals()
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.WorldVisuals.AmbientEnabled then
                 _makeColorPicker(panel, yOff, "Ambient Color", settings.WorldVisuals.AmbientColor, function(color)
                     settings.WorldVisuals.AmbientColor = color
@@ -7961,17 +7971,17 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Saturation", "world_sat", settings.WorldVisuals.Saturation, -1, 2, 0.05, function(v)
                 settings.WorldVisuals.Saturation = v
                 _vis.applyWorldVisuals()
-            end) yOff = yOff + 42
+            end) yOff = yOff + 38
 
         elseif tabName == "SkyBox" then
-            _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 27
             _makeDropdown(panel, yOff, "Fog Color", { "Pink", "Purple", "Yellow", "Green", "Blue", "Orange" }, 1, function(i, n)
                 local map = { Pink = Color3.fromRGB(255, 200, 220), Purple = Color3.fromRGB(200, 180, 240), Yellow = Color3.fromRGB(255, 240, 180), Green = Color3.fromRGB(180, 240, 200), Blue = Color3.fromRGB(180, 220, 255), Orange = Color3.fromRGB(255, 210, 180) }
                 settings.Fog.Color = map[n] or DAHOOD_DEFAULT_FOG.FogColor
                 services.Lighting.FogColor = settings.Fog.Color
                 if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = settings.Fog.Color end
             end)
-            yOff = yOff + 40
+            yOff = yOff + 37
 
             local _, fogSw = _makeColorPicker(panel, yOff, "Fog Color", settings.Fog.Color, function(color)
                 settings.Fog.Color = color
@@ -7985,13 +7995,13 @@ local function _buildPageContent(page, tabName)
                 services.Lighting.FogEnd = v
                 services.Lighting.FogStart = 0
             end)
-            yOff = yOff + 40
+            yOff = yOff + 37
 
             _makeSlider(panel, yOff, "Contrast", "fog_contrast", settings.Fog.Contrast, -20, 10, 1, function(v)
                 settings.Fog.Contrast = v
                 _applyContrast(v)
             end)
-            yOff = yOff + 40
+            yOff = yOff + 37
 
             _makeButton(panel, yOff, "Reset Fog (Da Hood Default)", function()
                 settings.Fog.Color = DAHOOD_DEFAULT_FOG.FogColor
@@ -8015,13 +8025,13 @@ local function _buildPageContent(page, tabName)
                 services.Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
                 if fogSw then fogSw.BackgroundColor3 = DAHOOD_DEFAULT_FOG.FogColor end
             end)
-            yOff = yOff + 46
+            yOff = yOff + 42
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 27
             _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, settings.Sky.Preset) or 1, function(i, v)
                 settings.Sky.Preset = v
                 _applySky(v, settings.Sky.Custom)
@@ -8029,7 +8039,7 @@ local function _buildPageContent(page, tabName)
                     _hint.Text = "Sky: " .. v
                     task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
                 end
-            end) yOff = yOff + 46
+            end) yOff = yOff + 42
 
             local _skyLbl = Instance.new("TextLabel")
             _skyLbl.Size = UDim2.new(0.35, 0, 0, 30)
@@ -8066,57 +8076,57 @@ local function _buildPageContent(page, tabName)
                 settings.Sky.Preset = "Custom"
                 _applySky("Custom", _skyBox.Text)
             end)
-            yOff = yOff + 40
+            yOff = yOff + 37
 
         elseif tabName == "Misc" then
-            _makeText(panel, yOff, "━━━ Movement ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Movement ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
                 settings.Speed.Enabled = v
                 if not v then settings.Speed.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.WalkSpeed = 16 end end
                 end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.Speed.Enabled then
-            _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 37
             end
             _makeToggle(panel, yOff, "Jump Boost", "jump_enabled", settings.Jump.Enabled, function(v)
                 settings.Jump.Enabled = v
                 if not v then settings.Jump.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.JumpPower = 50 end end
                 end
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.Jump.Enabled then
-            _makeSlider(panel, yOff, "Jump Value", "jump_value", settings.Jump.Value, 30, 500, 1, function(v) settings.Jump.Value = v end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Jump Keybind", settings.Jump.Bind, function(v) settings.Jump.Bind = v end) yOff = yOff + 40
+            _makeSlider(panel, yOff, "Jump Value", "jump_value", settings.Jump.Value, 30, 500, 1, function(v) settings.Jump.Value = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "Jump Keybind", settings.Jump.Bind, function(v) settings.Jump.Bind = v end) yOff = yOff + 37
             end
-            _makeToggle(panel, yOff, "Spider Jump", "spider_enabled", settings.Spider.Enabled, function(v) settings.Spider.Enabled = v end, true) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Spider Jump", "spider_enabled", settings.Spider.Enabled, function(v) settings.Spider.Enabled = v end, true) yOff = yOff + 35
             if settings.Spider.Enabled then
-            _makeSlider(panel, yOff, "Spider Power", "spider_power", settings.Spider.Value, 30, 150, 1, function(v) settings.Spider.Value = v end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 46
+            _makeSlider(panel, yOff, "Spider Power", "spider_power", settings.Spider.Value, 30, 150, 1, function(v) settings.Spider.Value = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 42
             end
 
-            _makeText(panel, yOff, "━━━ ESP ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ ESP ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "ESP", "esp_enabled", settings.ESP.Enabled, function(v)
                 settings.ESP.Enabled = v
                 settings.ESP.Active = v
-            end, true) yOff = yOff + 38
+            end, true) yOff = yOff + 35
             if settings.ESP.Enabled then
-            _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Health", "esp_health", settings.ESP.Health, function(v) settings.ESP.Health = v end) yOff = yOff + 38
-            if state.GameProfile ~= "HoodCustoms" then _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 38 end
-            _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 42
+            _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "ESP Health", "esp_health", settings.ESP.Health, function(v) settings.ESP.Health = v end) yOff = yOff + 35
+            if state.GameProfile ~= "HoodCustoms" then _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 35 end
+            _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Force Frame ESP (use if nothing renders)", "esp_forceframes", settings.ESP.ForceFrames, function(v)
                 settings.ESP.ForceFrames = v
                 state.ESPDrawApi = nil
                 state.EspForceRebuild = true
-            end) yOff = yOff + 42
+            end) yOff = yOff + 38
             _makeSlider(panel, yOff, "ESP Render Distance", "esp_rendist", settings.ESP.RenderDist, 25, 100000, 5, function(v)
                 settings.ESP.RenderDist = v
-            end) yOff = yOff + 46
+            end) yOff = yOff + 42
             _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
                 settings.ESP.Color = color
             end) yOff = yOff + 44
@@ -8129,22 +8139,22 @@ local function _buildPageContent(page, tabName)
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
                 settings.AntiStomp.Enabled = v
-            end) yOff = yOff + 38
+            end) yOff = yOff + 35
 
-            _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 38
+            _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 35
 
-            _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 40
-            _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 38
-            _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 40
+            _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 37
+            _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 37
             -- v203: keybinds HUD (compact overlay while the menu is hidden)
-            _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Damage Feed", "misc_damagefeed", settings.Misc.DamageFeed ~= false, function(v) settings.Misc.DamageFeed = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Damage Feed", "misc_damagefeed", settings.Misc.DamageFeed ~= false, function(v) settings.Misc.DamageFeed = v end) yOff = yOff + 35
 
         elseif tabName == "Whitelist" then
             -- v149: shrink the list panel so the action dock can sit pinned BELOW it
@@ -8576,10 +8586,11 @@ local function _buildPageContent(page, tabName)
                             -- SLOWLY - Length stays 0 for seconds while the
                             -- keyframes download, and cysense just plays and
                             -- waits. v426 gave up at 0.8s and killed the id:
-                            -- now poll for 6s, then retry with a FRESH
-                            -- Animation instance up to 3 times (each retry
-                            -- re-triggers the asset download), and only mark
-                            -- the id dead when every retry stays silent
+                            -- v457: the window is wider now - poll for 12s,
+                            -- then retry with a FRESH Animation instance up to
+                            -- 5 times (each retry re-triggers the asset
+                            -- download), and only mark the id dead when every
+                            -- retry stays silent
                             local _anPoll = 0
                             local function _anWait()
                                 if state._animTrack ~= tr then return end
@@ -8588,18 +8599,18 @@ local function _buildPageContent(page, tabName)
                                     return
                                 end
                                 _anPoll = _anPoll + 1
-                                if _anPoll < 12 then task.delay(0.5, _anWait) return end
+                                if _anPoll < 24 then task.delay(0.5, _anWait) return end
                                 local _anTry = 0
                                 local function _anRetry()
                                     if state._animTrack ~= tr then return end
                                     _anTry = _anTry + 1
-                                    if _anTry > 3 then
+                                    if _anTry > 5 then
                                         state._anDeadIds[tostring(aid)] = true
-                                        _anStat("NOT PLAYABLE (rig " .. rig .. "): still silent after 6s + 3 retries - your account does not own this animation. Removed from the list this session")
+                                        _anStat("NOT PLAYABLE (rig " .. rig .. "): still silent after 12s + 5 retries - your account does not own this animation. Removed from the list this session")
                                         pcall(function() if _anHolder.Parent then _anRebuild() end end)
                                         return
                                     end
-                                    _anStat("retry " .. _anTry .. "/3: reloading id " .. tostring(aid) .. " - asset may still be downloading")
+                                    _anStat("retry " .. _anTry .. "/5: reloading id " .. tostring(aid) .. " - asset may still be downloading")
                                     local _okR3 = pcall(function()
                                         local a3 = Instance.new("Animation")
                                         a3.AnimationId = "rbxassetid://" .. tostring(aid)
@@ -8631,6 +8642,10 @@ local function _buildPageContent(page, tabName)
                 end)
                 if not ok then _anStat("Load FAILED: " .. tostring(err)) end
             end
+            -- v457: system/junk names that must never appear in the dance
+            -- list (idle, idlealt, default, EmptyDefaultMood...) no matter
+            -- which source they leak from - catalog, saved files, fallback
+            local _anNameJunk = { ["idle"] = true, ["idle1"] = true, ["idle2"] = true, ["idlealt"] = true, ["idlealt1"] = true, ["idlealt2"] = true, ["default"] = true, ["emptydefaultmood"] = true, ["mood"] = true, ["none"] = true, ["toolnone"] = true, ["dances"] = true, ["emote"] = true, ["animation"] = true, ["animation1"] = true, ["animation2"] = true }
             local function _anSaved()
                 local out = {}
                 local _seenN = {}
@@ -8648,7 +8663,8 @@ local function _buildPageContent(page, tabName)
                                 local nm = tostring(f):match("([^/\\]+)%.json$") or tostring(f):match("([^/\\]+)$")
                                 local okR, raw = pcall(readfile, f)
                                 local aid = okR and tostring(raw):match("%d+") or nil
-                                if nm and aid and not _seenN[nm] then
+                                -- v457: junk names are skipped at load time
+                                if nm and aid and not _anNameJunk[string.lower(nm)] and not _seenN[nm] then
                                     _seenN[nm] = true
                                     out[#out + 1] = { nm, aid }
                                 end
@@ -8658,7 +8674,7 @@ local function _buildPageContent(page, tabName)
                 end
                 return out
             end
-            _makeText(panel, yOff, "━━━ Dance ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Dance ━━━", 24) yOff = yOff + 27
             do
                 local lbl = Instance.new("TextLabel")
                 lbl.Size = UDim2.new(1, -20, 0, 32)
@@ -8683,7 +8699,7 @@ local function _buildPageContent(page, tabName)
                 settings.Animations = settings.Animations or {}
                 settings.Animations.InstantPlay = v
                 if not v then _anStop() end
-            end) yOff = yOff + 38
+            end) yOff = yOff + 35
             do
                 local sbt = Instance.new("TextButton")
                 sbt.Size = UDim2.new(1, -20, 0, 32)
@@ -8710,8 +8726,8 @@ local function _buildPageContent(page, tabName)
                 if state._animTrack then
                     pcall(function() state._animTrack:AdjustSpeed(v) end)
                     pcall(function() state._animTrack.PlaybackSpeed = v end)
-                end            end) yOff = yOff + 42
-            _makeText(panel, yOff, "━━━ Dances ━━━", 24) yOff = yOff + 30
+                end            end) yOff = yOff + 38
+            _makeText(panel, yOff, "━━━ Dances ━━━", 24) yOff = yOff + 27
             -- v410: search box + fixed-height scrollable list - the old
             -- absolute rows grew the page by 40px per dance
             local _anSearch = Instance.new("TextBox")
@@ -8731,7 +8747,7 @@ local function _buildPageContent(page, tabName)
             _anSearch.Parent = panel
             Instance.new("UICorner", _anSearch).CornerRadius = UDim.new(0, 6)
             table.insert(state.Elements, { type = "button", btn = _anSearch })
-            yOff = yOff + 40
+            yOff = yOff + 37
             local _anHolder = Instance.new("ScrollingFrame")
             _anHolder.Size = UDim2.new(1, -20, 0, 260)
             _anHolder.Position = UDim2.new(0, 10, 0, yOff)
@@ -8841,10 +8857,10 @@ local function _buildPageContent(page, tabName)
                     -- the list only shows dances that actually play here
                     -- v431: game-tagged dances (found by the game scan) show
                     -- ONLY in the game they belong to
-                    if not state._anDeadIds[tostring(d[2])] and (d[3] == nil or d[3] == (state.GameProfile or "Universal")) then
+                    if not state._anDeadIds[tostring(d[2])] and not _anNameJunk[string.lower(tostring(d[1]))] and (d[3] == nil or d[3] == (state.GameProfile or "Universal")) then
                     if filter == "" or string.find(string.lower(d[1]), filter, 1, true) then
                         local rb = Instance.new("TextButton")
-                        rb.Size = UDim2.new(1, -12, 0, 32)
+                        rb.Size = UDim2.new(1, -12, 0, 30)
                         rb.Position = UDim2.new(0, 6, 0, ry)
                         rb.BackgroundColor3 = _inputColor()
                         rb.BackgroundTransparency = 0.35
@@ -8856,6 +8872,26 @@ local function _buildPageContent(page, tabName)
                         rb.ZIndex = 6
                         rb.Parent = _anHolder
                         Instance.new("UICorner", rb).CornerRadius = UDim.new(0, 8)
+                        -- v457: cysense-style hover glow on dance rows too
+                        do
+                            local _rst = Instance.new("UIStroke")
+                            _rst.Color = themes[state.Current].Accent
+                            _rst.Thickness = 1
+                            _rst.Transparency = 1
+                            _rst.Parent = rb
+                            rb.MouseEnter:Connect(function()
+                                pcall(function()
+                                    services.TweenService:Create(rb, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15 }):Play()
+                                    services.TweenService:Create(_rst, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 0.25 }):Play()
+                                end)
+                            end)
+                            rb.MouseLeave:Connect(function()
+                                pcall(function()
+                                    services.TweenService:Create(rb, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.35 }):Play()
+                                    services.TweenService:Create(_rst, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
+                                end)
+                            end)
+                        end
                         rb.MouseButton1Click:Connect(function()
                             _playClick()
                             -- v452: Delete mode - a click removes the entry
@@ -8885,7 +8921,7 @@ local function _buildPageContent(page, tabName)
                             end
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
-                        ry = ry + 36
+                        ry = ry + 33
                     end
                     end
                 end
@@ -9172,7 +9208,7 @@ local function _buildPageContent(page, tabName)
                 state._anMoveOverride = nil
             end
             table.insert(state.Connections, state._danceReconn)
-            _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 27
             if writefile and readfile and makefolder and isfolder then
                 -- v451: compact add window - Name and ID share one row
                 local nmBox = Instance.new("TextBox")
@@ -9209,7 +9245,7 @@ local function _buildPageContent(page, tabName)
                 idBox.Parent = panel
                 Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 6)
                 table.insert(state.Elements, { type = "button", btn = idBox })
-                yOff = yOff + 40
+                yOff = yOff + 37
                 do
                     -- v451: Play ID removed (the Play checkbox covers it);
                     -- Save moved left, a real Clear all saved on the right -
@@ -9289,7 +9325,7 @@ local function _buildPageContent(page, tabName)
                             _anStatus.Text = state._anDelMode and "Delete mode ON - click dances in the list to remove them" or "Delete mode off"
                         end
                     end)
-                end yOff = yOff + 40
+                end yOff = yOff + 37
             else
                 _makeText(panel, yOff, "Custom dances need writefile/readfile support in the executor.", 20) yOff = yOff + 26
             end
@@ -9457,7 +9493,7 @@ local function _buildPageContent(page, tabName)
             title.TextXAlignment = Enum.TextXAlignment.Left
             title.Parent = panel
             table.insert(state.Elements, { type = "text", label = title })
-            yOff = yOff + 40
+            yOff = yOff + 37
 
             local grid = Instance.new("Frame")
             grid.Size = UDim2.new(1, -10, 0, 140)
@@ -9492,7 +9528,7 @@ local function _buildPageContent(page, tabName)
             end
             yOff = yOff + 150
 
-            _makeText(panel, yOff, "━━━ Custom Pictures ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Custom Pictures ━━━", 24) yOff = yOff + 27
             pcall(function()
                 if makefolder and isfolder and not isfolder("vavilon_bg") then makefolder("vavilon_bg") end
             end)
@@ -9514,7 +9550,7 @@ local function _buildPageContent(page, tabName)
             _scanBgDir("")
             local _getAssetFn = getcustomasset or getsynasset
             if #bgFiles == 0 then
-                _makeText(panel, yOff, "Put .png/.jpg pictures into workspace or workspace/vavilon_bg, then reopen this tab.", 40) yOff = yOff + 46
+                _makeText(panel, yOff, "Put .png/.jpg pictures into workspace or workspace/vavilon_bg, then reopen this tab.", 40) yOff = yOff + 42
             elseif not _getAssetFn then
                 _makeText(panel, yOff, "Your executor has no getcustomasset - custom pictures unavailable.", 22) yOff = yOff + 26
             else
@@ -9525,11 +9561,11 @@ local function _buildPageContent(page, tabName)
                         settings.Background.Custom = f
                         _applyBackground("Custom", f)
                     end)
-                    yOff = yOff + 38
+                    yOff = yOff + 35
                 end
             end
 
-            _makeText(panel, yOff, "━━━ Picture ID ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Picture ID ━━━", 24) yOff = yOff + 27
             local _bgIdBox = Instance.new("TextBox")
             _bgIdBox.Size = UDim2.new(1, -20, 0, 30)
             _bgIdBox.Position = UDim2.new(0, 10, 0, yOff)
@@ -9546,13 +9582,13 @@ local function _buildPageContent(page, tabName)
             _bgIdBox.TextXAlignment = Enum.TextXAlignment.Center
             _bgIdBox.Parent = panel
             Instance.new("UICorner", _bgIdBox).CornerRadius = UDim.new(0, 6)
-            yOff = yOff + 38
+            yOff = yOff + 35
             _makeButton(panel, yOff, "Apply Picture ID", function()
                 settings.Background.Preset = "Custom"
                 settings.Background.Custom = _bgIdBox.Text
                 _applyBackground("Custom", _bgIdBox.Text)
             end)
-            yOff = yOff + 38
+            yOff = yOff + 35
 
         elseif tabName == "Configs" then
             _makeText(panel, yOff, "Config name (empty = default)", 24) yOff = yOff + 28
@@ -9576,18 +9612,18 @@ local function _buildPageContent(page, tabName)
             _cfgPad.PaddingLeft = UDim.new(0, 8)
             _cfgPad.Parent = _cfgBox
             table.insert(state.Elements, { type = "textbox", label = _cfgBox, box = _cfgBox })
-            yOff = yOff + 40
+            yOff = yOff + 37
 
             _makeButton(panel, yOff, "Save Config", function()
                 _saveConfig(_cfgBox.Text)
                 state.LastConfig = _cfgBox.Text
                 _showPageFn("Configs")
-            end) yOff = yOff + 40
-            _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 40
+            end) yOff = yOff + 37
+            _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 37
             _makeButton(panel, yOff, "Delete Config", function()
                 _deleteConfig(_cfgBox.Text)
                 _showPageFn("Configs")
-            end) yOff = yOff + 46
+            end) yOff = yOff + 42
 
             _makeText(panel, yOff, "Saved configs (click to select):", 22) yOff = yOff + 26
             local saved = _listSavedConfigs()
@@ -9599,62 +9635,62 @@ local function _buildPageContent(page, tabName)
                         state.LastConfig = nm
                         _cfgBox.Text = nm
                     end)
-                    yOff = yOff + 38
+                    yOff = yOff + 35
                 end
             end
             yOff = yOff + 6
 
             _makeButton(panel, yOff, "Reset Default Config", function()
                 _resetToDefaults()
-            end) yOff = yOff + 46
+            end) yOff = yOff + 42
             _makeText(panel, yOff, "Configs load only via the Load Config button. Fresh injects start with defaults.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
             -- v207: keybinds HUD controls (previously Misc-only toggle)
-            _makeText(panel, yOff, "━━━ Keybinds HUD ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Show Keybinds HUD", "set_kbhud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Only Active Binds", "set_kbhudactive", settings.Misc.KeybindsHUDActive ~= false, function(v) settings.Misc.KeybindsHUDActive = v end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "HUD Transparency", "set_kbhudtr", settings.Misc.KeybindsHUDTransparency or 0.25, 0, 0.9, 0.05, function(v) settings.Misc.KeybindsHUDTransparency = v end) yOff = yOff + 46
+            _makeText(panel, yOff, "━━━ Keybinds HUD ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Show Keybinds HUD", "set_kbhud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Only Active Binds", "set_kbhudactive", settings.Misc.KeybindsHUDActive ~= false, function(v) settings.Misc.KeybindsHUDActive = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "HUD Transparency", "set_kbhudtr", settings.Misc.KeybindsHUDTransparency or 0.25, 0, 0.9, 0.05, function(v) settings.Misc.KeybindsHUDTransparency = v end) yOff = yOff + 42
             -- v281: HUD size slider - same live-apply pattern as transparency
-            _makeSlider(panel, yOff, "HUD Size", "set_kbhudsize", settings.Misc.KeybindsHUDScale or 0.85, 0.7, 2, 0.05, function(v) settings.Misc.KeybindsHUDScale = v end) yOff = yOff + 46
+            _makeSlider(panel, yOff, "HUD Size", "set_kbhudsize", settings.Misc.KeybindsHUDScale or 0.85, 0.7, 2, 0.05, function(v) settings.Misc.KeybindsHUDScale = v end) yOff = yOff + 42
             -- v300: HUD layout - Row = horizontal line, Tab = vertical top-down list
             _makeDropdown(panel, yOff, "HUD Layout", { "Row", "Tab" }, (settings.Misc.KeybindsHUDLayout == "Tab") and 2 or 1, function(i, v)
                 settings.Misc.KeybindsHUDLayout = v
-            end) yOff = yOff + 42
+            end) yOff = yOff + 38
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
-            _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 35
             -- v416: debug switch - turns on every F9 diagnostic without editing the script
             _makeToggle(panel, yOff, "Debug Mode (F9 logs)", "set_debug", type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true, function(v)
                 if type(getgenv) == "function" then getgenv().VAVILON_DEBUG = v end
                 if v then print("[Vavilon] debug mode ON - F9 now shows silent scan / shot diagnostics") end
-            end) yOff = yOff + 38
+            end) yOff = yOff + 35
             -- v390: the Game Profile dropdown is gone - the profile is
             -- auto-detected from the place id and cannot be mis-picked
 
             -- v207: where the tab bar lives
-            _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 27
             _makeDropdown(panel, yOff, "Tab Bar Position", { "Side", "Top" }, (settings.Misc.TabsLayout == "Top") and 2 or 1, function(i, v)
                 settings.Misc.TabsLayout = v
                 pcall(function() if state._applyTabLayout then state._applyTabLayout(v) end end)
-            end) yOff = yOff + 42
+            end) yOff = yOff + 38
 
-            _makeText(panel, yOff, "━━━ UI Click Sounds ━━━", 24) yOff = yOff + 30
+            _makeText(panel, yOff, "━━━ UI Click Sounds ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Click Sounds", "uisound_enabled", settings.UISound.Enabled, function(v)
                 settings.UISound.Enabled = v
-            end) yOff = yOff + 38
+            end) yOff = yOff + 35
             _makeDropdown(panel, yOff, "Click Sound", _UI_CLICK_SOUND_NAMES, table.find(_UI_CLICK_SOUND_NAMES, settings.UISound.Preset) or 1, function(i, v)
                 settings.UISound.Preset = v
                 _playClick()
-            end) yOff = yOff + 42
+            end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Click Volume", "uisound_vol", settings.UISound.Volume, 0, 1, 0.05, function(v)
                 settings.UISound.Volume = v
-            end) yOff = yOff + 46
+            end) yOff = yOff + 42
 
 
             _makeButton(panel, yOff, "Rejoin Server", function()
                 pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
-            end) yOff = yOff + 40
+            end) yOff = yOff + 37
             _makeButton(panel, yOff, "Server Hop", function()
                 task.spawn(function()
                     pcall(function()
@@ -9671,7 +9707,7 @@ local function _buildPageContent(page, tabName)
                         end
                     end)
                 end)
-            end) yOff = yOff + 46
+            end) yOff = yOff + 42
 
             local kill = Instance.new("TextButton")
             kill.Name = "_kill"
@@ -10879,7 +10915,7 @@ end
 state._syncTabIconScale = function()
     pcall(function()
         local h = _main.AbsoluteSize.Y
-        local s = math.clamp(h / 520, 0.85, 1.6)
+        local s = math.clamp(h / 640, 0.85, 1.6)
         local sz = math.floor(16 * s + 0.5)
         for _, b in pairs(state.Buttons) do
             if b and b.Parent then
