@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v474"
+state.Version = "v475"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V474: the Debug Mode toggle removed from the Settings tab")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V475: bullet tracers follow the REAL bullet path - the server-received aim point (silent aim included), not the cursor")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2376,6 +2376,14 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                     local npos = _silentAimPos()
                     if npos then args[2] = npos end
                 end
+            end
+            -- v475: remember the REAL aim point the server is about to get -
+            -- bullet tracers follow the actual bullet path, not the cursor
+            if settings.BulletTracers and settings.BulletTracers.Enabled and type(args[1]) == "string"
+                and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" or args[1] == "GetMousePos")
+                and typeof(args[2]) == "Vector3" then
+                state._lastShotPos = args[2]
+                state._lastShotT = os.clock()
             end
             return _namecall(self, _unpack(args, 1, _n))
         end
@@ -13600,14 +13608,21 @@ services.UIS.InputBegan:Connect(function(input, gp)
         or lname:find("rifle") or lname:find("smg") or lname:find("pistol") or lname:find("uzi")
         or lname:find("silencer") or lname:find("dual") or lname:find("sawed") or lname:find("flame")) then return end
     pcall(function()
-        local cam = workspace.CurrentCamera
-        local mloc = services.UIS:GetMouseLocation()
-        local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = { char }
-        local res = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
-        local hitPos = res and res.Position or (ray.Origin + ray.Direction * 2000)
+        -- v475: prefer the aim point the server actually received (silent aim
+        -- included) - fall back to the cursor ray only when it is stale
+        local hitPos = nil
+        if state._lastShotPos and (os.clock() - (state._lastShotT or 0)) < 0.6 then
+            hitPos = state._lastShotPos
+        else
+            local cam = workspace.CurrentCamera
+            local mloc = services.UIS:GetMouseLocation()
+            local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = { char }
+            local res = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+            hitPos = res and res.Position or (ray.Origin + ray.Direction * 2000)
+        end
         local muzzle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
         local hrp = char:FindFirstChild("HumanoidRootPart")
         local origin = muzzle and muzzle.Position or (hrp and hrp.Position) or hitPos
