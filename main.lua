@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v476"
+state.Version = "v477"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V476: ESP tab icon fallback chain - a dead icon id no longer leaves the tab without an icon")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V477: bullet tracers FIXED - attachments were positioned before parenting, which silently killed every tracer")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -13626,7 +13626,8 @@ services.UIS.InputBegan:Connect(function(input, gp)
     local lname = string.lower(tool.Name)
     if not (lname:find("gun") or lname:find("revolver") or lname:find("shotgun") or lname:find("ak")
         or lname:find("rifle") or lname:find("smg") or lname:find("pistol") or lname:find("uzi")
-        or lname:find("silencer") or lname:find("dual") or lname:find("sawed") or lname:find("flame")) then return end
+        or lname:find("silencer") or lname:find("dual") or lname:find("sawed") or lname:find("flame")
+        or lname:find("rpg") or lname:find("ar-")) then return end
     pcall(function()
         -- v475: prefer the aim point the server actually received (silent aim
         -- included) - fall back to the cursor ray only when it is stale
@@ -13647,12 +13648,15 @@ services.UIS.InputBegan:Connect(function(input, gp)
         local hrp = char:FindFirstChild("HumanoidRootPart")
         local origin = muzzle and muzzle.Position or (hrp and hrp.Position) or hitPos
         local life = bt.Life or 0.35
+        -- v477: parent FIRST, then set WorldPosition - setting it on a
+        -- parentless attachment throws and the pcall silently killed the
+        -- whole tracer
         local a0 = Instance.new("Attachment")
-        a0.WorldPosition = origin
         a0.Parent = workspace.Terrain
+        a0.WorldPosition = origin
         local a1 = Instance.new("Attachment")
-        a1.WorldPosition = hitPos
         a1.Parent = workspace.Terrain
+        a1.WorldPosition = hitPos
         local beam = Instance.new("Beam")
         beam.Attachment0 = a0
         beam.Attachment1 = a1
