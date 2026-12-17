@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v451"
+state.Version = "v452"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V451: dances tab rebuilt cysense-style - single Play checkbox (no Play button), compact add window (name+id on one row), working Clear all saved, Walk/Run Animate override section removed, Cysense pack visible in every game")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V452: Delete mode - press the Delete button, then click dances in the list to remove them one by one (saved files wiped in both folders, base pack entries hidden for the session)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8814,6 +8814,20 @@ local function _buildPageContent(page, tabName)
                         Instance.new("UICorner", rb).CornerRadius = UDim.new(0, 8)
                         rb.MouseButton1Click:Connect(function()
                             _playClick()
+                            -- v452: Delete mode - a click removes the entry
+                            -- (saved file deleted in BOTH folders, hardcoded
+                            -- pack entries hidden for this session)
+                            if state._anDelMode then
+                                local _gdir = _anDir .. "/" .. (state.GameProfile or "Universal")
+                                if delfile then
+                                    pcall(delfile, _gdir .. "/" .. d[1] .. ".json")
+                                    pcall(delfile, _anDir .. "/" .. d[1] .. ".json")
+                                end
+                                state._anDeadIds[tostring(d[2])] = true
+                                if _anStatus then _anStatus.Text = "Deleted from the list: " .. d[1] end
+                                pcall(function() if _anHolder.Parent then _anRebuild() end end)
+                                return
+                            end
                             state._animSelId = d[2]
                             state._animSelName = d[1]
                             _anSyncSel()
@@ -9262,37 +9276,28 @@ local function _buildPageContent(page, tabName)
                             VAVILON_LOG("[Vavilon] dance save failed: " .. tostring(errW))
                         end
                     end)
-                    local cbid = Instance.new("TextButton")
-                    cbid.Size = UDim2.new(0.5, -14, 0, 34)
-                    cbid.Position = UDim2.new(0.5, 4, 0, yOff)
-                    cbid.BackgroundColor3 = _inputColor()
-                    cbid.BackgroundTransparency = 0.35
-                    cbid.Text = "Clear all saved"
-                    cbid.TextColor3 = Color3.fromRGB(255, 120, 120)
-                    cbid.Font = Enum.Font.GothamBold
-                    cbid.TextSize = 13
-                    cbid.Parent = panel
-                    Instance.new("UICorner", cbid).CornerRadius = UDim.new(0, 8)
-                    table.insert(state.Elements, { type = "button", btn = cbid })
-                    cbid.MouseButton1Click:Connect(function()
+                    -- v452: Delete MODE instead of clear-all - press Delete,
+                    -- then click dances in the list to remove them one by one
+                    local dbid = Instance.new("TextButton")
+                    dbid.Size = UDim2.new(0.5, -14, 0, 34)
+                    dbid.Position = UDim2.new(0.5, 4, 0, yOff)
+                    dbid.BackgroundColor3 = _inputColor()
+                    dbid.BackgroundTransparency = 0.35
+                    dbid.Text = "Delete"
+                    dbid.TextColor3 = state._anDelMode and Color3.fromRGB(255, 120, 120) or themes[state.Current].Text
+                    dbid.Font = Enum.Font.GothamBold
+                    dbid.TextSize = 13
+                    dbid.Parent = panel
+                    Instance.new("UICorner", dbid).CornerRadius = UDim.new(0, 8)
+                    table.insert(state.Elements, { type = "button", btn = dbid })
+                    dbid.MouseButton1Click:Connect(function()
                         _playClick()
-                        local _gdir = _anDir .. "/" .. (state.GameProfile or "Universal")
-                        local _n = 0
-                        for _, _dir2 in ipairs({ _gdir, _anDir }) do
-                            if isfolder(_dir2) then
-                                local okF2, files2 = pcall(listfiles, _dir2)
-                                if okF2 and files2 then
-                                    for _, f in ipairs(files2) do
-                                        if tostring(f):match("%.json$") then
-                                            if pcall(delfile, f) then _n = _n + 1 end
-                                        end
-                                    end
-                                end
-                            end
+                        state._anDelMode = not state._anDelMode
+                        dbid.Text = state._anDelMode and "Delete: ON - click dances in the list" or "Delete"
+                        dbid.TextColor3 = state._anDelMode and Color3.fromRGB(255, 120, 120) or themes[state.Current].Text
+                        if _anStatus then
+                            _anStatus.Text = state._anDelMode and "Delete mode ON - click dances in the list to remove them" or "Delete mode off"
                         end
-                        state._anCatalogCache = nil
-                        if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
-                        if _anStatus then _anStatus.Text = "Cleared " .. _n .. " saved dances" end
                     end)
                 end yOff = yOff + 40
                 local _saved = _anSaved()
@@ -9315,6 +9320,17 @@ local function _buildPageContent(page, tabName)
                         table.insert(state.Elements, { type = "button", btn = row })
                         row.MouseButton1Click:Connect(function()
                             _playClick()
+                            -- v452: Delete mode removes the saved file
+                            if state._anDelMode then
+                                local _gdir = _anDir .. "/" .. (state.GameProfile or "Universal")
+                                if delfile then
+                                    pcall(delfile, _gdir .. "/" .. d[1] .. ".json")
+                                    pcall(delfile, _anDir .. "/" .. d[1] .. ".json")
+                                end
+                                if _anStatus then _anStatus.Text = "Deleted: " .. d[1] end
+                                if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
+                                return
+                            end
                             state._animSelId = d[2]
                             state._animSelName = d[1]
                             _anSyncSel()
