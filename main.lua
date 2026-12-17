@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v477"
+state.Version = "v478"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V477: bullet tracers FIXED - attachments were positioned before parenting, which silently killed every tracer")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V478: ESP icon resolver now checks ImageLabel.IsLoaded (PreloadAsync callbacks are dead on some executors)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10763,24 +10763,39 @@ task.spawn(function()
             end
         end
     end)
-    -- v476: ESP icon second pass - the eye id can 404 on some CDN edges,
-    -- walk the proven candidates and take the first one that loads
-    pcall(function()
+    -- v478: ESP icon resolver - PreloadAsync callbacks are NOT fired on
+    -- some executors, which left the tab with a blank visible icon. This
+    -- walks the candidates and checks the ENGINE-side ImageLabel.IsLoaded,
+    -- which always tells the truth; the last resort is the letter fallback
+    task.spawn(function()
         local b3 = state.Buttons.ESP
         local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
-        if not (b3 and ic3) or ic3.Visible then return end
-        for _, cand in ipairs({ "rbxassetid://7733969647", "rbxassetid://7733989004", "rbxassetid://7733655755" }) do
-            local st2 = nil
-            pcall(function()
-                services.ContentProvider:PreloadAsync({ cand }, function(_, s2) st2 = s2 end)
-            end)
-            if st2 == Enum.AssetFetchStatus.Success then
-                ic3.Image = cand
-                ic3.Visible = true
-                local fbL = b3:FindFirstChild("_icon")
-                if fbL then fbL:Destroy() end
-                break
+        if not (b3 and ic3) then return end
+        for _, cand in ipairs({ "rbxassetid://7733718695", "rbxassetid://7733969647", "rbxassetid://7733989004", "rbxassetid://7733655755" }) do
+            ic3.Image = cand
+            ic3.Visible = true
+            local t0 = os.clock()
+            while os.clock() - t0 < 6 do
+                if ic3.IsLoaded then
+                    local fbL = b3:FindFirstChild("_icon")
+                    if fbL then fbL:Destroy() end
+                    return
+                end
+                task.wait(0.25)
             end
+        end
+        ic3.Visible = false
+        if not b3:FindFirstChild("_icon") then
+            local fb = Instance.new("TextLabel")
+            fb.Name = "_icon"
+            fb.Size = UDim2.fromOffset(18, 18)
+            fb.BackgroundTransparency = 1
+            fb.Text = "E"
+            fb.TextSize = 14
+            fb.Font = Enum.Font.GothamBold
+            fb.TextColor3 = themes[state.Current].Text
+            fb.LayoutOrder = 1
+            fb.Parent = b3
         end
     end)
 end)
