@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v453"
+state.Version = "v454"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V453: the add button is now just Add (next to Delete)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V454: cleanup - Claim free emotes button removed, the 7 Roblox /e base emotes (Wave/Cheer/Laugh/Dance1-3) removed from the list, saved-dances sub-section under Add removed (added dances live in the main list)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8727,15 +8727,11 @@ local function _buildPageContent(page, tabName)
             -- cool dances come from the game scan below: place-owned
             -- animations load for anyone inside that game (the Cysense
             -- mechanic), plus your own saved / catalog-owned emotes
-            local _anFallback = {
-                { "Wave", 507770239 },
-                { "Point", 507770453 },
-                { "Cheer", 507770677 },
-                { "Laugh", 507770819 },
-                { "Dance 1", 507771019 },
-                { "Dance 2", 507771955 },
-                { "Dance 3", 507772104 },
-            }
+            -- v454: the 7 Roblox base emotes (Wave/Point/Cheer/Laugh/Dance
+            -- 1-3) are REMOVED from the list - they are the /e command emotes
+            -- everyone already has; the fallback now holds only the Cysense
+            -- pack
+            local _anFallback = {}
             -- v451: the Cysense pack shows in EVERY game (was Da Hood only)
             do
                 -- v449: the DH place-owned pack (Lean/Lay/Dance1/Griddy...)
@@ -9128,60 +9124,6 @@ local function _buildPageContent(page, tabName)
                 state._anMoveOverride = nil
             end
             table.insert(state.Connections, state._danceReconn)
-            -- v433: claim helper - the ONLY legitimate way to load marketplace
-            -- emotes is to own them; free Roblox emotes cost 0 and are claimed
-            -- through the standard purchase prompt (no Robux involved). After
-            -- claiming, they load on any account and are added to the list
-            do
-                local _freeEmotes = {
-                    { "Salute", 3360689775 },
-                    { "Tilt", 3360692915 },
-                    { "Applaud", 5915779043 },
-                    { "Shrug", 3576968026 },
-                    { "Stadium", 3360686498 },
-                    { "Hello", 3576686446 },
-                    { "Point2", 3576823880 },
-                }
-                local cb = Instance.new("TextButton")
-                cb.Size = UDim2.new(1, -20, 0, 32)
-                cb.Position = UDim2.new(0, 10, 0, yOff)
-                cb.BackgroundColor3 = _inputColor()
-                cb.BackgroundTransparency = 0.35
-                cb.Text = "🛒  Claim free Roblox emotes (7, price 0)"
-                cb.TextColor3 = themes[state.Current].Text
-                cb.Font = Enum.Font.GothamBold
-                cb.TextSize = 13
-                cb.Parent = panel
-                Instance.new("UICorner", cb).CornerRadius = UDim.new(0, 8)
-                table.insert(state.Elements, { type = "button", btn = cb })
-                yOff = yOff + 38
-                cb.MouseButton1Click:Connect(function()
-                    _playClick()
-                    task.spawn(function()
-                        for _, e in ipairs(_freeEmotes) do
-                            pcall(function() services.MarketplaceService:PromptPurchase(LocalPlayer, e[2]) end)
-                            task.wait(2.5)
-                        end
-                        local _added = 0
-                        for _, e in ipairs(_freeEmotes) do
-                            local _dup = false
-                            for _, ld in ipairs(_anList or {}) do
-                                if tostring(ld[2]) == tostring(e[2]) then _dup = true break end
-                            end
-                            if not _dup then
-                                _anList = _anList or {}
-                                _anList[#_anList + 1] = { e[1], tostring(e[2]) }
-                                _added = _added + 1
-                            end
-                        end
-                        if _added > 0 then
-                            state._anCatalogCache = _anList
-                            pcall(function() if _anHolder.Parent then _anRebuild() end end)
-                        end
-                        if _anStatus then _anStatus.Text = "Claim prompts sent - confirm each dialog (price 0); claimed emotes were added to the list" end
-                    end)
-                end)
-            end
             _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
             if writefile and readfile and makefolder and isfolder then
                 -- v451: compact add window - Name and ID share one row
@@ -9300,54 +9242,6 @@ local function _buildPageContent(page, tabName)
                         end
                     end)
                 end yOff = yOff + 40
-                local _saved = _anSaved()
-                if #_saved == 0 then
-                    _makeText(panel, yOff, "No custom dances saved yet - paste an animation ID above.", 20) yOff = yOff + 26
-                else
-                    for _, d in ipairs(_saved) do
-                        local row = Instance.new("TextButton")
-                        row.Size = UDim2.new(1, -66, 0, 34)
-                        row.Position = UDim2.new(0, 10, 0, yOff)
-                        row.BackgroundColor3 = _inputColor()
-                        row.BackgroundTransparency = 0.35
-                        row.Text = (state._animSelId == d[2] and "●  " or "▶  ") .. d[1]
-                        row.TextColor3 = themes[state.Current].Text
-                        row.Font = Enum.Font.GothamBold
-                        row.TextSize = 13
-                        row.ZIndex = 5
-                        row.Parent = panel
-                        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
-                        table.insert(state.Elements, { type = "button", btn = row })
-                        row.MouseButton1Click:Connect(function()
-                            _playClick()
-                            -- v452: Delete mode removes the saved file
-                            if state._anDelMode then
-                                local _gdir = _anDir .. "/" .. (state.GameProfile or "Universal")
-                                if delfile then
-                                    pcall(delfile, _gdir .. "/" .. d[1] .. ".json")
-                                    pcall(delfile, _anDir .. "/" .. d[1] .. ".json")
-                                end
-                                if _anStatus then _anStatus.Text = "Deleted: " .. d[1] end
-                                if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
-                                return
-                            end
-                            state._animSelId = d[2]
-                            state._animSelName = d[1]
-                            _anSyncSel()
-                            -- v450: instant play for saved dances too
-                            if settings.Animations and settings.Animations.InstantPlay then
-                                _anPlay(d[2])
-                                if _anStatus then _anStatus.Text = "Playing: " .. d[1] .. " (instant mode - click another to switch)" end
-                            else
-                                if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
-                            end
-                        end)
-                        _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = row }
-                        -- v451: per-row x buttons removed (wrong path, never
-                        -- worked) - Clear all saved handles removal
-                        yOff = yOff + 40
-                    end
-                end
             else
                 _makeText(panel, yOff, "Custom dances need writefile/readfile support in the executor.", 20) yOff = yOff + 26
             end
