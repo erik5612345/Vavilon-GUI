@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v482"
+state.Version = "v483"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V482: Bullet Tracers feature removed on request (the game's own bullet visuals are untouched again)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V483: custom dance ids play instantly via the local-asset bypass (patched AnimationId, request fallback); ids that are not animations are reported clearly")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8581,12 +8581,42 @@ local function _buildPageContent(page, tabName)
                 local path = dir .. "/" .. tostring(aid) .. ".anim"
                 if not isfile(path) then
                     local okD, content = pcall(function() return game:HttpGet("https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid)) end)
-                    if not okD or type(content) ~= "string" or #content < 24 then return nil end
+                    if (not okD or type(content) ~= "string" or #content < 24) and type(request) == "function" then
+                        pcall(function()
+                            local r = request({ Url = "https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid), Method = "GET" })
+                            if r and type(r.Body) == "string" then okD = true content = r.Body end
+                        end)
+                    end
+                    if not okD or type(content) ~= "string" or #content < 24 then
+                        if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. ": asset download blocked by the executor" end
+                        return nil
+                    end
+                    if not (content:find("Animation", 1, true) or content:find("KeyframeSequence", 1, true)) then
+                        if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play" end
+                        return nil
+                    end
                     pcall(writefile, path, content)
                     if not isfile(path) then return nil end
                 end
+                local okR2, content2 = pcall(readfile, path)
+                if okR2 and type(content2) == "string" and not (content2:find("Animation", 1, true) or content2:find("KeyframeSequence", 1, true)) then
+                    pcall(delfile, path)
+                    if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play" end
+                    return nil
+                end
                 local okC, cid = pcall(gca, path)
                 if not okC or type(cid) ~= "string" or cid == "" then return nil end
+                -- v483: patch the inner AnimationId so the engine follows the
+                -- local file instead of the blocked rbxassetid (synapse docs
+                -- trick) - without this the unowned id silently never plays
+                pcall(function()
+                    if content2 and content2:find(tostring(aid), 1, true) then
+                        local patched = content2:gsub(tostring(aid), function() return cid end, 1)
+                        pcall(writefile, path, patched)
+                    end
+                end)
+                local okC2, cid2 = pcall(gca, path)
+                if okC2 and type(cid2) == "string" and cid2 ~= "" then cid = cid2 end
                 local a = Instance.new("Animation")
                 a.AnimationId = cid
                 local okL, tr = pcall(function() return an:LoadAnimation(a) end)
@@ -8610,12 +8640,21 @@ local function _buildPageContent(page, tabName)
                     local a = Instance.new("Animation")
                     a.AnimationId = "rbxassetid://" .. tostring(aid)
                     local tr
-                    local _okL, _trL = pcall(function() return an:LoadAnimation(a) end)
-                    if _okL and _trL then
-                        tr = _trL
-                    else
+                    -- v483: user-added custom ids are never owned by the
+                    -- account, so the local-asset bypass runs FIRST for them
+                    -- (no 12s wait); preset dances keep the normal path
+                    state._anCustomIds = state._anCustomIds or {}
+                    if state._anCustomIds[tostring(aid)] then
                         tr = _anBypass(aid, an)
-                        if not tr then error("LoadAnimation failed and no bypass available: " .. tostring(_trL)) end
+                    end
+                    if not tr then
+                        local _okL, _trL = pcall(function() return an:LoadAnimation(a) end)
+                        if _okL and _trL then
+                            tr = _trL
+                        else
+                            tr = _anBypass(aid, an)
+                            if not tr then error("LoadAnimation failed and no bypass available: " .. tostring(_trL)) end
+                        end
                     end
                     tr.Looped = true
                     tr.Priority = Enum.AnimationPriority.Action
@@ -8769,6 +8808,7 @@ local function _buildPageContent(page, tabName)
             local function _anSaved()
                 local out = {}
                 local _seenN = {}
+                state._anCustomIds = {}
                 -- v431: saved dances are GAME-SCOPED - the root folder is
                 -- universal, the per-game subfolder is only read while you are
                 -- in that game (Vavilon.Dances/HoodCustoms in HC,
@@ -8787,6 +8827,7 @@ local function _buildPageContent(page, tabName)
                                 if nm and aid and not _anIsJunkName(nm) and not _seenN[nm] then
                                     _seenN[nm] = true
                                     out[#out + 1] = { nm, aid }
+                                    state._anCustomIds[tostring(aid)] = true
                                 end
                             end
                         end
