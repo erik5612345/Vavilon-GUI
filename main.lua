@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v481"
+state.Version = "v483"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V481: the game's own default bullet visuals are hidden locally while Bullet Tracers is on (no more double bars on db/shotguns), cysense-style")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V483: custom dance ids play instantly via the local-asset bypass (patched AnimationId, request fallback); ids that are not animations are reported clearly")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1433,7 +1433,6 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Fly = { Enabled = false, Active = false, Speed = 60, Bind = "F" },
-    BulletTracers = { Enabled = false, Color = Color3.fromRGB(255, 90, 90), Life = 0.35 },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     Godmode = { Enabled = false, Ghost = false },
     AutoArmor = { Enabled = false },
@@ -2376,14 +2375,6 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                     local npos = _silentAimPos()
                     if npos then args[2] = npos end
                 end
-            end
-            -- v475: remember the REAL aim point the server is about to get -
-            -- bullet tracers follow the actual bullet path, not the cursor
-            if settings.BulletTracers and settings.BulletTracers.Enabled and type(args[1]) == "string"
-                and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" or args[1] == "GetMousePos")
-                and typeof(args[2]) == "Vector3" then
-                state._lastShotPos = args[2]
-                state._lastShotT = os.clock()
             end
             return _namecall(self, _unpack(args, 1, _n))
         end
@@ -8006,15 +7997,6 @@ local function _buildPageContent(page, tabName)
                 _vis.applyWorldVisuals()
             end) yOff = yOff + 38
 
-            _makeText(panel, yOff, "━━━ Bullet Tracers ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Bullet Tracers", "tracer_enabled", settings.BulletTracers.Enabled, function(v) settings.BulletTracers.Enabled = v end, true) yOff = yOff + 35
-            if settings.BulletTracers.Enabled then
-            _makeColorPicker(panel, yOff, "Tracer Color", settings.BulletTracers.Color, function(color)
-                settings.BulletTracers.Color = color
-            end) yOff = yOff + 44
-            _makeSlider(panel, yOff, "Fade Time (s)", "tracer_life", settings.BulletTracers.Life, 0.05, 2, 0.05, function(v) settings.BulletTracers.Life = v end) yOff = yOff + 42
-            end
-
         elseif tabName == "SkyBox" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 27
             _makeDropdown(panel, yOff, "Fog Color", { "Pink", "Purple", "Yellow", "Green", "Blue", "Orange" }, 1, function(i, n)
@@ -8599,12 +8581,42 @@ local function _buildPageContent(page, tabName)
                 local path = dir .. "/" .. tostring(aid) .. ".anim"
                 if not isfile(path) then
                     local okD, content = pcall(function() return game:HttpGet("https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid)) end)
-                    if not okD or type(content) ~= "string" or #content < 24 then return nil end
+                    if (not okD or type(content) ~= "string" or #content < 24) and type(request) == "function" then
+                        pcall(function()
+                            local r = request({ Url = "https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid), Method = "GET" })
+                            if r and type(r.Body) == "string" then okD = true content = r.Body end
+                        end)
+                    end
+                    if not okD or type(content) ~= "string" or #content < 24 then
+                        if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. ": asset download blocked by the executor" end
+                        return nil
+                    end
+                    if not (content:find("Animation", 1, true) or content:find("KeyframeSequence", 1, true)) then
+                        if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play" end
+                        return nil
+                    end
                     pcall(writefile, path, content)
                     if not isfile(path) then return nil end
                 end
+                local okR2, content2 = pcall(readfile, path)
+                if okR2 and type(content2) == "string" and not (content2:find("Animation", 1, true) or content2:find("KeyframeSequence", 1, true)) then
+                    pcall(delfile, path)
+                    if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play" end
+                    return nil
+                end
                 local okC, cid = pcall(gca, path)
                 if not okC or type(cid) ~= "string" or cid == "" then return nil end
+                -- v483: patch the inner AnimationId so the engine follows the
+                -- local file instead of the blocked rbxassetid (synapse docs
+                -- trick) - without this the unowned id silently never plays
+                pcall(function()
+                    if content2 and content2:find(tostring(aid), 1, true) then
+                        local patched = content2:gsub(tostring(aid), function() return cid end, 1)
+                        pcall(writefile, path, patched)
+                    end
+                end)
+                local okC2, cid2 = pcall(gca, path)
+                if okC2 and type(cid2) == "string" and cid2 ~= "" then cid = cid2 end
                 local a = Instance.new("Animation")
                 a.AnimationId = cid
                 local okL, tr = pcall(function() return an:LoadAnimation(a) end)
@@ -8628,12 +8640,21 @@ local function _buildPageContent(page, tabName)
                     local a = Instance.new("Animation")
                     a.AnimationId = "rbxassetid://" .. tostring(aid)
                     local tr
-                    local _okL, _trL = pcall(function() return an:LoadAnimation(a) end)
-                    if _okL and _trL then
-                        tr = _trL
-                    else
+                    -- v483: user-added custom ids are never owned by the
+                    -- account, so the local-asset bypass runs FIRST for them
+                    -- (no 12s wait); preset dances keep the normal path
+                    state._anCustomIds = state._anCustomIds or {}
+                    if state._anCustomIds[tostring(aid)] then
                         tr = _anBypass(aid, an)
-                        if not tr then error("LoadAnimation failed and no bypass available: " .. tostring(_trL)) end
+                    end
+                    if not tr then
+                        local _okL, _trL = pcall(function() return an:LoadAnimation(a) end)
+                        if _okL and _trL then
+                            tr = _trL
+                        else
+                            tr = _anBypass(aid, an)
+                            if not tr then error("LoadAnimation failed and no bypass available: " .. tostring(_trL)) end
+                        end
                     end
                     tr.Looped = true
                     tr.Priority = Enum.AnimationPriority.Action
@@ -8787,6 +8808,7 @@ local function _buildPageContent(page, tabName)
             local function _anSaved()
                 local out = {}
                 local _seenN = {}
+                state._anCustomIds = {}
                 -- v431: saved dances are GAME-SCOPED - the root folder is
                 -- universal, the per-game subfolder is only read while you are
                 -- in that game (Vavilon.Dances/HoodCustoms in HC,
@@ -8805,6 +8827,7 @@ local function _buildPageContent(page, tabName)
                                 if nm and aid and not _anIsJunkName(nm) and not _seenN[nm] then
                                     _seenN[nm] = true
                                     out[#out + 1] = { nm, aid }
+                                    state._anCustomIds[tostring(aid)] = true
                                 end
                             end
                         end
@@ -10267,7 +10290,6 @@ _saveConfig = function(name)
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Fly = { Enabled = settings.Fly.Enabled, Speed = settings.Fly.Speed, Bind = settings.Fly.Bind },
-            BulletTracers = { Enabled = settings.BulletTracers.Enabled, Color = col(settings.BulletTracers.Color), Life = settings.BulletTracers.Life },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
             Godmode = { Enabled = settings.Godmode.Enabled, Ghost = settings.Godmode.Ghost == true },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
@@ -10445,11 +10467,6 @@ _loadConfig = function(name)
             if data.Fly.Enabled ~= nil then settings.Fly.Enabled = data.Fly.Enabled settings.Fly.Active = false end
             if type(data.Fly.Speed) == "number" then settings.Fly.Speed = math.clamp(data.Fly.Speed, 10, 300) end
             if type(data.Fly.Bind) == "string" then settings.Fly.Bind = data.Fly.Bind end
-        end
-        if type(data.BulletTracers) == "table" then
-            if data.BulletTracers.Enabled ~= nil then settings.BulletTracers.Enabled = data.BulletTracers.Enabled and true or false end
-            settings.BulletTracers.Color = col2(data.BulletTracers.Color, settings.BulletTracers.Color)
-            if type(data.BulletTracers.Life) == "number" then settings.BulletTracers.Life = math.clamp(data.BulletTracers.Life, 0.05, 2) end
         end
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
@@ -13638,156 +13655,6 @@ do
     end)))
 end
 
--- v480: cysense-style bullet tracers - drawn on the actual SHOT (the gun's
--- own shoot sound), not on every click, so dry fire draws nothing. The beam
--- has a white-hot core fading into the chosen color and fades out smoothly
--- (everything lives in a do-block: the main chunk is at the 200-local cap)
-do
-local function _isGunName(nm)
-    local l = string.lower(tostring(nm))
-    return l:find("gun") or l:find("revolver") or l:find("shotgun") or l:find("ak")
-        or l:find("rifle") or l:find("smg") or l:find("pistol") or l:find("uzi")
-        or l:find("silencer") or l:find("dual") or l:find("sawed") or l:find("flame")
-        or l:find("rpg") or l:find("ar-") or l:find("glock") or l:find("lmg")
-end
-
-local function _aimPoint(char)
-    if state._lastShotPos and (os.clock() - (state._lastShotT or 0)) < 0.6 then
-        return state._lastShotPos
-    end
-    local okA, pt = pcall(function()
-        local cam = workspace.CurrentCamera
-        local mloc = services.UIS:GetMouseLocation()
-        local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = { char }
-        local res = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
-        return res and res.Position or (ray.Origin + ray.Direction * 2000)
-    end)
-    return okA and pt or nil
-end
-
-state._drawTracer = function(char, hitPos)
-    local bt = settings.BulletTracers
-    if not (bt and bt.Enabled) then return end
-    local now = os.clock()
-    if now < (state._tracerNext or 0) then return end
-    state._tracerNext = now + 0.06
-    hitPos = hitPos or _aimPoint(char)
-    if not hitPos then return end
-    local tool = char and char:FindFirstChildOfClass("Tool")
-    local muzzle = tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart"))
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local origin = muzzle and muzzle.Position or (hrp and hrp.Position)
-    if not origin then return end
-    local life = bt.Life or 0.35
-    local col = bt.Color or Color3.fromRGB(255, 90, 90)
-    pcall(function()
-        local a0 = Instance.new("Attachment")
-        a0.Parent = workspace.Terrain
-        a0.WorldPosition = origin
-        local a1 = Instance.new("Attachment")
-        a1.Parent = workspace.Terrain
-        a1.WorldPosition = hitPos
-        local beam = Instance.new("Beam")
-        beam.Name = "VavilonTracer"
-        beam.Attachment0 = a0
-        beam.Attachment1 = a1
-        beam.Color = ColorSequence.new(Color3.new(1, 1, 1), col)
-        beam.Transparency = NumberSequence.new(0.1)
-        beam.Width0 = 0.14
-        beam.Width1 = 0.02
-        beam.LightEmission = 1
-        beam.Brightness = 4
-        beam.FaceCamera = true
-        beam.Parent = workspace.Terrain
-        services.Debris:AddItem(beam, life + 0.05)
-        services.Debris:AddItem(a0, life + 0.05)
-        services.Debris:AddItem(a1, life + 0.05)
-        task.spawn(function()
-            local steps = 8
-            for i = 1, steps do
-                local f = i / steps
-                beam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1 + 0.9 * f), NumberSequenceKeypoint.new(1, 1) })
-                task.wait(life / steps)
-            end
-        end)
-    end)
-end
-
-local function _hookShotSound(snd, tool)
-    local nm = string.lower(snd.Name)
-    if not (nm:find("shoot") or nm:find("shot") or nm:find("fire") or nm:find("bang")) then return end
-    tool:SetAttribute("VavTracerSound", true)
-    snd.Played:Connect(function()
-        local ch = LocalPlayer.Character
-        local tool2 = ch and ch:FindFirstChildOfClass("Tool")
-        if tool2 and _isGunName(tool2.Name) then
-            state._drawTracer(ch, nil)
-        end
-    end)
-end
-
-local function _watchTool(tool)
-    task.spawn(function()
-        local handle = tool:WaitForChild("Handle", 5)
-        if not handle then
-            task.wait(0.5)
-            handle = tool:FindFirstChildWhichIsA("BasePart")
-        end
-        if not handle then return end
-        for _, snd in ipairs(tool:GetDescendants()) do
-            if snd:IsA("Sound") then pcall(_hookShotSound, snd, tool) end
-        end
-        tool.DescendantAdded:Connect(function(c)
-            if c:IsA("Sound") then pcall(_hookShotSound, c, tool) end
-        end)
-    end)
-end
-
-local function _onChar(char)
-    char.ChildAdded:Connect(function(c)
-        if c:IsA("Tool") and _isGunName(c.Name) then _watchTool(c) end
-    end)
-    local t0 = char:FindFirstChildOfClass("Tool")
-    if t0 and _isGunName(t0.Name) then _watchTool(t0) end
-end
-if LocalPlayer.Character then pcall(_onChar, LocalPlayer.Character) end
-table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c) pcall(_onChar, c) end))
-
-services.UIS.InputBegan:Connect(function(input, gp)
-    if gp or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-    local bt = settings.BulletTracers
-    if not (bt and bt.Enabled) then return end
-    local char = LocalPlayer.Character
-    local tool = char and char:FindFirstChildOfClass("Tool")
-    if not (tool and _isGunName(tool.Name)) then return end
-    -- v480: when the gun has real shoot sounds the sound hook draws the
-    -- tracer per actual shot; the click fallback is only for soundless tools
-    if tool:GetAttribute("VavTracerSound") then return end
-    state._drawTracer(char, nil)
-end)
-
--- v481: hide the game's own bullet visuals (parts / beams / trails named
--- bullet, tracer, projectile) while our tracer is on, so only the
--- cysense-style beam shows - no more double bars on db and shotguns
-local function _hideDefaultBullet(inst)
-    if inst:IsA("BasePart") then
-        pcall(function() inst.Transparency = 1 end)
-    elseif inst:IsA("Beam") or inst:IsA("Trail") then
-        pcall(function() inst.Enabled = false end)
-    end
-end
-workspace.DescendantAdded:Connect(function(inst)
-    local bt = settings.BulletTracers
-    if not (bt and bt.Enabled) then return end
-    local okN, nm = pcall(function() return string.lower(inst.Name) end)
-    if not okN or nm:find("vavilon") then return end
-    if not (nm:find("bullet") or nm:find("tracer") or nm:find("projectile")) then return end
-    _hideDefaultBullet(inst)
-end)
-end
 
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
