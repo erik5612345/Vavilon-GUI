@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v473"
+state.Version = "v474"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V473: dance bypass via getcustomasset (unowned ids now play), Fly, bullet tracers, 3 new sky presets, quieter F9, godmode only in Hood Customs")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V474: the Debug Mode toggle removed from the Settings tab")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -9789,11 +9789,6 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
             _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 35
-            -- v416: debug switch - turns on every F9 diagnostic without editing the script
-            _makeToggle(panel, yOff, "Debug Mode (F9 logs)", "set_debug", type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true, function(v)
-                if type(getgenv) == "function" then getgenv().VAVILON_DEBUG = v end
-                if v then print("[Vavilon] debug mode ON - F9 now shows silent scan / shot diagnostics") end
-            end) yOff = yOff + 35
             -- v390: the Game Profile dropdown is gone - the profile is
             -- auto-detected from the place id and cannot be mis-picked
 
