@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v472"
+state.Version = "v475"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V472: no auto-load - config load reports success/failure in F9 and a UI error can no longer mask applied settings")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V475: bullet tracers follow the REAL bullet path - the server-received aim point (silent aim included), not the cursor")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1432,6 +1432,8 @@ local function _defaultSettings()
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
+    Fly = { Enabled = false, Active = false, Speed = 60, Bind = "F" },
+    BulletTracers = { Enabled = false, Color = Color3.fromRGB(255, 90, 90), Life = 0.35 },
     Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     Godmode = { Enabled = false, Ghost = false },
     AutoArmor = { Enabled = false },
@@ -2374,6 +2376,14 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                     local npos = _silentAimPos()
                     if npos then args[2] = npos end
                 end
+            end
+            -- v475: remember the REAL aim point the server is about to get -
+            -- bullet tracers follow the actual bullet path, not the cursor
+            if settings.BulletTracers and settings.BulletTracers.Enabled and type(args[1]) == "string"
+                and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" or args[1] == "GetMousePos")
+                and typeof(args[2]) == "Vector3" then
+                state._lastShotPos = args[2]
+                state._lastShotT = os.clock()
             end
             return _namecall(self, _unpack(args, 1, _n))
         end
@@ -4077,6 +4087,7 @@ do
     _hudRow(11, "TIME", function() return os.date("%H:%M") end, nil, true)
     _hudRow(12, "FPS", function() return state._fpsVal or "--" end, nil, true)
     _hudRow(13, "PING", function() return state._pingVal or "--" end, nil, true)
+    _hudRow(14, "Fly", function() return settings.Fly.Bind end, function() return settings.Fly.Enabled and settings.Fly.Active end)
 
     -- v205: sidebar quick-bar chips removed by request (toggle via tabs / keybinds only)
 
@@ -7536,7 +7547,7 @@ pcall(function()
         for _, _c in ipairs(_sm:GetDescendants()) do
             if _c:IsA("ModuleScript") and #_names < 200 then _names[#_names + 1] = _c.Name end
         end
-        print("[Vavilon] skin catalog: " .. #_names .. " modules in SkinModules: " .. table.concat(_names, ", "))
+        print("[Vavilon] skin catalog: " .. #_names .. " modules in SkinModules")
     end)
 end)
 
@@ -7808,6 +7819,9 @@ local function _buildPageContent(page, tabName)
             end, true) yOff = yOff + 35
             end
 
+            -- v473: the godmode tricks only ever worked in Hood Customs -
+            -- the section is hidden everywhere else
+            if state.GameProfile == "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Godmode ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Godmode", "godmode_enabled", settings.Godmode.Enabled, function(v)
                 settings.Godmode.Enabled = v
@@ -7824,6 +7838,7 @@ local function _buildPageContent(page, tabName)
                     end)
                 end
             end, true) yOff = yOff + 35
+            end
             if state.GameProfile ~= "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
@@ -7991,6 +8006,15 @@ local function _buildPageContent(page, tabName)
                 _vis.applyWorldVisuals()
             end) yOff = yOff + 38
 
+            _makeText(panel, yOff, "━━━ Bullet Tracers ━━━", 24) yOff = yOff + 27
+            _makeToggle(panel, yOff, "Bullet Tracers", "tracer_enabled", settings.BulletTracers.Enabled, function(v) settings.BulletTracers.Enabled = v end, true) yOff = yOff + 35
+            if settings.BulletTracers.Enabled then
+            _makeColorPicker(panel, yOff, "Tracer Color", settings.BulletTracers.Color, function(color)
+                settings.BulletTracers.Color = color
+            end) yOff = yOff + 44
+            _makeSlider(panel, yOff, "Fade Time (s)", "tracer_life", settings.BulletTracers.Life, 0.05, 2, 0.05, function(v) settings.BulletTracers.Life = v end) yOff = yOff + 42
+            end
+
         elseif tabName == "SkyBox" then
             _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 27
             _makeDropdown(panel, yOff, "Fog Color", { "Pink", "Purple", "Yellow", "Green", "Blue", "Orange" }, 1, function(i, n)
@@ -8050,7 +8074,7 @@ local function _buildPageContent(page, tabName)
             yOff = 0
 
             _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 27
-            _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Custom" }, settings.Sky.Preset) or 1, function(i, v)
+            _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, settings.Sky.Preset) or 1, function(i, v)
                 settings.Sky.Preset = v
                 _applySky(v, settings.Sky.Custom)
                 if _hint and _hint.Parent then
@@ -8122,6 +8146,14 @@ local function _buildPageContent(page, tabName)
             if settings.Spider.Enabled then
             _makeSlider(panel, yOff, "Spider Power", "spider_power", settings.Spider.Value, 30, 150, 1, function(v) settings.Spider.Value = v end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 42
+            end
+            _makeToggle(panel, yOff, "Fly", "fly_enabled", settings.Fly.Enabled, function(v)
+                settings.Fly.Enabled = v
+                if not v then settings.Fly.Active = false end
+            end, true) yOff = yOff + 35
+            if settings.Fly.Enabled then
+            _makeSlider(panel, yOff, "Fly Speed", "fly_speed", settings.Fly.Speed, 10, 300, 1, function(v) settings.Fly.Speed = v end) yOff = yOff + 35
+            _makeKeybind(panel, yOff, "Fly Keybind", settings.Fly.Bind, function(v) settings.Fly.Bind = v end) yOff = yOff + 42
             end
 
             leftYOff = yOff
@@ -8555,6 +8587,30 @@ local function _buildPageContent(page, tabName)
                 state._animId = nil
                 if tr then pcall(function() tr:Stop(0.1) end) end
             end
+            -- v473: local asset bypass - downloads the animation file and
+            -- loads it as a locally-owned asset, so ids the account does not
+            -- own still play (the trick cysense uses)
+            local function _anBypass(aid, an)
+                local gca = getcustomasset or getsynasset
+                if not (gca and writefile and isfile) then return nil end
+                local dir = "vavilon_anims"
+                if isfolder and not isfolder(dir) then pcall(makefolder, dir) end
+                if not isfolder(dir) then return nil end
+                local path = dir .. "/" .. tostring(aid) .. ".anim"
+                if not isfile(path) then
+                    local okD, content = pcall(function() return game:HttpGet("https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid)) end)
+                    if not okD or type(content) ~= "string" or #content < 24 then return nil end
+                    pcall(writefile, path, content)
+                    if not isfile(path) then return nil end
+                end
+                local okC, cid = pcall(gca, path)
+                if not okC or type(cid) ~= "string" or cid == "" then return nil end
+                local a = Instance.new("Animation")
+                a.AnimationId = cid
+                local okL, tr = pcall(function() return an:LoadAnimation(a) end)
+                if okL and tr then return tr end
+                return nil
+            end
             local function _anPlay(aid)
                 _anStop()
                 local function _anStat(t)
@@ -8571,7 +8627,14 @@ local function _buildPageContent(page, tabName)
                     local rig = hum.RigType == Enum.HumanoidRigType.R15 and "R15" or "R6"
                     local a = Instance.new("Animation")
                     a.AnimationId = "rbxassetid://" .. tostring(aid)
-                    local tr = an:LoadAnimation(a)
+                    local tr
+                    local _okL, _trL = pcall(function() return an:LoadAnimation(a) end)
+                    if _okL and _trL then
+                        tr = _trL
+                    else
+                        tr = _anBypass(aid, an)
+                        if not tr then error("LoadAnimation failed and no bypass available: " .. tostring(_trL)) end
+                    end
                     tr.Looped = true
                     tr.Priority = Enum.AnimationPriority.Action
                     local _spD = (settings.Animations and settings.Animations.Speed) or 1
@@ -8632,6 +8695,20 @@ local function _buildPageContent(page, tabName)
                                 end
                                 _anPoll = _anPoll + 1
                                 if _anPoll < 24 then task.delay(0.5, _anWait) return end
+                                local trB = _anBypass(aid, an)
+                                if trB then
+                                    trB.Looped = true
+                                    trB.Priority = Enum.AnimationPriority.Action
+                                    trB:Play(0.1, 1, _spD)
+                                    if state._animTrack == tr then state._animTrack = trB end
+                                    _anStat("Playing id " .. tostring(aid) .. " - local asset bypass (getcustomasset)")
+                                    task.delay(1, function()
+                                        if state._animTrack == trB and not trB.IsPlaying then
+                                            _anStat("Bypass loaded but NOT playing (rig " .. rig .. ") - animation does not match the rig")
+                                        end
+                                    end)
+                                    return
+                                end
                                 local _anTry = 0
                                 local function _anRetry()
                                     if state._animTrack ~= tr then return end
@@ -9212,9 +9289,6 @@ local function _buildPageContent(page, tabName)
                     -- their anim ids are visible in the session log
                     if okS and #_wfound > 0 then
                         state._anWeaponList = _wfound
-                        local _wnames = {}
-                        for _i = 1, math.min(#_wfound, 80) do _wnames[#_wnames + 1] = _wfound[_i][1] end
-                        print("[Vavilon] weapon anims: +" .. #_wfound .. " gun/knife animations (for Skin Changer): " .. table.concat(_wnames, ", "))
                     end
                     -- v449: game-scan dances are NO LONGER added to the list -
                     -- the scan picked up weapon/vehicle/movement junk no filter
@@ -9723,11 +9797,6 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 38
             -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
             _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 35
-            -- v416: debug switch - turns on every F9 diagnostic without editing the script
-            _makeToggle(panel, yOff, "Debug Mode (F9 logs)", "set_debug", type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true, function(v)
-                if type(getgenv) == "function" then getgenv().VAVILON_DEBUG = v end
-                if v then print("[Vavilon] debug mode ON - F9 now shows silent scan / shot diagnostics") end
-            end) yOff = yOff + 35
             -- v390: the Game Profile dropdown is gone - the profile is
             -- auto-detected from the place id and cannot be mis-picked
 
@@ -9979,6 +10048,11 @@ _applySky = function(name, customId)
             ["Pink Dusk"] = { 144933338, 144931530, 144933262, 144933244, 144933299, 144931564 },
             ["Galaxy"] = { 149397692, 149397686, 149397697, 149397684, 149397688, 149397702 },
             ["Deep Space"] = { 16174672628, 16174672628, 16174672628, 16174672628, 16174672628, 16174672628 },
+            -- v473: presets built from sky assets actually loaded by the
+            -- game itself (found in the memory scan) - proven to exist
+            ["Da Hood Sky"] = { 600832720, 600831635, 600833862, 600886090, 600830446, 600835177 },
+            ["Deep Night"] = { 12216109489, 12216109875, 12216110471, 12216110170, 12216109205, 12216108877 },
+            ["Crimson"] = { 323480314, 323481190, 323480131, 323480786, 323479840, 323478865 },
         }
         local spaces = { ["Galaxy"] = true, ["Deep Space"] = true }
         local ids
@@ -10192,6 +10266,8 @@ _saveConfig = function(name)
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
+            Fly = { Enabled = settings.Fly.Enabled, Speed = settings.Fly.Speed, Bind = settings.Fly.Bind },
+            BulletTracers = { Enabled = settings.BulletTracers.Enabled, Color = col(settings.BulletTracers.Color), Life = settings.BulletTracers.Life },
             Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
             Godmode = { Enabled = settings.Godmode.Enabled, Ghost = settings.Godmode.Ghost == true },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
@@ -10364,6 +10440,16 @@ _loadConfig = function(name)
             if data.Spider.Enabled ~= nil then settings.Spider.Enabled = data.Spider.Enabled settings.Spider.Active = data.Spider.Enabled end
             if type(data.Spider.Value) == "number" then settings.Spider.Value = data.Spider.Value end
             if type(data.Spider.Bind) == "string" then settings.Spider.Bind = data.Spider.Bind end
+        end
+        if type(data.Fly) == "table" then
+            if data.Fly.Enabled ~= nil then settings.Fly.Enabled = data.Fly.Enabled settings.Fly.Active = false end
+            if type(data.Fly.Speed) == "number" then settings.Fly.Speed = math.clamp(data.Fly.Speed, 10, 300) end
+            if type(data.Fly.Bind) == "string" then settings.Fly.Bind = data.Fly.Bind end
+        end
+        if type(data.BulletTracers) == "table" then
+            if data.BulletTracers.Enabled ~= nil then settings.BulletTracers.Enabled = data.BulletTracers.Enabled and true or false end
+            settings.BulletTracers.Color = col2(data.BulletTracers.Color, settings.BulletTracers.Color)
+            if type(data.BulletTracers.Life) == "number" then settings.BulletTracers.Life = math.clamp(data.BulletTracers.Life, 0.05, 2) end
         end
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
@@ -10608,7 +10694,7 @@ local _tabIcons = {
     Visuals = "rbxassetid://7733774602",
     -- v460: the ESP tab needs its own icon or _btnIcon.Image = nil kills the
     -- whole load ("ContentId expected, got nil") - same proven eye asset
-    ESP = "rbxassetid://7733774602",
+    ESP = "rbxassetid://7733718695",
     SkyBox = "rbxassetid://7733746880",
     Misc = "rbxassetid://7733970390",
     Whitelist = "rbxassetid://7743876054",
@@ -11829,6 +11915,50 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                 end
             end
+        end
+    end
+    -- v473: Fly - camera-relative flight, Space up / LeftControl down,
+    -- toggled by its keybind from the Movement section
+    if settings.Fly and settings.Fly.Enabled and settings.Fly.Active then
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hrp then
+            local gyro = hrp:FindFirstChild("_vavFlyGyro")
+            local vel = hrp:FindFirstChild("_vavFlyVel")
+            if not gyro then
+                gyro = Instance.new("BodyGyro")
+                gyro.Name = "_vavFlyGyro"
+                gyro.P = 9e4
+                gyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+                gyro.D = 500
+                gyro.Parent = hrp
+            end
+            if not vel then
+                vel = Instance.new("BodyVelocity")
+                vel.Name = "_vavFlyVel"
+                vel.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+                vel.Velocity = Vector3.new(0, 0, 0)
+                vel.Parent = hrp
+            end
+            local cam = workspace.CurrentCamera
+            gyro.CFrame = cam.CFrame
+            local spd = settings.Fly.Speed or 60
+            local v = Vector3.new(0, 0, 0)
+            local md = hum.MoveDirection
+            if md.Magnitude > 0 then v = md.Unit * spd end
+            if services.UIS:IsKeyDown(Enum.KeyCode.Space) then v = v + Vector3.new(0, spd, 0) end
+            if services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) then v = v - Vector3.new(0, spd, 0) end
+            vel.Velocity = v
+        end
+    else
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            local gyro = hrp:FindFirstChild("_vavFlyGyro")
+            if gyro then gyro:Destroy() end
+            local vel = hrp:FindFirstChild("_vavFlyVel")
+            if vel then vel:Destroy() end
         end
     end
 end)))
@@ -13464,6 +13594,62 @@ do
     end)))
 end
 
+-- v473: cysense-style bullet tracers - a short glowing beam from the
+-- muzzle to the aim point on every local gunshot (gun-like tool equipped)
+services.UIS.InputBegan:Connect(function(input, gp)
+    if gp or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    local bt = settings.BulletTracers
+    if not (bt and bt.Enabled) then return end
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not tool then return end
+    local lname = string.lower(tool.Name)
+    if not (lname:find("gun") or lname:find("revolver") or lname:find("shotgun") or lname:find("ak")
+        or lname:find("rifle") or lname:find("smg") or lname:find("pistol") or lname:find("uzi")
+        or lname:find("silencer") or lname:find("dual") or lname:find("sawed") or lname:find("flame")) then return end
+    pcall(function()
+        -- v475: prefer the aim point the server actually received (silent aim
+        -- included) - fall back to the cursor ray only when it is stale
+        local hitPos = nil
+        if state._lastShotPos and (os.clock() - (state._lastShotT or 0)) < 0.6 then
+            hitPos = state._lastShotPos
+        else
+            local cam = workspace.CurrentCamera
+            local mloc = services.UIS:GetMouseLocation()
+            local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = { char }
+            local res = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+            hitPos = res and res.Position or (ray.Origin + ray.Direction * 2000)
+        end
+        local muzzle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local origin = muzzle and muzzle.Position or (hrp and hrp.Position) or hitPos
+        local life = bt.Life or 0.35
+        local a0 = Instance.new("Attachment")
+        a0.WorldPosition = origin
+        a0.Parent = workspace.Terrain
+        local a1 = Instance.new("Attachment")
+        a1.WorldPosition = hitPos
+        a1.Parent = workspace.Terrain
+        local beam = Instance.new("Beam")
+        beam.Attachment0 = a0
+        beam.Attachment1 = a1
+        beam.Color = ColorSequence.new(bt.Color)
+        beam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
+        beam.Width0 = 0.15
+        beam.Width1 = 0.05
+        beam.LightEmission = 1
+        beam.FaceCamera = true
+        beam.Lifetime = life
+        beam.Parent = workspace.Terrain
+        services.Debris:AddItem(beam, life + 0.05)
+        services.Debris:AddItem(a0, life + 0.05)
+        services.Debris:AddItem(a1, life + 0.05)
+    end)
+end)
+
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     local ch = LocalPlayer.Character
@@ -14578,6 +14764,10 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             settings.Spider.Active = not settings.Spider.Active
             pcall(function() if state._toast then state._toast("Spider:  " .. (settings.Spider.Active and "ON" or "OFF"), settings.Spider.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
+        if settings.Fly and key == settings.Fly.Bind and settings.Fly.Enabled then
+            settings.Fly.Active = not settings.Fly.Active
+            pcall(function() if state._toast then state._toast("Fly:  " .. (settings.Fly.Active and "ON" or "OFF"), settings.Fly.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+        end
         if key == settings.Misc.ClickTPBind and settings.Misc.ClickTP then
             local c = LocalPlayer.Character
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
@@ -14680,7 +14870,9 @@ state._anSniffChar = function(char)
                 -- filter, so real dances with those words inside still log
                 local _snJunk = { walkanim = true, runanim = true, jumpanim = true, fallanim = true, idleanim = true, idle = true, idle1 = true, idle2 = true, climb = true, climbanim = true, swim = true, sit = true, sitanim = true, sit2 = true, toolnone = true, toolnoneanim = true, none = true, jump = true, fall = true, walk = true, run = true }
                 if not _snJunk[string.lower(tostring(_sa.Name))] then
-                    print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ") - if this was a cysense dance, send this line")
+                    if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then
+                        print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ")")
+                    end
                 end
             end
         end)
