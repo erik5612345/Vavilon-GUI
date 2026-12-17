@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v475"
+state.Version = "v476"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V475: bullet tracers follow the REAL bullet path - the server-received aim point (silent aim included), not the cursor")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V476: ESP tab icon fallback chain - a dead icon id no longer leaves the tab without an icon")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10750,6 +10750,26 @@ task.spawn(function()
         local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
         if not (b3 and ic3) or ic3.Visible then return end
         for _, cand in ipairs({ "rbxassetid://7733989004", "rbxassetid://7733969647", "rbxassetid://7733655755" }) do
+            local st2 = nil
+            pcall(function()
+                services.ContentProvider:PreloadAsync({ cand }, function(_, s2) st2 = s2 end)
+            end)
+            if st2 == Enum.AssetFetchStatus.Success then
+                ic3.Image = cand
+                ic3.Visible = true
+                local fbL = b3:FindFirstChild("_icon")
+                if fbL then fbL:Destroy() end
+                break
+            end
+        end
+    end)
+    -- v476: ESP icon second pass - the eye id can 404 on some CDN edges,
+    -- walk the proven candidates and take the first one that loads
+    pcall(function()
+        local b3 = state.Buttons.ESP
+        local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
+        if not (b3 and ic3) or ic3.Visible then return end
+        for _, cand in ipairs({ "rbxassetid://7733969647", "rbxassetid://7733989004", "rbxassetid://7733655755" }) do
             local st2 = nil
             pcall(function()
                 services.ContentProvider:PreloadAsync({ cand }, function(_, s2) st2 = s2 end)
