@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v450"
+state.Version = "v451"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V450: cysense-style Instant Play checkbox - LMB on any dance in the list plays/switches it instantly, unchecking stops the dance")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V451: dances tab rebuilt cysense-style - single Play checkbox (no Play button), compact add window (name+id on one row), working Clear all saved, Walk/Run Animate override section removed, Cysense pack visible in every game")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8628,33 +8628,21 @@ local function _buildPageContent(page, tabName)
                 _anStatus = lbl
             end
             yOff = yOff + 36
+            -- v451: cysense layout - ONE Play checkbox, no Play button: with
+            -- Play ON a click on any dance in the list plays / switches it
+            -- instantly, unchecking stops the dance. Stop stays as a button
+            _makeToggle(panel, yOff, "Play", "anims_instant", (settings.Animations and settings.Animations.InstantPlay) or false, function(v)
+                settings.Animations = settings.Animations or {}
+                settings.Animations.InstantPlay = v
+                if not v then _anStop() end
+            end) yOff = yOff + 38
             do
-                local pb = Instance.new("TextButton")
-                pb.Size = UDim2.new(0.5, -14, 0, 32)
-                pb.Position = UDim2.new(0, 10, 0, yOff)
-                pb.BackgroundColor3 = _inputColor()
-                pb.BackgroundTransparency = 0.35
-                pb.Text = "▶  Play"
-                pb.TextColor3 = themes[state.Current].Text
-                pb.Font = Enum.Font.GothamBold
-                pb.TextSize = 13
-                pb.Parent = panel
-                Instance.new("UICorner", pb).CornerRadius = UDim.new(0, 8)
-                table.insert(state.Elements, { type = "button", btn = pb })
-                pb.MouseButton1Click:Connect(function()
-                    _playClick()
-                    if state._animSelId then
-                        _anPlay(state._animSelId)
-                    elseif _anStatus then
-                        _anStatus.Text = "Select a dance first - click one in the list"
-                    end
-                end)
                 local sbt = Instance.new("TextButton")
-                sbt.Size = UDim2.new(0.5, -14, 0, 32)
-                sbt.Position = UDim2.new(0.5, 4, 0, yOff)
+                sbt.Size = UDim2.new(1, -20, 0, 32)
+                sbt.Position = UDim2.new(0, 10, 0, yOff)
                 sbt.BackgroundColor3 = _inputColor()
                 sbt.BackgroundTransparency = 0.35
-                sbt.Text = "■  Stop"
+                sbt.Text = "Stop"
                 sbt.TextColor3 = themes[state.Current].Text
                 sbt.Font = Enum.Font.GothamBold
                 sbt.TextSize = 13
@@ -8666,16 +8654,7 @@ local function _buildPageContent(page, tabName)
                     _anStop()
                 end)
             end
-            yOff = yOff + 40
-            -- v450: cysense-style instant play - with the checkbox ON a plain
-            -- LMB on any dance in the list (catalog or saved) plays it RIGHT
-            -- away and clicking another dance switches instantly; unchecking
-            -- the box stops the current dance
-            _makeToggle(panel, yOff, "Instant Play (LMB on dance = play)", "anims_instant", (settings.Animations and settings.Animations.InstantPlay) or false, function(v)
-                settings.Animations = settings.Animations or {}
-                settings.Animations.InstantPlay = v
-                if not v then _anStop() end
-            end) yOff = yOff + 38
+            yOff = yOff + 36
             -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
             _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
                 settings.Animations = settings.Animations or {}
@@ -8757,7 +8736,8 @@ local function _buildPageContent(page, tabName)
                 { "Dance 2", 507771955 },
                 { "Dance 3", 507772104 },
             }
-            if state.GameProfile ~= "HoodCustoms" then
+            -- v451: the Cysense pack shows in EVERY game (was Da Hood only)
+            do
                 -- v449: the DH place-owned pack (Lean/Lay/Dance1/Griddy...)
                 -- is GONE from the list - with the add-by-ID box the user
                 -- adds exactly the dances they want, the auto list stays clean
@@ -9116,90 +9096,22 @@ local function _buildPageContent(page, tabName)
                     end
                 end)
             end)
-            -- v437: walk / run override - the exact mechanic the animation-pack
-            -- scripts use: the SELECTED dance id is written into the character's
-            -- Animate script slots, the track then plays and REPLICATES to
-            -- every player (place-owned ids load for any account in this game)
-            _makeText(panel, yOff, "━━━ Walk / Run (Animate override) ━━━", 24) yOff = yOff + 30
+            -- v451: Walk / Run (Animate override) section REMOVED from the
+            -- tab; any ids it replaced this session are restored here
             do
-                local function _anSetMove(kind)
-                    local _aid = state._animSelId
-                    if not _aid then
-                        if _anStatus then _anStatus.Text = "Select a dance in the list first, then set Walk / Run" end
-                        return
+                local _ch = LocalPlayer.Character
+                local _an = _ch and _ch:FindFirstChild("Animate")
+                local _sv = state._anWalkSaved
+                if _an and _sv then
+                    for _mk, _mid in pairs(_sv) do
+                        pcall(function()
+                            local _node = _an:FindFirstChild(_mk)
+                            local _mo = _node and (_node:FindFirstChild(_mk .. "Anim") or _node:FindFirstChildOfClass("Animation"))
+                            if _mo then _mo.AnimationId = _mid end
+                        end)
                     end
-                    local _ch = LocalPlayer.Character
-                    local _an = _ch and _ch:FindFirstChild("Animate")
-                    if not _an then
-                        if _anStatus then _anStatus.Text = "Animate script not found on the character" end
-                        return
-                    end
-                    local _node = _an:FindFirstChild(kind)
-                    local _mo = _node and (_node:FindFirstChild(kind .. "Anim") or _node:FindFirstChildOfClass("Animation"))
-                    if not _mo then
-                        if _anStatus then _anStatus.Text = kind .. " animation slot not found" end
-                        return
-                    end
-                    state._anWalkSaved = state._anWalkSaved or {}
-                    if not state._anWalkSaved[kind] then state._anWalkSaved[kind] = _mo.AnimationId end
-                    state._anMoveOverride = state._anMoveOverride or {}
-                    state._anMoveOverride[kind] = tostring(_aid)
-                    _mo.AnimationId = "rbxassetid://" .. tostring(_aid)
-                    if _anStatus then _anStatus.Text = kind .. " animation replaced - visible to other players when the game owns the id" end
                 end
-                local _moveDefs = {
-                    { "Walk", "🚶  Set as Walk" },
-                    { "Run", "🏃  Set as Run" },
-                }
-                for _mi, _md in ipairs(_moveDefs) do
-                    local _mb = Instance.new("TextButton")
-                    _mb.Size = UDim2.new(0.5, -14, 0, 32)
-                    _mb.Position = UDim2.new(_mi == 2 and 0.5 or 0, 10, 0, yOff)
-                    _mb.BackgroundColor3 = _inputColor()
-                    _mb.BackgroundTransparency = 0.35
-                    _mb.Text = _md[2]
-                    _mb.TextColor3 = themes[state.Current].Text
-                    _mb.Font = Enum.Font.GothamBold
-                    _mb.TextSize = 13
-                    _mb.Parent = panel
-                    Instance.new("UICorner", _mb).CornerRadius = UDim.new(0, 8)
-                    table.insert(state.Elements, { type = "button", btn = _mb })
-                    _mb.MouseButton1Click:Connect(function()
-                        _playClick()
-                        _anSetMove(_md[1])
-                    end)
-                end
-                yOff = yOff + 38
-                local _rb = Instance.new("TextButton")
-                _rb.Size = UDim2.new(1, -20, 0, 32)
-                _rb.Position = UDim2.new(0, 10, 0, yOff)
-                _rb.BackgroundColor3 = _inputColor()
-                _rb.BackgroundTransparency = 0.35
-                _rb.Text = "↺  Reset Walk / Run"
-                _rb.TextColor3 = themes[state.Current].Text
-                _rb.Font = Enum.Font.GothamBold
-                _rb.TextSize = 13
-                _rb.Parent = panel
-                Instance.new("UICorner", _rb).CornerRadius = UDim.new(0, 8)
-                table.insert(state.Elements, { type = "button", btn = _rb })
-                yOff = yOff + 38
-                _rb.MouseButton1Click:Connect(function()
-                    _playClick()
-                    local _ch = LocalPlayer.Character
-                    local _an = _ch and _ch:FindFirstChild("Animate")
-                    local _sv = state._anWalkSaved
-                    if _an and _sv then
-                        for _mk, _mid in pairs(_sv) do
-                            pcall(function()
-                                local _node = _an:FindFirstChild(_mk)
-                                local _mo = _node and (_node:FindFirstChild(_mk .. "Anim") or _node:FindFirstChildOfClass("Animation"))
-                                if _mo then _mo.AnimationId = _mid end
-                            end)
-                        end
-                    end
-                    state._anMoveOverride = nil
-                    if _anStatus then _anStatus.Text = "Walk / Run restored to the game defaults" end
-                end)
+                state._anMoveOverride = nil
             end
             table.insert(state.Connections, state._danceReconn)
             -- v433: claim helper - the ONLY legitimate way to load marketplace
@@ -9258,12 +9170,13 @@ local function _buildPageContent(page, tabName)
             end
             _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 30
             if writefile and readfile and makefolder and isfolder then
+                -- v451: compact add window - Name and ID share one row
                 local nmBox = Instance.new("TextBox")
-                nmBox.Size = UDim2.new(1, -20, 0, 34)
+                nmBox.Size = UDim2.new(0.5, -14, 0, 34)
                 nmBox.Position = UDim2.new(0, 10, 0, yOff)
                 nmBox.BackgroundColor3 = _inputColor()
                 nmBox.BackgroundTransparency = 0.4
-                nmBox.PlaceholderText = "Dance name (used as the file name)"
+                nmBox.PlaceholderText = "Dance name"
                 nmBox.PlaceholderColor3 = themes[state.Current].Text
                 nmBox.Text = ""
                 nmBox.TextColor3 = themes[state.Current].Text
@@ -9275,13 +9188,12 @@ local function _buildPageContent(page, tabName)
                 nmBox.Parent = panel
                 Instance.new("UICorner", nmBox).CornerRadius = UDim.new(0, 6)
                 table.insert(state.Elements, { type = "button", btn = nmBox })
-                yOff = yOff + 40
                 local idBox = Instance.new("TextBox")
-                idBox.Size = UDim2.new(1, -20, 0, 34)
-                idBox.Position = UDim2.new(0, 10, 0, yOff)
+                idBox.Size = UDim2.new(0.5, -14, 0, 34)
+                idBox.Position = UDim2.new(0.5, 4, 0, yOff)
                 idBox.BackgroundColor3 = _inputColor()
                 idBox.BackgroundTransparency = 0.4
-                idBox.PlaceholderText = "Animation ID (digits only, e.g. 278829025)"
+                idBox.PlaceholderText = "Animation ID"
                 idBox.PlaceholderColor3 = themes[state.Current].Text
                 idBox.Text = ""
                 idBox.TextColor3 = themes[state.Current].Text
@@ -9295,33 +9207,17 @@ local function _buildPageContent(page, tabName)
                 table.insert(state.Elements, { type = "button", btn = idBox })
                 yOff = yOff + 40
                 do
-                    local pbid = Instance.new("TextButton")
-                    pbid.Size = UDim2.new(0.5, -14, 0, 34)
-                    pbid.Position = UDim2.new(0, 10, 0, yOff)
-                    pbid.BackgroundColor3 = _inputColor()
-                    pbid.BackgroundTransparency = 0.35
-                    pbid.Text = "▶  Play ID"
-                    pbid.TextColor3 = themes[state.Current].Text
-                    pbid.Font = Enum.Font.GothamBold
-                    pbid.TextSize = 13
-                    pbid.Parent = panel
-                    Instance.new("UICorner", pbid).CornerRadius = UDim.new(0, 8)
-                    table.insert(state.Elements, { type = "button", btn = pbid })
-                    pbid.MouseButton1Click:Connect(function()
-                        _playClick()
-                        local aid = string.match(idBox.Text or "", "%d+")
-                        if aid then
-                            _anPlay(aid)
-                        elseif _anStatus then
-                            _anStatus.Text = "Paste an animation ID first"
-                        end
-                    end)
+                    -- v451: Play ID removed (the Play checkbox covers it);
+                    -- Save moved left, a real Clear all saved on the right -
+                    -- the old per-row x buttons deleted the WRONG path (root
+                    -- folder instead of the game subfolder saves go to), so
+                    -- saved names never disappeared
                     local sbid = Instance.new("TextButton")
                     sbid.Size = UDim2.new(0.5, -14, 0, 34)
-                    sbid.Position = UDim2.new(0.5, 4, 0, yOff)
+                    sbid.Position = UDim2.new(0, 10, 0, yOff)
                     sbid.BackgroundColor3 = _inputColor()
                     sbid.BackgroundTransparency = 0.35
-                    sbid.Text = "＋  Save to list"
+                    sbid.Text = "Save to list"
                     sbid.TextColor3 = themes[state.Current].Text
                     sbid.Font = Enum.Font.GothamBold
                     sbid.TextSize = 13
@@ -9366,6 +9262,38 @@ local function _buildPageContent(page, tabName)
                             VAVILON_LOG("[Vavilon] dance save failed: " .. tostring(errW))
                         end
                     end)
+                    local cbid = Instance.new("TextButton")
+                    cbid.Size = UDim2.new(0.5, -14, 0, 34)
+                    cbid.Position = UDim2.new(0.5, 4, 0, yOff)
+                    cbid.BackgroundColor3 = _inputColor()
+                    cbid.BackgroundTransparency = 0.35
+                    cbid.Text = "Clear all saved"
+                    cbid.TextColor3 = Color3.fromRGB(255, 120, 120)
+                    cbid.Font = Enum.Font.GothamBold
+                    cbid.TextSize = 13
+                    cbid.Parent = panel
+                    Instance.new("UICorner", cbid).CornerRadius = UDim.new(0, 8)
+                    table.insert(state.Elements, { type = "button", btn = cbid })
+                    cbid.MouseButton1Click:Connect(function()
+                        _playClick()
+                        local _gdir = _anDir .. "/" .. (state.GameProfile or "Universal")
+                        local _n = 0
+                        for _, _dir2 in ipairs({ _gdir, _anDir }) do
+                            if isfolder(_dir2) then
+                                local okF2, files2 = pcall(listfiles, _dir2)
+                                if okF2 and files2 then
+                                    for _, f in ipairs(files2) do
+                                        if tostring(f):match("%.json$") then
+                                            if pcall(delfile, f) then _n = _n + 1 end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        state._anCatalogCache = nil
+                        if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
+                        if _anStatus then _anStatus.Text = "Cleared " .. _n .. " saved dances" end
+                    end)
                 end yOff = yOff + 40
                 local _saved = _anSaved()
                 if #_saved == 0 then
@@ -9399,26 +9327,8 @@ local function _buildPageContent(page, tabName)
                             end
                         end)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = row }
-                        if delfile then
-                            local del = Instance.new("TextButton")
-                            del.Size = UDim2.new(0, 40, 0, 34)
-                            del.Position = UDim2.new(1, -50, 0, yOff)
-                            del.BackgroundColor3 = _inputColor()
-                            del.BackgroundTransparency = 0.35
-                            del.Text = "✕"
-                            del.TextColor3 = Color3.fromRGB(255, 120, 120)
-                            del.Font = Enum.Font.GothamBold
-                            del.TextSize = 13
-                            del.ZIndex = 5
-                            del.Parent = panel
-                            Instance.new("UICorner", del).CornerRadius = UDim.new(0, 8)
-                            table.insert(state.Elements, { type = "button", btn = del })
-                            del.MouseButton1Click:Connect(function()
-                                _playClick()
-                                pcall(function() delfile(_anDir .. "/" .. d[1] .. ".json") end)
-                                if _showPageFn and state.CurrentTab then task.defer(function() _showPageFn(state.CurrentTab) end) end
-                            end)
-                        end
+                        -- v451: per-row x buttons removed (wrong path, never
+                        -- worked) - Clear all saved handles removal
                         yOff = yOff + 40
                     end
                 end
