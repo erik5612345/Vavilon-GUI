@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v462"
+state.Version = "v465"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V462: Tab Bar Position choice (Side/Top) restored exactly as before - default Side, the saved config picks the layout")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V465: damage feed rows now read \"attacked by NICK\" - the nick is bold, plain simple panel like the keybinds HUD")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -4134,7 +4134,9 @@ do
     _dfFrame.AutomaticSize = Enum.AutomaticSize.XY
     _dfFrame.Size = UDim2.new(0, 0, 0, 0)
     _dfFrame.AnchorPoint = Vector2.new(0, 1)
-    _dfFrame.BackgroundColor3 = Color3.fromRGB(24, 14, 16)
+    -- v463: same panel style as the keybinds HUD - neutral dark + the
+    -- theme stroke, only the DAMAGE title stays red
+    _dfFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
     _dfFrame.BackgroundTransparency = 0.25
     _dfFrame.BorderSizePixel = 0
     _dfFrame.ZIndex = 40
@@ -4142,9 +4144,13 @@ do
     _dfFrame.Parent = _dfGui
     Instance.new("UICorner", _dfFrame).CornerRadius = UDim.new(0, 10)
     local _dfSt = Instance.new("UIStroke")
-    _dfSt.Color = Color3.fromRGB(255, 120, 120)
+    _dfSt.Color = themes["Dark"].Stroke
     _dfSt.Transparency = 0.5
     _dfSt.Parent = _dfFrame
+    -- v464: the panel lives in the theme system now - switching the theme
+    -- recolors it exactly like every other panel
+    table.insert(state.Elements, { type = "panelbg", label = _dfFrame })
+    table.insert(state.Elements, { type = "stroke", label = _dfSt })
     local _dfList = Instance.new("UIListLayout")
     _dfList.Padding = UDim.new(0, 2)
     _dfList.SortOrder = Enum.SortOrder.LayoutOrder
@@ -4193,6 +4199,7 @@ do
                 lb.AutomaticSize = Enum.AutomaticSize.X
                 lb.Size = UDim2.new(0, 0, 0, 14)
                 lb.BackgroundTransparency = 1
+                lb.RichText = true
                 lb.TextSize = 12
                 lb.Font = Enum.Font.GothamBold
                 lb.TextXAlignment = Enum.TextXAlignment.Left
@@ -4204,7 +4211,9 @@ do
             if row then
                 local age = nowF - row.at
                 lb.Text = row.text
-                lb.TextColor3 = Color3.fromRGB(255, 130, 130)
+                -- v464: fresh entry glows red, then fades to the exact
+                -- gray of inactive keybind rows
+                lb.TextColor3 = (age < 1.5) and Color3.fromRGB(255, 120, 120) or Color3.fromRGB(158, 158, 168)
                 lb.TextTransparency = math.clamp(age / 6, 0, 0.85)
                 lb.Visible = true
             else
@@ -8663,6 +8672,18 @@ local function _buildPageContent(page, tabName)
             -- list (idle, idlealt, default, EmptyDefaultMood...) no matter
             -- which source they leak from - catalog, saved files, fallback
             local _anNameJunk = { ["idle"] = true, ["idle1"] = true, ["idle2"] = true, ["idlealt"] = true, ["idlealt1"] = true, ["idlealt2"] = true, ["default"] = true, ["emptydefaultmood"] = true, ["mood"] = true, ["none"] = true, ["toolnone"] = true, ["dances"] = true, ["emote"] = true, ["animation"] = true, ["animation1"] = true, ["animation2"] = true }
+            -- v463: exact names were not enough - "IdleAlt2", "DEFAULT", junk
+            -- with different casing slipped through. Single-word names that
+            -- START with a system word are junk too ("Default Dance" with a
+            -- space still passes)
+            local _anIsJunkName = function(nm)
+                local n = string.lower(tostring(nm))
+                if _anNameJunk[n] then return true end
+                if string.find(n, " ", 1, true) then return false end
+                return n:match("^idle") ~= nil or n:match("^default") ~= nil or n:match("^mood") ~= nil
+                    or n:match("^none") ~= nil or n:match("^toolnone") ~= nil or n:match("^emote") ~= nil
+                    or n:match("^animation") ~= nil or n:match("^dances") ~= nil
+            end
             -- v458: warm the animation cache in the background so the
             -- FIRST click plays instantly - no waiting for the asset download
             local function _anPreload(list)
@@ -8698,7 +8719,7 @@ local function _buildPageContent(page, tabName)
                                 local okR, raw = pcall(readfile, f)
                                 local aid = okR and tostring(raw):match("%d+") or nil
                                 -- v457: junk names are skipped at load time
-                                if nm and aid and not _anNameJunk[string.lower(nm)] and not _seenN[nm] then
+                                if nm and aid and not _anIsJunkName(nm) and not _seenN[nm] then
                                     _seenN[nm] = true
                                     out[#out + 1] = { nm, aid }
                                 end
@@ -8891,7 +8912,7 @@ local function _buildPageContent(page, tabName)
                     -- the list only shows dances that actually play here
                     -- v431: game-tagged dances (found by the game scan) show
                     -- ONLY in the game they belong to
-                    if not state._anDeadIds[tostring(d[2])] and not _anNameJunk[string.lower(tostring(d[1]))] and (d[3] == nil or d[3] == (state.GameProfile or "Universal")) then
+                    if not state._anDeadIds[tostring(d[2])] and not _anIsJunkName(d[1]) and (d[3] == nil or d[3] == (state.GameProfile or "Universal")) then
                     if filter == "" or string.find(string.lower(d[1]), filter, 1, true) then
                         local rb = Instance.new("TextButton")
                         rb.Size = UDim2.new(1, -12, 0, 30)
@@ -10947,9 +10968,10 @@ state._applyTabLayout = function(mode)
             local lay = btn:FindFirstChildWhichIsA("UIListLayout")
             if lay then
                 lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
-                -- v324: the label starts at x=40 - fully hidden while
-                -- collapsed, slides out with the button on hover
-                lay.Padding = UDim.new(0, 12)
+                -- v463: the label starts AFTER the collapsed chip edge - the
+                -- old x=40 layout let 1-2px of letters peek at some window
+                -- heights once the icon scale kicked in
+                lay.Padding = UDim.new(0, 16)
             end
             local pad = btn:FindFirstChildWhichIsA("UIPadding")
             if pad then pad.PaddingLeft = UDim.new(0, 12) end
@@ -10999,7 +11021,8 @@ do
             for tn, b in pairs(state.Buttons) do
                 if b and b.Parent then
                     local wide = (tn == state.CurrentTab)
-                    local w = wide and (48 + _tabLblW(tn)) or 40
+                    -- v463: collapsed chips are 46 wide so the label never peeks
+                    local w = wide and (48 + _tabLblW(tn)) or 46
                     if math.abs(b.Size.X.Offset - w) > 1 then
                         services.TweenService:Create(b, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, w, 0, 40) }):Play()
                     end
@@ -13295,6 +13318,9 @@ state._arMagOf = function(tool)
     return (cfg and cfg.mag) or 12
 end
 state._arCountShot = function(tool)
+    -- v463: auto reload is an Auto Target sub-feature - with Auto Target off
+    -- it must never touch the gun (that was the phantom reloads in Da Hood)
+    if not settings.AutoTarget.Enabled or settings.AutoTarget.AutoReload == false then return end
     if not tool then return end
     -- v441: while a reload is settling, STOP counting shots - without this
     -- the counter refilled during the reload animation and the log spammed
@@ -13337,7 +13363,10 @@ end)))
 -- v415: standalone auto reload watcher - the Auto Target pass only reloads
 -- while Auto Target is actively hunting; this one covers plain shooting too
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-    if settings.AutoTarget.AutoReload == false then return end
+    -- v463: gated by Auto Target being ON - the watcher fired even when the
+    -- whole feature was disabled (no toggle visible in the menu, reloads
+    -- happening anyway)
+    if not settings.AutoTarget.Enabled or settings.AutoTarget.AutoReload == false then return end
     if os.clock() < (state._arNext or 0) then return end
     state._arNext = os.clock() + 0.5
     local ch = LocalPlayer.Character
@@ -13399,10 +13428,12 @@ do
             end
             local best = bt or ba
             if best then
-                -- v419: persistent HUD row + the toast (the toast alone was too easy to miss)
-                pcall(function() if state._dmgFeedAdd then state._dmgFeedAdd("u got damaged from " .. best.Name) end end)
-                if state._toast then state._toast("u got damaged from " .. best.Name, Color3.fromRGB(255, 120, 120)) end
-                VAVILON_LOG("[Vavilon] u got damaged from " .. best.Name)
+                -- v465: the nick is the message - plain dim "attacked by",
+                -- BOLD escaped nick, so the attacker reads at a glance
+                local _esc = tostring(best.Name):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+                pcall(function() if state._dmgFeedAdd then state._dmgFeedAdd("attacked by <b>" .. _esc .. "</b>") end end)
+                if state._toast then state._toast("attacked by " .. tostring(best.Name), Color3.fromRGB(255, 120, 120)) end
+                VAVILON_LOG("[Vavilon] attacked by " .. tostring(best.Name))
             end
         end
         _dmgHp = hum.Health
