@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v464"
+state.Version = "v465"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V464: damage feed panel is fully theme-aware now - it recolors with the theme exactly like every other panel")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V465: damage feed rows now read \"attacked by NICK\" - the nick is bold, plain simple panel like the keybinds HUD")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -4199,6 +4199,7 @@ do
                 lb.AutomaticSize = Enum.AutomaticSize.X
                 lb.Size = UDim2.new(0, 0, 0, 14)
                 lb.BackgroundTransparency = 1
+                lb.RichText = true
                 lb.TextSize = 12
                 lb.Font = Enum.Font.GothamBold
                 lb.TextXAlignment = Enum.TextXAlignment.Left
@@ -13427,10 +13428,12 @@ do
             end
             local best = bt or ba
             if best then
-                -- v419: persistent HUD row + the toast (the toast alone was too easy to miss)
-                pcall(function() if state._dmgFeedAdd then state._dmgFeedAdd("u got damaged from " .. best.Name) end end)
-                if state._toast then state._toast("u got damaged from " .. best.Name, Color3.fromRGB(255, 120, 120)) end
-                VAVILON_LOG("[Vavilon] u got damaged from " .. best.Name)
+                -- v465: the nick is the message - plain dim "attacked by",
+                -- BOLD escaped nick, so the attacker reads at a glance
+                local _esc = tostring(best.Name):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+                pcall(function() if state._dmgFeedAdd then state._dmgFeedAdd("attacked by <b>" .. _esc .. "</b>") end end)
+                if state._toast then state._toast("attacked by " .. tostring(best.Name), Color3.fromRGB(255, 120, 120)) end
+                VAVILON_LOG("[Vavilon] attacked by " .. tostring(best.Name))
             end
         end
         _dmgHp = hum.Health
