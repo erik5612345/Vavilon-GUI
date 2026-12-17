@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v486"
+state.Version = "v487"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V486: Locomotion_* names filtered from the dance list; dance bypass now reports every step in F9 (no more silent failures) + syn.request/http_request fallback")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V487: removed the Skin loader: loaded/failed status line from the Skin Changer panel")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -7930,7 +7930,6 @@ local function _buildPageContent(page, tabName)
                     for _wkey in pairs(_scTab.Skins) do _scTab.Skins[_wkey] = "Default" end
                 end
             end) yOff = yOff + 37
-            _makeText(panel, yOff, state.SkinLoaderLoaded and "Skin loader: loaded" or "Skin loader: failed (SkinModules/SkinAssets missing in game)", 24) yOff = yOff + 27
             end
         elseif tabName == "Shop" then
             _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 27
