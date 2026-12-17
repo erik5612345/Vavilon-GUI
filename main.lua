@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v467"
+state.Version = "v468"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V467: tab names are fully HIDDEN until you hover the chip (selected tab too) - nothing can peek out of a collapsed chip anymore")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V468: collapsed tab chips are 24 + icon wide now - the icon sits centered, no dead space on the right")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10867,7 +10867,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         end)
         pcall(function()
             if state._railMode then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 34 + (state._tabIconSz or 16), 0, 40) }):Play()
+                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 24 + (state._tabIconSz or 16), 0, 40) }):Play()
                 local _hlbl = btn:FindFirstChild("_lbl")
                 if _hlbl then _hlbl.Visible = false end
             end
@@ -10975,7 +10975,7 @@ state._applyTabLayout = function(mode)
             -- nothing can ever peek out of a collapsed chip
             local lbl = btn:FindFirstChild("_lbl")
             if lbl then lbl.Visible = false end
-            btn.Size = UDim2.new(0, 34 + (state._tabIconSz or 16), 0, 40)
+            btn.Size = UDim2.new(0, 24 + (state._tabIconSz or 16), 0, 40)
             local ic = btn:FindFirstChildOfClass("ImageLabel")
             if ic then ic.Size = UDim2.fromOffset(16, 16) end
             local lay = btn:FindFirstChildWhichIsA("UIListLayout")
@@ -11035,9 +11035,9 @@ do
             if not state._railMode then return end
             for tn, b in pairs(state.Buttons) do
                 if b and b.Parent then
-                    -- v467: every chip is icon-only until hovered - labels
-                    -- are hidden outright, nothing can ever peek
-                    local w = 34 + (state._tabIconSz or 16)
+                    -- v467/v468: icon-only chip, 12px padding both sides
+                    -- so the icon sits centered; labels stay hidden
+                    local w = 24 + (state._tabIconSz or 16)
                     local lbl = b:FindFirstChild("_lbl")
                     if lbl then lbl.Visible = false end
                     if math.abs(b.Size.X.Offset - w) > 1 then
