@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v465"
+state.Version = "v466"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V465: damage feed rows now read \"attacked by NICK\" - the nick is bold, plain simple panel like the keybinds HUD")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V466: collapsed tab chips now size from the scaled icon (no letters peek at any window height) and row labels keep a small gap from the hover outline")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -3507,6 +3507,12 @@ state._rowFx = function(row, title, body)
         row.BackgroundColor3 = themes[state.Current].Main
         row.BackgroundTransparency = 1
         Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
+        -- v466: inset the row content so labels keep a small gap from the
+        -- hover outline instead of touching it
+        local _hpad = Instance.new("UIPadding")
+        _hpad.PaddingLeft = UDim.new(0, 8)
+        _hpad.PaddingRight = UDim.new(0, 4)
+        _hpad.Parent = row
         -- v457: cysense-style hover - an accent outline fades in around the
         -- row and the fill brightens, so the button "gains volume"
         local _hst = Instance.new("UIStroke")
@@ -10845,7 +10851,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         -- v319: slide THIS tab's name out on hover (selected tab stays out)
         pcall(function()
             if state._railMode and state.CurrentTab ~= tabName then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 48 + _tabLblW(tabName), 0, 40) }):Play()
+                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 40 + (state._tabIconSz or 16) + _tabLblW(tabName), 0, 40) }):Play()
             end
         end)
     end)
@@ -10859,7 +10865,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         end)
         pcall(function()
             if state._railMode and state.CurrentTab ~= tabName then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 40, 0, 40) }):Play()
+                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 34 + (state._tabIconSz or 16), 0, 40) }):Play()
             end
         end)
     end)
@@ -10987,6 +10993,7 @@ state._syncTabIconScale = function()
         local h = _main.AbsoluteSize.Y
         local s = math.clamp(h / 640, 0.85, 1.6)
         local sz = math.floor(16 * s + 0.5)
+        state._tabIconSz = sz
         for _, b in pairs(state.Buttons) do
             if b and b.Parent then
                 local ic = b:FindFirstChildOfClass("ImageLabel")
@@ -10998,6 +11005,7 @@ state._syncTabIconScale = function()
                 end
             end
         end
+        pcall(function() if state._railTabSync then state._railTabSync() end end)
     end)
 end
 table.insert(state.Connections, _main:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -11021,8 +11029,10 @@ do
             for tn, b in pairs(state.Buttons) do
                 if b and b.Parent then
                     local wide = (tn == state.CurrentTab)
-                    -- v463: collapsed chips are 46 wide so the label never peeks
-                    local w = wide and (48 + _tabLblW(tn)) or 46
+                    -- v466: collapsed chip width follows the scaled icon
+                    -- size - the label starts at 12 + icon + 16, the chip
+                    -- keeps a 6px margin so no letters ever peek out
+                    local w = wide and (40 + (state._tabIconSz or 16) + _tabLblW(tn)) or (34 + (state._tabIconSz or 16))
                     if math.abs(b.Size.X.Offset - w) > 1 then
                         services.TweenService:Create(b, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, w, 0, 40) }):Play()
                     end
