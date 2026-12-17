@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v469"
+state.Version = "v470"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V469: removed the memory scanner button and its scan code entirely")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V470: the last used config now auto-loads on inject (Silent, Camlock etc. come back by themselves)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -9706,7 +9706,7 @@ local function _buildPageContent(page, tabName)
             _makeButton(panel, yOff, "Reset Default Config", function()
                 _resetToDefaults()
             end) yOff = yOff + 42
-            _makeText(panel, yOff, "Configs load only via the Load Config button. Fresh injects start with defaults.", 40) yOff = yOff + 50
+            _makeText(panel, yOff, "Your last config auto-loads on inject. Use Load Config to switch.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
@@ -10497,6 +10497,11 @@ _loadConfig = function(name)
         end
         if state.CurrentTab then _showPage(state.CurrentTab) end
     end)
+    if _cfgOk then
+        pcall(function()
+            if writefile then writefile("Vavilon.cfg/_last.txt", name and name ~= "" and name or "default") end
+        end)
+    end
     if state.GameProfile == "HoodCustoms" then
         task.spawn(function()
             pcall(function()
@@ -13451,6 +13456,26 @@ do
         _dmgHp = hum.Health
     end)))
 end
+
+-- v470: auto-load the last used config shortly after inject - Silent,
+-- Camlock and the rest come back without pressing Load Config; failures
+-- are logged to F9 instead of being silent
+task.delay(1.5, function()
+    pcall(function()
+        if not (isfile and readfile) then return end
+        local _lastPath = "Vavilon.cfg/_last.txt"
+        if not isfile(_lastPath) then return end
+        local nm = readfile(_lastPath)
+        if type(nm) == "string" and nm ~= "" then
+            local okA, errA = pcall(_loadConfig, nm)
+            if okA then
+                VAVILON_LOG("[Vavilon] auto-loaded config: " .. nm)
+            else
+                VAVILON_LOG("[Vavilon] config auto-load FAILED for '" .. nm .. "': " .. tostring(errA))
+            end
+        end
+    end)
+end)
 
 -- v138: track last alive position (Da Hood may never fire Humanoid.Died on stomp)
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
