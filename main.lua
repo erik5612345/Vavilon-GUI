@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v485"
+state.Version = "v486"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V485: ESP loop optimization - BodyEffects and its children cached per player (were re-found 3-4x per frame), player list cached at 2Hz, frame gate 25ms -> 30ms")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V486: Locomotion_* names filtered from the dance list; dance bypass now reports every step in F9 (no more silent failures) + syn.request/http_request fallback")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8601,38 +8601,70 @@ local function _buildPageContent(page, tabName)
             -- own still play (the trick cysense uses)
             local function _anBypass(aid, an)
                 local gca = getcustomasset or getsynasset
-                if not (gca and writefile and isfile) then return nil end
+                if not (gca and writefile and isfile) then
+                    -- v486: silent nil left the user blind - say WHY it can't work
+                    if not state._anBypNoApi then
+                        state._anBypNoApi = true
+                        local _msg = "no getcustomasset/writefile on this executor - custom ids cannot be bypassed"
+                        if _anStatus then _anStatus.Text = _msg end
+                        print("[Vavilon] dance: " .. _msg)
+                    end
+                    return nil
+                end
+                -- v486: one-line-per-step F9 trace, once per id per session
+                local function _bLog(t, once)
+                    if once then
+                        state._anBypLog = state._anBypLog or {}
+                        if state._anBypLog[tostring(aid) .. "|" .. t] then return end
+                        state._anBypLog[tostring(aid) .. "|" .. t] = true
+                    end
+                    if _anStatus then _anStatus.Text = t end
+                    print("[Vavilon] dance: " .. t)
+                end
                 local dir = "vavilon_anims"
                 if isfolder and not isfolder(dir) then pcall(makefolder, dir) end
                 if not isfolder(dir) then return nil end
                 local path = dir .. "/" .. tostring(aid) .. ".anim"
                 if not isfile(path) then
                     local okD, content = pcall(function() return game:HttpGet("https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid)) end)
-                    if (not okD or type(content) ~= "string" or #content < 24) and type(request) == "function" then
-                        pcall(function()
-                            local r = request({ Url = "https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid), Method = "GET" })
-                            if r and type(r.Body) == "string" then okD = true content = r.Body end
-                        end)
+                    if not (okD and type(content) == "string" and #content >= 24) then
+                        -- v486: request fallback also tries syn.request / http_request
+                        local _req = (type(request) == "function" and request)
+                            or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+                            or (type(http) == "table" and type(http.request) == "function" and http.request)
+                            or (type(http_request) == "function" and http_request)
+                        if _req then
+                            pcall(function()
+                                local r = _req({ Url = "https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(aid), Method = "GET" })
+                                if r and type(r.Body) == "string" then okD = true content = r.Body end
+                            end)
+                        end
                     end
-                    if not okD or type(content) ~= "string" or #content < 24 then
-                        if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. ": asset download blocked by the executor" end
+                    if not (okD and type(content) == "string" and #content >= 24) then
+                        _bLog("id " .. tostring(aid) .. ": asset download BLOCKED by the executor", true)
                         return nil
                     end
                     if not (content:find("Animation", 1, true) or content:find("KeyframeSequence", 1, true)) then
-                        if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play" end
+                        _bLog("id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play", true)
                         return nil
                     end
                     pcall(writefile, path, content)
-                    if not isfile(path) then return nil end
+                    if not isfile(path) then
+                        _bLog("id " .. tostring(aid) .. ": writefile failed", true)
+                        return nil
+                    end
                 end
                 local okR2, content2 = pcall(readfile, path)
                 if okR2 and type(content2) == "string" and not (content2:find("Animation", 1, true) or content2:find("KeyframeSequence", 1, true)) then
                     pcall(delfile, path)
-                    if _anStatus then _anStatus.Text = "id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play" end
+                    _bLog("id " .. tostring(aid) .. " is not an animation (UGC emote / model) - cannot play", true)
                     return nil
                 end
                 local okC, cid = pcall(gca, path)
-                if not okC or type(cid) ~= "string" or cid == "" then return nil end
+                if not okC or type(cid) ~= "string" or cid == "" then
+                    _bLog("id " .. tostring(aid) .. ": getcustomasset FAILED - local bypass unavailable", true)
+                    return nil
+                end
                 -- v483: patch the inner AnimationId so the engine follows the
                 -- local file instead of the blocked rbxassetid (synapse docs
                 -- trick) - without this the unowned id silently never plays
@@ -8648,6 +8680,7 @@ local function _buildPageContent(page, tabName)
                 a.AnimationId = cid
                 local okL, tr = pcall(function() return an:LoadAnimation(a) end)
                 if okL and tr then return tr end
+                _bLog("id " .. tostring(aid) .. ": LoadAnimation of the local file FAILED - " .. tostring(tr), true)
                 return nil
             end
             local function _anPlay(aid)
@@ -8814,6 +8847,9 @@ local function _buildPageContent(page, tabName)
                 return n:match("^idle") ~= nil or n:match("^default") ~= nil or n:match("^mood") ~= nil
                     or n:match("^none") ~= nil or n:match("^toolnone") ~= nil or n:match("^emote") ~= nil
                     or n:match("^animation") ~= nil or n:match("^dances") ~= nil
+                    -- v486: Locomotion_Rthro_idle / Locomotion_Rthro_altidle
+                    -- (system walk-idle rigs) leaked from the catalog/pack
+                    or n:match("^locomotion") ~= nil
             end
             -- v458: warm the animation cache in the background so the
             -- FIRST click plays instantly - no waiting for the asset download
