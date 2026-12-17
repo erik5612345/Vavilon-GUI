@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v455"
+state.Version = "v456"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V455: skin catalog dump - every skin module the game ships is printed in F9, so the knife/weapon skin lists can be extended to the full game set")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V456: Trigger Bot reworked into the check-circle control with Always/Toggle/Hold like Silent Aim and Camlock, popup opens under the circle with a smooth fade, Rapid Fire is its own section, crisp frame-built checkmarks")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1421,7 +1421,7 @@ local function _defaultSettings()
         MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
-    TriggerBot = { Enabled = false, FOV = 60, Delay = 0.25, Bind = "V" },
+    TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
     Resolver = { Enabled = false, Forgiveness = 10, Refresh = 1.5 },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false, RandBind = "H", RandSelect = 3000, RandRadius = 45, RandSpeed = 60 },
@@ -3642,7 +3642,8 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
     local opts = options or { "Always", "Toggle", "Hold" }
     local pop = Instance.new("Frame")
     pop.Size = UDim2.new(0, 110, 0, 8 + #opts * 30)
-    pop.Position = UDim2.new(0, anchorBtn.AbsolutePosition.X - _main.AbsolutePosition.X + anchorBtn.AbsoluteSize.X - 110, 0, anchorBtn.AbsolutePosition.Y - _main.AbsolutePosition.Y + anchorBtn.AbsoluteSize.Y + 2)
+    -- v456: the menu opens UNDER the check circle (left-aligned with it), not off to the side
+    pop.Position = UDim2.new(0, anchorBtn.AbsolutePosition.X - _main.AbsolutePosition.X + 4, 0, anchorBtn.AbsolutePosition.Y - _main.AbsolutePosition.Y + anchorBtn.AbsoluteSize.Y + 4)
     pop.BackgroundColor3 = themes[state.Current].Panel
     pop.BorderSizePixel = 0
     pop.ZIndex = 60
@@ -3679,9 +3680,17 @@ _makeModeMenu = function(anchorBtn, current, onPick, options)
         for _, c in ipairs(pop:GetChildren()) do
             if c:IsA("TextButton") then table.insert(lbls, c) end
         end
-        for _, b in ipairs(lbls) do b.TextTransparency = 1 end
+        -- v456: the whole popup fades in and slides up smoothly; items
+        -- fade their text AND background with the same stagger
+        local _popY = pop.Position
+        pop.BackgroundTransparency = 1
+        pop.Position = UDim2.new(_popY.X.Scale, _popY.X.Offset, _popY.Y.Scale, _popY.Y.Offset + 8)
+        services.TweenService:Create(pop, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0, Position = _popY }):Play()
         for i, b in ipairs(lbls) do
-            services.TweenService:Create(b, TweenInfo.new(0.14 + i * 0.02, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
+            local _bgT = b.BackgroundTransparency
+            b.TextTransparency = 1
+            b.BackgroundTransparency = 1
+            services.TweenService:Create(b, TweenInfo.new(0.14 + i * 0.02, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0, BackgroundTransparency = _bgT }):Play()
         end
     end
 end
@@ -4041,7 +4050,7 @@ do
     _hudRow(5, "NoClip", function() return settings.Misc.NoClipBind end, function() return settings.Misc.NoClip and settings.Misc.NoClipActive end)
     -- v279: every selected bind is shown now, not just the first five
     _hudRow(6, "ClickTP", function() return settings.Misc.ClickTPBind end, function() return settings.Misc.ClickTP end)
-    _hudRow(7, "TriggerBot", function() return settings.TriggerBot.Bind end, function() return settings.TriggerBot.Enabled end)
+    _hudRow(7, "TriggerBot", function() return settings.TriggerBot.Bind end, function() return settings.TriggerBot.Enabled and (settings.TriggerBot.Mode == "Always" or settings.TriggerBot.Active) end)
     _hudRow(8, "Strafe", function() return settings.Strafe.Bind end, function() return settings.Strafe.Enabled end)
     _hudRow(9, "ESP", function() return settings.ESP.Bind end, function() return settings.ESP.Enabled and settings.ESP.Active end)
     _hudRow(10, "Menu", function() return settings.MenuKey end, nil, true)
@@ -4406,17 +4415,26 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
     mark.Visible = val
     mark.ZIndex = 4
     mark.Parent = box
-    local markLbl = Instance.new("TextLabel")
-    markLbl.Size = UDim2.new(1, 0, 1, 0)
-    markLbl.BackgroundTransparency = 1
-    markLbl.Text = "✓"
-    markLbl.TextColor3 = Color3.fromRGB(15, 15, 18)
-    markLbl.TextSize = 18
-    markLbl.Font = Enum.Font.SourceSansBold
-    markLbl.TextXAlignment = Enum.TextXAlignment.Center
-    markLbl.TextYAlignment = Enum.TextYAlignment.Center
-    markLbl.ZIndex = 4
-    markLbl.Parent = mark
+    -- v456: the checkmark is built from two rotated frames - crisp at any
+    -- size/theme, the old glyph could render thin and off-center
+    local _mkA = Instance.new("Frame")
+    _mkA.Size = UDim2.new(0, 2, 0, 5)
+    _mkA.AnchorPoint = Vector2.new(0.5, 0.5)
+    _mkA.Position = UDim2.new(0, 6.5, 0, 10.5)
+    _mkA.Rotation = -45
+    _mkA.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+    _mkA.BorderSizePixel = 0
+    _mkA.ZIndex = 4
+    _mkA.Parent = mark
+    local _mkB = Instance.new("Frame")
+    _mkB.Size = UDim2.new(0, 2, 0, 9)
+    _mkB.AnchorPoint = Vector2.new(0.5, 0.5)
+    _mkB.Position = UDim2.new(0, 11, 0, 9)
+    _mkB.Rotation = 45
+    _mkB.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+    _mkB.BorderSizePixel = 0
+    _mkB.ZIndex = 4
+    _mkB.Parent = mark
 
     local label = Instance.new("TextLabel")
     label.Size = UDim2.new(1, -30, 1, 0)
@@ -4442,6 +4460,12 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
         element.isOn = not element.isOn
         state.Values[key] = element.isOn
         sync()
+        pcall(function()
+            services.TweenService:Create(box, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 21, 0, 21) }):Play()
+            task.delay(0.08, function()
+                pcall(function() services.TweenService:Create(box, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 18, 0, 18) }):Play() end)
+            end)
+        end)
         if cb then cb(element.isOn, nil) end
         if refresh and _showPageFn and state.CurrentTab then
             task.defer(function() _showPageFn(state.CurrentTab) end)
@@ -7642,13 +7666,24 @@ local function _buildPageContent(page, tabName)
                 yOff = yOff + _makePriorityPicker(panel, yOff)
             end
             _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 30
-            _makeToggle(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, function(v) settings.TriggerBot.Enabled = v end, true) yOff = yOff + 38
+            -- v456: same check-circle + Always/Toggle/Hold control as Silent Aim and Camlock
+            _makeCheck(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, settings.TriggerBot.Mode, function(v, m)
+                if m then
+                    settings.TriggerBot.Mode = m
+                    settings.TriggerBot.Active = false
+                else
+                    settings.TriggerBot.Enabled = v
+                end
+            end, true) yOff = yOff + 38
             if settings.TriggerBot.Enabled then
+            if settings.TriggerBot.Mode ~= "Always" then
             _makeKeybind(panel, yOff, "Trigger Keybind", settings.TriggerBot.Bind, function(v) settings.TriggerBot.Bind = v end) yOff = yOff + 40
+            end
             _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.TriggerBot.FOV, 10, 500, 1, function(v) settings.TriggerBot.FOV = v end) yOff = yOff + 38
             _makeSlider(panel, yOff, "Trigger Delay", "trigger_delay", settings.TriggerBot.Delay, 0.05, 1, 0.05, function(v) settings.TriggerBot.Delay = v end) yOff = yOff + 42
             end
 
+            _makeText(panel, yOff, "━━━ Rapid Fire ━━━", 24) yOff = yOff + 30
             _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v)
                 settings.RapidFire.Enabled = v
                 if _rfRearm then _rfRearm(v) end
@@ -10030,7 +10065,7 @@ _saveConfig = function(name)
                 PredictionZ = settings.Camlock.PredictionZ, MaxDistance = settings.Camlock.MaxDistance,
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
-            TriggerBot = { Enabled = settings.TriggerBot.Enabled, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
+            TriggerBot = { Enabled = settings.TriggerBot.Enabled, Mode = settings.TriggerBot.Mode, Active = settings.TriggerBot.Active, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
             Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
             Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
@@ -10325,6 +10360,9 @@ _loadConfig = function(name)
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
             if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
+            -- v456: mode and hold/toggle state persist too
+            if type(data.TriggerBot.Mode) == "string" then settings.TriggerBot.Mode = data.TriggerBot.Mode end
+            if type(data.TriggerBot.Active) == "boolean" then settings.TriggerBot.Active = data.TriggerBot.Active end
             if data.TriggerBot.Enabled ~= nil then settings.TriggerBot.Enabled = data.TriggerBot.Enabled end
         end
         if type(data.Fog) == "table" then
@@ -13319,7 +13357,9 @@ end))
 
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
+    -- v456: Always fires by itself; Toggle/Hold need the bind to arm it
     if not settings.TriggerBot.Enabled or _main.Visible then return end
+    if settings.TriggerBot.Mode ~= "Always" and not settings.TriggerBot.Active then return end
     if os.clock() < _triggerNext then return end
     local char = LocalPlayer.Character
     local tool = char and char:FindFirstChildOfClass("Tool")
@@ -14372,12 +14412,13 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             -- v201: toast on noclip toggle
             pcall(function() if state._toast then state._toast("NoClip:  " .. (settings.Misc.NoClipActive and "ON" or "OFF"), settings.Misc.NoClipActive and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
-        if key == settings.TriggerBot.Bind then
-            settings.TriggerBot.Enabled = not settings.TriggerBot.Enabled
-            -- v210: no full page rebuild from a keypress - rebuilding heavy
-            -- pages froze the menu
-            if state.CurrentTab == "Combat" then
-                task.defer(function() if _showPageFn then _showPageFn("Combat") end end)
+        if key == settings.TriggerBot.Bind and settings.TriggerBot.Enabled and settings.TriggerBot.Mode ~= "Always" then
+            -- v456: the bind arms the trigger like Silent Aim - it no longer
+            -- switches the checkbox on and off
+            if settings.TriggerBot.Mode == "Hold" then
+                settings.TriggerBot.Active = true
+            else
+                settings.TriggerBot.Active = not settings.TriggerBot.Active
             end
         end
         if key == settings.Strafe.Bind then
@@ -14415,6 +14456,10 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _endKey == settings.Silent.Bind then
         settings.Silent.Active = false
         if _updateFovCircle then _updateFovCircle() end
+    end
+    -- v456: trigger bot Hold releases like Silent Aim
+    if settings.TriggerBot.Enabled and settings.TriggerBot.Mode == "Hold" and _endKey == settings.TriggerBot.Bind then
+        settings.TriggerBot.Active = false
     end
     if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
         if _mouseEnd then
