@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v463"
+state.Version = "v464"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V463: tab labels fully hidden while collapsed, junk dance filter catches IdleAlt/DEFAULT-style names, damage feed restyled to the keybinds HUD, auto reload gated behind Auto Target")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V464: damage feed panel is fully theme-aware now - it recolors with the theme exactly like every other panel")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -4147,6 +4147,10 @@ do
     _dfSt.Color = themes["Dark"].Stroke
     _dfSt.Transparency = 0.5
     _dfSt.Parent = _dfFrame
+    -- v464: the panel lives in the theme system now - switching the theme
+    -- recolors it exactly like every other panel
+    table.insert(state.Elements, { type = "panelbg", label = _dfFrame })
+    table.insert(state.Elements, { type = "stroke", label = _dfSt })
     local _dfList = Instance.new("UIListLayout")
     _dfList.Padding = UDim.new(0, 2)
     _dfList.SortOrder = Enum.SortOrder.LayoutOrder
@@ -4206,8 +4210,9 @@ do
             if row then
                 local age = nowF - row.at
                 lb.Text = row.text
-                -- v463: rows fade red -> soft gray like the keybind rows
-                lb.TextColor3 = (age < 1.5) and Color3.fromRGB(255, 130, 130) or Color3.fromRGB(200, 140, 140)
+                -- v464: fresh entry glows red, then fades to the exact
+                -- gray of inactive keybind rows
+                lb.TextColor3 = (age < 1.5) and Color3.fromRGB(255, 120, 120) or Color3.fromRGB(158, 158, 168)
                 lb.TextTransparency = math.clamp(age / 6, 0, 0.85)
                 lb.Visible = true
             else
