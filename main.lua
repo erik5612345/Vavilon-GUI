@@ -277,7 +277,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v459"
+state.Version = "v460"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -286,7 +286,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V459: injected-script memory scanner - run another script (cysense), press Scan in Animations, its hardcoded asset ids (dances, knife/gun anims, sounds) are dumped to F9 with context")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V460: hotfix - the ESP tab was missing its icon and killed the whole load (Image nil), now fixed")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10574,6 +10574,9 @@ local _tabIcons = {
     Shop = "rbxassetid://7734056813",
     Rage = "rbxassetid://7733798747",
     Visuals = "rbxassetid://7733774602",
+    -- v460: the ESP tab needs its own icon or _btnIcon.Image = nil kills the
+    -- whole load ("ContentId expected, got nil") - same proven eye asset
+    ESP = "rbxassetid://7733774602",
     SkyBox = "rbxassetid://7733746880",
     Misc = "rbxassetid://7733970390",
     Whitelist = "rbxassetid://7743876054",
@@ -10649,8 +10652,9 @@ local _tabDescriptions = {
     Rage = "Orbit, Resolver, Wall Bang, hitbox expander",
     Shop = "Buy guns and auto buy after death",
     Visuals = "Hit sounds, hit effect color, world visuals",
+    ESP = "ESP boxes and damage indicators",
     SkyBox = "Fog, custom sky, contrast",
-    Misc = "Speed, jump, spider, ESP, anti stomp",
+    Misc = "Speed, jump, spider, anti stomp",
     Whitelist = "Whitelist and priority players",
     ["Skin Changer"] = "Headless, Korblox, hide accessories and per-weapon skins",
     Theme = "Accent color for the interface",
