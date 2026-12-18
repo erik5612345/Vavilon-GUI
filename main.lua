@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v488"
+state.Version = "v489"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V488: Da Hood copies supported (Das Hood/Der Hood via MainEvent fallback), Da Hood silent target stickiness, HC silent no longer shoots the non-priority player near the priority one, trigger bot works in Hood Customs, resolver ping-backtrack interpolates, headless survives LocalTransparencyModifier resets, config save no longer duplicates legacy entries, custom cursor flat arrow + LMB ripple, dance name/ID inputs centered")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V489: priority player now always beats the sticky non-priority target, downed/dead bodies are never targeted anymore (Knock Check is always on), text centered with a left inset in every input box (searches, config, avatar, targets, dances)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -840,7 +840,7 @@ state._loadHcLayer = function()
                     local _achar = _atPlr.Character
                     local _ahum = _achar and _achar:FindFirstChildOfClass("Humanoid")
                     local _atag = hcState.PlayerTags and hcState.PlayerTags[_atPlr.UserId] or nil
-                    if _ahum and _ahum.Health > 0 and _atag ~= "whitelist" and not (s.Knock and isDowned(_achar)) then
+                    if _ahum and _ahum.Health > 0 and _atag ~= "whitelist" and not isDowned(_achar) then
                         local _apart = aimPartOf(_achar)
                         if _apart and (not s.Wall or _hcWallClear(_apart, _achar)) then
                             _lastTarget = _atPlr
@@ -942,7 +942,7 @@ state._loadHcLayer = function()
                         local _ptag = hcState.PlayerTags and hcState.PlayerTags[plr.UserId] or nil
                         if _ptag == "whitelist" then return end
                         if s.PriorityOnly and _ptag ~= "priority" and _ptag ~= "autotarget" then return end
-                        if s.Knock and isDowned(c) then return end
+                        if isDowned(c) then return end
                         local part = aimPartOf(c)
                         if not part then return end
                         local sp, onScreen = cam:WorldToViewportPoint(part.Position)
@@ -1957,7 +1957,8 @@ if not _Camlock.Connection then
 end
 
 local function _checkKnock(char)
-    if not settings.Silent.Knock then return false end
+    -- v489: downed/dead bodies are never targeted - the toggle gate let
+    -- silent shoot corpses whenever Knock Check was off
     local effects = char:FindFirstChild("Bodyeffects") or char:FindFirstChild("BodyEffects")
     if not effects then return false end
     local ko = effects:FindFirstChild("K.O") or effects:FindFirstChild("KO")
@@ -2138,7 +2139,7 @@ local function _getTarget(fov, forceScan)
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
         if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
-            and (not settings.Silent.Knock or not _checkKnock(schar)) then
+            and not _checkKnock(schar) then
             local spart = _aimPartOf(schar)
             if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
                 state._lastSilentPlr = _strafeTarget
@@ -2151,7 +2152,7 @@ local function _getTarget(fov, forceScan)
             local cchar = _Camlock.Target.Character
             local chum = cchar:FindFirstChildOfClass("Humanoid")
             if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
-                and (not settings.Silent.Knock or not _checkKnock(cchar)) then
+                and not _checkKnock(cchar) then
                 local cpart = _aimPartOf(cchar)
                 if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
                     state._lastSilentPlr = _Camlock.Target
@@ -2186,7 +2187,7 @@ local function _getTarget(fov, forceScan)
         if _lp and _lp.Parent and (not priOnly or _tagOf(_lp) == "priority") then
             local _lc = _lp.Character
             local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
-            if _lh and _lh.Health > 0 and (not settings.Silent.Knock or not _checkKnock(_lc)) then
+            if _lh and _lh.Health > 0 and not _checkKnock(_lc) then
                 local _lpart = _aimPartOf(_lc)
                 if _lpart then
                     local _lpos, _lon = camera:WorldToScreenPoint(_lpart.Position)
@@ -2194,7 +2195,28 @@ local function _getTarget(fov, forceScan)
                         local _ld = (Vector2.new(_lpos.X, _lpos.Y) - mpos).Magnitude
                         if _ld <= (fov or settings.Silent.FOV) * 1.2
                             and ((not settings.Silent.Wall or _silentWallClear(_lpart)) or (settings.Silent.VoidTarget and _voidLike(_lpart))) then
-                            return _lpart
+                            -- v489: a non-priority sticky target yields the
+                            -- moment a priority player is on screen inside the
+                            -- FOV - the sticky kept shooting a "none" standing
+                            -- next to the priority one
+                            if _tagOf(_lp) == "priority" then return _lpart end
+                            do
+                                local _priNow = false
+                                for _, _pv in ipairs(players) do
+                                    if _pv ~= LocalPlayer and _tagOf(_pv) == "priority" then
+                                        local _pc2 = _pv.Character
+                                        local _pp2 = _pc2 and _aimPartOf(_pc2)
+                                        if _pp2 then
+                                            local _ppos, _pon = camera:WorldToScreenPoint(_pp2.Position)
+                                            if _pon and (Vector2.new(_ppos.X, _ppos.Y) - mpos).Magnitude <= (fov or settings.Silent.FOV) then
+                                                _priNow = true
+                                                break
+                                            end
+                                        end
+                                    end
+                                end
+                                if not _priNow then return _lpart end
+                            end
                         end
                     end
                 end
@@ -2207,7 +2229,7 @@ local function _getTarget(fov, forceScan)
         local tag = _tagOf(v)
         if tag ~= "whitelist" and (not hasPri or tag == "priority") and v ~= LocalPlayer and v.Character then
             local hum = v.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 and (not settings.Silent.Knock or not _checkKnock(v.Character)) then
+            if hum and hum.Health > 0 and not _checkKnock(v.Character) then
                 local useP = (tag == "priority")
                 local lim = useP and pBestDist or bestDist
                 local nearEnough = true
@@ -3925,8 +3947,15 @@ local function _openSearchPanel()
     box.Font = Enum.Font.Gotham
     box.ClearTextOnFocus = false
     box.ZIndex = 61
+    -- v489: text sits centered with a left inset like every other input
+    box.TextYAlignment = Enum.TextYAlignment.Center
     box.Parent = pop
     Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+    do
+        local _padS = Instance.new("UIPadding")
+        _padS.PaddingLeft = UDim.new(0, 8)
+        _padS.Parent = box
+    end
     local sf = Instance.new("ScrollingFrame")
     sf.Size = UDim2.new(1, -12, 1, -48)
     sf.Position = UDim2.new(0, 6, 0, 42)
@@ -5388,9 +5417,15 @@ local function _makePriorityPicker(parent, y)
     box.Font = Enum.Font.Gotham
     box.TextSize = 13
     box.ClearTextOnFocus = false
+    box.TextYAlignment = Enum.TextYAlignment.Center
     box.Parent = parent
     table.insert(state.Elements, { type = "text", label = box })
     Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+    do
+        local _padP = Instance.new("UIPadding")
+        _padP.PaddingLeft = UDim.new(0, 8)
+        _padP.Parent = box
+    end
     local list = Instance.new("Frame")
     list.Size = UDim2.new(1, -20, 0, 0)
     list.Position = UDim2.new(0, 10, 0, y + 34)
@@ -5578,9 +5613,15 @@ do
     nameBox.TextSize = 12
     nameBox.ClearTextOnFocus = false
     nameBox.TextXAlignment = Enum.TextXAlignment.Left
+    nameBox.TextYAlignment = Enum.TextYAlignment.Center
     nameBox.ZIndex = 31
     nameBox.Parent = pop
     Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
+    do
+        local _padNa = Instance.new("UIPadding")
+        _padNa.PaddingLeft = UDim.new(0, 8)
+        _padNa.Parent = nameBox
+    end
     table.insert(state.Elements, { type = "textbox", label = title, box = nameBox })
 
     local applyBtn = Instance.new("TextButton")
@@ -5626,9 +5667,15 @@ do
     manualBox.TextSize = 12
     manualBox.ClearTextOnFocus = false
     manualBox.TextXAlignment = Enum.TextXAlignment.Left
+    manualBox.TextYAlignment = Enum.TextYAlignment.Center
     manualBox.ZIndex = 31
     manualBox.Parent = pop
     Instance.new("UICorner", manualBox).CornerRadius = UDim.new(0, 6)
+    do
+        local _padMa = Instance.new("UIPadding")
+        _padMa.PaddingLeft = UDim.new(0, 8)
+        _padMa.Parent = manualBox
+    end
     table.insert(state.Elements, { type = "textbox", label = title, box = manualBox })
 
     local scroll = Instance.new("ScrollingFrame")
@@ -7820,7 +7867,6 @@ local function _buildPageContent(page, tabName)
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
             end
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Knock Check", "silent_knock", settings.Silent.Knock, function(v) settings.Silent.Knock = v end) yOff = yOff + 37
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 35
             -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
@@ -8392,10 +8438,16 @@ local function _buildPageContent(page, tabName)
             tgtSearch.TextSize = 15
             tgtSearch.Font = Enum.Font.Gotham
             tgtSearch.TextXAlignment = Enum.TextXAlignment.Left
+            tgtSearch.TextYAlignment = Enum.TextYAlignment.Center
             tgtSearch.ClearTextOnFocus = false
             tgtSearch.ZIndex = 5
             tgtSearch.Parent = panel
             Instance.new("UICorner", tgtSearch).CornerRadius = UDim.new(0, 6)
+            do
+                local _padT = Instance.new("UIPadding")
+                _padT.PaddingLeft = UDim.new(0, 10)
+                _padT.Parent = tgtSearch
+            end
             table.insert(state.Elements, { type = "button", btn = tgtSearch })
             yOff = yOff + 48
             -- v281: the list is its own fixed-height ScrollingFrame below the search -
@@ -9093,10 +9145,16 @@ local function _buildPageContent(page, tabName)
             _anSearch.TextSize = 13
             _anSearch.Font = Enum.Font.Gotham
             _anSearch.TextXAlignment = Enum.TextXAlignment.Left
+            _anSearch.TextYAlignment = Enum.TextYAlignment.Center
             _anSearch.ClearTextOnFocus = false
             _anSearch.ZIndex = 5
             _anSearch.Parent = panel
             Instance.new("UICorner", _anSearch).CornerRadius = UDim.new(0, 6)
+            do
+                local _padA = Instance.new("UIPadding")
+                _padA.PaddingLeft = UDim.new(0, 10)
+                _padA.Parent = _anSearch
+            end
             table.insert(state.Elements, { type = "button", btn = _anSearch })
             yOff = yOff + 37
             local _anHolder = Instance.new("ScrollingFrame")
@@ -9969,6 +10027,7 @@ local function _buildPageContent(page, tabName)
             _cfgBox.TextSize = 13
             _cfgBox.ClearTextOnFocus = false
             _cfgBox.TextXAlignment = Enum.TextXAlignment.Left
+            _cfgBox.TextYAlignment = Enum.TextYAlignment.Center
             _cfgBox.Parent = panel
             Instance.new("UICorner", _cfgBox).CornerRadius = UDim.new(0, 6)
             local _cfgPad = Instance.new("UIPadding")
