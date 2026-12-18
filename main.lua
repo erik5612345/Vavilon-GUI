@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v489"
+state.Version = "v492"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V489: priority player now always beats the sticky non-priority target, downed/dead bodies are never targeted anymore (Knock Check is always on), text centered with a left inset in every input box (searches, config, avatar, targets, dances)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V492: obfuscation-friendly hot paths - silent wall-check no longer rebuilds the raycast filter every call (4Hz cache), BodyEffects/K.O lookups cached per character (weak, parent-validated), wall/knock/aim-part resolvers run unvirtualized")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -526,6 +526,43 @@ state._applyGameProfile = function(gid, silent)
     return gdef
 end
 pcall(function() state._applyGameProfile(state.GameProfile, true) end)
+
+-- v491: Hood Customs flags instant CFrame jumps ("invalid movement") and
+-- locks weapons after a flag - every Vavilon teleport there moves in small
+-- per-tick chunks that look like fast running instead. Da Hood is untouched.
+state._safeTP = function(target, opts)
+    local char = services.Players.LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not (hrp and target and target.Position) then return false end
+    if state.GameProfile ~= "HoodCustoms" then
+        hrp.CFrame = target
+        return true
+    end
+    local from = hrp.Position
+    local to = target.Position
+    local dist = (to - from).Magnitude
+    if dist <= 14 or dist ~= dist then
+        hrp.CFrame = target
+        pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
+        return true
+    end
+    if os.clock() >= (state._safeTPLogAt or 0) then
+        state._safeTPLogAt = os.clock() + 5
+        VAVILON_LOG("[Vavilon] safe TP: walking " .. string.format("%.0f", dist) .. " studs in chunks (HC movement check)")
+    end
+    local step = (opts and opts.step) or 6
+    local dt = (opts and opts.dt) or 0.06
+    local dir = (to - from) / dist
+    local moved = 0
+    while moved < dist do
+        if state._killed or not hrp.Parent then return false end
+        moved = moved + math.min(step, dist - moved)
+        hrp.CFrame = CFrame.new(from + dir * moved)
+        pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
+        if moved < dist then task.wait(dt) end
+    end
+    return true
+end
 
 -- v326: the Hood Customs FEATURE LAYER is INLINED below - nothing is
 -- fetched from GitHub anymore, so obfuscated builds keep working. It
@@ -1956,17 +1993,35 @@ if not _Camlock.Connection then
     _Camlock.Connection = services.RunService.RenderStepped:Connect(_camUpdate)
 end
 
-local function _checkKnock(char)
+-- v492 (LuaProtect): BodyEffects + K.O/Dead refs are cached per character
+-- (weak, parent-validated) - the old body did 2-4 FindFirstChild calls per
+-- candidate per scan tick. Missing K.O/Dead refs are re-probed at 1Hz so a
+-- late-added K.O value object is still seen.
+local _checkKnock = CTN_NO_VIRTUALIZE(function(char)
     -- v489: downed/dead bodies are never targeted - the toggle gate let
     -- silent shoot corpses whenever Knock Check was off
-    local effects = char:FindFirstChild("Bodyeffects") or char:FindFirstChild("BodyEffects")
-    if not effects then return false end
-    local ko = effects:FindFirstChild("K.O") or effects:FindFirstChild("KO")
-    local dead = effects:FindFirstChild("Dead")
-    if ko and ko.Value == true then return true end
-    if dead and dead.Value == true then return true end
+    if not char then return false end
+    local cache = state._knockBE
+    if not cache then cache = setmetatable({}, { __mode = "k" }) state._knockBE = cache end
+    local nowK = os.clock()
+    local rec = cache[char]
+    if not (rec and rec.be and rec.be.Parent == char) then
+        local effects = char:FindFirstChild("Bodyeffects") or char:FindFirstChild("BodyEffects")
+        if not effects then
+            cache[char] = { be = nil, at = nowK }
+            return false
+        end
+        rec = { be = effects, ko = effects:FindFirstChild("K.O") or effects:FindFirstChild("KO"), dead = effects:FindFirstChild("Dead"), at = nowK }
+        cache[char] = rec
+    elseif rec.ko == nil and rec.dead == nil and nowK - (rec.at or 0) > 1 then
+        rec.at = nowK
+        rec.ko = rec.be:FindFirstChild("K.O") or rec.be:FindFirstChild("KO")
+        rec.dead = rec.be:FindFirstChild("Dead")
+    end
+    if rec.ko and rec.ko.Value == true then return true end
+    if rec.dead and rec.dead.Value == true then return true end
     return false
-end
+end)
 
 local function _getPart(char)
     local closest = nil
@@ -1996,7 +2051,7 @@ local function _silentOn()
     return settings.Silent.Active == true
 end
 
-local function _aimPartOf(char)
+local _aimPartOf = CTN_NO_VIRTUALIZE(function(char)
     if settings.Silent.AimPart == "Closest Part" then
         return _getPart(char)
     elseif settings.Silent.AimPart == "Body" then
@@ -2011,20 +2066,31 @@ local function _aimPartOf(char)
         return char:FindFirstChild("RightUpperArm") or char:FindFirstChild("RightArm")
     end
     return char:FindFirstChild("Head")
-end
+end)
 
-local _wallParams = RaycastParams.new()
-_wallParams.FilterType = Enum.RaycastFilterType.Exclude
-_wallParams.RespectCanCollide = true
-local function _silentWallClear(part)
+-- v492 (LuaProtect): the ignore list was rebuilt (GetPlayers walk + table
+-- + FilterDescendantsInstances copy) on EVERY wall raycast - cached now,
+-- refreshed at 4Hz or when our own character respawns
+local _silentWallClear = CTN_NO_VIRTUALIZE(function(part)
     local origin = camera.CFrame.Position
-    local ignore = { LocalPlayer.Character }
-    for _, pl in ipairs(services.Players:GetPlayers()) do
-        if pl.Character then table.insert(ignore, pl.Character) end
+    local mine = LocalPlayer.Character
+    local nowW = os.clock()
+    local params = state._dhWallParams
+    if not params or nowW - (state._dhWallAt or 0) > 0.25 or state._dhWallMine ~= mine then
+        state._dhWallAt = nowW
+        state._dhWallMine = mine
+        local ignore = { mine }
+        for _, pl in ipairs(services.Players:GetPlayers()) do
+            if pl.Character then ignore[#ignore + 1] = pl.Character end
+        end
+        params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.RespectCanCollide = true
+        params.FilterDescendantsInstances = ignore
+        state._dhWallParams = params
     end
-    _wallParams.FilterDescendantsInstances = ignore
-    return workspace:Raycast(origin, part.Position - origin, _wallParams) == nil
-end
+    return workspace:Raycast(origin, part.Position - origin, params) == nil
+end)
 
 -- v300 resolver: two techniques combined (the classic public Da Hood methods).
 -- 1) CLUSTER - the old spot-clustering: a desyncer jiggling around one point
@@ -4405,7 +4471,9 @@ do
         -- v323: a ScreenGui nested inside the menu ScreenGui never renders
         -- (and the menu sits at DisplayOrder 999) - the cursor gui must be a
         -- sibling of the menu gui, above it
-        _cGui.DisplayOrder = 1000
+        -- v490: the game draws its own cursor GUI above the old 1000 order -
+        -- ours must sit on top of everything, menu (999) included
+        _cGui.DisplayOrder = 999999
         _cur = Instance.new("ImageLabel")
         _cur.Name = "_cursor"
         _cur.Size = UDim2.new(0, 22, 0, 22)
@@ -4428,6 +4496,13 @@ do
         _cGui.Parent = _cursorParent()
     end
     _buildCursor()
+    -- v490: game cursor GUIs hidden while the menu is open come back here
+    state._curRestoreGameCursors = function()
+        for _, _it in ipairs(state._hiddenGameCursors or {}) do
+            pcall(function() if _it.obj then _it.obj.Visible = _it.vis end end)
+        end
+        state._hiddenGameCursors = nil
+    end
     -- v488: if the flat arrow texture does not exist on this client, fall
     -- back to the classic DefaultArrow so the cursor never goes invisible
     task.delay(2, function()
@@ -4475,6 +4550,7 @@ do
             pcall(function() mouse.Icon = "" end)
             _savedIcon = nil            if _cur then _cur.Visible = false end
             if _shadow then _shadow.Visible = false end
+            pcall(function() state._curRestoreGameCursors() end)
             return
         end
         local _vis = false
@@ -4510,6 +4586,7 @@ do
                     mouse.Icon = ""
                 end)
                 _savedIcon = nil
+                pcall(function() state._curRestoreGameCursors() end)
             end
         end
         if _want then
@@ -4518,7 +4595,42 @@ do
                 pcall(function()
                     local _par = _cursorParent()
                     if _cGui.Parent ~= _par then _cGui.Parent = _par end
-                    if _cGui.DisplayOrder ~= 1000 then _cGui.DisplayOrder = 1000 end
+                    if _cGui.DisplayOrder ~= 999999 then _cGui.DisplayOrder = 999999 end
+                end)
+                -- v490: the game draws its own cursor as a GUI on top of ours
+                -- (Hood Customs crosshair ScreenGui) - hide it while the menu
+                -- is open, restore when the menu closes
+                pcall(function()
+                    do
+                        local _roots = { services.CoreGui }
+                        pcall(function()
+                            local _pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                            if _pg then _roots[#_roots + 1] = _pg end
+                        end)
+                        pcall(function()
+                            if type(gethui) == "function" then
+                                local _h = gethui()
+                                if _h then _roots[#_roots + 1] = _h end
+                            end
+                        end)
+                        for _, _root in ipairs(_roots) do
+                            for _, _img in ipairs(_root:GetDescendants()) do
+                                if (_img:IsA("ImageLabel") or _img:IsA("ImageButton")) and _img.Visible and _img.Image ~= "" then
+                                    local _nm = string.lower(_img.Name)
+                                    if (_nm:find("cursor", 1, true) or _nm:find("crosshair", 1, true) or _nm:find("reticle", 1, true))
+                                        and not _img:IsDescendantOf(_cGui) then
+                                        state._hiddenGameCursors = state._hiddenGameCursors or {}
+                                        table.insert(state._hiddenGameCursors, { obj = _img, vis = _img.Visible })
+                                        _img.Visible = false
+                                        if (state._curHideLogN or 0) < 8 then
+                                            state._curHideLogN = (state._curHideLogN or 0) + 1
+                                            VAVILON_LOG("[Vavilon] custom cursor: hid game cursor GUI \"" .. _img.Name .. "\" (" .. _img.ClassName .. ")")
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
                 end)
             end
             pcall(function()
@@ -13260,7 +13372,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     -- v196 SwagMode port: stand ClickDetectors only activate when
                     -- we stand BELOW the stand head (-5), not hovering above it -
                     -- the +3 offset is why clicks silently never registered
-                    root.CFrame = CFrame.new(head.Position - Vector3.new(0, 5, 0))
+                    state._safeTP(CFrame.new(head.Position - Vector3.new(0, 5, 0)))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     -- v196: click every frame until the armor value actually rises
                     -- (SwagMode pattern), abort the instant cash runs out
@@ -13285,7 +13397,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         end
                         task.wait()
                     end
-                    root.CFrame = old
+                    state._safeTP(old)
                     state._shopBusy = nil
                     local _cashAfter = nil
                     pcall(function() _cashAfter = LocalPlayer.DataFolder.Currency.Value end)
@@ -13500,7 +13612,7 @@ state._shopBuyAmmo = function(count)
         end
         if #cds > 0 or #prompts > 0 then
             if part then
-                root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
+                state._safeTP(CFrame.new(part.Position - Vector3.new(0, 3, 0)))
                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
             end
             task.wait(0.03)
@@ -13522,7 +13634,7 @@ state._shopBuyAmmo = function(count)
                 task.wait(0.03)
                 for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                 if part and (root.CFrame.Position - (part.Position - Vector3.new(0, 3, 0))).Magnitude > 8 then
-                    root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
+                    state._safeTP(CFrame.new(part.Position - Vector3.new(0, 3, 0)))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
                 task.wait(0.08)
@@ -13530,7 +13642,7 @@ state._shopBuyAmmo = function(count)
             if not ok then break end
         end
     end
-    root.CFrame = old
+    state._safeTP(old)
     state._shopBusy = nil
     return ok
 end
@@ -13558,7 +13670,7 @@ state._shopBuyTimes = function(itemName, count)
                 state._shopBusy = true
                 pcall(function() hum:UnequipTools() end)
                 if part then
-                    root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
+                    state._safeTP(CFrame.new(part.Position - Vector3.new(0, 3, 0)))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
                 task.wait(0.03)
@@ -13568,14 +13680,14 @@ state._shopBuyTimes = function(itemName, count)
                         pcall(fireproximityprompt, prompt)
                     end
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
-                    if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
+                    if state._shopKilled(char) then state._safeTP(old) state._shopBusy = nil return false end
                     if part and (root.CFrame.Position - (part.Position - Vector3.new(0, 3, 0))).Magnitude > 8 then
-                        root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
+                        state._safeTP(CFrame.new(part.Position - Vector3.new(0, 3, 0)))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     end
                     task.wait(0.08)
                 end
-                root.CFrame = old
+                state._safeTP(old)
                 state._shopBusy = nil
                 return true
             end
@@ -13630,18 +13742,18 @@ state._shopBuy = function(itemName)
                 -- thing Auto Buy did differently from every other purchase path.
                 -- Always teleport to the stand and click normally instead.
                 if part then
-                    root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
+                    state._safeTP(CFrame.new(part.Position - Vector3.new(0, 3, 0)))
                     pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                 end
                 task.wait(0.03)
                 -- v141: double-fire per tick, half the wall time
                 for _ = 1, 10 do
-                    if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
+                    if state._shopKilled(char) then state._safeTP(old) state._shopBusy = nil return false end
                     local _cB = nil
                     pcall(function() _cB = LocalPlayer.DataFolder.Currency.Value end)
                     if _priceB and _cB and _cB < _priceB then
                         VAVILON_LOG("[Vavilon] Shop: cash ran out mid-buy - aborting (replication safety)")
-                        root.CFrame = old
+                        state._safeTP(old)
                         state._shopBusy = nil
                         return false
                     end
@@ -13653,14 +13765,14 @@ state._shopBuy = function(itemName)
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
                     task.wait(0.03)
                     for _, cd in ipairs(cds) do pcall(fireclickdetector, cd) end
-                    if state._shopKilled(char) then root.CFrame = old state._shopBusy = nil return false end
+                    if state._shopKilled(char) then state._safeTP(old) state._shopBusy = nil return false end
                     if part and (root.CFrame.Position - (part.Position - Vector3.new(0, 3, 0))).Magnitude > 8 then
-                        root.CFrame = CFrame.new(part.Position - Vector3.new(0, 3, 0))
+                        state._safeTP(CFrame.new(part.Position - Vector3.new(0, 3, 0)))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                     end
                     task.wait(0.08)
                 end
-                root.CFrame = old
+                state._safeTP(old)
                 state._shopBusy = nil
                 local got = state._hasTool(itemName)
                 if not got and os.clock() - (state.ShopStructLast or 0) >= 60 then
@@ -13842,7 +13954,7 @@ end
 
 -- v422: shop lock watchdog - a death DURING a shop purchase (auto armor /
 -- ammo run right after respawn) destroys the character mid-yield, the
--- `root.CFrame = old` restore throws OUTSIDE its pcall and state._shopBusy
+-- `state._safeTP(old)` restore throws OUTSIDE its pcall and state._shopBusy
 -- stays true FOREVER. _shopBusy gates the whole Auto Target tick, the orbit
 -- and auto reload - that was the "AT dies after a few deaths" report. A
 -- purchase never takes more than ~2s, so a lock older than 8s is a leak.
@@ -14010,7 +14122,7 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
             if hr and hh and hh.Health > 0 then
                 local dOk, dist = pcall(function() return (hr.Position - dcf.Position).Magnitude end)
                 if not placed or (dOk and dist > 15) then
-                    pcall(function() hr.CFrame = dcf + Vector3.new(0, 3, 0) end)
+                    pcall(function() state._safeTP(dcf + Vector3.new(0, 3, 0)) end)
                     pcall(function() hr.AssemblyLinearVelocity = Vector3.zero end)
                     placed = true
                 else
@@ -14351,7 +14463,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
-                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2, 0))
+                                state._safeTP(CFrame.new(body2.Position + Vector3.new(0, 2, 0)))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
@@ -14551,7 +14663,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     if not tpos then tpos = lastPos end
                     if tpos then
                         state._atStomp = true
-                        root.CFrame = CFrame.new(tpos + Vector3.new(0, 2, 0))
+                        state._safeTP(CFrame.new(tpos + Vector3.new(0, 2, 0)))
                         pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                         -- v199: verify before EVERY stomp - stop the instant the
                         -- body is finished instead of blindly unloading 5
@@ -14570,7 +14682,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 if body2.Position.Y < -50 or body2.Position.Y >= 400 then
                                     break
                                 end
-                                root.CFrame = CFrame.new(body2.Position + Vector3.new(0, 2, 0))
+                                state._safeTP(CFrame.new(body2.Position + Vector3.new(0, 2, 0)))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                             -- pure SPAM, the old way - flat remote burst, no E
@@ -14622,7 +14734,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 return e.tr.Position + (root.Position - e.tr.Position).Unit * 4
                             end)
                             if _okSnap and _snapPos and _snapPos.Y > -50 and _snapPos.Y < 400 then
-                                root.CFrame = CFrame.new(_snapPos)
+                                state._safeTP(CFrame.new(_snapPos))
                                 pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
                             end
                         end
@@ -15078,7 +15190,11 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                     params.FilterDescendantsInstances = { c }
                     local res = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
                     if res and res.Position then
-                        hrp.CFrame = CFrame.new(res.Position + Vector3.new(0, 3, 0))
+                        -- v491: chunked in HC - the movement check rubberbands
+                        -- instant jumps and locks weapons after a flag
+                        task.spawn(function()
+                            state._safeTP(CFrame.new(res.Position + Vector3.new(0, 3, 0)))
+                        end)
                     end
                 end)
             end
