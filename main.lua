@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v487"
+state.Version = "v488"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V487: removed the Skin loader: loaded/failed status line from the Skin Changer panel")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V488: Da Hood copies supported (Das Hood/Der Hood via MainEvent fallback), Da Hood silent target stickiness, HC silent no longer shoots the non-priority player near the priority one, trigger bot works in Hood Customs, resolver ping-backtrack interpolates, headless survives LocalTransparencyModifier resets, config save no longer duplicates legacy entries, custom cursor flat arrow + LMB ripple, dance name/ID inputs centered")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -491,8 +491,19 @@ for _gid, _gdef in pairs(state.GameProfiles) do
     if _match then state.GameProfile = _gid _gameDetected = true end
 end
 if not _gameDetected then
-    VAVILON_LOG("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - nothing loaded")
-    return
+    -- v488: Da Hood copies (Das Hood / Der Hood / the rest) ship their own
+    -- place ids but reuse the same MainEvent remote - any place with one
+    -- loads the Da Hood compatibility profile instead of refusing to start
+    local _rem = services.ReplicatedStorage:FindFirstChild("MainEvent")
+        or services.ReplicatedStorage:WaitForChild("MainEvent", 10)
+    if _rem and _rem:IsA("RemoteEvent") then
+        state.GameProfile = "DaHood"
+        _gameDetected = true
+        VAVILON_LOG("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - MainEvent remote found, Da Hood copy profile loaded")
+    else
+        VAVILON_LOG("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - nothing loaded")
+        return
+    end
 end
 state._mainRemoteOf = function()
     local rs = services.ReplicatedStorage
@@ -843,6 +854,37 @@ state._loadHcLayer = function()
             end
             local nowG = os.clock()
             if not (nowG - _hcScanAt > 0.15 or not (_lastTarget and _lastTarget.Parent)) then
+                -- v488: a sticky NON-priority target must not survive a
+                -- priority/autotarget player entering the FOV - shots kept
+                -- going at a "none" standing right next to the priority one
+                local _stag = (hcState.PlayerTags and _lastTarget.UserId) and hcState.PlayerTags[_lastTarget.UserId] or nil
+                if s.PriorityOnly or not (_stag == "priority" or _stag == "autotarget") then
+                    local _priIn = false
+                    for _, _pp in ipairs(players:GetPlayers()) do
+                        if _pp ~= lp then
+                            local _ptag = hcState.PlayerTags and hcState.PlayerTags[_pp.UserId] or nil
+                            if _ptag == "priority" or _ptag == "autotarget" then
+                                local _pc = _pp.Character
+                                local _ppart = _pc and _pc.Parent and aimPartOf(_pc) or nil
+                                if _ppart then
+                                    local _okP, _spP = pcall(function()
+                                        local _camP = workspace.CurrentCamera
+                                        return _camP and _camP:WorldToViewportPoint(_ppart.Position) or nil
+                                    end)
+                                    if _okP and _spP and _spP.Z > 0 then
+                                        local _mP = lp:GetMouse()
+                                        local _dP = _mP and math.sqrt((_spP.X - _mP.X) ^ 2 + (_spP.Y - (_mP.Y + (hcState._hcInsetY or 36))) ^ 2) or 0
+                                        if _dP <= (s.FOV or 1000) then _priIn = true break end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if _priIn then
+                        _lastTarget = nil
+                        _hcScanAt = 0
+                    end
+                end
                 local c = _lastTarget and _lastTarget.Character
                 local part = c and c.Parent and aimPartOf(c) or nil
                 if part then
@@ -1466,7 +1508,7 @@ local function _defaultSettings()
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
-    Avatar = { Headless = false, Korblox = false, NoAccessories = false },
+    Avatar = { Headless = false, Korblox = false, NoAccessories = false, KnifeSounds = false },
     AntiStomp = { Enabled = false },
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
@@ -2062,6 +2104,19 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
             if d < bestD then bestD = d bestI = i end
         end
         if bestI and bestD <= 0.05 and entries[bestI] then return entries[bestI], true end
+        -- v488: no clean sample at the ping point - interpolate between the
+        -- two history samples that bracket it instead of dropping the whole
+        -- backtrack (a runner at 150ms ping had no exact 50ms-spaced sample
+        -- half the time, so the resolver silently fell back to the raw pos)
+        for i = 2, #times do
+            local t1, t2 = times[i - 1], times[i]
+            if t1 <= want and want <= t2 then
+                local p1, p2 = entries[i - 1], entries[i]
+                if p1 and p2 then
+                    return p1:Lerp(p2, (want - t1) / math.max(t2 - t1, 1e-6)), true
+                end
+            end
+        end
     end
     return rec.pattern or fallback, rec.pattern ~= nil
 end)
@@ -2086,6 +2141,7 @@ local function _getTarget(fov, forceScan)
             and (not settings.Silent.Knock or not _checkKnock(schar)) then
             local spart = _aimPartOf(schar)
             if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
+                state._lastSilentPlr = _strafeTarget
                 return spart
             end
         end
@@ -2098,17 +2154,20 @@ local function _getTarget(fov, forceScan)
                 and (not settings.Silent.Knock or not _checkKnock(cchar)) then
                 local cpart = _aimPartOf(cchar)
                 if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
+                    state._lastSilentPlr = _Camlock.Target
                     return cpart
                 end
             end
         end
     end
-    local best = nil
+    local best, bestPlr = nil, nil
     local bestDist = fov or settings.Silent.FOV
-    local pBest = nil
+    local pBest, pBestPlr = nil, nil
     local pBestDist = fov or settings.Silent.FOV
-    local vBest, vBestDist = nil, fov or settings.Silent.FOV
-    local pVBest, pVBestDist = nil, fov or settings.Silent.FOV
+    local vBest, vBestPlr = nil, nil
+    local vBestDist = fov or settings.Silent.FOV
+    local pVBest, pVBestPlr = nil, nil
+    local pVBestDist = fov or settings.Silent.FOV
     local priOnly = settings.Silent.PriorityOnly
     local players = services.Players:GetPlayers()
     local hasPri = false
@@ -2116,6 +2175,32 @@ local function _getTarget(fov, forceScan)
         for _, v in ipairs(players) do
             if v ~= LocalPlayer and _tagOf(v) == "priority" then hasPri = true break end
         end
+    end
+    -- v488: HC-style target stickiness - the full player loop re-picked the
+    -- nearest target every 25ms, so two players close to the crosshair made
+    -- silent flicker between them and shots landed on nobody. The previous
+    -- target is kept while it stays valid (alive, on screen, inside a 1.2x
+    -- FOV hysteresis band, wall-clear); a priority player always wins it back.
+    do
+        local _lp = state._lastSilentPlr
+        if _lp and _lp.Parent and (not priOnly or _tagOf(_lp) == "priority") then
+            local _lc = _lp.Character
+            local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
+            if _lh and _lh.Health > 0 and (not settings.Silent.Knock or not _checkKnock(_lc)) then
+                local _lpart = _aimPartOf(_lc)
+                if _lpart then
+                    local _lpos, _lon = camera:WorldToScreenPoint(_lpart.Position)
+                    if _lon then
+                        local _ld = (Vector2.new(_lpos.X, _lpos.Y) - mpos).Magnitude
+                        if _ld <= (fov or settings.Silent.FOV) * 1.2
+                            and ((not settings.Silent.Wall or _silentWallClear(_lpart)) or (settings.Silent.VoidTarget and _voidLike(_lpart))) then
+                            return _lpart
+                        end
+                    end
+                end
+            end
+        end
+        state._lastSilentPlr = nil
     end
     local closestPartMode = (settings.Silent.AimPart == "Closest Part")
     for _, v in ipairs(players) do
@@ -2146,20 +2231,21 @@ local function _getTarget(fov, forceScan)
                             if dist < lim then
                                 local good = not settings.Silent.Wall or _silentWallClear(part)
                                 if good then
-                                    if useP then pBestDist = dist pBest = part else bestDist = dist best = part end
+                                    if useP then pBestDist = dist pBest = part pBestPlr = v else bestDist = dist best = part bestPlr = v end
                                 end
                             end
                         elseif isVoid and dist < (useP and pVBestDist or vBestDist) then
-                            if useP then pVBestDist = dist pVBest = part else vBestDist = dist vBest = part end
+                            if useP then pVBestDist = dist pVBest = part pVBestPlr = v else vBestDist = dist vBest = part vBestPlr = v end
                         end
                     end
                 end
             end
         end
     end
-    if pBest then return pBest end
-    if best then return best end
-    if pVBest then return pVBest end
+    if pBest then state._lastSilentPlr = pBestPlr return pBest end
+    if best then state._lastSilentPlr = bestPlr return best end
+    if pVBest then state._lastSilentPlr = pVBestPlr return pVBest end
+    state._lastSilentPlr = vBestPlr
     return vBest
 end
 
@@ -4295,7 +4381,7 @@ do
         _cur.Name = "_cursor"
         _cur.Size = UDim2.new(0, 22, 0, 22)
         _cur.BackgroundTransparency = 1
-        _cur.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
+        _cur.Image = "rbxasset://textures/Cursors/KeyboardMouse/ArrowCursor.png"
         _cur.ImageColor3 = themes["Dark"].Accent
         _cur.Visible = false
         _cur.ZIndex = 100
@@ -4304,7 +4390,7 @@ do
         _shadow.Name = "_cursorShadow"
         _shadow.Size = UDim2.new(0, 22, 0, 22)
         _shadow.BackgroundTransparency = 1
-        _shadow.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
+        _shadow.Image = "rbxasset://textures/Cursors/KeyboardMouse/ArrowCursor.png"
         _shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
         _shadow.Position = UDim2.fromOffset(1, 1)
         _shadow.Visible = false
@@ -4313,8 +4399,47 @@ do
         _cGui.Parent = _cursorParent()
     end
     _buildCursor()
+    -- v488: if the flat arrow texture does not exist on this client, fall
+    -- back to the classic DefaultArrow so the cursor never goes invisible
+    task.delay(2, function()
+        pcall(function()
+            if _cur and not _cur.IsLoaded then
+                _cur.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
+                if _shadow then _shadow.Image = "rbxasset://textures/Cursors/DefaultArrow.png" end
+            end
+        end)
+    end)
     local _savedIcon = nil
     local _curDbg = false
+    -- v488: LMB while the menu is open draws an expanding accent ring at the
+    -- pointer (the "click sheet" animation other cursors ship)
+    table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gp)
+        if gp or state._killed then return end
+        if settings.Misc.CustomCursor == false then return end
+        if not (_main and _main.Visible) then return end
+        if input and input.UserInputType == Enum.UserInputType.MouseButton1 then
+            pcall(function()
+                local loc = services.UIS:GetMouseLocation()
+                local ring = Instance.new("Frame")
+                ring.Size = UDim2.fromOffset(6, 6)
+                ring.Position = UDim2.fromOffset(loc.X - 3, loc.Y - 3)
+                ring.BackgroundColor3 = themes[state.Current].Accent
+                ring.BackgroundTransparency = 0.3
+                ring.BorderSizePixel = 0
+                ring.ZIndex = 98
+                ring.Parent = _cGui
+                local rc = Instance.new("UICorner")
+                rc.CornerRadius = UDim.new(1, 0)
+                rc.Parent = ring
+                services.TweenService:Create(ring, TweenInfo.new(0.32, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+                    Size = UDim2.fromOffset(52, 52),
+                    Position = UDim2.fromOffset(loc.X - 26, loc.Y - 26),
+                    BackgroundTransparency = 1,
+                }):Play()
+                task.delay(0.36, function() pcall(function() ring:Destroy() end) end)
+            end)
+        end
+    end))
     table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
         if state._killed then
             pcall(function() services.UIS.MouseIcon = "" end)
@@ -7891,6 +8016,9 @@ local function _buildPageContent(page, tabName)
                 end
             end) yOff = yOff + 37
             _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 37
+            -- v488: classic sword slash/unsheath (built-in rbxasset sounds -
+            -- they exist on every client, no catalog ids to break)
+            _makeToggle(panel, yOff, "Classic Knife Sounds", "avatar_knifesnd", settings.Avatar.KnifeSounds, function(v) settings.Avatar.KnifeSounds = v end) yOff = yOff + 37
 
             -- v394: the gun-skin loader hooks Da Hood skin modules that
             -- do not exist in Hood Customs - the whole skins column is
@@ -9444,10 +9572,17 @@ local function _buildPageContent(page, tabName)
                 nmBox.TextSize = 13
                 nmBox.Font = Enum.Font.Gotham
                 nmBox.TextXAlignment = Enum.TextXAlignment.Left
+                -- v488: placeholder/text sat on the top edge of the box
+                nmBox.TextYAlignment = Enum.TextYAlignment.Center
                 nmBox.ClearTextOnFocus = false
                 nmBox.ZIndex = 5
                 nmBox.Parent = panel
                 Instance.new("UICorner", nmBox).CornerRadius = UDim.new(0, 6)
+                do
+                    local _padN = Instance.new("UIPadding")
+                    _padN.PaddingLeft = UDim.new(0, 10)
+                    _padN.Parent = nmBox
+                end
                 table.insert(state.Elements, { type = "button", btn = nmBox })
                 local idBox = Instance.new("TextBox")
                 idBox.Size = UDim2.new(0.5, -14, 0, 34)
@@ -9461,10 +9596,16 @@ local function _buildPageContent(page, tabName)
                 idBox.TextSize = 13
                 idBox.Font = Enum.Font.Gotham
                 idBox.TextXAlignment = Enum.TextXAlignment.Left
+                idBox.TextYAlignment = Enum.TextYAlignment.Center
                 idBox.ClearTextOnFocus = false
                 idBox.ZIndex = 5
                 idBox.Parent = panel
                 Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 6)
+                do
+                    local _padI = Instance.new("UIPadding")
+                    _padI.PaddingLeft = UDim.new(0, 10)
+                    _padI.Parent = idBox
+                end
                 table.insert(state.Elements, { type = "button", btn = idBox })
                 yOff = yOff + 37
                 do
@@ -10281,9 +10422,14 @@ _listSavedConfigs = function()
         end
         local lok2, files2 = pcall(listfiles, "")
         if lok2 and type(files2) == "table" then
+            local have = {}
+            for _, n0 in ipairs(res) do have[n0:lower()] = true end
             for _, f in ipairs(files2) do
                 local nm = tostring(f):match("vavilon%_config%_([^/\\]+)%.json$")
-                if nm then table.insert(res, nm) end
+                -- v488: a config saved in the new folder shadows the legacy
+                -- root json with the same name - listing both looked like a
+                -- duplicated config
+                if nm and not have[nm:lower()] then table.insert(res, nm) end
             end
         end
     end
@@ -10303,7 +10449,7 @@ _deleteConfig = function(name)
 end
 
 _saveConfig = function(name)
-    local _cfgPath = _getConfigPath(name)
+    local _cfgPath, _safeCfg = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
         local targetTags = {}
@@ -10330,7 +10476,7 @@ _saveConfig = function(name)
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
-            Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
+            Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories, KnifeSounds = settings.Avatar.KnifeSounds },
             SkinChanger = (function()
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
                     return { Enabled = shared.Saved.GunModifiers.SkinChanger.Enabled == true, Skins = shared.Saved.GunModifiers.SkinChanger.Skins }
@@ -10363,6 +10509,11 @@ _saveConfig = function(name)
         if writefile then
             if makefolder and isfolder and not isfolder("Vavilon.cfg") then pcall(makefolder, "Vavilon.cfg") end
             writefile(_cfgPath, services.HttpService:JSONEncode(data))
+            -- v488: a legacy root json with the same name stayed behind after
+            -- the save - the list then showed the config twice; save replaces it
+            if _safeCfg and delfile and isfile and isfile("vavilon_config_" .. _safeCfg .. ".json") then
+                pcall(delfile, "vavilon_config_" .. _safeCfg .. ".json")
+            end
         end
     end)
     if _hint and _hint.Parent then
@@ -10442,6 +10593,7 @@ _loadConfig = function(name)
         end
         if type(data.Avatar) == "table" then
             if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
+            if data.Avatar.KnifeSounds ~= nil then settings.Avatar.KnifeSounds = data.Avatar.KnifeSounds end
             if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox end
             if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
             if LocalPlayer.Character then
@@ -13816,11 +13968,14 @@ local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     -- v456: Always fires by itself; Toggle/Hold need the bind to arm it
     if not settings.TriggerBot.Enabled or _main.Visible then return end
-    if settings.TriggerBot.Mode ~= "Always" and not settings.TriggerBot.Active then return end
+    local tb = settings.TriggerBot
+    if tb.Mode ~= "Always" and not tb.Active then return end
     if os.clock() < _triggerNext then return end
     local char = LocalPlayer.Character
     local tool = char and char:FindFirstChildOfClass("Tool")
-    if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine"))) then return end
+    -- v488: HC guns carry no Ammo/Magazine children - the v419 gun detector
+    -- (config names + keyword fallback) recognizes them instead
+    if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine") or state._isGunTool(tool))) then return end
     local tpart = mouse.Target
     local tmodel = tpart and tpart:FindFirstAncestorOfClass("Model")
     local tplr = tmodel and services.Players:GetPlayerFromCharacter(tmodel)
@@ -13832,8 +13987,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                 local gi = services.GuiService:GetGuiInset()
                 local m = services.UIS:GetMouseLocation()
                 local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
-                if d <= settings.TriggerBot.FOV then
-                    _triggerNext = os.clock() + math.max(settings.TriggerBot.Delay, 0.05)
+                if d <= tb.FOV then
+                    _triggerNext = os.clock() + math.max(tb.Delay, 0.05)
                     pcall(function() tool:Activate() end)
                 end
             end
@@ -13878,6 +14033,7 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if not uidL then return end
     if state.PlayerTags[uidL] == "autotarget" then state.PlayerTags[uidL] = nil end
     if state._atTagAt then state._atTagAt[uidL] = nil end
+    if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
     if state._atRetaliate then state._atRetaliate[uidL] = nil end
     if state._tgtSel then state._tgtSel[uidL] = nil end
     if state._atHoldFor then state._atHoldFor[uidL] = nil end
@@ -14964,6 +15120,26 @@ if LocalPlayer.Character then state._anSniffChar(LocalPlayer.Character) end
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) state._anSniffChar(char) end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
+    -- v488: classic knife sounds - unsheath on equip, slash on swing
+    do
+        local _knifeSnd = function(equip)
+            if not settings.Avatar.KnifeSounds or state._killed then return end
+            pcall(function()
+                local snd = Instance.new("Sound")
+                snd.SoundId = equip and "rbxasset://sounds/unsheath.wav" or "rbxasset://sounds/swordslash.wav"
+                snd.Volume = 0.7
+                snd.Parent = char:FindFirstChild("HumanoidRootPart") or char
+                snd:Play()
+                task.delay(2, function() pcall(function() snd:Destroy() end) end)
+            end)
+        end
+        char.ChildAdded:Connect(function(t)
+            if t:IsA("Tool") and tostring(t.Name):lower():find("knife") then
+                _knifeSnd(true)
+                t.Activated:Connect(function() _knifeSnd(false) end)
+            end
+        end)
+    end
     task.spawn(function()
         if state._killed then return end
         for _ = 1, 240 do
@@ -14988,7 +15164,9 @@ end))
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.Avatar.Headless then return end
     if os.clock() < (state._hdNext or 0) then return end
-    state._hdNext = os.clock() + 1
+    -- v488: 1s ticks let the head fade back in - the engine re-asserts
+    -- LocalTransparencyModifier every frame, so it is cleared here too
+    state._hdNext = os.clock() + 0.25
     local ch = LocalPlayer.Character
     local head = ch and ch:FindFirstChild("Head")
     local face = ch and ch:FindFirstChild("Face")
@@ -14996,8 +15174,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         state._hdHbWarned = true
         print("[Vavilon] Headless paused while Hitbox Expander is on - the expander owns the head part; turn Hitbox off if you want headless")
     end
-    if head and head.Transparency < 1 and not settings.Hitbox.Enabled then head.Transparency = 1 end
-    if face and face.Transparency < 1 then face.Transparency = 1 end
+    if head and not settings.Hitbox.Enabled then
+        if head.Transparency < 1 then head.Transparency = 1 end
+        head.LocalTransparencyModifier = 1
+    end
+    if face then
+        if face.Transparency < 1 then face.Transparency = 1 end
+        if face:IsA("BasePart") then face.LocalTransparencyModifier = 1 end
+    end
 end)))
 
 _applyTheme("Dark")
