@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v489"
+state.Version = "v490"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V489: priority player now always beats the sticky non-priority target, downed/dead bodies are never targeted anymore (Knock Check is always on), text centered with a left inset in every input box (searches, config, avatar, targets, dances)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V490: the game's own cursor GUI (Hood Customs crosshair etc.) is hidden while the menu is open and our cursor now renders above everything")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -4405,7 +4405,9 @@ do
         -- v323: a ScreenGui nested inside the menu ScreenGui never renders
         -- (and the menu sits at DisplayOrder 999) - the cursor gui must be a
         -- sibling of the menu gui, above it
-        _cGui.DisplayOrder = 1000
+        -- v490: the game draws its own cursor GUI above the old 1000 order -
+        -- ours must sit on top of everything, menu (999) included
+        _cGui.DisplayOrder = 999999
         _cur = Instance.new("ImageLabel")
         _cur.Name = "_cursor"
         _cur.Size = UDim2.new(0, 22, 0, 22)
@@ -4428,6 +4430,13 @@ do
         _cGui.Parent = _cursorParent()
     end
     _buildCursor()
+    -- v490: game cursor GUIs hidden while the menu is open come back here
+    state._curRestoreGameCursors = function()
+        for _, _it in ipairs(state._hiddenGameCursors or {}) do
+            pcall(function() if _it.obj then _it.obj.Visible = _it.vis end end)
+        end
+        state._hiddenGameCursors = nil
+    end
     -- v488: if the flat arrow texture does not exist on this client, fall
     -- back to the classic DefaultArrow so the cursor never goes invisible
     task.delay(2, function()
@@ -4475,6 +4484,7 @@ do
             pcall(function() mouse.Icon = "" end)
             _savedIcon = nil            if _cur then _cur.Visible = false end
             if _shadow then _shadow.Visible = false end
+            pcall(function() state._curRestoreGameCursors() end)
             return
         end
         local _vis = false
@@ -4510,6 +4520,7 @@ do
                     mouse.Icon = ""
                 end)
                 _savedIcon = nil
+                pcall(function() state._curRestoreGameCursors() end)
             end
         end
         if _want then
@@ -4518,7 +4529,42 @@ do
                 pcall(function()
                     local _par = _cursorParent()
                     if _cGui.Parent ~= _par then _cGui.Parent = _par end
-                    if _cGui.DisplayOrder ~= 1000 then _cGui.DisplayOrder = 1000 end
+                    if _cGui.DisplayOrder ~= 999999 then _cGui.DisplayOrder = 999999 end
+                end)
+                -- v490: the game draws its own cursor as a GUI on top of ours
+                -- (Hood Customs crosshair ScreenGui) - hide it while the menu
+                -- is open, restore when the menu closes
+                pcall(function()
+                    do
+                        local _roots = { services.CoreGui }
+                        pcall(function()
+                            local _pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                            if _pg then _roots[#_roots + 1] = _pg end
+                        end)
+                        pcall(function()
+                            if type(gethui) == "function" then
+                                local _h = gethui()
+                                if _h then _roots[#_roots + 1] = _h end
+                            end
+                        end)
+                        for _, _root in ipairs(_roots) do
+                            for _, _img in ipairs(_root:GetDescendants()) do
+                                if (_img:IsA("ImageLabel") or _img:IsA("ImageButton")) and _img.Visible and _img.Image ~= "" then
+                                    local _nm = string.lower(_img.Name)
+                                    if (_nm:find("cursor", 1, true) or _nm:find("crosshair", 1, true) or _nm:find("reticle", 1, true))
+                                        and not _img:IsDescendantOf(_cGui) then
+                                        state._hiddenGameCursors = state._hiddenGameCursors or {}
+                                        table.insert(state._hiddenGameCursors, { obj = _img, vis = _img.Visible })
+                                        _img.Visible = false
+                                        if (state._curHideLogN or 0) < 8 then
+                                            state._curHideLogN = (state._curHideLogN or 0) + 1
+                                            VAVILON_LOG("[Vavilon] custom cursor: hid game cursor GUI \"" .. _img.Name .. "\" (" .. _img.ClassName .. ")")
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
                 end)
             end
             pcall(function()
