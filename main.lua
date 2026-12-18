@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v491"
+state.Version = "v492"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V491: Hood Customs movement-check bypass - every Vavilon teleport (ClickTP, Auto Target, shop, return-to-death) walks in small chunks instead of an instant CFrame jump, so the invalid-movement rubberband and the weapon lock never trigger")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V492: obfuscation-friendly hot paths - silent wall-check no longer rebuilds the raycast filter every call (4Hz cache), BodyEffects/K.O lookups cached per character (weak, parent-validated), wall/knock/aim-part resolvers run unvirtualized")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1993,17 +1993,35 @@ if not _Camlock.Connection then
     _Camlock.Connection = services.RunService.RenderStepped:Connect(_camUpdate)
 end
 
-local function _checkKnock(char)
+-- v492 (LuaProtect): BodyEffects + K.O/Dead refs are cached per character
+-- (weak, parent-validated) - the old body did 2-4 FindFirstChild calls per
+-- candidate per scan tick. Missing K.O/Dead refs are re-probed at 1Hz so a
+-- late-added K.O value object is still seen.
+local _checkKnock = CTN_NO_VIRTUALIZE(function(char)
     -- v489: downed/dead bodies are never targeted - the toggle gate let
     -- silent shoot corpses whenever Knock Check was off
-    local effects = char:FindFirstChild("Bodyeffects") or char:FindFirstChild("BodyEffects")
-    if not effects then return false end
-    local ko = effects:FindFirstChild("K.O") or effects:FindFirstChild("KO")
-    local dead = effects:FindFirstChild("Dead")
-    if ko and ko.Value == true then return true end
-    if dead and dead.Value == true then return true end
+    if not char then return false end
+    local cache = state._knockBE
+    if not cache then cache = setmetatable({}, { __mode = "k" }) state._knockBE = cache end
+    local nowK = os.clock()
+    local rec = cache[char]
+    if not (rec and rec.be and rec.be.Parent == char) then
+        local effects = char:FindFirstChild("Bodyeffects") or char:FindFirstChild("BodyEffects")
+        if not effects then
+            cache[char] = { be = nil, at = nowK }
+            return false
+        end
+        rec = { be = effects, ko = effects:FindFirstChild("K.O") or effects:FindFirstChild("KO"), dead = effects:FindFirstChild("Dead"), at = nowK }
+        cache[char] = rec
+    elseif rec.ko == nil and rec.dead == nil and nowK - (rec.at or 0) > 1 then
+        rec.at = nowK
+        rec.ko = rec.be:FindFirstChild("K.O") or rec.be:FindFirstChild("KO")
+        rec.dead = rec.be:FindFirstChild("Dead")
+    end
+    if rec.ko and rec.ko.Value == true then return true end
+    if rec.dead and rec.dead.Value == true then return true end
     return false
-end
+end)
 
 local function _getPart(char)
     local closest = nil
@@ -2033,7 +2051,7 @@ local function _silentOn()
     return settings.Silent.Active == true
 end
 
-local function _aimPartOf(char)
+local _aimPartOf = CTN_NO_VIRTUALIZE(function(char)
     if settings.Silent.AimPart == "Closest Part" then
         return _getPart(char)
     elseif settings.Silent.AimPart == "Body" then
@@ -2048,20 +2066,31 @@ local function _aimPartOf(char)
         return char:FindFirstChild("RightUpperArm") or char:FindFirstChild("RightArm")
     end
     return char:FindFirstChild("Head")
-end
+end)
 
-local _wallParams = RaycastParams.new()
-_wallParams.FilterType = Enum.RaycastFilterType.Exclude
-_wallParams.RespectCanCollide = true
-local function _silentWallClear(part)
+-- v492 (LuaProtect): the ignore list was rebuilt (GetPlayers walk + table
+-- + FilterDescendantsInstances copy) on EVERY wall raycast - cached now,
+-- refreshed at 4Hz or when our own character respawns
+local _silentWallClear = CTN_NO_VIRTUALIZE(function(part)
     local origin = camera.CFrame.Position
-    local ignore = { LocalPlayer.Character }
-    for _, pl in ipairs(services.Players:GetPlayers()) do
-        if pl.Character then table.insert(ignore, pl.Character) end
+    local mine = LocalPlayer.Character
+    local nowW = os.clock()
+    local params = state._dhWallParams
+    if not params or nowW - (state._dhWallAt or 0) > 0.25 or state._dhWallMine ~= mine then
+        state._dhWallAt = nowW
+        state._dhWallMine = mine
+        local ignore = { mine }
+        for _, pl in ipairs(services.Players:GetPlayers()) do
+            if pl.Character then ignore[#ignore + 1] = pl.Character end
+        end
+        params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.RespectCanCollide = true
+        params.FilterDescendantsInstances = ignore
+        state._dhWallParams = params
     end
-    _wallParams.FilterDescendantsInstances = ignore
-    return workspace:Raycast(origin, part.Position - origin, _wallParams) == nil
-end
+    return workspace:Raycast(origin, part.Position - origin, params) == nil
+end)
 
 -- v300 resolver: two techniques combined (the classic public Da Hood methods).
 -- 1) CLUSTER - the old spot-clustering: a desyncer jiggling around one point
