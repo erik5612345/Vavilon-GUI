@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v495"
+state.Version = "v496"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V495: HC menu cleanup - Anti Stomp / Anti Grab / Jump Boost hidden in Hood Customs (all three are blocked by the HC server: stomps ignore resets, grabs re-weld, boosted jumps get rubber-banded down); everything stays in Da Hood")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V496: Jump Boost is back in Hood Customs; Anti Grab removed everywhere (it cannot work - the game re-welds the grab constraint)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1547,7 +1547,6 @@ local function _defaultSettings()
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false, KnifeSounds = false, KnifeSkin = "Default" },
     AntiStomp = { Enabled = false },
-    AntiGrab = { Enabled = false },
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, ClickTP = false,
@@ -8424,10 +8423,6 @@ local function _buildPageContent(page, tabName)
             _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 37
             end
-            -- v495: Jump Boost is hidden in HC - the server movement check
-            -- rubber-bands any boosted jump straight back down ("invalid
-            -- movement"), it cannot be bypassed client-side
-            if state.GameProfile ~= "HoodCustoms" then
             _makeToggle(panel, yOff, "Jump Boost", "jump_enabled", settings.Jump.Enabled, function(v)
                 settings.Jump.Enabled = v
                 if not v then settings.Jump.Active = false
@@ -8437,7 +8432,6 @@ local function _buildPageContent(page, tabName)
             if settings.Jump.Enabled then
             _makeSlider(panel, yOff, "Jump Value", "jump_value", settings.Jump.Value, 30, 500, 1, function(v) settings.Jump.Value = v end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Jump Keybind", settings.Jump.Bind, function(v) settings.Jump.Bind = v end) yOff = yOff + 37
-            end
             end
             _makeToggle(panel, yOff, "Spider Jump", "spider_enabled", settings.Spider.Enabled, function(v) settings.Spider.Enabled = v end, true) yOff = yOff + 35
             if settings.Spider.Enabled then
@@ -8457,17 +8451,13 @@ local function _buildPageContent(page, tabName)
             panel = panelR
             yOff = 0
 
-            -- v495: Anti Stomp / Anti Grab are hidden in HC - HC ignores
-            -- the reset packets and re-welds the grab constraint, neither
-            -- can work there; both stay in Da Hood
+            -- v495: Anti Stomp is hidden in HC - HC ignores the reset
+            -- packets, it only works in Da Hood
             if state.GameProfile ~= "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 35
-            -- v493: the game welds GRABBING_CONSTRAINT onto the victim - we
-            -- own our character's physics, so removing it locally frees us
-            _makeToggle(panel, yOff, "Anti Grab", "antigrab_enabled", settings.AntiGrab.Enabled, function(v) settings.AntiGrab.Enabled = v end) yOff = yOff + 35
             end
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
@@ -10673,7 +10663,6 @@ _saveConfig = function(name)
                 return nil
             end)(),
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
-            AntiGrab = { Enabled = settings.AntiGrab.Enabled },
             ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
             Sticky = { Enabled = settings.Sticky.Enabled },
             Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP,
@@ -10800,9 +10789,6 @@ _loadConfig = function(name)
                     end
                 end)
             end
-        end
-        if type(data.AntiGrab) == "table" then
-            if data.AntiGrab.Enabled ~= nil then settings.AntiGrab.Enabled = data.AntiGrab.Enabled end
         end
         if type(data.AntiStomp) == "table" then
             if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
@@ -15434,22 +15420,6 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
             c.Parent = handle
         end)
     end
-    -- v493: Anti Grab - a 0.15s sweep destroys the grab constraint while on
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if state.GameProfile == "HoodCustoms" then return end
-        if not settings.AntiGrab or not settings.AntiGrab.Enabled then return end
-        if os.clock() < (state._agNext or 0) then return end
-        state._agNext = os.clock() + 0.15
-        local ch = LocalPlayer.Character
-        local g = ch and ch:FindFirstChild("GRABBING_CONSTRAINT")
-        if g then
-            pcall(function() g:Destroy() end)
-            if (state._agLogN or 0) < 5 then
-                state._agLogN = (state._agLogN or 0) + 1
-                VAVILON_LOG("[Vavilon] Anti Grab: constraint removed - freed")
-            end
-        end
-    end)))
     -- v488: classic knife sounds - unsheath on equip, slash on swing
     do
         local _knifeSnd = function(equip)
