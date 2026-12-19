@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v499"
+state.Version = "v500"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V499: every knife skin from the Skin Changer list now uses the same working mount as Tanto/GPO/Heaven - for skins without a hand-tuned offset the game's own grip from SkinModules data is used; existing skins keep their exact offsets")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V500: the buggy custom menu cursor is removed entirely - the Roblox cursor is never hidden or replaced anymore, stale cursor guis from older versions are cleaned up on load; + Skin Anim Dump toggle in Extra - captures the game's own draw animations and equip sounds for knife skins in F9")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1549,8 +1549,8 @@ local function _defaultSettings()
     AntiStomp = { Enabled = false },
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, ClickTP = false,
- ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", CustomCursor = true, TabsLayout = "Side", DamageFeed = true },
+    Misc = { InfJump = false, ClickTP = false, SkinAnimDump = false,
+ ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", TabsLayout = "Side", DamageFeed = true },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -4440,219 +4440,47 @@ do
 end
 
 -- =====================================================================
--- v301: custom menu cursor - the aim crosshair ruins the system cursor
--- over the menu ("unclear what to click"). While the menu is open the
--- OS cursor is reset to the clean default arrow AND a crisp GUI arrow
--- is drawn right under the pointer. Everything restores on close.
--- Settings > Custom Cursor toggles the whole thing.
+-- v500: the custom menu cursor is gone for good - it was buggy and
+-- outlived the eject (on some executors the arrow gui and the game
+-- cursor guis it hid stayed behind after kill). The Roblox cursor is
+-- never hidden or replaced anymore. This cleanup removes what older
+-- versions left behind: the arrow gui, the forced MouseIcon and the
+-- game cursor guis they hid.
 -- =====================================================================
 do
-    -- v400: the cursor gui was built once and never checked again - HC (and
-    -- some executors) purge unknown CoreGui ScreenGuis; the menu survived
-    -- because it re-asserts its parent on every open, the cursor gui just
-    -- vanished, leaving only the plain Roblox cursor. The gui is now rebuilt
-    -- whenever it disappears, prefers gethui() when available, and every
-    -- step runs in its OWN pcall - the old callback was wrapped whole, so a
-    -- single unsupported call (MouseIcon read, GetMouseLocation) silently
-    -- killed the draw loop on some executors.
-    local _cursorParent = function()
-        if type(gethui) == "function" then
-            local okH, hui = pcall(gethui)
-            if okH and hui then return hui end
-        end
-        return services.CoreGui
-    end
-    local _cGui, _cur, _shadow
-    local _buildCursor = function()
-        _cGui = Instance.new("ScreenGui")
-        _cGui.Name = "_vavilonCursor"
-        _cGui.IgnoreGuiInset = true
-        _cGui.ResetOnSpawn = false
-        -- v323: a ScreenGui nested inside the menu ScreenGui never renders
-        -- (and the menu sits at DisplayOrder 999) - the cursor gui must be a
-        -- sibling of the menu gui, above it
-        -- v490: the game draws its own cursor GUI above the old 1000 order -
-        -- ours must sit on top of everything, menu (999) included
-        _cGui.DisplayOrder = 999999
-        _cur = Instance.new("ImageLabel")
-        _cur.Name = "_cursor"
-        _cur.Size = UDim2.new(0, 22, 0, 22)
-        _cur.BackgroundTransparency = 1
-        _cur.Image = "rbxasset://textures/Cursors/KeyboardMouse/ArrowCursor.png"
-        _cur.ImageColor3 = themes["Dark"].Accent
-        _cur.Visible = false
-        _cur.ZIndex = 100
-        _cur.Parent = _cGui
-        _shadow = Instance.new("ImageLabel")
-        _shadow.Name = "_cursorShadow"
-        _shadow.Size = UDim2.new(0, 22, 0, 22)
-        _shadow.BackgroundTransparency = 1
-        _shadow.Image = "rbxasset://textures/Cursors/KeyboardMouse/ArrowCursor.png"
-        _shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
-        _shadow.Position = UDim2.fromOffset(1, 1)
-        _shadow.Visible = false
-        _shadow.ZIndex = 99
-        _shadow.Parent = _cGui
-        _cGui.Parent = _cursorParent()
-    end
-    _buildCursor()
-    -- v490: game cursor GUIs hidden while the menu is open come back here
-    state._curRestoreGameCursors = function()
-        for _, _it in ipairs(state._hiddenGameCursors or {}) do
-            pcall(function() if _it.obj then _it.obj.Visible = _it.vis end end)
-        end
-        state._hiddenGameCursors = nil
-    end
-    -- v488: if the flat arrow texture does not exist on this client, fall
-    -- back to the classic DefaultArrow so the cursor never goes invisible
-    task.delay(2, function()
-        pcall(function()
-            if _cur and not _cur.IsLoaded then
-                _cur.Image = "rbxasset://textures/Cursors/DefaultArrow.png"
-                if _shadow then _shadow.Image = "rbxasset://textures/Cursors/DefaultArrow.png" end
-            end
-        end)
+    pcall(function() services.UIS.MouseIcon = "" end)
+    pcall(function() mouse.Icon = "" end)
+    local _roots = {}
+    pcall(function() _roots[#_roots + 1] = services.CoreGui end)
+    pcall(function()
+        local _pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        if _pg then _roots[#_roots + 1] = _pg end
     end)
-    local _savedIcon = nil
-    local _curDbg = false
-    -- v488: LMB while the menu is open draws an expanding accent ring at the
-    -- pointer (the "click sheet" animation other cursors ship)
-    table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gp)
-        if gp or state._killed then return end
-        if settings.Misc.CustomCursor == false then return end
-        if not (_main and _main.Visible) then return end
-        if input and input.UserInputType == Enum.UserInputType.MouseButton1 then
-            pcall(function()
-                local loc = services.UIS:GetMouseLocation()
-                local ring = Instance.new("Frame")
-                ring.Size = UDim2.fromOffset(6, 6)
-                ring.Position = UDim2.fromOffset(loc.X - 3, loc.Y - 3)
-                ring.BackgroundColor3 = themes[state.Current].Accent
-                ring.BackgroundTransparency = 0.3
-                ring.BorderSizePixel = 0
-                ring.ZIndex = 98
-                ring.Parent = _cGui
-                local rc = Instance.new("UICorner")
-                rc.CornerRadius = UDim.new(1, 0)
-                rc.Parent = ring
-                services.TweenService:Create(ring, TweenInfo.new(0.32, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-                    Size = UDim2.fromOffset(52, 52),
-                    Position = UDim2.fromOffset(loc.X - 26, loc.Y - 26),
-                    BackgroundTransparency = 1,
-                }):Play()
-                task.delay(0.36, function() pcall(function() ring:Destroy() end) end)
-            end)
+    pcall(function()
+        if type(gethui) == "function" then
+            local _h = gethui()
+            if _h then _roots[#_roots + 1] = _h end
         end
-    end))
-    table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
-        if state._killed then
-            pcall(function() services.UIS.MouseIcon = "" end)
-            pcall(function() mouse.Icon = "" end)
-            _savedIcon = nil            if _cur then _cur.Visible = false end
-            if _shadow then _shadow.Visible = false end
-            pcall(function() state._curRestoreGameCursors() end)
-            return
-        end
-        local _vis = false
-        pcall(function() _vis = _main.Visible end)
-        local _want = _vis and settings.Misc.CustomCursor ~= false
-        if _want and (not _cur or not _cur.Parent) then
-            _buildCursor()
-            _cur.Visible = true
-            _shadow.Visible = true
-        end
-        if not (_cur and _shadow) then return end
-        if _want and not _curDbg and _cur.Visible then
-            _curDbg = true
-            VAVILON_LOG("[Vavilon] custom cursor: arrow shown (parent=" .. tostring(_cGui.Parent and _cGui.Parent.Name or "ORPHANED") .. ")")
-        end
-        if _cur.Visible ~= _want then
-            _cur.Visible = _want
-            _shadow.Visible = _want
-            if _want then
-                pcall(function()
-                    if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
-                        _savedIcon = services.UIS.MouseIcon
-                        services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png"
-                    end
-                end)
-            else
-                -- v410: restore the DEFAULT cursor, never the saved game
-                -- texture - Hood Customs ships a blank Mouse.Icon, restoring
-                -- it left the user with no cursor at all while the menu
-                -- was closed
-                pcall(function()
-                    services.UIS.MouseIcon = ""
-                    mouse.Icon = ""
-                end)
-                _savedIcon = nil
-                pcall(function() state._curRestoreGameCursors() end)
-            end
-        end
-        if _want then
-            if os.clock() >= (state._curKeepAlive or 0) then
-                state._curKeepAlive = os.clock() + 2
-                pcall(function()
-                    local _par = _cursorParent()
-                    if _cGui.Parent ~= _par then _cGui.Parent = _par end
-                    if _cGui.DisplayOrder ~= 999999 then _cGui.DisplayOrder = 999999 end
-                end)
-                -- v490: the game draws its own cursor as a GUI on top of ours
-                -- (Hood Customs crosshair ScreenGui) - hide it while the menu
-                -- is open, restore when the menu closes
-                pcall(function()
-                    do
-                        local _roots = { services.CoreGui }
-                        pcall(function()
-                            local _pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-                            if _pg then _roots[#_roots + 1] = _pg end
-                        end)
-                        pcall(function()
-                            if type(gethui) == "function" then
-                                local _h = gethui()
-                                if _h then _roots[#_roots + 1] = _h end
-                            end
-                        end)
-                        for _, _root in ipairs(_roots) do
-                            for _, _img in ipairs(_root:GetDescendants()) do
-                                if (_img:IsA("ImageLabel") or _img:IsA("ImageButton")) and _img.Visible and _img.Image ~= "" then
-                                    local _nm = string.lower(_img.Name)
-                                    if (_nm:find("cursor", 1, true) or _nm:find("crosshair", 1, true) or _nm:find("reticle", 1, true))
-                                        and not _img:IsDescendantOf(_cGui) then
-                                        state._hiddenGameCursors = state._hiddenGameCursors or {}
-                                        table.insert(state._hiddenGameCursors, { obj = _img, vis = _img.Visible })
-                                        _img.Visible = false
-                                        if (state._curHideLogN or 0) < 8 then
-                                            state._curHideLogN = (state._curHideLogN or 0) + 1
-                                            VAVILON_LOG("[Vavilon] custom cursor: hid game cursor GUI \"" .. _img.Name .. "\" (" .. _img.ClassName .. ")")
-                                        end
-                                    end
-                                end
-                            end
+    end)
+    for _, _root in ipairs(_roots) do
+        pcall(function()
+            for _, _sg in ipairs(_root:GetChildren()) do
+                if _sg:IsA("ScreenGui") and _sg.Name ~= "_vavilonCursor" then
+                    local _nm = string.lower(_sg.Name)
+                    if _nm:find("cursor", 1, true) or _nm:find("crosshair", 1, true) or _nm:find("reticle", 1, true) then
+                        for _, _d in ipairs(_sg:GetDescendants()) do
+                            if _d:IsA("ImageLabel") or _d:IsA("ImageButton") then _d.Visible = true end
                         end
                     end
-                end)
-            end
-            pcall(function()
-                if services.UIS.MouseIcon ~= "rbxasset://textures/Cursors/DefaultArrow.png" then
-                    services.UIS.MouseIcon = "rbxasset://textures/Cursors/DefaultArrow.png"
                 end
-            end)
-            local _mx, _my
-            local _okML, _loc = pcall(services.UIS.GetMouseLocation, services.UIS)
-            if _okML and _loc then _mx, _my = _loc.X, _loc.Y end
-            if not _mx then
-                pcall(function()
-                    local _iy = select(2, services.GuiService:GetGuiInset())
-                    _mx, _my = mouse.X, mouse.Y + _iy
-                end)
             end
-            if _mx then
-                _cur.Position = UDim2.fromOffset(_mx, _my)
-                _shadow.Position = UDim2.fromOffset(_mx + 1, _my + 1)
+        end)
+        pcall(function()
+            for _, _d in ipairs(_root:GetDescendants()) do
+                if _d.Name == "_vavilonCursor" then _d:Destroy() end
             end
-        end
-    end)))
+        end)
+    end
 end
 
 local _spectate = { player = nil, conn = nil, apply = nil }
@@ -8456,6 +8284,7 @@ local function _buildPageContent(page, tabName)
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Skin Anim Dump (F9)", "misc_skinanims", settings.Misc.SkinAnimDump, function(v) settings.Misc.SkinAnimDump = v end) yOff = yOff + 35
 
             _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 35
@@ -10187,8 +10016,6 @@ local function _buildPageContent(page, tabName)
             _makeDropdown(panel, yOff, "HUD Layout", { "Row", "Tab" }, (settings.Misc.KeybindsHUDLayout == "Tab") and 2 or 1, function(i, v)
                 settings.Misc.KeybindsHUDLayout = v
             end) yOff = yOff + 38
-            -- v301: custom cursor while the menu is open (the aim crosshair ruins the system cursor over the menu)
-            _makeToggle(panel, yOff, "Custom Cursor", "set_customcursor", settings.Misc.CustomCursor ~= false, function(v) settings.Misc.CustomCursor = v end) yOff = yOff + 35
             -- v390: the Game Profile dropdown is gone - the profile is
             -- auto-detected from the place id and cannot be mis-picked
 
@@ -10659,8 +10486,8 @@ _saveConfig = function(name)
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP,
- ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", CustomCursor = settings.Misc.CustomCursor ~= false, TabsLayout = settings.Misc.TabsLayout, DamageFeed = settings.Misc.DamageFeed ~= false },
+            Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP, SkinAnimDump = settings.Misc.SkinAnimDump,
+ ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", TabsLayout = settings.Misc.TabsLayout, DamageFeed = settings.Misc.DamageFeed ~= false },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
@@ -10903,12 +10730,12 @@ _loadConfig = function(name)
         end
         if type(data.Misc) == "table" then
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
+            if data.Misc.SkinAnimDump ~= nil then settings.Misc.SkinAnimDump = data.Misc.SkinAnimDump end
             if data.Misc.ClickTP ~= nil then settings.Misc.ClickTP = data.Misc.ClickTP end
             -- v203: keybinds HUD visibility
             if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
             if data.Misc.KeybindsHUDActive ~= nil then settings.Misc.KeybindsHUDActive = data.Misc.KeybindsHUDActive end
             if data.Misc.KeybindsHUDLayout ~= nil then settings.Misc.KeybindsHUDLayout = tostring(data.Misc.KeybindsHUDLayout) end
-            if data.Misc.CustomCursor ~= nil then settings.Misc.CustomCursor = data.Misc.CustomCursor end
             if data.Misc.DamageFeed ~= nil then settings.Misc.DamageFeed = data.Misc.DamageFeed end
             if data.Misc.KeybindsHUDTransparency ~= nil then settings.Misc.KeybindsHUDTransparency = data.Misc.KeybindsHUDTransparency end
             if data.Misc.KeybindsHUDScale ~= nil then settings.Misc.KeybindsHUDScale = math.clamp(tonumber(data.Misc.KeybindsHUDScale) or 1, 0.7, 2) end
@@ -11789,6 +11616,63 @@ do
     end
     if LocalPlayer.Character then task.spawn(_speedHookChar, LocalPlayer.Character) end
     table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) task.spawn(_speedHookChar, char) end))
+end
+
+-- v500: skin anim dump - captures the game's own draw animations and equip
+-- sounds for knife skins (Skin Changer): turn the toggle on, stand near a
+-- player with a knife skin, let them equip it and send the F9 lines back
+do
+    state._sadLog = function(plrName, skin, kind, id)
+        if (state._sadN or 0) >= 40 then return end
+        local key = plrName .. "|" .. tostring(skin) .. "|" .. tostring(kind) .. "|" .. tostring(id)
+        if state._sadSeen and state._sadSeen[key] then return end
+        state._sadSeen = state._sadSeen or {}
+        state._sadSeen[key] = true
+        state._sadN = (state._sadN or 0) + 1
+        VAVILON_LOG("[Vavilon] SkinAnim " .. plrName .. " skin=" .. tostring(skin) .. " " .. tostring(kind) .. "=" .. tostring(id))
+    end
+    local sadBindChar = function(plr, char)
+        local hum = char:WaitForChild("Humanoid", 5)
+        if hum then
+            hum.AnimationPlayed:Connect(function(track)
+                if not settings.Misc.SkinAnimDump then return end
+                local tool = char:FindFirstChildOfClass("Tool")
+                local h = tool and tool:FindFirstChild("Handle")
+                local skin = h and h:GetAttribute("SkinName")
+                if skin and skin ~= "" then
+                    state._sadLog(plr.Name, skin, "anim", track.Animation and track.Animation.AnimationId)
+                end
+            end)
+        end
+        char.ChildAdded:Connect(function(t)
+            if not t:IsA("Tool") then return end
+            local h = t:WaitForChild("Handle", 3)
+            if not h then return end
+            h:GetAttributeChangedSignal("SkinName"):Connect(function()
+                if not settings.Misc.SkinAnimDump then return end
+                local s = h:GetAttribute("SkinName")
+                if not s or s == "" then return end
+                state._sadLog(plr.Name, s, "skin", "equip")
+                task.spawn(function()
+                    local t0 = tick()
+                    while tick() - t0 < 2 and settings.Misc.SkinAnimDump do
+                        for _, d in ipairs(char:GetDescendants()) do
+                            if d:IsA("Sound") and d.IsPlaying then
+                                state._sadLog(plr.Name, s, "sound", d.SoundId)
+                            end
+                        end
+                        task.wait(0.2)
+                    end
+                end)
+            end)
+        end)
+    end
+    local sadBind = function(plr)
+        if plr.Character then task.spawn(sadBindChar, plr, plr.Character) end
+        plr.CharacterAdded:Connect(function(char) task.spawn(sadBindChar, plr, char) end)
+    end
+    for _, plr in ipairs(services.Players:GetPlayers()) do sadBind(plr) end
+    table.insert(state.Connections, services.Players.PlayerAdded:Connect(sadBind))
 end
 
 -- v188: dual-path K.O trigger + FORCE RESET engage. The v187 test proved a
