@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v492"
+state.Version = "v493"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V492: obfuscation-friendly hot paths - silent wall-check no longer rebuilds the raycast filter every call (4Hz cache), BodyEffects/K.O lookups cached per character (weak, parent-validated), wall/knock/aim-part resolvers run unvirtualized")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V493: Rejoin/Server Hop fixed (player arg + error log), Anti Grab toggle (destroys the grab constraint), Godmode/Ghost removed (patched by HC, never starts), Knife Skin dropdown (Roblox Knife / Classic Sword / Rogue Sword / Ban Hammer - official asset ids from the Roblox catalog repo)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1545,8 +1545,9 @@ local function _defaultSettings()
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
-    Avatar = { Headless = false, Korblox = false, NoAccessories = false, KnifeSounds = false },
+    Avatar = { Headless = false, Korblox = false, NoAccessories = false, KnifeSounds = false, KnifeSkin = "Default" },
     AntiStomp = { Enabled = false },
+    AntiGrab = { Enabled = false },
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, ClickTP = false,
@@ -8120,26 +8121,6 @@ local function _buildPageContent(page, tabName)
             end, true) yOff = yOff + 35
             end
 
-            -- v473: the godmode tricks only ever worked in Hood Customs -
-            -- the section is hidden everywhere else
-            if state.GameProfile == "HoodCustoms" then
-            _makeText(panel, yOff, "━━━ Godmode ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Godmode", "godmode_enabled", settings.Godmode.Enabled, function(v)
-                settings.Godmode.Enabled = v
-                if v then state._godStart() else state._godStop() end
-            end, true) yOff = yOff + 35
-            -- v419: the ghost-root trick is opt-in - the game strips the cloned
-            -- root and the dangling PrimaryPart broke the pose and flooded F9
-            _makeToggle(panel, yOff, "Ghost Root (experimental)", "godmode_ghost", settings.Godmode.Ghost == true, function(v)
-                settings.Godmode.Ghost = v
-                if settings.Godmode.Enabled and state._godStop then
-                    state._godStop()
-                    task.delay(0.15, function()
-                        if settings.Godmode.Enabled and state._godStart then state._godStart() end
-                    end)
-                end
-            end, true) yOff = yOff + 35
-            end
             if state.GameProfile ~= "HoodCustoms" then
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
@@ -8177,6 +8158,23 @@ local function _buildPageContent(page, tabName)
             -- v488: classic sword slash/unsheath (built-in rbxasset sounds -
             -- they exist on every client, no catalog ids to break)
             _makeToggle(panel, yOff, "Classic Knife Sounds", "avatar_knifesnd", settings.Avatar.KnifeSounds, function(v) settings.Avatar.KnifeSounds = v end) yOff = yOff + 37
+            -- v493: knife skin picker - applies to a held knife instantly
+            do
+                local _ksList = { "Default", "Roblox Knife", "Classic Sword", "Rogue Sword", "Ban Hammer" }
+                local _ksIdx = 1
+                for _ksi, _ksn in ipairs(_ksList) do
+                    if _ksn == (settings.Avatar.KnifeSkin or "Default") then _ksIdx = _ksi end
+                end
+                _makeDropdown(panel, yOff, "Knife Skin", _ksList, _ksIdx, function(i, v)
+                    settings.Avatar.KnifeSkin = v
+                    pcall(function()
+                        local _kt = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                        if _kt and tostring(_kt.Name):lower():find("knife") then
+                            state._knifeSkinApply(_kt, v)
+                        end
+                    end)
+                end) yOff = yOff + 42
+            end
 
             -- v394: the gun-skin loader hooks Da Hood skin modules that
             -- do not exist in Hood Customs - the whole skins column is
@@ -8458,6 +8456,9 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
                 settings.AntiStomp.Enabled = v
             end) yOff = yOff + 35
+            -- v493: the game welds GRABBING_CONSTRAINT onto the victim - we
+            -- own our character's physics, so removing it locally frees us
+            _makeToggle(panel, yOff, "Anti Grab", "antigrab_enabled", settings.AntiGrab.Enabled, function(v) settings.AntiGrab.Enabled = v end) yOff = yOff + 35
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 35
@@ -10218,7 +10219,14 @@ local function _buildPageContent(page, tabName)
 
 
             _makeButton(panel, yOff, "Rejoin Server", function()
-                pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId) end)
+                task.spawn(function()
+                    -- v493: Teleport without the player argument errors on most
+                    -- executors - pass LocalPlayer and report failures in F9
+                    local okR, errR = pcall(function()
+                        game:GetService("TeleportService"):Teleport(game.PlaceId, LocalPlayer)
+                    end)
+                    if not okR then VAVILON_LOG("[Vavilon] Rejoin failed: " .. tostring(errR)) end
+                end)
             end) yOff = yOff + 37
             _makeButton(panel, yOff, "Server Hop", function()
                 task.spawn(function()
@@ -10647,7 +10655,7 @@ _saveConfig = function(name)
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
-            Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories, KnifeSounds = settings.Avatar.KnifeSounds },
+            Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories, KnifeSounds = settings.Avatar.KnifeSounds, KnifeSkin = settings.Avatar.KnifeSkin or "Default" },
             SkinChanger = (function()
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
                     return { Enabled = shared.Saved.GunModifiers.SkinChanger.Enabled == true, Skins = shared.Saved.GunModifiers.SkinChanger.Skins }
@@ -10655,6 +10663,7 @@ _saveConfig = function(name)
                 return nil
             end)(),
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
+            AntiGrab = { Enabled = settings.AntiGrab.Enabled },
             ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
             Sticky = { Enabled = settings.Sticky.Enabled },
             Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP,
@@ -10765,6 +10774,7 @@ _loadConfig = function(name)
         if type(data.Avatar) == "table" then
             if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
             if data.Avatar.KnifeSounds ~= nil then settings.Avatar.KnifeSounds = data.Avatar.KnifeSounds end
+            if data.Avatar.KnifeSkin ~= nil then settings.Avatar.KnifeSkin = tostring(data.Avatar.KnifeSkin) end
             if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox end
             if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
             if LocalPlayer.Character then
@@ -10780,6 +10790,9 @@ _loadConfig = function(name)
                     end
                 end)
             end
+        end
+        if type(data.AntiGrab) == "table" then
+            if data.AntiGrab.Enabled ~= nil then settings.AntiGrab.Enabled = data.AntiGrab.Enabled end
         end
         if type(data.AntiStomp) == "table" then
             if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
@@ -11809,6 +11822,8 @@ end
         -- animation locks the pose. Client-side trick - same as the public
         -- FFA scripts run.
         state._godStart = function()
+            -- v493: HC patched the godmode tricks - the engine never starts
+            do return end
             if state._godOn then return end
             -- v413: generation token - OFF clicked during the 0.1s wait used
             -- to be swallowed (stop ran while _godOn was still false) and the
@@ -15295,6 +15310,79 @@ if LocalPlayer.Character then state._anSniffChar(LocalPlayer.Character) end
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) state._anSniffChar(char) end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
+    -- v493: knife skins - official Roblox asset ids (catalog repo), overlay
+    -- mesh welded to the Handle, Handle hidden locally, grip nudge on the
+    -- RightGrip weld; all client-side, restored on unequip
+    state.KNIFE_SKINS = {
+        ["Roblox Knife"] = { mesh = "rbxassetid://475622260", texture = "rbxassetid://475626604" },
+        ["Classic Sword"] = { mesh = "rbxasset://fonts/sword.mesh", texture = "rbxasset://textures/SwordTexture.png" },
+        ["Rogue Sword"] = { mesh = "rbxassetid://346488568", texture = "rbxassetid://346506915", grip = CFrame.new(0, 0, 1.5) * CFrame.Angles(math.rad(-90), 0, 0) },
+        ["Ban Hammer"] = { mesh = "rbxassetid://10604848", texture = "rbxassetid://10605252", grip = CFrame.new(0, -1, 0) },
+    }
+    state._knifeSkinCleanup = function()
+        pcall(function()
+            local rec = state._knifeSkinSaved
+            if not rec then return end
+            if rec.handle then rec.handle.Transparency = rec.tr or 0 end
+            local gw = rec.handle and rec.handle:FindFirstChild("RightGrip")
+            if gw and gw:IsA("Weld") and state._knifeSkinGrip then gw.C1 = state._knifeSkinGrip end
+            if rec.tool then
+                for _, d in ipairs(rec.tool:GetChildren()) do
+                    if d.Name == "_vavilonKnifeMesh" then d:Destroy() end
+                end
+            end
+        end)
+        state._knifeSkinSaved = nil
+        state._knifeSkinGrip = nil
+    end
+    state._knifeSkinApply = function(tool, name)
+        pcall(function()
+            state._knifeSkinCleanup()
+            local def = state.KNIFE_SKINS and state.KNIFE_SKINS[name]
+            local handle = tool and tool:FindFirstChild("Handle")
+            if not (def and handle) then return end
+            state._knifeSkinSaved = { tool = tool, handle = handle, tr = handle.Transparency }
+            handle.Transparency = 1
+            local m = Instance.new("Part")
+            m.Name = "_vavilonKnifeMesh"
+            m.CanCollide = false
+            m.Massless = true
+            m.Size = Vector3.new(0.2, 0.2, 0.2)
+            m.Transparency = 0
+            local mesh = Instance.new("SpecialMesh")
+            mesh.MeshType = Enum.MeshType.FileMesh
+            mesh.MeshId = def.mesh
+            mesh.TextureId = def.texture
+            mesh.Parent = m
+            local w = Instance.new("Weld")
+            w.Part0 = handle
+            w.Part1 = m
+            w.Parent = m
+            m.Parent = tool
+            if def.grip then
+                local gw = handle:FindFirstChild("RightGrip")
+                if gw and gw:IsA("Weld") then
+                    state._knifeSkinGrip = gw.C1
+                    gw.C1 = def.grip:Inverse()
+                end
+            end
+        end)
+    end
+    -- v493: Anti Grab - a 0.15s sweep destroys the grab constraint while on
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if not settings.AntiGrab or not settings.AntiGrab.Enabled then return end
+        if os.clock() < (state._agNext or 0) then return end
+        state._agNext = os.clock() + 0.15
+        local ch = LocalPlayer.Character
+        local g = ch and ch:FindFirstChild("GRABBING_CONSTRAINT")
+        if g then
+            pcall(function() g:Destroy() end)
+            if (state._agLogN or 0) < 5 then
+                state._agLogN = (state._agLogN or 0) + 1
+                VAVILON_LOG("[Vavilon] Anti Grab: constraint removed - freed")
+            end
+        end
+    end)))
     -- v488: classic knife sounds - unsheath on equip, slash on swing
     do
         local _knifeSnd = function(equip)
@@ -15312,6 +15400,16 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
             if t:IsA("Tool") and tostring(t.Name):lower():find("knife") then
                 _knifeSnd(true)
                 t.Activated:Connect(function() _knifeSnd(false) end)
+                -- v493: apply the selected knife skin on equip
+                task.defer(function()
+                    if state._killed then return end
+                    state._knifeSkinApply(t, settings.Avatar.KnifeSkin or "Default")
+                end)
+            end
+        end)
+        char.ChildRemoved:Connect(function(t)
+            if t:IsA("Tool") and state._knifeSkinSaved and state._knifeSkinSaved.tool == t then
+                state._knifeSkinCleanup()
             end
         end)
     end
