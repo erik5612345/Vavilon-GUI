@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v507"
+state.Version = "v508"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V507: the knife skin list is now the full native set (89 skins with their REAL equip animations and sounds) - skins without native assets are removed; working whitelist skins are untouched")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V508: knife skins now also play their native SLASH animation and slash sound on attack (35 skins have them) - equip anims/sounds unchanged; working whitelist skins are untouched")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -7634,87 +7634,87 @@ pcall(function()
             __ctnEnv.SKIN_ANIM = {
         ["aqua"] = { a = "rbxassetid://120409512712051", s = "rbxassetid://84642692518580" },
         ["arcane"] = { a = "rbxassetid://139028207371910", s = "rbxassetid://129087599712749" },
-        ["balloon"] = { a = "rbxassetid://124182131683316", s = "rbxassetid://89720981671799" },
-        ["banhammer"] = { a = "rbxassetid://101734082455033", s = "rbxassetid://14924247275" },
+        ["balloon"] = { a = "rbxassetid://124182131683316", s = "rbxassetid://89720981671799", sl = "rbxassetid://81203597796654", ss = "rbxassetid://129057305501000" },
+        ["banhammer"] = { a = "rbxassetid://101734082455033", s = "rbxassetid://14924247275", sl = "rbxassetid://100888647843485", ss = "rbxassetid://6093463160" },
         ["banana"] = { a = "rbxassetid://14774469598", s = "rbxassetid://14756552407" },
-        ["beary"] = { a = "rbxassetid://120803452531045", s = "rbxassetid://136847939714595" },
-        ["block"] = { a = "rbxassetid://83891936203676", s = "rbxassetid://82635010858802" },
-        ["blossom"] = { a = "rbxassetid://124182131683316", s = "rbxassetid://133518539411339" },
-        ["brainrot"] = { a = "rbxassetid://129707517947267", s = "rbxassetid://106928243252891" },
-        ["bubu"] = { a = "rbxassetid://83790926034622", s = "rbxassetid://81061122386713" },
-        ["butterfly"] = { a = "rbxassetid://116059594221183", s = "rbxassetid://83384611555981" },
+        ["beary"] = { a = "rbxassetid://120803452531045", s = "rbxassetid://136847939714595", sl = "rbxassetid://113420665119959" },
+        ["block"] = { a = "rbxassetid://83891936203676", s = "rbxassetid://82635010858802", sl = "rbxassetid://128758550654441", ss = "rbxassetid://73974031043598" },
+        ["blossom"] = { a = "rbxassetid://124182131683316", s = "rbxassetid://133518539411339", sl = "rbxassetid://79279285781384", ss = "rbxassetid://73974031043598" },
+        ["brainrot"] = { a = "rbxassetid://129707517947267", s = "rbxassetid://106928243252891", sl = "rbxassetid://99490339241556" },
+        ["bubu"] = { a = "rbxassetid://83790926034622", s = "rbxassetid://81061122386713", sl = "rbxassetid://126963929322066", ss = "rbxassetid://73974031043598" },
+        ["butterfly"] = { a = "rbxassetid://116059594221183", s = "rbxassetid://83384611555981", sl = "rbxassetid://123655643312020" },
         ["candy"] = { a = "rbxassetid://14778518400", s = "rbxassetid://14723246098" },
         ["cartoon"] = { a = "rbxassetid://14228857569", s = "rbxassetid://14220989455" },
         ["cat"] = { a = "rbxassetid://18770149140", s = "rbxassetid://18699907799" },
-        ["cupid"] = { a = "rbxassetid://16288600723", s = "rbxassetid://16288435360" },
-        ["cyankarambit"] = { a = "rbxassetid://78743267434817", s = "rbxassetid://109954118300727" },
+        ["cupid"] = { a = "rbxassetid://16288600723", s = "rbxassetid://16288435360", sl = "rbxassetid://16288592646" },
+        ["cyankarambit"] = { a = "rbxassetid://78743267434817", s = "rbxassetid://109954118300727", ss = "rbxassetid://82576270048267" },
         ["dragon"] = { a = "rbxassetid://14217771789", s = "rbxassetid://14217789230" },
-        ["duck"] = { a = "rbxassetid://89973862506703", s = "rbxassetid://133518539411339" },
+        ["duck"] = { a = "rbxassetid://89973862506703", s = "rbxassetid://133518539411339", sl = "rbxassetid://86919094724358", ss = "rbxassetid://9068554227" },
         ["emerald"] = { a = "rbxassetid://78637958125532" },
-        ["emeraldbutterfly"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491" },
-        ["etheral"] = { a = "rbxassetid://15403988048", s = "rbxassetid://15399804817" },
+        ["emeraldbutterfly"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491", sl = "rbxassetid://14918233734" },
+        ["etheral"] = { a = "rbxassetid://15403988048", s = "rbxassetid://15399804817", sl = "rbxassetid://15403995174" },
         ["frog"] = { a = "rbxassetid://14217315548", s = "rbxassetid://4681191260" },
         ["gpoii"] = { a = "rbxassetid://129585735985577", s = "rbxassetid://979751563" },
-        ["gothic"] = { a = "rbxassetid://17602480739", s = "rbxassetid://17602203736" },
+        ["gothic"] = { a = "rbxassetid://17602480739", s = "rbxassetid://17602203736", sl = "rbxassetid://17602483730" },
         ["grumpy"] = { a = "rbxassetid://107525512952804", s = "rbxassetid://137420515715273" },
-        ["halloween26"] = { a = "rbxassetid://80700389781565", s = "rbxassetid://128959641920203" },
+        ["halloween26"] = { a = "rbxassetid://80700389781565", s = "rbxassetid://128959641920203", sl = "rbxassetid://99764555779962" },
         ["halloween23"] = { a = "rbxassetid://14930305410", s = "rbxassetid://14924263955" },
         ["heartbreak"] = { a = "rbxassetid://79834660360848", s = "rbxassetid://84435455000333" },
-        ["jade"] = { a = "rbxassetid://100861370551954", s = "rbxassetid://81147423322987" },
-        ["jellyfish"] = { a = "rbxassetid://91806134647495", s = "rbxassetid://88153824421159" },
+        ["jade"] = { a = "rbxassetid://100861370551954", s = "rbxassetid://81147423322987", sl = "rbxassetid://98792787785936", ss = "rbxassetid://129851800356242" },
+        ["jellyfish"] = { a = "rbxassetid://91806134647495", s = "rbxassetid://88153824421159", sl = "rbxassetid://112705089692569" },
         ["kawaii"] = { a = "rbxassetid://134033751260618", s = "rbxassetid://95111689516664" },
         ["kingpin"] = { a = "rbxassetid://71018644852803", s = "rbxassetid://82635010858802" },
         ["love"] = { a = "rbxassetid://16281379714", s = "rbxassetid://16261771972" },
-        ["lovely"] = { a = "rbxassetid://88357511114476", s = "rbxassetid://130610978995866" },
+        ["lovely"] = { a = "rbxassetid://88357511114476", s = "rbxassetid://130610978995866", sl = "rbxassetid://79279285781384", ss = "rbxassetid://123145222797464" },
         ["metal"] = { a = "rbxassetid://18465336853", s = "rbxassetid://18451942073" },
         ["military"] = { a = "rbxassetid://17117447141", s = "rbxassetid://17112866105" },
-        ["mochi"] = { a = "rbxassetid://101065656790507", s = "rbxassetid://93204169514315" },
-        ["moon"] = { a = "rbxassetid://101025626362890", s = "rbxassetid://136245511381616" },
+        ["mochi"] = { a = "rbxassetid://101065656790507", s = "rbxassetid://93204169514315", sl = "rbxassetid://110533976862550", ss = "rbxassetid://86590852937001" },
+        ["moon"] = { a = "rbxassetid://101025626362890", s = "rbxassetid://136245511381616", ss = "rbxassetid://129851800356242" },
         ["music"] = { a = "rbxassetid://96811171427126", s = "rbxassetid://103809694877149" },
         ["mystical"] = { a = "rbxassetid://14496531574", s = "rbxassetid://14489874349" },
         ["nightmare"] = { a = "rbxassetid://95569234021307", s = "rbxassetid://130582129621111" },
         ["penguinicecream"] = { a = "rbxassetid://18152340282" },
-        ["petal"] = { a = "rbxassetid://108789057440441", s = "rbxassetid://130610978995866" },
-        ["popsicle"] = { a = "rbxassetid://101863446850286", s = "rbxassetid://136258335960004" },
+        ["petal"] = { a = "rbxassetid://108789057440441", s = "rbxassetid://130610978995866", sl = "rbxassetid://79279285781384", ss = "rbxassetid://123145222797464" },
+        ["popsicle"] = { a = "rbxassetid://101863446850286", s = "rbxassetid://136258335960004", sl = "rbxassetid://105907752085550", ss = "rbxassetid://139251956308350" },
         ["portal"] = { a = "rbxassetid://16058633881", s = "rbxassetid://16058846352" },
-        ["pumpkincat"] = { a = "rbxassetid://72618941551182", s = "rbxassetid://129701521260350" },
-        ["rgbbubu"] = { a = "rbxassetid://114901551128354", s = "rbxassetid://87617514527461" },
-        ["rgbbutterfly"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491" },
-        ["rgbkarambit"] = { a = "rbxassetid://14500266726", s = "rbxassetid://14489860007" },
+        ["pumpkincat"] = { a = "rbxassetid://72618941551182", s = "rbxassetid://129701521260350", sl = "rbxassetid://135534851501997" },
+        ["rgbbubu"] = { a = "rbxassetid://114901551128354", s = "rbxassetid://87617514527461", sl = "rbxassetid://126963929322066", ss = "rbxassetid://73974031043598" },
+        ["rgbbutterfly"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491", sl = "rbxassetid://14918233734" },
+        ["rgbkarambit"] = { a = "rbxassetid://14500266726", s = "rbxassetid://14489860007", sl = "rbxassetid://95567610639078" },
         ["raygun"] = { a = "rbxassetid://14929791273", s = "rbxassetid://14924247275" },
-        ["reporterhammer"] = { a = "rbxassetid://101734082455033", s = "rbxassetid://14924247275" },
-        ["reptile"] = { a = "rbxassetid://18788955930", s = "rbxassetid://18765103349" },
+        ["reporterhammer"] = { a = "rbxassetid://101734082455033", s = "rbxassetid://14924247275", sl = "rbxassetid://100888647843485", ss = "rbxassetid://6093463160" },
+        ["reptile"] = { a = "rbxassetid://18788955930", s = "rbxassetid://18765103349", sl = "rbxassetid://18822034603" },
         ["ribbon"] = { a = "rbxassetid://124102609796063", s = "rbxassetid://130974579277249" },
         ["rosekarambit"] = { a = "rbxassetid://133322604274534", s = "rbxassetid://81838819797562" },
         ["rubyfan"] = { a = "rbxassetid://17363280469" },
-        ["runic"] = { a = "rbxassetid://86728147479847", s = "rbxassetid://87254803631266" },
+        ["runic"] = { a = "rbxassetid://86728147479847", s = "rbxassetid://87254803631266", sl = "rbxassetid://122368020117982", ss = "rbxassetid://129851800356242" },
         ["sakura"] = { a = "rbxassetid://116077835913890", s = "rbxassetid://76858401337065" },
         ["samurai"] = { a = "rbxassetid://109805119286520", s = "rbxassetid://82524013545306" },
         ["shader"] = { a = "rbxassetid://16768096443", s = "rbxassetid://16770028947" },
-        ["shark"] = { a = "rbxassetid://121283743397220", s = "rbxassetid://113757347399390" },
+        ["shark"] = { a = "rbxassetid://121283743397220", s = "rbxassetid://113757347399390", sl = "rbxassetid://138687336154461", ss = "rbxassetid://117950049921876" },
         ["shrimp"] = { a = "rbxassetid://132059469725225", s = "rbxassetid://82225573122590" },
-        ["skull"] = { a = "rbxassetid://79609108940071", s = "rbxassetid://104460452838262" },
-        ["solar"] = { a = "rbxassetid://117446264210938", s = "rbxassetid://104377064398169" },
-        ["soul"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491" },
+        ["skull"] = { a = "rbxassetid://79609108940071", s = "rbxassetid://104460452838262", ss = "rbxassetid://133657983575161" },
+        ["solar"] = { a = "rbxassetid://117446264210938", s = "rbxassetid://104377064398169", ss = "rbxassetid://129851800356242" },
+        ["soul"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491", sl = "rbxassetid://14918233734" },
         ["soulii"] = { a = "rbxassetid://127492294952252", s = "rbxassetid://126391275001105" },
         ["spiderlily"] = { a = "rbxassetid://71018644852803", s = "rbxassetid://119025749151226" },
         ["spooky"] = { a = "rbxassetid://15229606419", s = "rbxassetid://15213880640" },
-        ["stars"] = { a = "rbxassetid://14477490491", s = "rbxassetid://14438969202" },
-        ["sushi"] = { a = "rbxassetid://14217315548", s = "rbxassetid://4681191260" },
+        ["stars"] = { a = "rbxassetid://14477490491", s = "rbxassetid://14438969202", sl = "rbxassetid://14477472666" },
+        ["sushi"] = { a = "rbxassetid://14217315548", s = "rbxassetid://4681191260", sl = "rbxassetid://113664070470351" },
         ["undead"] = { a = "rbxassetid://15171600346", s = "rbxassetid://15171624196" },
         ["unicorn"] = { a = "rbxassetid://18770826285", s = "rbxassetid://18765082435" },
         ["vip"] = { a = "rbxassetid://136532305587329", s = "rbxassetid://97689352670659" },
         ["void"] = { a = "rbxassetid://14774699952", s = "rbxassetid://14756591763" },
-        ["watermelon"] = { a = "rbxassetid://121283743397220", s = "rbxassetid://122059108971910" },
+        ["watermelon"] = { a = "rbxassetid://121283743397220", s = "rbxassetid://122059108971910", sl = "rbxassetid://138687336154461", ss = "rbxassetid://117950049921876" },
         ["winterkarambit"] = { a = "rbxassetid://122662874877696", s = "rbxassetid://137722413196772" },
         ["wire"] = { a = "rbxassetid://97840089951430", s = "rbxassetid://77910843149107" },
         ["wither"] = { a = "rbxassetid://109289105982608", s = "rbxassetid://115131121381778" },
         ["world"] = { a = "rbxassetid://138066022584623", s = "rbxassetid://104512314148286" },
-        ["wraith"] = { a = "rbxassetid://127687327772559", s = "rbxassetid://110342039294472" },
-        ["xmas"] = { a = "rbxassetid://15685400944", s = "rbxassetid://15687289998" },
+        ["wraith"] = { a = "rbxassetid://127687327772559", s = "rbxassetid://110342039294472", sl = "rbxassetid://109398639510369", ss = "rbxassetid://109363678069091" },
+        ["xmas"] = { a = "rbxassetid://15685400944", s = "rbxassetid://15687289998", sl = "rbxassetid://15675788741" },
         ["xmas24"] = { a = "rbxassetid://75179196503233", s = "rbxassetid://113206651631988" },
         ["xmas25"] = { a = "rbxassetid://86045955210187", s = "rbxassetid://71064131717700" },
-        ["whitetanto"] = { a = "rbxassetid://13473404819", s = "rbxassetid://5917819099" },
+        ["whitetanto"] = { a = "rbxassetid://13473404819", s = "rbxassetid://5917819099", sl = "rbxassetid://95567610639078" },
             }
             __ctnEnv.SKIN_PLAY = function(tool, name)
                 local dat = __ctnEnv.SKIN_ANIM[name:lower():gsub(" ", "")]
@@ -7740,6 +7740,38 @@ pcall(function()
                     pcall(function()
                         local sd = Instance.new("Sound")
                         sd.SoundId = dat.s
+                        sd.Parent = Workspace
+                        sd:Play()
+                        sd.Ended:Connect(function() pcall(function() sd:Destroy() end) end)
+                        task.delay(8, function() pcall(function() sd:Destroy() end) end)
+                    end)
+                end
+            end
+            __ctnEnv.SKIN_SLASH_TRACKS = setmetatable({}, { __mode = "k" })
+            __ctnEnv.SKIN_SLASH = function(tool, name)
+                local dat = __ctnEnv.SKIN_ANIM[name:lower():gsub(" ", "")]
+                if not dat then return end
+                local char = tool.Parent
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local an = hum and hum:FindFirstChildOfClass("Animator")
+                if an and dat.sl then
+                    pcall(function()
+                        local old = __ctnEnv.SKIN_SLASH_TRACKS[tool]
+                        if old then pcall(function() old:Stop() old:Destroy() end) __ctnEnv.SKIN_SLASH_TRACKS[tool] = nil end
+                        local ani = Instance.new("Animation")
+                        ani.AnimationId = dat.sl
+                        local tr = an:LoadAnimation(ani)
+                        tr.Looped = false
+                        tr:Play()
+                        ani:Destroy()
+                        tr.Ended:Once(function() pcall(function() tr:Destroy() end) end)
+                        __ctnEnv.SKIN_SLASH_TRACKS[tool] = tr
+                    end)
+                end
+                if dat.ss then
+                    pcall(function()
+                        local sd = Instance.new("Sound")
+                        sd.SoundId = dat.ss
                         sd.Parent = Workspace
                         sd:Play()
                         sd.Ended:Connect(function() pcall(function() sd:Destroy() end) end)
@@ -7794,6 +7826,14 @@ pcall(function()
                             end)
                             if t13.value2[p39].Connections then table.insert(t13.value2[p39].Connections, connectionSk) end
                             if p39.Parent == LocalPlayer.Character then __ctnEnv.SKIN_PLAY(p39, v413) end
+                            if _sk.sl or _sk.ss then
+                                local connectionSl = p39.Activated:Connect(function()
+                                    if not t13.value2[p39] then return end
+                                    if p39.Parent ~= LocalPlayer.Character then return end
+                                    __ctnEnv.SKIN_SLASH(p39, v413)
+                                end)
+                                if t13.value2[p39].Connections then table.insert(t13.value2[p39].Connections, connectionSl) end
+                            end
                         end
                     end
                     if not t13.value2[p39] then return end
