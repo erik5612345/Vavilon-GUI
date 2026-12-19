@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v506"
+state.Version = "v507"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V506: hit visuals/sounds now work without camlock (plain manual shots included) and fire only for OUR OWN shots - a damage drop counts only within 0.6s of our own Shoot packet and only on the player we were shooting at")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V507: the knife skin list is now the full native set (89 skins with their REAL equip animations and sounds) - skins without native assets are removed; working whitelist skins are untouched")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -7626,6 +7626,127 @@ pcall(function()
                 if v411 then return nil end
                 return v410
             end
+            -- v507: native equip animation + equip sound per skin, from the
+            -- game's own skin assets. The whitelist skins play theirs inside
+            -- value8 (s3/s4) - this table covers every other skin on the
+            -- list, played through the generic apply path below.
+            __ctnEnv.SKIN_TRACKS = setmetatable({}, { __mode = "k" })
+            __ctnEnv.SKIN_ANIM = {
+        ["aqua"] = { a = "rbxassetid://120409512712051", s = "rbxassetid://84642692518580" },
+        ["arcane"] = { a = "rbxassetid://139028207371910", s = "rbxassetid://129087599712749" },
+        ["balloon"] = { a = "rbxassetid://124182131683316", s = "rbxassetid://89720981671799" },
+        ["banhammer"] = { a = "rbxassetid://101734082455033", s = "rbxassetid://14924247275" },
+        ["banana"] = { a = "rbxassetid://14774469598", s = "rbxassetid://14756552407" },
+        ["beary"] = { a = "rbxassetid://120803452531045", s = "rbxassetid://136847939714595" },
+        ["block"] = { a = "rbxassetid://83891936203676", s = "rbxassetid://82635010858802" },
+        ["blossom"] = { a = "rbxassetid://124182131683316", s = "rbxassetid://133518539411339" },
+        ["brainrot"] = { a = "rbxassetid://129707517947267", s = "rbxassetid://106928243252891" },
+        ["bubu"] = { a = "rbxassetid://83790926034622", s = "rbxassetid://81061122386713" },
+        ["butterfly"] = { a = "rbxassetid://116059594221183", s = "rbxassetid://83384611555981" },
+        ["candy"] = { a = "rbxassetid://14778518400", s = "rbxassetid://14723246098" },
+        ["cartoon"] = { a = "rbxassetid://14228857569", s = "rbxassetid://14220989455" },
+        ["cat"] = { a = "rbxassetid://18770149140", s = "rbxassetid://18699907799" },
+        ["cupid"] = { a = "rbxassetid://16288600723", s = "rbxassetid://16288435360" },
+        ["cyankarambit"] = { a = "rbxassetid://78743267434817", s = "rbxassetid://109954118300727" },
+        ["dragon"] = { a = "rbxassetid://14217771789", s = "rbxassetid://14217789230" },
+        ["duck"] = { a = "rbxassetid://89973862506703", s = "rbxassetid://133518539411339" },
+        ["emerald"] = { a = "rbxassetid://78637958125532" },
+        ["emeraldbutterfly"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491" },
+        ["etheral"] = { a = "rbxassetid://15403988048", s = "rbxassetid://15399804817" },
+        ["frog"] = { a = "rbxassetid://14217315548", s = "rbxassetid://4681191260" },
+        ["gpoii"] = { a = "rbxassetid://129585735985577", s = "rbxassetid://979751563" },
+        ["gothic"] = { a = "rbxassetid://17602480739", s = "rbxassetid://17602203736" },
+        ["grumpy"] = { a = "rbxassetid://107525512952804", s = "rbxassetid://137420515715273" },
+        ["halloween26"] = { a = "rbxassetid://80700389781565", s = "rbxassetid://128959641920203" },
+        ["halloween23"] = { a = "rbxassetid://14930305410", s = "rbxassetid://14924263955" },
+        ["heartbreak"] = { a = "rbxassetid://79834660360848", s = "rbxassetid://84435455000333" },
+        ["jade"] = { a = "rbxassetid://100861370551954", s = "rbxassetid://81147423322987" },
+        ["jellyfish"] = { a = "rbxassetid://91806134647495", s = "rbxassetid://88153824421159" },
+        ["kawaii"] = { a = "rbxassetid://134033751260618", s = "rbxassetid://95111689516664" },
+        ["kingpin"] = { a = "rbxassetid://71018644852803", s = "rbxassetid://82635010858802" },
+        ["love"] = { a = "rbxassetid://16281379714", s = "rbxassetid://16261771972" },
+        ["lovely"] = { a = "rbxassetid://88357511114476", s = "rbxassetid://130610978995866" },
+        ["metal"] = { a = "rbxassetid://18465336853", s = "rbxassetid://18451942073" },
+        ["military"] = { a = "rbxassetid://17117447141", s = "rbxassetid://17112866105" },
+        ["mochi"] = { a = "rbxassetid://101065656790507", s = "rbxassetid://93204169514315" },
+        ["moon"] = { a = "rbxassetid://101025626362890", s = "rbxassetid://136245511381616" },
+        ["music"] = { a = "rbxassetid://96811171427126", s = "rbxassetid://103809694877149" },
+        ["mystical"] = { a = "rbxassetid://14496531574", s = "rbxassetid://14489874349" },
+        ["nightmare"] = { a = "rbxassetid://95569234021307", s = "rbxassetid://130582129621111" },
+        ["penguinicecream"] = { a = "rbxassetid://18152340282" },
+        ["petal"] = { a = "rbxassetid://108789057440441", s = "rbxassetid://130610978995866" },
+        ["popsicle"] = { a = "rbxassetid://101863446850286", s = "rbxassetid://136258335960004" },
+        ["portal"] = { a = "rbxassetid://16058633881", s = "rbxassetid://16058846352" },
+        ["pumpkincat"] = { a = "rbxassetid://72618941551182", s = "rbxassetid://129701521260350" },
+        ["rgbbubu"] = { a = "rbxassetid://114901551128354", s = "rbxassetid://87617514527461" },
+        ["rgbbutterfly"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491" },
+        ["rgbkarambit"] = { a = "rbxassetid://14500266726", s = "rbxassetid://14489860007" },
+        ["raygun"] = { a = "rbxassetid://14929791273", s = "rbxassetid://14924247275" },
+        ["reporterhammer"] = { a = "rbxassetid://101734082455033", s = "rbxassetid://14924247275" },
+        ["reptile"] = { a = "rbxassetid://18788955930", s = "rbxassetid://18765103349" },
+        ["ribbon"] = { a = "rbxassetid://124102609796063", s = "rbxassetid://130974579277249" },
+        ["rosekarambit"] = { a = "rbxassetid://133322604274534", s = "rbxassetid://81838819797562" },
+        ["rubyfan"] = { a = "rbxassetid://17363280469" },
+        ["runic"] = { a = "rbxassetid://86728147479847", s = "rbxassetid://87254803631266" },
+        ["sakura"] = { a = "rbxassetid://116077835913890", s = "rbxassetid://76858401337065" },
+        ["samurai"] = { a = "rbxassetid://109805119286520", s = "rbxassetid://82524013545306" },
+        ["shader"] = { a = "rbxassetid://16768096443", s = "rbxassetid://16770028947" },
+        ["shark"] = { a = "rbxassetid://121283743397220", s = "rbxassetid://113757347399390" },
+        ["shrimp"] = { a = "rbxassetid://132059469725225", s = "rbxassetid://82225573122590" },
+        ["skull"] = { a = "rbxassetid://79609108940071", s = "rbxassetid://104460452838262" },
+        ["solar"] = { a = "rbxassetid://117446264210938", s = "rbxassetid://104377064398169" },
+        ["soul"] = { a = "rbxassetid://14918231706", s = "rbxassetid://14931902491" },
+        ["soulii"] = { a = "rbxassetid://127492294952252", s = "rbxassetid://126391275001105" },
+        ["spiderlily"] = { a = "rbxassetid://71018644852803", s = "rbxassetid://119025749151226" },
+        ["spooky"] = { a = "rbxassetid://15229606419", s = "rbxassetid://15213880640" },
+        ["stars"] = { a = "rbxassetid://14477490491", s = "rbxassetid://14438969202" },
+        ["sushi"] = { a = "rbxassetid://14217315548", s = "rbxassetid://4681191260" },
+        ["undead"] = { a = "rbxassetid://15171600346", s = "rbxassetid://15171624196" },
+        ["unicorn"] = { a = "rbxassetid://18770826285", s = "rbxassetid://18765082435" },
+        ["vip"] = { a = "rbxassetid://136532305587329", s = "rbxassetid://97689352670659" },
+        ["void"] = { a = "rbxassetid://14774699952", s = "rbxassetid://14756591763" },
+        ["watermelon"] = { a = "rbxassetid://121283743397220", s = "rbxassetid://122059108971910" },
+        ["winterkarambit"] = { a = "rbxassetid://122662874877696", s = "rbxassetid://137722413196772" },
+        ["wire"] = { a = "rbxassetid://97840089951430", s = "rbxassetid://77910843149107" },
+        ["wither"] = { a = "rbxassetid://109289105982608", s = "rbxassetid://115131121381778" },
+        ["world"] = { a = "rbxassetid://138066022584623", s = "rbxassetid://104512314148286" },
+        ["wraith"] = { a = "rbxassetid://127687327772559", s = "rbxassetid://110342039294472" },
+        ["xmas"] = { a = "rbxassetid://15685400944", s = "rbxassetid://15687289998" },
+        ["xmas24"] = { a = "rbxassetid://75179196503233", s = "rbxassetid://113206651631988" },
+        ["xmas25"] = { a = "rbxassetid://86045955210187", s = "rbxassetid://71064131717700" },
+        ["whitetanto"] = { a = "rbxassetid://13473404819", s = "rbxassetid://5917819099" },
+            }
+            __ctnEnv.SKIN_PLAY = function(tool, name)
+                local dat = __ctnEnv.SKIN_ANIM[name:lower():gsub(" ", "")]
+                if not dat then return end
+                local char = tool.Parent
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local an = hum and hum:FindFirstChildOfClass("Animator")
+                if an and dat.a then
+                    pcall(function()
+                        local old = __ctnEnv.SKIN_TRACKS[tool]
+                        if old then pcall(function() old:Stop() old:Destroy() end) __ctnEnv.SKIN_TRACKS[tool] = nil end
+                        local ani = Instance.new("Animation")
+                        ani.AnimationId = dat.a
+                        local tr = an:LoadAnimation(ani)
+                        tr.Looped = false
+                        tr:Play()
+                        ani:Destroy()
+                        tr.Ended:Once(function() pcall(function() tr:Destroy() end) end)
+                        __ctnEnv.SKIN_TRACKS[tool] = tr
+                    end)
+                end
+                if dat.s then
+                    pcall(function()
+                        local sd = Instance.new("Sound")
+                        sd.SoundId = dat.s
+                        sd.Parent = Workspace
+                        sd:Play()
+                        sd.Ended:Connect(function() pcall(function() sd:Destroy() end) end)
+                        task.delay(8, function() pcall(function() sd:Destroy() end) end)
+                    end)
+                end
+            end
             function t13.value18(p39)
                 local v413 = v53(p39)
                 local v414 = t13.value2[p39]
@@ -7663,6 +7784,18 @@ pcall(function()
                     if p39.Parent == LocalPlayer.Character then t13.value8(LocalPlayer.Character, p39, v413) end
                 else
                     t13.value17(p39, v413)
+                    if v415 then
+                        local _sk = __ctnEnv.SKIN_ANIM[v413:lower():gsub(" ", "")]
+                        if _sk then
+                            local connectionSk = p39.Equipped:Connect(function()
+                                if not t13.value2[p39] then return end
+                                if p39.Parent ~= LocalPlayer.Character then return end
+                                __ctnEnv.SKIN_PLAY(p39, v413)
+                            end)
+                            if t13.value2[p39].Connections then table.insert(t13.value2[p39].Connections, connectionSk) end
+                            if p39.Parent == LocalPlayer.Character then __ctnEnv.SKIN_PLAY(p39, v413) end
+                        end
+                    end
                     if not t13.value2[p39] then return end
                     local connection = p39.Equipped:Connect(function()
                         if not t13.value2[p39] then return end
@@ -7799,7 +7932,7 @@ state.SkinWeaponConfigs = {
     ['[Drum-Shotgun]'] = { name = "Drum-Shotgun", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
     ['[Deagle]'] = { name = "Deagle", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
     ['[Flintlock]'] = { name = "Flintlock", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
-    ['[Knife]'] = { name = "Knife", skins = { "Default", "Golden", "Golden Age Tanto", "GPO-Knife", "GPO-Knife Prestige", "Heaven", "Love Kukri", "Purple Dagger", "Blue Dagger", "Green Dagger", "Red Dagger", "Portal", "Emerald Butterfly", "Boy", "Girl", "Dragon", "Void", "Wild West", "Iced Out", "Reptile", "Emerald" } },
+    ['[Knife]'] = { name = "Knife", skins = { "Default", "Aqua", "Arcane", "Balloon", "Ban Hammer", "Banana", "Beary", "Block", "Blossom", "Blue Dagger", "Brainrot", "Bubu", "Butterfly", "Candy", "Cartoon", "Cat", "Cupid", "CyanKarambit", "Dragon", "Duck", "Emerald", "Emerald Butterfly", "Etheral", "Frog", "GPO-Knife", "GPO-Knife Prestige", "GPOII", "Gothic", "Green Dagger", "Grumpy", "Halloween 26", "Halloween23", "Heartbreak", "Heaven", "Jade", "Jellyfish", "Kawaii", "Kingpin", "Love", "Lovely", "Metal", "Military", "Mochi", "Moon", "Music", "Mystical", "Nightmare", "Penguin Ice Cream", "Petal", "Popsicle", "Portal", "PumpkinCat", "Purple Dagger", "RGB Bubu", "RGB Butterfly", "RGB Karambit", "Raygun", "Red Dagger", "Reporter Hammer", "Reptile", "Ribbon", "RoseKarambit", "Ruby Fan", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Shrimp", "Skull", "Solar", "Soul", "SoulII", "SpiderLily", "Spooky", "Stars", "Sushi", "Undead", "Unicorn", "VIP", "Void", "Watermelon", "WinterKarambit", "Wire", "Wither", "World", "Wraith", "XMAS", "XMAS24", "Xmas25", "White Tanto" } },
 }
 
 -- v307: external-style groupbox - a titled strip above each content panel
