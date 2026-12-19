@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v498"
+state.Version = "v499"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V498: reverted the Skin Changer engine to the original working behavior - knives and guns are untouched again; only the duplicate Knife Skin dropdown and Classic Knife Sounds removal remain")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V499: every knife skin from the Skin Changer list now uses the same working mount as Tanto/GPO/Heaven - for skins without a hand-tuned offset the game's own grip from SkinModules data is used; existing skins keep their exact offsets")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -6986,7 +6986,6 @@ pcall(function()
                 return v100
             end
             function t13.value8(p11, p12, p13)
-                if not v43(p13) then return end
                 if p11 ~= p12.Parent then return end
                 local Humanoid = p11:FindFirstChild("Humanoid")
                 local RightHand = p11:FindFirstChild("RightHand")
@@ -7088,6 +7087,22 @@ pcall(function()
                 if v149 == "bluedagger" then v147 = new(-0.13, -0.24, -1.8) * CFrame.Angles(rad(89.05), rad(96.63), rad(180)) s3 = "rbxassetid://17824995184" s4 = "rbxassetid://17822737046" end
                 if v149 == "greendagger" then v147 = new(-0.13, -0.24, -1.07) * CFrame.Angles(rad(89.05), rad(96.63), rad(180)) s3 = "rbxassetid://17825004320" s4 = "rbxassetid://17822741762" end
                 if v149 == "reddagger" then v147 = new(-0.13, -0.24, -1.07) * CFrame.Angles(rad(89.05), rad(96.63), rad(180)) s3 = "rbxassetid://17825008844" s4 = "rbxassetid://17822952417" end
+                -- v499: no hand-tuned offset for this skin - use the game's
+                -- own grip from the SkinModules data (the same CFrame the
+                -- game's skin preview welds the model with)
+                if not v147 then
+                    local vdat = t13.value7
+                    if not vdat and t13.value6 and t13.value6:IsA("ModuleScript") then
+                        local vmod = t13.value6:Clone()
+                        local vok, vres = _xpcall(require, v16, vmod)
+                        if vok then t13.value7 = vres vdat = vres end
+                    end
+                    if vdat then
+                        local vtab = vdat[p12.Name] or vdat["[" .. p12.Name:gsub("%[", ""):gsub("%]", "") .. "]"]
+                        local vsk = vtab and (vtab[p13] or vtab[p13:gsub("-", " ")] or vtab[p13:gsub("-", "")])
+                        if vsk and typeof(vsk) == "table" and typeof(vsk.CFrame) == "CFrame" then v147 = vsk.CFrame end
+                    end
+                end
                 if not v147 then return end
                 if clone:IsA("Model") then
                     if not clone.PrimaryPart then
@@ -7708,7 +7723,7 @@ pcall(function()
                 t13.value4[p39] = v413
                 local v415 = p39.Name:lower():find("knife") ~= nil
                 if not v415 then v415 = p39.Name == "[Knife]" end
-                if v415 and v43(v413) then
+                if v415 then
                     if t13.value2[p39] then t13.value16(p39) end
                     local Handle = p39:FindFirstChild("Handle")
                     if not Handle then return end
