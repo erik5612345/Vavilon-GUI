@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v497"
+state.Version = "v499"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V497: removed the duplicate Knife Skin dropdown and Classic Knife Sounds; fixed the Skin Changer knife skins - they now mount from SkinModules.Knives with the game grips (the old code only changed the grip, the model was never attached)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V499: every knife skin from the Skin Changer list now uses the same working mount as Tanto/GPO/Heaven - for skins without a hand-tuned offset the game's own grip from SkinModules data is used; existing skins keep their exact offsets")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -6986,7 +6986,6 @@ pcall(function()
                 return v100
             end
             function t13.value8(p11, p12, p13)
-                if not v43(p13) then return end
                 if p11 ~= p12.Parent then return end
                 local Humanoid = p11:FindFirstChild("Humanoid")
                 local RightHand = p11:FindFirstChild("RightHand")
@@ -7088,6 +7087,22 @@ pcall(function()
                 if v149 == "bluedagger" then v147 = new(-0.13, -0.24, -1.8) * CFrame.Angles(rad(89.05), rad(96.63), rad(180)) s3 = "rbxassetid://17824995184" s4 = "rbxassetid://17822737046" end
                 if v149 == "greendagger" then v147 = new(-0.13, -0.24, -1.07) * CFrame.Angles(rad(89.05), rad(96.63), rad(180)) s3 = "rbxassetid://17825004320" s4 = "rbxassetid://17822741762" end
                 if v149 == "reddagger" then v147 = new(-0.13, -0.24, -1.07) * CFrame.Angles(rad(89.05), rad(96.63), rad(180)) s3 = "rbxassetid://17825008844" s4 = "rbxassetid://17822952417" end
+                -- v499: no hand-tuned offset for this skin - use the game's
+                -- own grip from the SkinModules data (the same CFrame the
+                -- game's skin preview welds the model with)
+                if not v147 then
+                    local vdat = t13.value7
+                    if not vdat and t13.value6 and t13.value6:IsA("ModuleScript") then
+                        local vmod = t13.value6:Clone()
+                        local vok, vres = _xpcall(require, v16, vmod)
+                        if vok then t13.value7 = vres vdat = vres end
+                    end
+                    if vdat then
+                        local vtab = vdat[p12.Name] or vdat["[" .. p12.Name:gsub("%[", ""):gsub("%]", "") .. "]"]
+                        local vsk = vtab and (vtab[p13] or vtab[p13:gsub("-", " ")] or vtab[p13:gsub("-", "")])
+                        if vsk and typeof(vsk) == "table" and typeof(vsk.CFrame) == "CFrame" then v147 = vsk.CFrame end
+                    end
+                end
                 if not v147 then return end
                 if clone:IsA("Model") then
                     if not clone.PrimaryPart then
@@ -7425,7 +7440,6 @@ pcall(function()
                         if not v276 then break end
                         if v277.Name == "\000" then v277:Destroy() end
                     end
-                    if v249.HandleRef == Handle then Handle.Transparency = v249.OriginalHandleTransparency or 0 end
                 end
                 t13.value2[p35] = nil
             end
@@ -7687,67 +7701,6 @@ pcall(function()
                     t13.value2[p36].ShootSound.SoundId = v405
                 end
             end
-            -- v497: universal knife skin applier - clones the skin model
-            -- from SkinModules.Knives and welds it to the Handle with the
-            -- game's own grip from the SkinModules data (the old paths only
-            -- swapped textures or nudged the grip, the model never mounted)
-            t13.knifeApply = function(p36, p37)
-                if not p36 then return end
-                local v280 = t13.value2[p36]
-                if v280 then v280 = p37 == t13.value2[p36].SkinName end
-                if v280 then return end
-                local Handle = p36:FindFirstChild("Handle")
-                if not Handle then return end
-                if t13.value2[p36] then t13.value16(p36) end
-                local v290 = v48(p36.Name, p37) or v48("[Knife]", p37)
-                local v291, v292 = _pcall(function() return p36.GripCFrame end)
-                local v294 = Handle:GetAttribute("SkinName") or ""
-                t13.value2[p36] = { SkinName = p37, OriginalSkinName = v294, OriginalGripCFrame = (v291 and v292) or CFrame.new(), ClonedChildren = {}, Connections = {}, HandleRef = Handle, OriginalHandleTransparency = Handle.Transparency }
-                Handle:SetAttribute("SkinName", p37)
-                local connection = Handle:GetAttributeChangedSignal("SkinName"):Connect(function()
-                    if Handle:GetAttribute("SkinName") ~= p37 then Handle:SetAttribute("SkinName", p37) end
-                end)
-                table.insert(t13.value2[p36].Connections, connection)
-                local knives = t13.value6 and t13.value6:FindFirstChild("Knives")
-                local skin = knives and knives:FindFirstChild(p37)
-                if not skin then return end
-                local clone = skin:Clone()
-                clone:SetAttribute("_skinclone", true)
-                local grip = v290 and typeof(v290) == "table" and v290.CFrame or nil
-                if not grip or typeof(grip) ~= "CFrame" then grip = CFrame.new() end
-                Handle.Transparency = 1
-                local parts = {}
-                if clone:IsA("Model") then
-                    for _, v in ipairs(clone:GetDescendants()) do
-                        if v:IsA("BasePart") then table.insert(parts, v) end
-                    end
-                elseif clone:IsA("BasePart") then
-                    parts[1] = clone
-                end
-                local first = nil
-                for _, v in ipairs(parts) do
-                    v.CanCollide = false
-                    v.Massless = true
-                    v.Anchored = false
-                    if not first then
-                        local w = Instance.new("Weld")
-                        w.Part0 = Handle
-                        w.Part1 = v
-                        w.C0 = grip
-                        w.Parent = v
-                        first = v
-                    else
-                        local wc = Instance.new("WeldConstraint")
-                        wc.Part0 = first
-                        wc.Part1 = v
-                        wc.Parent = v
-                    end
-                end
-                if first then
-                    clone.Parent = Handle
-                    table.insert(t13.value2[p36].ClonedChildren, clone)
-                end
-            end
             local function v53(p38)
                 local v408 = t13.value1()
                 if not v408.Enabled then return nil end
@@ -7770,7 +7723,7 @@ pcall(function()
                 t13.value4[p39] = v413
                 local v415 = p39.Name:lower():find("knife") ~= nil
                 if not v415 then v415 = p39.Name == "[Knife]" end
-                if false then
+                if v415 then
                     if t13.value2[p39] then t13.value16(p39) end
                     local Handle = p39:FindFirstChild("Handle")
                     if not Handle then return end
@@ -7797,19 +7750,6 @@ pcall(function()
                     table.insert(t13.value2[p39].Connections, connection3)
                     if p39.Parent == LocalPlayer.Character then t13.value8(LocalPlayer.Character, p39, v413) end
                 else
-                    if v415 then
-                        t13.knifeApply(p39, v413)
-                        if not t13.value2[p39] then return end
-                        local connection = p39.Equipped:Connect(function()
-                            if not t13.value2[p39] then return end
-                            if p39.Parent ~= LocalPlayer.Character then return end
-                            t13.knifeApply(p39, v413)
-                        end)
-                        if not t13.value2[p39].Connections then t13.value2[p39].Connections = {} end
-                        table.insert(t13.value2[p39].Connections, connection)
-                        if p39.Parent == LocalPlayer.Character then t13.knifeApply(p39, v413) end
-                        return
-                    end
                     t13.value17(p39, v413)
                     if not t13.value2[p39] then return end
                     local connection = p39.Equipped:Connect(function()
