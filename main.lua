@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v500"
+state.Version = "v501"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V500: the buggy custom menu cursor is removed entirely - the Roblox cursor is never hidden or replaced anymore, stale cursor guis from older versions are cleaned up on load; + Skin Anim Dump toggle in Extra - captures the game's own draw animations and equip sounds for knife skins in F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V501: the buggy custom menu cursor is removed entirely - the Roblox cursor is never hidden or replaced anymore, stale cursor guis from older versions are cleaned up on load")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1549,7 +1549,7 @@ local function _defaultSettings()
     AntiStomp = { Enabled = false },
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
-    Misc = { InfJump = false, ClickTP = false, SkinAnimDump = false,
+    Misc = { InfJump = false, ClickTP = false,
  ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", TabsLayout = "Side", DamageFeed = true },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
@@ -8284,7 +8284,6 @@ local function _buildPageContent(page, tabName)
 
             _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Skin Anim Dump (F9)", "misc_skinanims", settings.Misc.SkinAnimDump, function(v) settings.Misc.SkinAnimDump = v end) yOff = yOff + 35
 
             _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 35
@@ -10486,7 +10485,7 @@ _saveConfig = function(name)
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
             ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
             Sticky = { Enabled = settings.Sticky.Enabled },
-            Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP, SkinAnimDump = settings.Misc.SkinAnimDump,
+            Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP,
  ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", TabsLayout = settings.Misc.TabsLayout, DamageFeed = settings.Misc.DamageFeed ~= false },
             Sky = { Preset = settings.Sky.Preset, Custom = settings.Sky.Custom },
             Background = { Preset = settings.Background.Preset, Custom = settings.Background.Custom },
@@ -10730,7 +10729,6 @@ _loadConfig = function(name)
         end
         if type(data.Misc) == "table" then
             if data.Misc.InfJump ~= nil then settings.Misc.InfJump = data.Misc.InfJump end
-            if data.Misc.SkinAnimDump ~= nil then settings.Misc.SkinAnimDump = data.Misc.SkinAnimDump end
             if data.Misc.ClickTP ~= nil then settings.Misc.ClickTP = data.Misc.ClickTP end
             -- v203: keybinds HUD visibility
             if data.Misc.KeybindsHUD ~= nil then settings.Misc.KeybindsHUD = data.Misc.KeybindsHUD end
@@ -11617,64 +11615,6 @@ do
     if LocalPlayer.Character then task.spawn(_speedHookChar, LocalPlayer.Character) end
     table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) task.spawn(_speedHookChar, char) end))
 end
-
--- v500: skin anim dump - captures the game's own draw animations and equip
--- sounds for knife skins (Skin Changer): turn the toggle on, stand near a
--- player with a knife skin, let them equip it and send the F9 lines back
-do
-    state._sadLog = function(plrName, skin, kind, id)
-        if (state._sadN or 0) >= 40 then return end
-        local key = plrName .. "|" .. tostring(skin) .. "|" .. tostring(kind) .. "|" .. tostring(id)
-        if state._sadSeen and state._sadSeen[key] then return end
-        state._sadSeen = state._sadSeen or {}
-        state._sadSeen[key] = true
-        state._sadN = (state._sadN or 0) + 1
-        VAVILON_LOG("[Vavilon] SkinAnim " .. plrName .. " skin=" .. tostring(skin) .. " " .. tostring(kind) .. "=" .. tostring(id))
-    end
-    local sadBindChar = function(plr, char)
-        local hum = char:WaitForChild("Humanoid", 5)
-        if hum then
-            hum.AnimationPlayed:Connect(function(track)
-                if not settings.Misc.SkinAnimDump then return end
-                local tool = char:FindFirstChildOfClass("Tool")
-                local h = tool and tool:FindFirstChild("Handle")
-                local skin = h and h:GetAttribute("SkinName")
-                if skin and skin ~= "" then
-                    state._sadLog(plr.Name, skin, "anim", track.Animation and track.Animation.AnimationId)
-                end
-            end)
-        end
-        char.ChildAdded:Connect(function(t)
-            if not t:IsA("Tool") then return end
-            local h = t:WaitForChild("Handle", 3)
-            if not h then return end
-            h:GetAttributeChangedSignal("SkinName"):Connect(function()
-                if not settings.Misc.SkinAnimDump then return end
-                local s = h:GetAttribute("SkinName")
-                if not s or s == "" then return end
-                state._sadLog(plr.Name, s, "skin", "equip")
-                task.spawn(function()
-                    local t0 = tick()
-                    while tick() - t0 < 2 and settings.Misc.SkinAnimDump do
-                        for _, d in ipairs(char:GetDescendants()) do
-                            if d:IsA("Sound") and d.IsPlaying then
-                                state._sadLog(plr.Name, s, "sound", d.SoundId)
-                            end
-                        end
-                        task.wait(0.2)
-                    end
-                end)
-            end)
-        end)
-    end
-    local sadBind = function(plr)
-        if plr.Character then task.spawn(sadBindChar, plr, plr.Character) end
-        plr.CharacterAdded:Connect(function(char) task.spawn(sadBindChar, plr, char) end)
-    end
-    for _, plr in ipairs(services.Players:GetPlayers()) do sadBind(plr) end
-    table.insert(state.Connections, services.Players.PlayerAdded:Connect(sadBind))
-end
-
 -- v188: dual-path K.O trigger + FORCE RESET engage. The v187 test proved a
 -- client-side char:Destroy() does NOT deny a stomp: F9 showed "engaged"
 -- and the stomp still landed, because the server keeps its own copy of the
