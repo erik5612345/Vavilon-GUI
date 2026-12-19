@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v505"
+state.Version = "v506"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V505: silent vertical aim vs jumpers fixed - the vertical lead now backtracks (the server sees an airborne target one ping behind the render, forward lead aimed over the head) and the resolver branch no longer adds vertical lead on top of its own backtrack")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V506: hit visuals/sounds now work without camlock (plain manual shots included) and fire only for OUR OWN shots - a damage drop counts only within 0.6s of our own Shoot packet and only on the player we were shooting at")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2604,6 +2604,21 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                     local _dp = _diagOk and _diagPos or nil
                     print("[Vavilon] shot diag #" .. tostring(state._shotDiagN) .. ": cmd=" .. tostring(args[1]) .. " silentOn=" .. tostring(_silentOn()) .. " aimPos=" .. (_dp and string.format("%.1f,%.1f,%.1f", _dp.X, _dp.Y, _dp.Z) or "nil") .. " arg2=" .. typeof(args[2]) .. " profile=" .. tostring(state.GameProfile))
                 end)
+            end
+            -- v506: remember OUR shot times - hit visuals/sounds must only
+            -- fire for damage caused by our own shots, never by other
+            -- players fighting the same person
+            if args[1] == "Shoot" then
+                state._myShotAt = os.clock()
+                local _stgt = nil
+                if _silentOn() and state._lastSilentPlr then
+                    _stgt = state._lastSilentPlr
+                elseif _Camlock.Active and _Camlock.Target then
+                    _stgt = _Camlock.Target
+                elseif state._hcHitTarget and state._hcHitTarget.plr and os.clock() - (state._hcHitTarget.t or 0) <= 3 then
+                    _stgt = state._hcHitTarget.plr
+                end
+                state._myShotTgt = _stgt
             end
             if _silentOn() then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
@@ -6595,24 +6610,41 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 if curr ~= nil and prev ~= nil and curr ~= prev and tgt == plr then
                     pcall(function() VAVILON_LOG("[Vavilon HC] locked target HP: " .. tostring(prev) .. " -> " .. tostring(curr)) end)
                 end
-                if curr ~= nil and prev ~= nil and curr < prev and nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2 then
-                    _playHitSound()
-                    if settings.HitEffect.Enabled then
-                        pcall(function()
-                            if not c:FindFirstChild("_vavilonHitFx") then
-                                local hl = Instance.new("Highlight")
-                                hl.Name = "_vavilonHitFx"
-                                hl.FillColor = settings.HitEffect.Color
-                                hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-                                hl.FillTransparency = 0.35
-                                hl.OutlineTransparency = 0.1
-                                hl.Parent = c
-                                local tw = services.TweenService:Create(hl, TweenInfo.new(settings.HitEffect.Time, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
-                                tw:Play()
-                                tw.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
-                                task.delay(settings.HitEffect.Time + 0.5, function() pcall(function() hl:Destroy() end) end)
-                            end
-                        end)
+                -- v506: hit visuals/sounds only for OUR OWN shots. The old
+                -- aim mark (2s window) fired for anyone else damaging the
+                -- player we looked at, and with no camlock/silent target at
+                -- all nothing ever showed. A drop now counts only when it
+                -- happens within 0.6s of our own Shoot packet and (when we
+                -- know who we were shooting at) only for that player. With
+                -- no known target, any drop right after our shot counts.
+                if curr ~= nil and prev ~= nil and curr < prev then
+                    local _aimMatch = nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2
+                    local _myHit
+                    if state._myShotAt then
+                        _myHit = (nowHS - state._myShotAt) <= 0.6
+                            and (state._myShotTgt == nil or state._myShotTgt == plr)
+                    else
+                        _myHit = _aimMatch
+                    end
+                    if _myHit then
+                        _playHitSound()
+                        if settings.HitEffect.Enabled then
+                            pcall(function()
+                                if not c:FindFirstChild("_vavilonHitFx") then
+                                    local hl = Instance.new("Highlight")
+                                    hl.Name = "_vavilonHitFx"
+                                    hl.FillColor = settings.HitEffect.Color
+                                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                                    hl.FillTransparency = 0.35
+                                    hl.OutlineTransparency = 0.1
+                                    hl.Parent = c
+                                    local tw = services.TweenService:Create(hl, TweenInfo.new(settings.HitEffect.Time, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { FillTransparency = 1, OutlineTransparency = 1 })
+                                    tw:Play()
+                                    tw.Completed:Connect(function() pcall(function() hl:Destroy() end) end)
+                                    task.delay(settings.HitEffect.Time + 0.5, function() pcall(function() hl:Destroy() end) end)
+                                end
+                            end)
+                        end
                     end
                 end
             end
