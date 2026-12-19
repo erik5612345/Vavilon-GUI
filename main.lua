@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v504"
+state.Version = "v505"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V504: hitbox expander damage fix - aim points that land on the fake expanded shell are snapped to the nearest real body part, so manual shots and silent both register damage (the server only sees the real body)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V505: silent vertical aim vs jumpers fixed - the vertical lead now backtracks (the server sees an airborne target one ping behind the render, forward lead aimed over the head) and the resolver branch no longer adds vertical lead on top of its own backtrack")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2438,8 +2438,14 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             -- walker overshot with the full ping-table lead; real-time velocity
             -- comes from the RenderStepped tracker (0.05s samples, smoothed)
             if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
-            -- v130: adaptive vertical lead - none while grounded, tight while airborne
-            local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
+            -- v130: adaptive vertical lead - none while grounded
+            -- v505: airborne targets get VERTICAL BACKTRACK, not forward lead:
+            -- the jumper's client owns its physics, so the server sees it one
+            -- ping behind the render - while ascending the real (server) head
+            -- is BELOW the rendered one, while falling it is ABOVE. The old
+            -- 0.15 forward lead aimed even higher on the way up and the ray
+            -- sailed over the head - jumpers took no head damage.
+            local yDamp = (math.abs(vel.Y) < 5) and 0 or -1
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
             pos = target.Position + leadVel * lead
             -- v421: hard cap - the lead offset can never exceed 5 studs, so a
@@ -2473,7 +2479,10 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
                     end
                 end
                 if vel.Magnitude < 20 then leadR = leadR * math.max(vel.Magnitude / 20, 0.25) end
-                local yDampR = (math.abs(vel.Y) < 5) and 0 or 0.15
+                -- v505: the resolved position is already one ping in the
+                -- past (its Y included), so no extra vertical lead here -
+                -- the old 0.15 forward lead re-introduced the jump overshoot
+                local yDampR = 0
                 local leadVelR = Vector3.new(vel.X, vel.Y * yDampR, vel.Z)
                 local _offR = leadVelR * leadR
                 if _offR.Magnitude > 5 then _offR = _offR.Unit * 5 end
