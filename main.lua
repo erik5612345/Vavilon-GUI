@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v503"
+state.Version = "v505"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V503: dropdown lists now open upward and use all the available panel space when opened near the menu bottom - the knife skin list is no longer cut down to 1-2 visible rows")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V505: silent vertical aim vs jumpers fixed - the vertical lead now backtracks (the server sees an airborne target one ping behind the render, forward lead aimed over the head) and the resolver branch no longer adds vertical lead on top of its own backtrack")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2438,8 +2438,14 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             -- walker overshot with the full ping-table lead; real-time velocity
             -- comes from the RenderStepped tracker (0.05s samples, smoothed)
             if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
-            -- v130: adaptive vertical lead - none while grounded, tight while airborne
-            local yDamp = (math.abs(vel.Y) < 5) and 0 or 0.15
+            -- v130: adaptive vertical lead - none while grounded
+            -- v505: airborne targets get VERTICAL BACKTRACK, not forward lead:
+            -- the jumper's client owns its physics, so the server sees it one
+            -- ping behind the render - while ascending the real (server) head
+            -- is BELOW the rendered one, while falling it is ABOVE. The old
+            -- 0.15 forward lead aimed even higher on the way up and the ray
+            -- sailed over the head - jumpers took no head damage.
+            local yDamp = (math.abs(vel.Y) < 5) and 0 or -1
             local leadVel = Vector3.new(vel.X, vel.Y * yDamp, vel.Z)
             pos = target.Position + leadVel * lead
             -- v421: hard cap - the lead offset can never exceed 5 studs, so a
@@ -2473,7 +2479,10 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
                     end
                 end
                 if vel.Magnitude < 20 then leadR = leadR * math.max(vel.Magnitude / 20, 0.25) end
-                local yDampR = (math.abs(vel.Y) < 5) and 0 or 0.15
+                -- v505: the resolved position is already one ping in the
+                -- past (its Y included), so no extra vertical lead here -
+                -- the old 0.15 forward lead re-introduced the jump overshoot
+                local yDampR = 0
                 local leadVelR = Vector3.new(vel.X, vel.Y * yDampR, vel.Z)
                 local _offR = leadVelR * leadR
                 if _offR.Magnitude > 5 then _offR = _offR.Unit * 5 end
@@ -2492,6 +2501,38 @@ local function _silentAimPos()
     local pos = _silentAimData()
     return pos
 end
+
+-- v504: the expander inflates the HumanoidRootPart CLIENT-side only - the
+-- server still sees the real body, so any shot that ends on the fake shell
+-- (manual aim on the expanded box, or a prediction lead pulling the point
+-- back toward the shooter) stops the server ray short of the real body:
+-- the shot fires but zero damage registers. Outgoing aim positions that
+-- land inside an expanded box are snapped to the nearest REAL body part,
+-- so the server ray always ends inside actual flesh. Whitelisted players
+-- are never expanded, so they never enter HitboxCache and are untouched.
+__ctnEnv.HB_PARTS = { "Head", "UpperTorso", "Torso", "LowerTorso", "LeftArm", "LeftUpperArm", "RightArm", "RightUpperArm", "LeftLeg", "LeftUpperLeg", "RightLeg", "RightUpperLeg" }
+__ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
+    if typeof(pos) ~= "Vector3" or pos.X ~= pos.X or not settings.Hitbox.Enabled then return pos end
+    for root, c in pairs(state.HitboxCache) do
+        if c and root.Parent then
+            local off = pos - root.Position
+            local bx, by, bz = root.Size.X * 0.5 + 0.5, root.Size.Y * 0.5 + 0.5, root.Size.Z * 0.5 + 0.5
+            if math.abs(off.X) <= bx and math.abs(off.Y) <= by and math.abs(off.Z) <= bz then
+                local char = root.Parent
+                local best, bestD = nil, nil
+                for _, nm in ipairs(__ctnEnv.HB_PARTS) do
+                    local p = char:FindFirstChild(nm)
+                    if p then
+                        local d = (p.Position - pos).Magnitude
+                        if not bestD or d < bestD then best, bestD = p, d end
+                    end
+                end
+                if best then return best.Position end
+            end
+        end
+    end
+    return pos
+end)
 
 local _gh, _old
 local _ok, _res = pcall(function()
@@ -2517,7 +2558,7 @@ if _ok then
         if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist) end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
-                local aimPos = _silentAimPos()
+                local aimPos = __ctnEnv.HB_CLAMP(_silentAimPos())
                 if not aimPos then return nil end
                 local off = aimPos - origin
                 local mag = off.Magnitude
@@ -2567,15 +2608,18 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             if _silentOn() then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
-                    local npos = _silentAimPos()
+                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
                     if npos then args[2] = npos end
                 elseif state.GameProfile == "HoodCustoms" and args[1] == "GetMousePos" then
                     -- v305: Hood Customs path - its client reports the aim point
                     -- through a separate GetMousePos packet; Da Hood never sends
                     -- this command, so the Da Hood branch above is untouched
-                    local npos = _silentAimPos()
+                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
                     if npos then args[2] = npos end
                 end
+            elseif settings.Hitbox.Enabled and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" or args[1] == "GetMousePos") then
+                -- v504: manual shots into the fake expander shell clamp too
+                if typeof(args[2]) == "Vector3" then args[2] = __ctnEnv.HB_CLAMP(args[2]) end
             end
             return _namecall(self, _unpack(args, 1, _n))
         end
