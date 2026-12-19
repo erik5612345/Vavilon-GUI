@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v502"
+state.Version = "v503"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V502: reverted the v499 Skin Changer engine experiment - the engine is byte-identical to the last fully working build again; the custom cursor removal stays")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V503: dropdown lists now open upward and use all the available panel space when opened near the menu bottom - the knife skin list is no longer cut down to 1-2 visible rows")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -4898,6 +4898,29 @@ local function _makeDropdown(parent, y, text, items, def, cb)
         _playClick()
         state._ripple(main)
         scroll.Visible = not scroll.Visible
+        -- v503: the list always opened downward and was clipped by the
+        -- panel window when the row sat near the menu bottom (the knife
+        -- skin list showed 1-2 rows and the panel would not stretch).
+        -- Open upward when there is more room above and size the list to
+        -- whatever space the panel actually has.
+        if scroll.Visible and row.Parent and row.Parent.AbsoluteSize.Y > 0 then
+            pcall(function()
+                local _want = math.min(#items * 28, 240)
+                local _par = row.Parent
+                local _rowY = row.AbsolutePosition.Y - _par.AbsolutePosition.Y
+                local _below = _par.AbsoluteSize.Y - (_rowY + 34)
+                local _above = _rowY
+                local _h
+                if _below < _want and _above > _below then
+                    _h = math.max(math.min(_want, _above), 60)
+                    scroll.Position = UDim2.new(1, -170, 0, -(_h + 4))
+                else
+                    _h = math.max(math.min(_want, _below), 60)
+                    scroll.Position = UDim2.new(1, -170, 0, 34)
+                end
+                scroll.Size = UDim2.new(0, 160, 0, _h)
+            end)
+        end
         -- v201: staggered fade-in of dropdown items
         if scroll.Visible then
             pcall(function()
