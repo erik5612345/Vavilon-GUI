@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v496"
+state.Version = "v497"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V496: Jump Boost is back in Hood Customs; Anti Grab removed everywhere (it cannot work - the game re-welds the grab constraint)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V497: removed the duplicate Knife Skin dropdown and Classic Knife Sounds; fixed the Skin Changer knife skins - they now mount from SkinModules.Knives with the game grips (the old code only changed the grip, the model was never attached)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1545,7 +1545,7 @@ local function _defaultSettings()
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
     SpamStomp = { Enabled = false },
     Shop = { Auto = {}, AmmoCount = 2 },
-    Avatar = { Headless = false, Korblox = false, NoAccessories = false, KnifeSounds = false, KnifeSkin = "Default" },
+    Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
@@ -7425,6 +7425,7 @@ pcall(function()
                         if not v276 then break end
                         if v277.Name == "\000" then v277:Destroy() end
                     end
+                    if v249.HandleRef == Handle then Handle.Transparency = v249.OriginalHandleTransparency or 0 end
                 end
                 t13.value2[p35] = nil
             end
@@ -7686,6 +7687,67 @@ pcall(function()
                     t13.value2[p36].ShootSound.SoundId = v405
                 end
             end
+            -- v497: universal knife skin applier - clones the skin model
+            -- from SkinModules.Knives and welds it to the Handle with the
+            -- game's own grip from the SkinModules data (the old paths only
+            -- swapped textures or nudged the grip, the model never mounted)
+            t13.knifeApply = function(p36, p37)
+                if not p36 then return end
+                local v280 = t13.value2[p36]
+                if v280 then v280 = p37 == t13.value2[p36].SkinName end
+                if v280 then return end
+                local Handle = p36:FindFirstChild("Handle")
+                if not Handle then return end
+                if t13.value2[p36] then t13.value16(p36) end
+                local v290 = v48(p36.Name, p37) or v48("[Knife]", p37)
+                local v291, v292 = _pcall(function() return p36.GripCFrame end)
+                local v294 = Handle:GetAttribute("SkinName") or ""
+                t13.value2[p36] = { SkinName = p37, OriginalSkinName = v294, OriginalGripCFrame = (v291 and v292) or CFrame.new(), ClonedChildren = {}, Connections = {}, HandleRef = Handle, OriginalHandleTransparency = Handle.Transparency }
+                Handle:SetAttribute("SkinName", p37)
+                local connection = Handle:GetAttributeChangedSignal("SkinName"):Connect(function()
+                    if Handle:GetAttribute("SkinName") ~= p37 then Handle:SetAttribute("SkinName", p37) end
+                end)
+                table.insert(t13.value2[p36].Connections, connection)
+                local knives = t13.value6 and t13.value6:FindFirstChild("Knives")
+                local skin = knives and knives:FindFirstChild(p37)
+                if not skin then return end
+                local clone = skin:Clone()
+                clone:SetAttribute("_skinclone", true)
+                local grip = v290 and typeof(v290) == "table" and v290.CFrame or nil
+                if not grip or typeof(grip) ~= "CFrame" then grip = CFrame.new() end
+                Handle.Transparency = 1
+                local parts = {}
+                if clone:IsA("Model") then
+                    for _, v in ipairs(clone:GetDescendants()) do
+                        if v:IsA("BasePart") then table.insert(parts, v) end
+                    end
+                elseif clone:IsA("BasePart") then
+                    parts[1] = clone
+                end
+                local first = nil
+                for _, v in ipairs(parts) do
+                    v.CanCollide = false
+                    v.Massless = true
+                    v.Anchored = false
+                    if not first then
+                        local w = Instance.new("Weld")
+                        w.Part0 = Handle
+                        w.Part1 = v
+                        w.C0 = grip
+                        w.Parent = v
+                        first = v
+                    else
+                        local wc = Instance.new("WeldConstraint")
+                        wc.Part0 = first
+                        wc.Part1 = v
+                        wc.Parent = v
+                    end
+                end
+                if first then
+                    clone.Parent = Handle
+                    table.insert(t13.value2[p36].ClonedChildren, clone)
+                end
+            end
             local function v53(p38)
                 local v408 = t13.value1()
                 if not v408.Enabled then return nil end
@@ -7708,7 +7770,7 @@ pcall(function()
                 t13.value4[p39] = v413
                 local v415 = p39.Name:lower():find("knife") ~= nil
                 if not v415 then v415 = p39.Name == "[Knife]" end
-                if v415 and v43(v413) then
+                if false then
                     if t13.value2[p39] then t13.value16(p39) end
                     local Handle = p39:FindFirstChild("Handle")
                     if not Handle then return end
@@ -7735,6 +7797,19 @@ pcall(function()
                     table.insert(t13.value2[p39].Connections, connection3)
                     if p39.Parent == LocalPlayer.Character then t13.value8(LocalPlayer.Character, p39, v413) end
                 else
+                    if v415 then
+                        t13.knifeApply(p39, v413)
+                        if not t13.value2[p39] then return end
+                        local connection = p39.Equipped:Connect(function()
+                            if not t13.value2[p39] then return end
+                            if p39.Parent ~= LocalPlayer.Character then return end
+                            t13.knifeApply(p39, v413)
+                        end)
+                        if not t13.value2[p39].Connections then t13.value2[p39].Connections = {} end
+                        table.insert(t13.value2[p39].Connections, connection)
+                        if p39.Parent == LocalPlayer.Character then t13.knifeApply(p39, v413) end
+                        return
+                    end
                     t13.value17(p39, v413)
                     if not t13.value2[p39] then return end
                     local connection = p39.Equipped:Connect(function()
@@ -8154,27 +8229,6 @@ local function _buildPageContent(page, tabName)
                 end
             end) yOff = yOff + 37
             _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 37
-            -- v488: classic sword slash/unsheath (built-in rbxasset sounds -
-            -- they exist on every client, no catalog ids to break)
-            _makeToggle(panel, yOff, "Classic Knife Sounds", "avatar_knifesnd", settings.Avatar.KnifeSounds, function(v) settings.Avatar.KnifeSounds = v end) yOff = yOff + 37
-            -- v494: knife skin picker (real Da Hood skins) - applies to a held knife instantly
-            do
-                local _ksList = { "Default", "Katar", "Kunai", "Pink", "Screw Driver", "Kitchen", "Buster", "Scissor", "Boxcutter", "Bat Sharp", "Red Tiger", "Golden", "Emerald", "Golden Age Tanto", "Galactic-Red", "Dragon", "Heaven", "Void", "Raygun", "RGB Butterfly", "Emerald Butterfly", "Love Kukri", "Shadow", "Frog", "Cartoon", "Stars", "CyanKarambit", "Mystical", "RGB Karambit", "GPO-Knife", "Candy", "Black Marker", "Red Marker", "Purple Marker", "Pink Marker", "Orange Marker", "Green Marker", "Brown Marker", "Blue Marker" }
-                local _ksIdx = 1
-                for _ksi, _ksn in ipairs(_ksList) do
-                    if _ksn == (settings.Avatar.KnifeSkin or "Default") then _ksIdx = _ksi end
-                end
-                _makeDropdown(panel, yOff, "Knife Skin", _ksList, _ksIdx, function(i, v)
-                    settings.Avatar.KnifeSkin = v
-                    pcall(function()
-                        local _kt = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-                        if _kt and tostring(_kt.Name):lower():find("knife") then
-                            state._knifeSkinApply(_kt, v)
-                        end
-                    end)
-                end) yOff = yOff + 42
-            end
-
             -- v394: the gun-skin loader hooks Da Hood skin modules that
             -- do not exist in Hood Customs - the whole skins column is
             -- Da Hood only; HC gets just the Avatar toggles above
@@ -10655,7 +10709,7 @@ _saveConfig = function(name)
             HitSounds = { Enabled = settings.HitSounds.Enabled, Sound = settings.HitSounds.Sound, Volume = settings.HitSounds.Volume },
             HitEffect = { Enabled = settings.HitEffect.Enabled, Time = settings.HitEffect.Time, Color = col(settings.HitEffect.Color) },
             WorldVisuals = { Fullbright = settings.WorldVisuals.Fullbright, NoShadows = settings.WorldVisuals.NoShadows, AmbientEnabled = settings.WorldVisuals.AmbientEnabled, AmbientColor = col(settings.WorldVisuals.AmbientColor), Saturation = settings.WorldVisuals.Saturation },
-            Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories, KnifeSounds = settings.Avatar.KnifeSounds, KnifeSkin = settings.Avatar.KnifeSkin or "Default" },
+            Avatar = { Headless = settings.Avatar.Headless, Korblox = settings.Avatar.Korblox, NoAccessories = settings.Avatar.NoAccessories },
             SkinChanger = (function()
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
                     return { Enabled = shared.Saved.GunModifiers.SkinChanger.Enabled == true, Skins = shared.Saved.GunModifiers.SkinChanger.Skins }
@@ -10772,8 +10826,6 @@ _loadConfig = function(name)
         end
         if type(data.Avatar) == "table" then
             if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
-            if data.Avatar.KnifeSounds ~= nil then settings.Avatar.KnifeSounds = data.Avatar.KnifeSounds end
-            if data.Avatar.KnifeSkin ~= nil then settings.Avatar.KnifeSkin = tostring(data.Avatar.KnifeSkin) end
             if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox end
             if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
             if LocalPlayer.Character then
@@ -15306,150 +15358,6 @@ if LocalPlayer.Character then state._anSniffChar(LocalPlayer.Character) end
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char) state._anSniffChar(char) end))
 
 table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
-    -- v494: knife skins are the real Da Hood skins now - the game keeps
-    -- every skin model in ReplicatedStorage.SkinModules.Knives; we clone
-    -- the picked one onto the Handle with the game's own grip offsets
-    -- (from the SkinModules data), Handle hidden locally, restored on
-    -- unequip / skin change. Works in Da Hood only (SkinModules is a
-    -- Da Hood folder); in other games a one-time F9 note is printed.
-    state.KNIFE_SKINS = {
-        Katar = CFrame.new(-0.555824697, -0.533429861, 0.0668983459, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        Kunai = CFrame.new(0.0728008747, 0.0431479923, 0.0373959541, 0, -1, 0, -0.99999994, 0, 0, 0, 0, -1),
-        Pink = CFrame.new(-0.200906992, -0.0210727006, -0.00665473938, 0, 1, 0, -0.99999994, 0, 0, 0, 0, 1),
-        ["Screw Driver"] = CFrame.new(0.109568655, -0.0280584544, 0.000621795654, 0, 1, 0, 0, 0, -0.99999994, -1, 0, 0),
-        Kitchen = CFrame.new(0.0464496613, -0.208359778, -0.0175123215, 0, 0, -1, 0, 1, 0, 1, 0, 0),
-        Buster = CFrame.new(0.284334183, -0.00799623132, 0.0138845444, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        Scissor = CFrame.new(0.0672817826, 0.0748512968, -0.0330171585, -1, 0, 0, 0, -0.99999994, 0, 0, 0, 1),
-        Boxcutter = CFrame.new(0.133508801, -0.0368869603, 0.0361539125, 1, 0, 0, 0, -1, 0, 0, 0, -1),
-        ["Bat Sharp"] = CFrame.new(0.0205659866, 0.0712812394, -0.0301570892, 1, 0, 0, 0, -0.99999994, 0, 0, 0, -1),
-        ["Red Tiger"] = CFrame.new(0.176477551, 0.0276881456, 0.0265624225, 0, 1, 0, -1, 0, 0, 0, 0, 1),
-        Golden = CFrame.new(0.269160748, 0.00606650487, -0.00481987, 0, 1, 0, 0, 0, -1, -1, 0, 0),
-        Emerald = CFrame.new(0.154518723, 0.116676092, 0.000304222107, 0, 1, 0, -1, 0, 0, 0, 0, 1),
-        ["Golden Age Tanto"] = CFrame.new(0.395452857, -0.00876617432, -0.0173950195, 4.89857682e-16, 1, 1.62920671e-7, 1, -2.70329972e-14, 1.62920628e-7, 1.62920628e-7, 1.62920671e-7, -1),
-        ["Galactic-Red"] = CFrame.new(-0.261539459, 0.0143127441, 0.0307006836, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        Dragon = CFrame.new(0.171493769, -0.0721282959, -0.0171813965, 8.15480348e-7, 0.99999994, 4.55676854e-7, -1.00000203, 6.4963109e-7, 2.51534473e-8, 2.88709696e-8, -4.56442649e-7, 1.00000012),
-        Heaven = CFrame.new(0.147634387, 0.286956787, -0.00314331055, 8.88577406e-14, 0.798631966, 0.601811886, 1.75618051e-14, -0.601811886, 0.798631966, 1, 6.03960173e-14, 6.75013837e-14),
-        Void = CFrame.new(0.0116134882, 0.0246582031, 0.00231933594, 1, 0, 0, 0, 1, 0, 0, 0, 1),
-        Raygun = CFrame.new(-0.406901479, 0.0661621094, 0.0101928711, 1, 0, 0, 0, -1, 0, 0, 0, -1),
-        ["RGB Butterfly"] = CFrame.new(0.129888415, 0.0243530273, -0.0148620605, 1, 0, 0, 0, -1, 0, 0, 0, -1),
-        ["Emerald Butterfly"] = CFrame.new(0.129888415, 0.0243530273, -0.0148620605, 1, 0, 0, 0, -1, 0, 0, 0, -1),
-        ["Love Kukri"] = CFrame.new(0.650018692, 0.419342041, -0.0283660889, 0, 1, 0, 0, 0, -1, -1, 0, 0),
-        Shadow = CFrame.new(1.1250186, 0.0000305175781, 0.000396728516, 0, 1, 0, 1, 0, -4.37113883e-8, -4.37113883e-8, 0, -1),
-        Frog = CFrame.new(0.763793707, 0.0409240723, -0.0497436523, 0.37460658, 0.927183867, 1.51057435e-7, -0.927183867, 0.37460658, 6.10311588e-8, -1.99520325e-23, -1.62920685e-7, 1),
-        Cartoon = CFrame.new(0.009542346, 0.0122070312, 0.00538635254, 2.38220323e-8, 1.00000095, -7.88475063e-10, -1.00000298, -2.35862601e-8, 1.92318112e-7, -1.9185245e-7, -7.88077159e-10, 1.00000429),
-        Stars = CFrame.new(0.983487725, 0.0367431641, -0.00146484375, 0, 1, 0, -1, 0, 0, 0, 0, 1),
-        CyanKarambit = CFrame.new(-0.0699813366, -0.0199928284, 0.151672363, 6.21539241e-22, 1, 0, 1, 6.21539241e-22, -3.57623663e-17, 3.57623663e-17, 0, -1),
-        Mystical = CFrame.new(0.146238923, 0.0104064941, -0.0165710449, -3.94430029e-31, 1, 0, 1.00000429, 0, 0, 0, 0, -1.00000429),
-        ["RGB Karambit"] = CFrame.new(0.147634387, 0.286956787, -0.00314331055, 8.88577406e-14, 0.798631966, 0.601811886, 1.75618051e-14, -0.601811886, 0.798631966, 1, 6.03960173e-14, 6.75013837e-14),
-        Candy = CFrame.new(0.844940186, 0.132034421, -0.0134277344, -2.27373675e-13, 3.69608081e-26, -1, -4.33481159e-13, 0.999999523, -3.69608266e-26, 1, -4.33480942e-13, 2.27373675e-13),
-        ["GPO-Knife"] = CFrame.new(0.693048477, -0.0903320312, -0.00289916992, -1, 2.44929371e-16, 1.99520294e-23, 2.44929371e-16, 1, 1.62920685e-7, 1.99520325e-23, 1.62920685e-7, -1),
-        ["Black Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        ["Red Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        ["Purple Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        ["Pink Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        ["Orange Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        ["Green Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        ["Brown Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-        ["Blue Marker"] = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
-    }
-    state._knifeSkinCleanup = function()
-        pcall(function()
-            local rec = state._knifeSkinSaved
-            if not rec then return end
-            if rec.handle then rec.handle.Transparency = rec.tr or 0 end
-            if rec.tool then
-                for _, d in ipairs(rec.tool:GetChildren()) do
-                    if d.Name == "_vavilonKnifeSkin" then d:Destroy() end
-                end
-            end
-            if rec.handle then
-                for _, d in ipairs(rec.handle:GetChildren()) do
-                    if d.Name == "_vavilonKnifeSkin" then d:Destroy() end
-                end
-            end
-        end)
-        state._knifeSkinSaved = nil
-    end
-    state._knifeSkinApply = function(tool, name)
-        pcall(function()
-            state._knifeSkinCleanup()
-            local grip = state.KNIFE_SKINS and state.KNIFE_SKINS[name]
-            local handle = tool and tool:FindFirstChild("Handle")
-            if not (grip and handle) then return end
-            local sm = game.ReplicatedStorage:FindFirstChild("SkinModules")
-            local folder = sm and sm:FindFirstChild("Knives")
-            local skin = folder and folder:FindFirstChild(name)
-            if not skin then
-                if not state._knifeSkinNoMod then
-                    state._knifeSkinNoMod = true
-                    VAVILON_LOG("[Vavilon] Knife Skin: SkinModules.Knives not found - Da Hood skins unavailable in this game")
-                end
-                return
-            end
-            state._knifeSkinSaved = { tool = tool, handle = handle, tr = handle.Transparency }
-            handle.Transparency = 1
-            local c = skin:Clone()
-            c.Name = "_vavilonKnifeSkin"
-            local parts = {}
-            if c:IsA("Model") then
-                for _, p in ipairs(c:GetDescendants()) do
-                    if p:IsA("BasePart") then table.insert(parts, p) end
-                end
-            else
-                parts[1] = c
-            end
-            local first = nil
-            for _, p in ipairs(parts) do
-                p.CanCollide = false
-                p.Massless = true
-                p.Anchored = false
-                if not first then
-                    local w = Instance.new("Weld")
-                    w.Part0 = handle
-                    w.Part1 = p
-                    w.C0 = grip
-                    w.Parent = p
-                    first = p
-                else
-                    local wc = Instance.new("WeldConstraint")
-                    wc.Part0 = first
-                    wc.Part1 = p
-                    wc.Parent = p
-                end
-            end
-            c.Parent = handle
-        end)
-    end
-    -- v488: classic knife sounds - unsheath on equip, slash on swing
-    do
-        local _knifeSnd = function(equip)
-            if not settings.Avatar.KnifeSounds or state._killed then return end
-            pcall(function()
-                local snd = Instance.new("Sound")
-                snd.SoundId = equip and "rbxasset://sounds/unsheath.wav" or "rbxasset://sounds/swordslash.wav"
-                snd.Volume = 0.7
-                snd.Parent = char:FindFirstChild("HumanoidRootPart") or char
-                snd:Play()
-                task.delay(2, function() pcall(function() snd:Destroy() end) end)
-            end)
-        end
-        char.ChildAdded:Connect(function(t)
-            if t:IsA("Tool") and tostring(t.Name):lower():find("knife") then
-                _knifeSnd(true)
-                t.Activated:Connect(function() _knifeSnd(false) end)
-                -- v494: apply the selected Da Hood skin on equip
-                task.defer(function()
-                    if state._killed then return end
-                    state._knifeSkinApply(t, settings.Avatar.KnifeSkin or "Default")
-                end)
-            end
-        end)
-        char.ChildRemoved:Connect(function(t)
-            if t:IsA("Tool") and state._knifeSkinSaved and state._knifeSkinSaved.tool == t then
-                state._knifeSkinCleanup()
-            end
-        end)
-    end
     task.spawn(function()
         if state._killed then return end
         for _ = 1, 240 do
