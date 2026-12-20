@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v547"
+state.Version = "v548"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V547: the silent check now covers everything it safely can - bytecode fallback (getscriptbytecode) in the load probe, a GetMouseLocation candidate signature, a third live detect phase hooking GetMouseLocation to report the silent aim point in screen space, and the manual Hookless toggle is gone - the detect manages the mechanism itself")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V548: Auto Target fixed in copies with renamed systems - stomps now recognize downed bodies without a K.O flag (universal down check), the camera aim runs in RenderStepped so it actually locks on the selected target instead of being clobbered, downed targets are never shot, and Auto Reload fires the Reload command captured from the copy bytecode")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -567,6 +567,7 @@ if not _gameDetected then
             local _siMouse = false
             local _siStomp = false
             local _siLoc = false
+            local _siReload = nil
             local _siStack = { services.Workspace, services.ReplicatedFirst, services.StarterGui, services.StarterPack, services.ReplicatedStorage }
             local _siDeadline = os.clock() + 0.5
             while #_siStack > 0 and _siReadN < 300 and os.clock() < _siDeadline do
@@ -593,6 +594,10 @@ if not _gameDetected then
                         if string.find(_low, "mouse.hit", 1, true) or string.find(_low, "mousehit", 1, true) then _siMouse = true end
                         if string.find(_low, "stomp", 1, true) then _siStomp = true end
                         if string.find(_low, "getmouselocation", 1, true) then _siLoc = true end
+                        if not _siReload then
+                            local _r = string.match(_txt, "[Rr]eload")
+                            if _r then _siReload = _r end
+                        end
                     end
                 end
                 local _okKids2, _kids2 = pcall(_sc.GetChildren, _sc)
@@ -606,6 +611,7 @@ if not _gameDetected then
             state._siHasLoc = _siLoc
             state._copyHas.stomp = _siStomp
             if _siCmd then state._hooklessCmd = _siCmd end
+            if _siReload then state._reloadCmd = _siReload end
             if _siReadN > 0 and not _siCmd and not _siMouse then
                 state._siUnsupported = true
             end
@@ -14350,7 +14356,13 @@ state._stompable = function(c)
     if not c or not c.Parent then return false end
     local be = c:FindFirstChild("BodyEffects")
     local ko = be and be:FindFirstChild("K.O")
-    if not (ko and ko.Value) then return false end
+    if ko then
+        if not ko.Value then return false end
+    else
+        -- v548: copies rename K.O - universal down check (dead humanoid /
+        -- ragdoll state), same fallback camlock has used since v539
+        if not _camIsKnocked(c) then return false end
+    end
     local h = c:FindFirstChildOfClass("Humanoid")
     if h and h.Health <= 0 then return false end
     return true
@@ -14725,7 +14737,7 @@ state._pressReload = function()
     end)
     pcall(function()
         local mainAR = state._mainRemoteOf()
-        if mainAR then mainAR:FireServer("Reload") end
+        if mainAR then mainAR:FireServer(state._reloadCmd or "Reload") end
     end)
 end
 
@@ -15251,7 +15263,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         _glueOk = false
                     end
                 end
-                if ko and ko.Value and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
+                if (not ko or ko.Value) and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v164: compute the body WITHOUT requiring HumanoidRootPart - the
                     -- game removes HRP from knocked characters, which made Spam Stomp
                     -- silently skip almost every downed body
@@ -15338,7 +15350,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     local koT = beKO2 and (beKO2:FindFirstChild("K.O") or beKO2:FindFirstChild("KO"))
                     local tr = c:FindFirstChild("HumanoidRootPart")
                     local h = c:FindFirstChildOfClass("Humanoid")
-                    if tr and h and h.Health > 0 and not (koT and koT.Value) then
+                    if tr and h and h.Health > 0 and not (koT and koT.Value) and not _camIsKnocked(c) then
                         local okD, dist = pcall(function() return (tr.Position - root.Position).Magnitude end)
                         if okD and dist <= (settings.AutoTarget.Range or 1000) then
                             list[#list + 1] = { plr = plr, tr = tr, dist = dist }
@@ -15470,7 +15482,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         _glueOk = false
                     end
                 end
-                if ko and ko.Value and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
+                if (not ko or ko.Value) and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v160: glue to the LAST GROUND position - the game parks knocked
                     -- character models high in the sky, so gluing to their parts
                     -- teleported us into the sky and stomps never landed on the body
@@ -15571,21 +15583,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     end
                 end
                 state._atAimOn = true
-                -- v544: in copies without silent support the gun reads the
-                -- bullet direction from the camera at the shot moment - AT
-                -- points the camera at the target head itself (camlock-style
-                -- aiming) so its shots land. Manual camlock wins if armed.
-                if state._isCopy and state._siUnsupported and not (_Camlock and _Camlock.Target) and e.tr and e.tr.Parent then
-                    local camAT = workspace.CurrentCamera
-                    local headAT = e.tr.Parent:FindFirstChild("Head") or e.tr
-                    if camAT and headAT then
-                        local _aimP = headAT.Position
-                        local _camP = camAT.CFrame.Position
-                        if (_aimP - _camP).Magnitude > 1 then
-                            camAT.CFrame = CFrame.new(_camP, _aimP)
-                        end
-                    end
-                end
                 -- v157: seated in a vehicle - EquipTool silently fails, stand up first
                 if hum.Sit then pcall(function() hum.Jump = true end) end
                 local tool = char:FindFirstChildOfClass("Tool")
@@ -15736,6 +15733,30 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         VAVILON_LOG("[Vavilon] Auto Target error: " .. tostring(errAT))
     end
 end))
+-- v548: AT camera aim must run in RenderStepped - the old Heartbeat set was
+-- clobbered by the camera script the same frame, so the view never actually
+-- pointed at the target. Same layer the real camlock uses. In copies where
+-- silent is Unsupported, Auto Target locks the camera on its current target
+-- (Head first) while it attacks - manual camlock still wins when armed.
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
+    if not state._isCopy or not state._siUnsupported then return end
+    if not settings.AutoTarget.Enabled then return end
+    if _Camlock and _Camlock.Target then return end
+    local tgtAT = _strafeTarget
+    if not tgtAT or not tgtAT.Parent then return end
+    local cAT = tgtAT.Character
+    if not cAT then return end
+    local headAT = cAT:FindFirstChild("Head")
+    local trAT = cAT:FindFirstChild("HumanoidRootPart")
+    local aimAT = headAT and headAT.Position or (trAT and trAT.Position)
+    if not aimAT then return end
+    local camAT = workspace.CurrentCamera
+    if not camAT then return end
+    local _camP = camAT.CFrame.Position
+    if (aimAT - _camP).Magnitude > 1 then
+        camAT.CFrame = CFrame.new(_camP, aimAT)
+    end
+end)))
 -- v301: CTN-wrapped so a C stack overflow here feeds the storm breaker
 -- (the plain connection kept erroring at loadstring:10234 without pausing anything)
 table.insert(state.Connections, services.RunService.Stepped:Connect(CTN_NO_VIRTUALIZE(function()
