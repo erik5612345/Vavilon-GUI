@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v529"
+state.Version = "v531"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V529: copies - Hookless Silent is ON by default inside copies (toggle can still turn it off); the option does not exist in real Da Hood / Hood Customs - they keep the hooked path")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V531: copies - Speed returns with a safe cap: WalkSpeed is clamped to 24 inside copies (the copy server rubber-bands and kicks higher values); real Da Hood and Hood Customs unchanged")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -6737,6 +6737,7 @@ do
             _toolConns[#_toolConns + 1] = t.Activated:Connect(function()
                 state._myShotAt = os.clock()
                 state._myShotTgt = state._shotTgt and state._shotTgt() or nil
+                if state._isCopy and state._hooklessBurst then pcall(state._hooklessBurst) end
                 if (state._toolShotN or 0) < 5 then
                     state._toolShotN = (state._toolShotN or 0) + 1
                     pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
@@ -8742,10 +8743,10 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Misc" then
             _makeText(panel, yOff, "━━━ Movement ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
-                if state._isCopy and v then
-                    -- v528: copies enforce movement server-side - rubber-band + kick
-                    if state._toast then state._toast("Speed is blocked in copies - the server rubber-bands and kicks", themes[state.Current].Accent) end
-                    return
+                -- v531: copies tolerate a small overshoot only
+                if state._isCopy and v and settings.Speed.Value > 24 then
+                    settings.Speed.Value = 24
+                    if state._toast then state._toast("Copy: speed capped at 24 - higher rubber-bands and kicks", themes[state.Current].Accent) end
                 end
                 settings.Speed.Enabled = v
                 if not v then settings.Speed.Active = false
@@ -8753,7 +8754,7 @@ local function _buildPageContent(page, tabName)
                 end
             end, true) yOff = yOff + 35
             if settings.Speed.Enabled then
-            _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Speed Value", "speed_value", state._isCopy and math.min(settings.Speed.Value, 24) or settings.Speed.Value, 16, state._isCopy and 24 or 500, 1, function(v) settings.Speed.Value = state._isCopy and math.min(v, 24) or v end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 37
             end
             _makeToggle(panel, yOff, "Jump Boost", "jump_enabled", settings.Jump.Enabled, function(v)
@@ -11277,18 +11278,13 @@ _loadConfig = function(name)
             settings.ESP.DmgColor = col2(data.ESP.DmgColor, settings.ESP.DmgColor)
         end
         if type(data.Speed) == "table" then
-            if data.Speed.Enabled ~= nil then
-                -- v528: copies - a config must not arm speed, the server
-                -- rubber-bands and kicks on enforced movement
-                if state._isCopy then
-                    settings.Speed.Enabled = false
-                    settings.Speed.Active = false
-                    pcall(function() print("[Vavilon] copy: Speed from config is OFF - blocked in copies (server rubber-band + kick)") end)
-                else
-                    settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled
-                end
-            end
+            if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
+            -- v531: copies tolerate a small speed overshoot only - cap it
+            if state._isCopy then
+                if settings.Speed.Value > 24 then settings.Speed.Value = 24 end
+                if settings.Speed.Enabled then pcall(function() print("[Vavilon] copy: Speed capped at 24 WalkSpeed - higher rubber-bands and kicks") end) end
+            end
             if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
         end
         if type(data.Jump) == "table" then
@@ -12257,7 +12253,7 @@ if state._isCopy then
         if not state.GameRemote then return end
         local nowHL = os.clock()
         if nowHL < state._hooklessNext then return end
-        state._hooklessNext = nowHL + 0.033
+        state._hooklessNext = nowHL + 0.016
         local posHL = nil
         if _silentOn() then
             local okHL, pHL = pcall(_silentAimData)
@@ -12278,6 +12274,19 @@ if state._isCopy then
             end
         end
     end)))
+    -- v530: at the exact shot moment send a short 3-packet burst so our
+    -- aim point is the last one the server reads when the shot registers
+    state._hooklessBurst = function()
+        if not state.GameRemote then return end
+        for _bi = 0, 2 do
+            task.delay(_bi * 0.02, function()
+                local okB, pB = pcall(_silentAimData)
+                if okB and pB and pB.X == pB.X then
+                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", __ctnEnv.HB_CLAMP(pB)) end)
+                end
+            end)
+        end
+    end
 end
 
 do
@@ -12285,7 +12294,7 @@ do
         local h = char:WaitForChild("Humanoid", 10)
         if not h then return end
         table.insert(state.Connections, h:GetPropertyChangedSignal("WalkSpeed"):Connect(CTN_NO_VIRTUALIZE(function()
-            if not state._isCopy and settings.Speed.Enabled and settings.Speed.Active and h.WalkSpeed ~= settings.Speed.Value then
+            if settings.Speed.Enabled and settings.Speed.Active and h.WalkSpeed ~= settings.Speed.Value then
                 h.WalkSpeed = settings.Speed.Value
             end
         end)))
@@ -12294,7 +12303,7 @@ do
                 h.JumpPower = settings.Jump.Value
             end
         end)))
-        if not state._isCopy and settings.Speed.Enabled and settings.Speed.Active then h.WalkSpeed = settings.Speed.Value end
+        if settings.Speed.Enabled and settings.Speed.Active then h.WalkSpeed = settings.Speed.Value end
         if settings.Jump.Enabled and settings.Jump.Active then h.JumpPower = settings.Jump.Value end
     end
     if LocalPlayer.Character then task.spawn(_speedHookChar, LocalPlayer.Character) end
@@ -12840,7 +12849,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
     end
 
-    if not state._isCopy and settings.Speed.Enabled and settings.Speed.Active then
+    if settings.Speed.Enabled and settings.Speed.Active then
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
             if h and h.WalkSpeed ~= settings.Speed.Value then h.WalkSpeed = settings.Speed.Value end
@@ -15694,7 +15703,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             if _updateFovCircle then _updateFovCircle() end
         end
         -- v201: hotkey presses mirror their state as toasts
-        if key == settings.Speed.Bind and settings.Speed.Enabled and not state._isCopy then
+        if key == settings.Speed.Bind and settings.Speed.Enabled then
             settings.Speed.Active = not settings.Speed.Active
             pcall(function() if state._toast then state._toast("Speed:  " .. (settings.Speed.Active and "ON" or "OFF"), settings.Speed.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
