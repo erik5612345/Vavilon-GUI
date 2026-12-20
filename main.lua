@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v558"
+state.Version = "v559"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -6877,9 +6877,15 @@ do
     table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c) task.spawn(_watchChar, c) end))
     if LocalPlayer.Character then task.spawn(_watchChar, LocalPlayer.Character) end
 end
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+-- v559: hot-path globals hoisted as upvalues - obfuscated builds pay for
+-- every global lookup and this loop runs 10x a second over all players
+do
+    local _hsClock = os.clock
+    local _hsPlayers = services.Players
+    local _hsFloor = math.floor
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then return end
-    local nowHS = os.clock()
+    local nowHS = _hsClock()
     if nowHS < _hitNext then return end
     _hitNext = nowHS + 0.1
     pcall(function()
@@ -6900,10 +6906,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
         if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS state._hitTgtFreshUntil = nowHS + 2.5 end
     end)
-    if nowHS > (state._hitTgtFreshUntil or 0) then return end
+    -- v559: raw shots with no camlock/silent/AT target must still register -
+    -- this gate killed the whole HP loop whenever no target was fresh, so
+    -- hit visuals/sounds only ever fired with camlock on
+    if nowHS > (state._hitTgtFreshUntil or 0)
+        and not (state._myShotAt and nowHS - state._myShotAt <= 0.6) then return end
     local hsCache = state._hsRefCache
     if not hsCache then hsCache = setmetatable({}, { __mode = "k" }) state._hsRefCache = hsCache end
-    for _, plr in ipairs(services.Players:GetPlayers()) do
+    for _, plr in ipairs(_hsPlayers:GetPlayers()) do
         if plr ~= LocalPlayer then
             local c = plr.Character
             if c and c.Parent then
@@ -6922,9 +6932,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 end
                 local _key = ce.u or c
                 if ce.h then
-                    curr = math.floor(ce.h.Value + 0.5)
+                    curr = _hsFloor(ce.h.Value + 0.5)
                 else
-                    curr = ce.u and math.floor(ce.u.Health + 0.5) or nil
+                    curr = ce.u and _hsFloor(ce.u.Health + 0.5) or nil
                 end
                 local prev = _hitBase[_key]
                 _hitBase[_key] = curr
@@ -6984,6 +6994,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
     end
 end)))
+end
 
 local _vis = {
     cc = nil,
