@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v539"
+state.Version = "v540"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V539: camlock never locks downed bodies in copies - _camIsKnocked falls back to dead humanoid / ragdoll state when the K.O flag is renamed or missing, and Camlock Conditions.Knocked defaults to ON inside copies (a config can still turn it off manually)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V540: copies probe themselves at load - the menu shows only the systems the copy actually has (skins/shop/armor/dances); Flick Silent and Auto-Tune removed - dead weight in camera-driven copies")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -534,7 +534,30 @@ if not _gameDetected then
         state._copyRemote = _rem
         state._isCopy = true
         _gameDetected = true
-        print("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded, copy lite (no skin changer/shop/armor)")
+        print("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded, copy probe running")
+        do
+            -- v540: copy feature probe - the copy is read at load and the
+            -- menu only shows the systems it actually has
+            local _has = { skins = false, shop = false, armor = false, dances = false }
+            local _stack = { services.Workspace, services.ReplicatedFirst, services.StarterGui, services.StarterPack, services.ReplicatedStorage }
+            local _seen = 0
+            local _deadline = os.clock() + 0.4
+            while #_stack > 0 and _seen < 1500 and os.clock() < _deadline do
+                local _cur = table.remove(_stack)
+                _seen = _seen + 1
+                local _nl = string.lower(tostring(_cur.Name))
+                if not _has.skins and string.find(_nl, "skin", 1, true) then _has.skins = true end
+                if not _has.shop and string.find(_nl, "shop", 1, true) then _has.shop = true end
+                if not _has.armor and string.find(_nl, "armor", 1, true) then _has.armor = true end
+                if not _has.dances and (string.find(_nl, "dance", 1, true) or string.find(_nl, "emote", 1, true)) then _has.dances = true end
+                local _okKids, _kids = pcall(_cur.GetChildren, _cur)
+                if _okKids and _kids then
+                    for _, _ch in ipairs(_kids) do table.insert(_stack, _ch) end
+                end
+            end
+            state._copyHas = _has
+            pcall(function() print("[Vavilon] copy probe: skins=" .. tostring(_has.skins) .. " shop=" .. tostring(_has.shop) .. " armor=" .. tostring(_has.armor) .. " dances=" .. tostring(_has.dances) .. " (" .. _seen .. " nodes)") end)
+        end
     else
         print("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - no MainEvent-like remote found, nothing loaded")
         return
@@ -1554,7 +1577,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, Flick = false, AutoTune = false, AutoMode = "", LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -6770,14 +6793,6 @@ do
                 state._myShotAt = os.clock()
                 state._myShotTgt = state._shotTgt and state._shotTgt() or nil
                 if state._isCopy and state._hooklessBurst then pcall(state._hooklessBurst) end
-                if state._isCopy and settings.Silent.Flick then pcall(state._flickFire) end
-                if state._isCopy and settings.Silent.AutoTune and state._atPhase then
-                    pcall(state._autoTuneShot)
-                    if not state._myShotTgt and (state._atNoTgtN or 0) < 2 then
-                        state._atNoTgtN = (state._atNoTgtN or 0) + 1
-                        pcall(function() print("[Vavilon] autotune: no silent target in FOV - stand closer to players so it can measure") end)
-                    end
-                end
                 if (state._toolShotN or 0) < 5 then
                     state._toolShotN = (state._toolShotN or 0) + 1
                     pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
@@ -6877,7 +6892,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         pcall(function() print("[Vavilon] hitdiag: HP drop " .. plr.Name .. " " .. tostring(prev) .. "->" .. tostring(curr) .. " shotAge=" .. (state._myShotAt and string.format("%.2f", nowHS - state._myShotAt) or "none") .. " shotTgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "any") .. " aimMatch=" .. tostring(_aimMatch) .. " hit=" .. tostring(_myHit)) end)
                     end
                     if _myHit then
-                        if state._autoTuneHit then pcall(state._autoTuneHit, plr, nowHS) end
                         _playHitSound()
                         if settings.HitEffect.Enabled then
                             pcall(function()
@@ -6987,7 +7001,7 @@ end
 -- v520: copy lite - copies hand out every skin for free and their
 -- protection flags heavy loads (their kick cites namecallInstance); the
 -- engine also requires the game's SkinModules on load. Skip it entirely.
-if not state._isCopy then
+if not state._isCopy or (state._copyHas and state._copyHas.skins) then
 pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
@@ -9881,7 +9895,7 @@ local function _buildPageContent(page, tabName)
                     local got = {}
                     local seen = {}
                     -- v520: copy lite - skip the catalog HTTP fetch in copies
-                    for _, kw in ipairs(state._isCopy and {} or { "dance", "emote" }) do
+                    for _, kw in ipairs((state._isCopy and not (state._copyHas and state._copyHas.dances)) and {} or { "dance", "emote" }) do
                         pcall(function()
                             -- v413: Category=12 is the Emotes catalog
                             -- section - without it the search returned random
@@ -9961,7 +9975,7 @@ local function _buildPageContent(page, tabName)
             -- and the cap is 150, so the full pack of BOTH games is picked up
             -- in the game it belongs to
             -- v520: copy lite - the source scan feeds the skin changer
-            if not state._anGameScanDone and not state._isCopy then
+            if not state._anGameScanDone and (not state._isCopy or (state._copyHas and state._copyHas.skins)) then
                 state._anGameScanDone = true
                 task.spawn(function()
                     local found = {}
@@ -10610,19 +10624,6 @@ local function _buildPageContent(page, tabName)
                     state._hooklessTouched = true
                     if state._toast then state._toast(v and "Hookless ON: silent by packets, no hooks installed" or "Hookless OFF: silent via mouse index hook - no namecall hook, no detector trigger", themes[state.Current].Accent) end
                 end) yOff = yOff + 35
-                _makeToggle(panel, yOff, "Flick Silent (copy only)", "silent_flick", settings.Silent.Flick, function(v)
-                    settings.Silent.Flick = v
-                    if state._toast then state._toast(v and "Flick ON: the camera snaps to the target for ~60ms at each shot" or "Flick OFF", themes[state.Current].Accent) end
-                end) yOff = yOff + 35
-                _makeToggle(panel, yOff, "Silent Auto-Tune (copy)", "silent_autotune", settings.Silent.AutoTune, function(v)
-                    settings.Silent.AutoTune = v
-                    if v then
-                        pcall(function() if state._atStart then state._atStart() end end)
-                    else
-                        state._atPhase = nil
-                        if state._toast then state._toast("Auto-tune stopped - current mode kept", themes[state.Current].Accent) end
-                    end
-                end) yOff = yOff + 35
             end
             _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
                 state._profilePick = i
@@ -11113,7 +11114,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless, Flick = settings.Silent.Flick, AutoTune = settings.Silent.AutoTune, AutoMode = settings.Silent.AutoMode },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -11233,16 +11234,6 @@ _loadConfig = function(name)
             -- v526/v529: hookless silent flag - copies only, real games
             -- never let a config flip it (their hooks install on load)
             if state._isCopy and data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
-            if state._isCopy and data.Silent.Flick ~= nil then settings.Silent.Flick = data.Silent.Flick == true end
-            if state._isCopy and data.Silent.AutoTune ~= nil then settings.Silent.AutoTune = data.Silent.AutoTune == true end
-            if state._isCopy and data.Silent.AutoMode ~= nil then
-                settings.Silent.AutoMode = tostring(data.Silent.AutoMode or "")
-                if settings.Silent.AutoTune and settings.Silent.AutoMode ~= "" then
-                    settings.Silent.Hookless = settings.Silent.AutoMode ~= "index"
-                    settings.Silent.Flick = settings.Silent.AutoMode == "flick"
-                    pcall(function() print("[Vavilon] autotune: remembered mode '" .. settings.Silent.AutoMode .. "' applied") end)
-                end
-            end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
@@ -11609,7 +11600,8 @@ end
 -- only expose dead features (the engine itself is skipped above)
 if state._isCopy then
     local _cpList = {}
-    local _cpHide = { Shop = true, ["Skin Changer"] = true }
+    local _has = state._copyHas or {}
+    local _cpHide = { Shop = not _has.shop, ["Skin Changer"] = not _has.skins }
     for _, tn in ipairs(_tabList) do
         if not _cpHide[tn] then table.insert(_cpList, tn) end
     end
@@ -12321,144 +12313,6 @@ end)))
 -- at the last aim point it received and no hookmetamethod is ever installed.
 -- Da Hood and Hood Customs never run this loop.
 if state._isCopy then
-    -- v535: flick silent. These copies compute the bullet direction from the
-    -- camera at the shot moment, so packets cannot steer the bullet and the
-    -- mouse index hook is not read either. At the shot moment the camera
-    -- snaps to the silent target for ~60ms - the gun reads the aim point
-    -- straight from the camera and the bullet lands on the target. Copy
-    -- detectors watch hooks, not the camera. Skipped while camlock is active
-    -- (it already points the camera).
-    state._flickFire = function()
-        if _Camlock.Active or not _silentOn() then return end
-        local okF, posF = pcall(_silentAimData)
-        if not okF or not posF or posF.X ~= posF.X then return end
-        local camF = workspace.CurrentCamera
-        if not camF then return end
-        if not state._flickSaved then state._flickSaved = camF.CFrame end
-        state._flickUntil = os.clock() + 0.06
-        camF.CFrame = CFrame.lookAt(camF.CFrame.Position, posF)
-    end
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if state._flickUntil and os.clock() > state._flickUntil and state._flickSaved then
-            local camF = workspace.CurrentCamera
-            if camF then camF.CFrame = state._flickSaved end
-            state._flickSaved = nil
-            state._flickUntil = nil
-        end
-    end)))
-    -- v536: silent auto-tune. Copies differ in what steers the bullet: some
-    -- read the last UpdateMousePos, some the mouse index, most the camera.
-    -- The tuner tests the mechanisms one by one - packets, camera flick,
-    -- mouse index hook - and scores each one by where OFF-AIM bullets land
-    -- (shots fired more than ~12 degrees away from the silent target). A
-    -- mechanism is locked when at least half of those test shots land on
-    -- the target. The namecall hook is never part of this - detectors.
-    local function _atSetIndex(onAT)
-        if onAT then
-            if not state._indexHookActive and state._installIndexHook then
-                state._indexHookActive = true
-                task.spawn(state._installIndexHook)
-            end
-        else
-            if state._unhookIndex then pcall(state._unhookIndex) end
-            state._indexHookActive = false
-        end
-    end
-    local function _atApply(modeAT)
-        if modeAT == "flick" then
-            settings.Silent.Hookless = true
-            settings.Silent.Flick = true
-            _atSetIndex(false)
-        elseif modeAT == "index" then
-            settings.Silent.Hookless = false
-            settings.Silent.Flick = false
-            _atSetIndex(true)
-        else
-            settings.Silent.Hookless = true
-            settings.Silent.Flick = false
-            _atSetIndex(false)
-        end
-    end
-    local function _atNext(curAT)
-        state._atShots, state._atHits, state._atShotAt = 0, 0, nil
-        state._atPhaseStart = os.clock()
-        if curAT == "packets" then
-            _atApply("flick")
-            state._atPhase = "flick"
-            pcall(function() print("[Vavilon] autotune: packets failed, testing flick (camera snap)") end)
-            if state._toast then state._toast("Auto-tune: testing Flick - keep shooting off-aim", themes[state.Current].Accent) end
-        elseif curAT == "flick" then
-            _atApply("index")
-            state._atPhase = "index"
-            pcall(function() print("[Vavilon] autotune: flick failed, testing mouse index hook") end)
-            if state._toast then state._toast("Auto-tune: testing Index hook - keep shooting off-aim", themes[state.Current].Accent) end
-        else
-            state._atPhase = nil
-            pcall(function() print("[Vavilon] autotune: no mechanism steers bullets in this copy - camlock is the way to aim here") end)
-            if state._toast then state._toast("Auto-tune: nothing steers bullets here - use camlock", themes[state.Current].Accent) end
-        end
-    end
-    state._atStart = function()
-        pcall(function() if state._unhookIndex then state._unhookIndex() end end)
-        state._indexHookActive = false
-        state._atShots, state._atHits, state._atShotAt = 0, 0, nil
-        state._atPhaseStart = os.clock()
-        local _firstAT = (settings.Silent.AutoMode ~= "") and settings.Silent.AutoMode or "packets"
-        if _firstAT == "index" then
-            state._atPhase = "flick"
-            _atNext("packets")
-        else
-            _atApply(_firstAT)
-            state._atPhase = _firstAT
-        end
-        pcall(function() print("[Vavilon] autotune: started - testing '" .. tostring(state._atPhase) .. "'. Shoot at players while AIMING AWAY from them") end)
-        if state._toast then state._toast("Auto-tune: shoot OFF-AIM so it can measure", themes[state.Current].Accent) end
-    end
-    state._autoTuneShot = function()
-        if not _silentOn() then return end
-        local okT, posT = pcall(_silentAimData)
-        if not okT or not posT or posT.X ~= posT.X then return end
-        if not state._myShotTgt then return end
-        local camT = workspace.CurrentCamera
-        if not camT then return end
-        local _dirT = posT - camT.CFrame.Position
-        if _dirT.Magnitude < 1 then return end
-        local _dotT = _dirT.Unit:Dot(camT.CFrame.LookVector)
-        if _dotT < 0.978 then
-            state._atShots = (state._atShots or 0) + 1
-            state._atShotAt = os.clock()
-        end
-    end
-    state._autoTuneHit = function(plrAT, nowAT)
-        if not state._atPhase then return end
-        if not state._atShotAt or (nowAT - state._atShotAt) > 1.0 then return end
-        if not state._myShotTgt or state._myShotTgt ~= plrAT then return end
-        state._atHits = (state._atHits or 0) + 1
-        state._atShotAt = nil
-    end
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if not settings.Silent.AutoTune or not state._atPhase then return end
-        if not _silentOn() then return end
-        local nowAT = os.clock()
-        local _elapsed = nowAT - (state._atPhaseStart or nowAT)
-        local _n = state._atShots or 0
-        local _h = state._atHits or 0
-        if _n >= 4 or _elapsed > 20 then
-            if _n >= 3 and _h / _n >= 0.5 then
-                local _nameAT = state._atPhase
-                state._atPhase = nil
-                settings.Silent.AutoMode = _nameAT
-                pcall(function() print("[Vavilon] autotune: '" .. _nameAT .. "' works - " .. _h .. "/" .. _n .. " off-aim hits, locked") end)
-                if state._toast then state._toast("Auto-tune: " .. _nameAT .. " locked (" .. _h .. "/" .. _n .. ")", themes[state.Current].Accent) end
-            elseif _n == 0 then
-                pcall(function() print("[Vavilon] autotune: '" .. tostring(state._atPhase) .. "' skipped - no testable shots. Stand NEAR players and aim AWAY from them") end)
-                _atNext(state._atPhase)
-            else
-                pcall(function() print("[Vavilon] autotune: '" .. tostring(state._atPhase) .. "' failed (" .. _h .. "/" .. _n .. ")") end)
-                _atNext(state._atPhase)
-            end
-        end
-    end)))
     state._hooklessNext = 0
     state._hooklessN = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
@@ -13998,8 +13852,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     -- v373: Hood Customs has no armor at all (empty shop, no Armor value) -
     -- every tick was a pointless scan plus F9 spam
     if state.GameProfile == "HoodCustoms" then return end
-    -- v520: copy lite - armor is free in copies
-    if state._isCopy then return end
+    -- v540: copy probe - auto-armor only when the copy really has armor
+    if state._isCopy and not (state._copyHas and state._copyHas.armor) then return end
     -- v211: stand down during a C stack overflow storm - shop teleports plus
     -- hooks were feeding the saturation (storms clustered around armor spam)
     do
