@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v541"
+state.Version = "v542"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V541: silent auto-detect in copies - one run tests packets then the mouse index hook by off-aim hits, locks the working one, and if none steers bullets the silent section shows Unsupported (camlock is the way to aim there); Hookless toggle hides too")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V542: silent is probed at load, before the game-select menu - the copy script sources are read for the real MousePos command and mouse.Hit aiming; if neither mechanism exists silent shows Unsupported right away, otherwise live detect locks the working one")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -557,6 +557,46 @@ if not _gameDetected then
             end
             state._copyHas = _has
             pcall(function() print("[Vavilon] copy probe: skins=" .. tostring(_has.skins) .. " shop=" .. tostring(_has.shop) .. " armor=" .. tostring(_has.armor) .. " dances=" .. tostring(_has.dances) .. " (" .. _seen .. " nodes)") end)
+            -- v542: silent mechanism probe - reads the copy's script sources
+            -- at load, before the game-select menu. Captures the real MousePos
+            -- command name, checks for mouse.Hit based aiming, and when
+            -- neither mechanism is found silent is Unsupported right away.
+            local _siReadN = 0
+            local _siCmd = nil
+            local _siMouse = false
+            local _siStack = { services.Workspace, services.ReplicatedFirst, services.StarterGui, services.StarterPack, services.ReplicatedStorage }
+            local _siDeadline = os.clock() + 0.5
+            while #_siStack > 0 and _siReadN < 300 and os.clock() < _siDeadline do
+                local _sc = table.remove(_siStack)
+                if _sc:IsA("LocalScript") or _sc:IsA("ModuleScript") then
+                    local _okSrc, _src = pcall(function() return _sc.Source end)
+                    if _okSrc and type(_src) == "string" and #_src > 0 then
+                        _siReadN = _siReadN + 1
+                        local _low = string.lower(_src)
+                        if not _siCmd then
+                            local _m = string.match(_src, "[Uu]pdate[Mm]ouse[Pp]os[Uu]n[Ss]coped") or string.match(_src, "[Uu]pdate[Mm]ouse[Pp]os") or string.match(_src, "[Gg]et[Mm]ouse[Pp]os")
+                            if _m then _siCmd = _m end
+                        end
+                        if string.find(_low, "mouse.hit", 1, true) or string.find(_low, "mousehit", 1, true) then _siMouse = true end
+                    end
+                end
+                local _okKids2, _kids2 = pcall(_sc.GetChildren, _sc)
+                if _okKids2 and _kids2 then
+                    for _, _ch2 in ipairs(_kids2) do table.insert(_siStack, _ch2) end
+                end
+            end
+            state._siStatic = _siReadN > 0
+            state._siHasPackets = _siCmd ~= nil
+            state._siHasMouse = _siMouse
+            if _siCmd then state._hooklessCmd = _siCmd end
+            if _siReadN > 0 and not _siCmd and not _siMouse then
+                state._siUnsupported = true
+            end
+            if _siReadN > 0 then
+                pcall(function() print("[Vavilon] silent probe: cmd=" .. tostring(_siCmd or "none") .. " mousehit=" .. tostring(_siMouse) .. " (read " .. _siReadN .. " scripts)" .. (state._siUnsupported and " - silent Unsupported" or "")) end)
+            else
+                pcall(function() print("[Vavilon] silent probe: script sources unreadable - silent detect will test live") end)
+            end
         end
     else
         print("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - no MainEvent-like remote found, nothing loaded")
@@ -12329,14 +12369,24 @@ if state._isCopy then
     state._siStart = function()
         if state._unhookIndex then pcall(state._unhookIndex) end
         state._indexHookActive = false
-        settings.Silent.Hookless = true
-        state._siPhase = "packets"
+        if state._siStatic and not state._siHasPackets and state._siHasMouse then
+            settings.Silent.Hookless = false
+            state._indexHookPending = true
+            state._siPhase = "index"
+        else
+            settings.Silent.Hookless = true
+            state._siPhase = "packets"
+        end
         state._siShots, state._siHits, state._siShotAt = 0, 0, nil
         state._siPhaseStart = os.clock()
-        pcall(function() print("[Vavilon] silent detect: testing packets - shoot at players while AIMING AWAY, silent must be active") end)
+        pcall(function() print("[Vavilon] silent detect: testing " .. tostring(state._siPhase) .. " - shoot at players while AIMING AWAY, silent must be active") end)
     end
     state._siNext = function(_curSI)
         if state._siPhase ~= _curSI then return end
+        if _curSI == "packets" and state._siStatic and not state._siHasMouse then
+            state._siPhase = "index"
+            _curSI = "index"
+        end
         if _curSI == "packets" then
             settings.Silent.Hookless = false
             state._indexHookPending = true
@@ -12403,8 +12453,15 @@ if state._isCopy then
         end
         if settings.Silent.Enabled and not state._siWasEnabled then
             state._siWasEnabled = true
-            state._siUnsupported = false
-            state._siStart()
+            if state._siStatic and not state._siHasPackets and not state._siHasMouse then
+                state._siUnsupported = true
+                settings.Silent.Enabled = false
+                if state._toast then state._toast("Silent unsupported in this game - use camlock", themes[state.Current].Accent) end
+                task.defer(function() if _showPageFn and state.CurrentTab then pcall(_showPageFn, state.CurrentTab) end end)
+            else
+                state._siUnsupported = false
+                state._siStart()
+            end
         elseif not settings.Silent.Enabled then
             state._siWasEnabled = false
         end
@@ -12412,6 +12469,7 @@ if state._isCopy then
     state._hooklessNext = 0
     state._hooklessN = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if state._siUnsupported then return end
         if not settings.Silent.Hookless then return end
         if not state.GameRemote then return end
         local nowHL = os.clock()
@@ -12440,6 +12498,7 @@ if state._isCopy then
     -- v530: at the exact shot moment send a short 3-packet burst so our
     -- aim point is the last one the server reads when the shot registers
     state._hooklessBurst = function()
+        if state._siUnsupported then return end
         if not state.GameRemote then return end
         for _bi = 0, 2 do
             task.delay(_bi * 0.02, function()
