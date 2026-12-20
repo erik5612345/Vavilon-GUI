@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v553"
+state.Version = "v554"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V553: silent detect no longer claims Unsupported when it measured zero testable shots - a run with 0 measured shots is inconclusive: toggle Silent again and shoot near players while aiming away (the target must be in FOV), only a run with real off-aim shots that never land marks the copy Unsupported")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V554: game select V mark redesigned into a wider ornament badge - panel pill with accent stroke, ornament lines and diamond accents around the V - plus a cosmetic fix so the silent detect log names the phase it actually came from")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -12231,23 +12231,69 @@ do
         _gst.ZIndex = 201
         _gst.Parent = _gcard
         -- v552: a V mark instead of the VAVILON title - no version text on
-        -- the game select card (_gst reused - 200-local cap)
+        -- the game select card. v554: wider ornament badge - panel pill with
+        -- an accent stroke, ornament lines and diamond accents around the V
+        -- (children reuse _gttl - 200-local cap)
         _gst = Instance.new("Frame")
-        _gst.Size = UDim2.fromOffset(28, 28)
-        _gst.Position = UDim2.new(0, 18, 0, 14)
-        _gst.BackgroundColor3 = themes[state.Current].Accent
+        _gst.Size = UDim2.fromOffset(132, 30)
+        _gst.Position = UDim2.new(0, 18, 0, 12)
+        _gst.BackgroundColor3 = themes[state.Current].Panel
         _gst.BorderSizePixel = 0
         _gst.ZIndex = 202
         _gst.Parent = _gcard
         Instance.new("UICorner", _gst).CornerRadius = UDim.new(0, 8)
-        local _gttl = Instance.new("TextLabel")
+        local _gttl = Instance.new("UIStroke")
+        _gttl.Color = themes[state.Current].Accent
+        _gttl.Thickness = 1
+        _gttl.Transparency = 0.35
+        _gttl.ZIndex = 202
+        _gttl.Parent = _gst
+        _gttl = Instance.new("Frame")
+        _gttl.Size = UDim2.fromOffset(26, 1)
+        _gttl.AnchorPoint = Vector2.new(0, 0.5)
+        _gttl.Position = UDim2.new(0, 14, 0.5, 0)
+        _gttl.BackgroundColor3 = themes[state.Current].Accent
+        _gttl.BackgroundTransparency = 0.5
+        _gttl.BorderSizePixel = 0
+        _gttl.ZIndex = 203
+        _gttl.Parent = _gst
+        _gttl = Instance.new("Frame")
+        _gttl.Size = UDim2.fromOffset(5, 5)
+        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
+        _gttl.Position = UDim2.new(0, 43, 0.5, 0)
+        _gttl.Rotation = 45
+        _gttl.BackgroundColor3 = themes[state.Current].Accent
+        _gttl.BackgroundTransparency = 0.25
+        _gttl.BorderSizePixel = 0
+        _gttl.ZIndex = 203
+        _gttl.Parent = _gst
+        _gttl = Instance.new("Frame")
+        _gttl.Size = UDim2.fromOffset(26, 1)
+        _gttl.AnchorPoint = Vector2.new(1, 0.5)
+        _gttl.Position = UDim2.new(1, -14, 0.5, 0)
+        _gttl.BackgroundColor3 = themes[state.Current].Accent
+        _gttl.BackgroundTransparency = 0.5
+        _gttl.BorderSizePixel = 0
+        _gttl.ZIndex = 203
+        _gttl.Parent = _gst
+        _gttl = Instance.new("Frame")
+        _gttl.Size = UDim2.fromOffset(5, 5)
+        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
+        _gttl.Position = UDim2.new(1, -43, 0.5, 0)
+        _gttl.Rotation = 45
+        _gttl.BackgroundColor3 = themes[state.Current].Accent
+        _gttl.BackgroundTransparency = 0.25
+        _gttl.BorderSizePixel = 0
+        _gttl.ZIndex = 203
+        _gttl.Parent = _gst
+        _gttl = Instance.new("TextLabel")
         _gttl.Size = UDim2.new(1, 0, 1, 0)
         _gttl.BackgroundTransparency = 1
         _gttl.Text = "V"
-        _gttl.TextColor3 = Color3.fromRGB(15, 15, 18)
+        _gttl.TextColor3 = themes[state.Current].Accent
         _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 17
-        _gttl.ZIndex = 203
+        _gttl.TextSize = 16
+        _gttl.ZIndex = 204
         _gttl.Parent = _gst
         local _gsub = Instance.new("TextLabel")
         _gsub.Size = UDim2.new(1, -28, 0, 16)
@@ -12465,7 +12511,7 @@ if state._isCopy then
                 state._siPhase = "location"
                 state._siShots, state._siHits, state._siShotAt = 0, 0, nil
                 state._siPhaseStart = os.clock()
-                pcall(function() print("[Vavilon] silent detect: index failed, testing GetMouseLocation hook") end)
+                pcall(function() print("[Vavilon] silent detect: '" .. tostring(_curSI) .. "' failed, testing GetMouseLocation hook") end)
             else
                 state._siFail("install")
             end
