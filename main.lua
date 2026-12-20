@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v538"
+state.Version = "v539"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V538: knock check hardened - in copies where the K.O/Dead flags are renamed or missing, a dead humanoid or a ragdolled body (Physics/PlatformStand state, how downed players lie) counts as down and is never targeted; real DH/HC unchanged since their flags are found as before")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V539: camlock never locks downed bodies in copies - _camIsKnocked falls back to dead humanoid / ragdoll state when the K.O flag is renamed or missing, and Camlock Conditions.Knocked defaults to ON inside copies (a config can still turn it off manually)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1600,6 +1600,12 @@ local function _defaultSettings()
 end
 
 settings = _defaultSettings()
+-- v539: copies - camlock must not lock downed bodies by default; the
+-- universal knock check (works even when the copy renames the K.O flag)
+-- is ON here. A loaded config can still change it deliberately.
+if state._isCopy then
+    settings.Camlock.Conditions.Knocked = true
+end
 
 
 local _tagOf = CTN_NO_VIRTUALIZE(function(plr)
@@ -1742,7 +1748,15 @@ local function _camIsKnocked(character)
     local bodyEffects = character:FindFirstChild("BodyEffects")
     if bodyEffects then
         local ko = bodyEffects:FindFirstChild("K.O")
-        return ko and ko.Value == true
+        if ko then return ko.Value == true end
+    end
+    -- v539: copies rename or omit the K.O flag - fall back to universal
+    -- down signals: a dead humanoid or a ragdolled body (how downed
+    -- Da Hood players lie until they get up)
+    local humC = character:FindFirstChildOfClass("Humanoid")
+    if humC then
+        if humC.Health <= 0 then return true end
+        if humC.PlatformStand or humC:GetState() == Enum.HumanoidStateType.Physics then return true end
     end
     return false
 end
@@ -11261,6 +11275,11 @@ _loadConfig = function(name)
             if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance end
             if type(c.Conditions) == "table" then
                 for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
+                -- v539: copies - old configs without the Knocked flag keep
+                -- the default-ON knock filter
+                if state._isCopy and c.Conditions.Knocked == nil then
+                    settings.Camlock.Conditions.Knocked = true
+                end
             end
         end
         if type(data.Avatar) == "table" then
