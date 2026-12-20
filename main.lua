@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v563"
+state.Version = "v564"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -3202,14 +3202,14 @@ do
     local kp = {}
     for i = 0, 8 do
         local a = i / 9
-        kp[#kp + 1] = ColorSequenceKeypoint.new(a, 1)
-        kp[#kp + 1] = ColorSequenceKeypoint.new(a + 0.04, 0.72)
+        kp[#kp + 1] = NumberSequenceKeypoint.new(a, 1)
+        kp[#kp + 1] = NumberSequenceKeypoint.new(a + 0.04, 0.72)
     end
-    kp[#kp + 1] = ColorSequenceKeypoint.new(1, 1)
+    kp[#kp + 1] = NumberSequenceKeypoint.new(1, 1)
     local gr = Instance.new("UIGradient")
     gr.Rotation = 90
     gr.Color = ColorSequence.new(Color3.fromRGB(24, 34, 24))
-    gr.Transparency = ColorSequence.new(kp)
+    gr.Transparency = NumberSequence.new(kp)
     gr.Parent = sf
     sf.Parent = _main
     state._scanFrame = sf
