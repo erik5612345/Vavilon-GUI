@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v545"
+state.Version = "v546"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V545: stomp in copies goes through a real E keypress (renamed Stomp remotes no longer break Auto/Spam Stomp), the Speed slider is uncapped again in copies, and when silent is Unsupported the silent section is just a message - no silent controls at all")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V546: the E-press stomp is Auto Target only now - Spam Stomp keeps the direct Stomp remote burst; Speed stays uncapped in copies and silent Unsupported still shows just a message")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -15235,13 +15235,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             end
                             task.defer(function()
                                 for _sf = 1, 4 do
-                                    -- v545: copies rename the Stomp remote - the E
-                                    -- keypress uses the game's own bind instead
-                                    if state._isCopy then
-                                        task.delay(_sf * 0.1, function() state._pressStomp() end)
-                                    else
-                                        pcall(function() main:FireServer("Stomp") end)
-                                    end
+                                    pcall(function() main:FireServer("Stomp") end)
                                 end
                             end)
                         end
@@ -15460,8 +15454,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             end
                             task.defer(function()
                                 for _sf = 1, 4 do
-                                    -- v545: copies rename the Stomp remote - the E
-                                    -- keypress uses the game's own bind instead
+                                    -- v545/v546: E keypress in Auto Target only -
+                                    -- Spam Stomp keeps the direct Stomp remote
                                     if state._isCopy then
                                         task.delay(_sf * 0.1, function() state._pressStomp() end)
                                     else
