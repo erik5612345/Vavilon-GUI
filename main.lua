@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v562"
+state.Version = "v563"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -10986,6 +10986,44 @@ _applyTheme = function(name)
                     c.BackgroundColor3 = conBg
                 end
             end
+        end
+        -- v563: mascot block (right side of the top bar) - decal rendered
+        -- through rbxthumb, which resolves the asset client-side, so no
+        -- image-id conversion and no executor HTTP is needed
+        if isTerm then
+            if not state._mascot then
+                local mg = Instance.new("ImageLabel")
+                mg.Name = "_mascot"
+                mg.Size = UDim2.fromOffset(30, 30)
+                mg.AnchorPoint = Vector2.new(1, 0.5)
+                mg.Position = UDim2.new(1, -74, 0.5, 0)
+                mg.BackgroundTransparency = 1
+                mg.Image = "rbxthumb://type=Asset&id=7209933282&w=150&h=150"
+                mg.ZIndex = 10
+                mg.Parent = tb2
+                state._mascot = mg
+                local mt = Instance.new("TextLabel")
+                mt.Name = "_mascotTxt"
+                mt.Size = UDim2.fromOffset(170, 30)
+                mt.AnchorPoint = Vector2.new(1, 0.5)
+                mt.Position = UDim2.new(1, -110, 0.5, 0)
+                mt.BackgroundTransparency = 1
+                mt.Text = "VAVILON SYSTEM\nCONTROL PANEL"
+                mt.TextColor3 = Color3.fromRGB(126, 214, 122)
+                mt.Font = Enum.Font.Code
+                mt.TextSize = 9
+                mt.TextXAlignment = Enum.TextXAlignment.Right
+                mt.TextYAlignment = Enum.TextYAlignment.Center
+                mt.TextTransparency = 0.2
+                mt.ZIndex = 10
+                mt.Parent = tb2
+                state._mascotTxt = mt
+            end
+            state._mascot.Visible = true
+            state._mascotTxt.Visible = true
+        elseif state._mascot then
+            state._mascot.Visible = false
+            state._mascotTxt.Visible = false
         end
         _title.TextColor3 = conTxt or t.Accent
         _footerName.TextColor3 = conTxt or t.Text
