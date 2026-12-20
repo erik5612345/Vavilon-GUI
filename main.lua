@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v513"
+state.Version = "v514"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V513: Da Hood copies injection fix - the copy detection now searches for the game remote recursively and by name match for up to 12s instead of requiring an exact MainEvent in ReplicatedStorage, and always prints what it found")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V514: copies silent aim fix - the shot hook no longer requires a remote named MainEvent (uses the copy's resolved remote), logs the copy's FireServer commands (copydiag) so they can be mapped, and hit visuals/sounds now accept sticky silent-target HP drops like external cheats")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -515,6 +515,8 @@ if not _gameDetected then
     end
     if _rem and _rem:IsA("RemoteEvent") then
         state.GameProfile = "DaHood"
+        state._copyRemote = _rem
+        state._isCopy = true
         _gameDetected = true
         print("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded")
     else
@@ -524,12 +526,14 @@ if not _gameDetected then
 end
 state._mainRemoteOf = function()
     local rs = services.ReplicatedStorage
-    local rem = rs:FindFirstChild("MainEvent")
+    local rem = rs:FindFirstChild("MainEvent", true)
     if rem then return rem end
-    for _, c in ipairs(rs:GetChildren()) do
+    for _, c in ipairs(rs:GetDescendants()) do
         if c:IsA("RemoteEvent") and c.Name:lower():find("main", 1, true) then return c end
     end
-    return nil
+    -- v514: copies may name the remote something else entirely; the v513
+    -- detection already resolved it - reuse that instead of returning nil
+    return state._copyRemote or nil
 end
 state._applyGameProfile = function(gid, silent)
     local gdef = state.GameProfiles[gid]
@@ -2610,7 +2614,9 @@ end
 
 local _namecallOk = false
 task.spawn(CTN_NO_VIRTUALIZE(function()
-    local _mainEvent = services.ReplicatedStorage:FindFirstChild("MainEvent")
+    -- v514: copies rename the remote - use whatever detection resolved,
+    -- only fall back to the exact MainEvent lookup for the real game
+    local _mainEvent = state.GameRemote or state._mainRemoteOf()
         or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
     local _unpack = unpack or table.unpack
@@ -2624,6 +2630,18 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             if _mth ~= "FireServer" or state._killed or __ctnEnv.CTN_DEAD() then return _namecall(self, ...) end
             local _n = select("#", ...)
             local args = { ... }
+            -- v514: copies may fire shots through other remotes/commands -
+            -- log the first unique FireServer calls (capped) so the copy's
+            -- real command names can be mapped from F9
+            if state._isCopy and (state._copyCmdN or 0) < 12 then
+                if not state._copyCmds then state._copyCmds = {} end
+                local _sig = self.Name .. "|" .. tostring(args[1])
+                if not state._copyCmds[_sig] then
+                    state._copyCmds[_sig] = true
+                    state._copyCmdN = (state._copyCmdN or 0) + 1
+                    pcall(function() print("[Vavilon] copydiag: remote=" .. self.Name .. " cmd=" .. tostring(args[1]) .. " args=" .. tostring(_n) .. " arg2=" .. typeof(args[2]) .. " arg3=" .. typeof(args[3])) end)
+                end
+            end
             -- v416: first 3 shots always print the silent state - this is the
             -- only way to see whether silent picked a target and where it
             -- pointed, without asking the user to pre-set VAVILON_DEBUG
@@ -6684,12 +6702,19 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 -- no known target, any drop right after our shot counts.
                 if curr ~= nil and prev ~= nil and curr < prev then
                     local _aimMatch = nowHS - (_hitRecent[plr.UserId] or -1e9) <= 2
+                    -- v514: sticky hit like external cheats - while silent is
+                    -- ON and this player IS the current silent target, any HP
+                    -- drop counts as our hit. They only read health locally,
+                    -- no shot packet needed, so this works in every game and
+                    -- copy where health replicates.
+                    local _sticky = _silentOn() and state._lastSilentPlr == plr
                     local _myHit
                     if state._myShotAt then
-                        _myHit = (nowHS - state._myShotAt) <= 0.6
-                            and (state._myShotTgt == nil or state._myShotTgt == plr)
+                        _myHit = ((nowHS - state._myShotAt) <= 0.6
+                            and (state._myShotTgt == nil or state._myShotTgt == plr))
+                            or _sticky
                     else
-                        _myHit = _aimMatch
+                        _myHit = _aimMatch or _sticky
                     end
                     if (state._dropDiagN or 0) < 8 then
                         state._dropDiagN = (state._dropDiagN or 0) + 1
