@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v527"
+state.Version = "v531"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V527: copies auto-adapt - Hookless now covers camlock too, a config that enables silent inside a copy auto-enables Hookless (no hooks installed), and Copy Scan learns which aim command the copy actually uses")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V531: copies - Speed returns with a safe cap: WalkSpeed is clamped to 24 inside copies (the copy server rubber-bands and kicks higher values); real Da Hood and Hood Customs unchanged")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1554,7 +1554,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = false, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -6737,6 +6737,7 @@ do
             _toolConns[#_toolConns + 1] = t.Activated:Connect(function()
                 state._myShotAt = os.clock()
                 state._myShotTgt = state._shotTgt and state._shotTgt() or nil
+                if state._isCopy and state._hooklessBurst then pcall(state._hooklessBurst) end
                 if (state._toolShotN or 0) < 5 then
                     state._toolShotN = (state._toolShotN or 0) + 1
                     pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
@@ -8742,13 +8743,18 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Misc" then
             _makeText(panel, yOff, "━━━ Movement ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
+                -- v531: copies tolerate a small overshoot only
+                if state._isCopy and v and settings.Speed.Value > 24 then
+                    settings.Speed.Value = 24
+                    if state._toast then state._toast("Copy: speed capped at 24 - higher rubber-bands and kicks", themes[state.Current].Accent) end
+                end
                 settings.Speed.Enabled = v
                 if not v then settings.Speed.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.WalkSpeed = 16 end end
                 end
             end, true) yOff = yOff + 35
             if settings.Speed.Enabled then
-            _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Speed Value", "speed_value", state._isCopy and math.min(settings.Speed.Value, 24) or settings.Speed.Value, 16, state._isCopy and 24 or 500, 1, function(v) settings.Speed.Value = state._isCopy and math.min(v, 24) or v end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 37
             end
             _makeToggle(panel, yOff, "Jump Boost", "jump_enabled", settings.Jump.Enabled, function(v)
@@ -11164,8 +11170,9 @@ _loadConfig = function(name)
                     settings.Silent.Enabled = data.Silent.Enabled
                 end
             end
-            -- v526: hookless silent flag (copies only)
-            if data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
+            -- v526/v529: hookless silent flag - copies only, real games
+            -- never let a config flip it (their hooks install on load)
+            if state._isCopy and data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
@@ -11273,6 +11280,11 @@ _loadConfig = function(name)
         if type(data.Speed) == "table" then
             if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
+            -- v531: copies tolerate a small speed overshoot only - cap it
+            if state._isCopy then
+                if settings.Speed.Value > 24 then settings.Speed.Value = 24 end
+                if settings.Speed.Enabled then pcall(function() print("[Vavilon] copy: Speed capped at 24 WalkSpeed - higher rubber-bands and kicks") end) end
+            end
             if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
         end
         if type(data.Jump) == "table" then
@@ -12241,7 +12253,7 @@ if state._isCopy then
         if not state.GameRemote then return end
         local nowHL = os.clock()
         if nowHL < state._hooklessNext then return end
-        state._hooklessNext = nowHL + 0.033
+        state._hooklessNext = nowHL + 0.016
         local posHL = nil
         if _silentOn() then
             local okHL, pHL = pcall(_silentAimData)
@@ -12262,6 +12274,19 @@ if state._isCopy then
             end
         end
     end)))
+    -- v530: at the exact shot moment send a short 3-packet burst so our
+    -- aim point is the last one the server reads when the shot registers
+    state._hooklessBurst = function()
+        if not state.GameRemote then return end
+        for _bi = 0, 2 do
+            task.delay(_bi * 0.02, function()
+                local okB, pB = pcall(_silentAimData)
+                if okB and pB and pB.X == pB.X then
+                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", __ctnEnv.HB_CLAMP(pB)) end)
+                end
+            end)
+        end
+    end
 end
 
 do
