@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v566"
+state.Version = "v567"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -16687,103 +16687,291 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     end
 end)))
 
--- v566: second UI - Vavilon Terminal, a standalone console-style window
--- that drives the exact same features through the shared control registry
+-- v567: second UI - Vavilon Terminal, cream control-panel style (ALI & LYN
+-- reference): console strip, numbered tab chips, card rows with OFF/ON pills,
+-- PERSONAL UNIT sidebar. Drives the same features via the shared registry.
 ;(function()
-    local TGREEN = Color3.fromRGB(150, 230, 168)
-    local TACCENT = Color3.fromRGB(96, 220, 120)
-    local TDIM = Color3.fromRGB(96, 140, 104)
-    local TBG = Color3.fromRGB(8, 12, 9)
-    local TBOX = Color3.fromRGB(20, 30, 22)
+    local C = {
+        bg = Color3.fromRGB(226, 224, 204),
+        card = Color3.fromRGB(236, 234, 214),
+        cardLine = Color3.fromRGB(172, 174, 144),
+        dark = Color3.fromRGB(26, 46, 30),
+        darkText = Color3.fromRGB(140, 218, 150),
+        green = Color3.fromRGB(108, 178, 92),
+        greenDark = Color3.fromRGB(52, 108, 48),
+        text = Color3.fromRGB(44, 58, 46),
+        dim = Color3.fromRGB(126, 132, 112),
+        pillOff = Color3.fromRGB(206, 206, 186),
+        paper = Color3.fromRGB(246, 246, 238),
+    }
 
     local TW = Instance.new("Frame")
     TW.Name = "_termWin"
-    TW.Size = UDim2.fromOffset(720, 460)
-    TW.Position = UDim2.new(0.5, -360, 0.5, -230)
-    TW.BackgroundColor3 = TBG
+    TW.Size = UDim2.fromOffset(780, 500)
+    TW.Position = UDim2.new(0.5, -390, 0.5, -250)
+    TW.BackgroundColor3 = C.bg
     TW.BorderSizePixel = 0
     TW.Visible = false
     TW.ZIndex = 50
     TW.Parent = ScreenGui
     state.TermWin = TW
-
     do
+        Instance.new("UICorner", TW).CornerRadius = UDim.new(0, 10)
         local bst = Instance.new("UIStroke")
-        bst.Color = Color3.fromRGB(62, 92, 70)
+        bst.Color = C.cardLine
         bst.Thickness = 1
         bst.Parent = TW
     end
 
-    do
-        local sf = Instance.new("Frame")
-        sf.Size = UDim2.fromScale(1, 1)
-        sf.BackgroundTransparency = 0
-        sf.BorderSizePixel = 0
-        sf.ZIndex = 400
-        local kp = {}
-        for i = 0, 8 do
-            local a = i / 9
-            kp[#kp + 1] = NumberSequenceKeypoint.new(a, 1)
-            kp[#kp + 1] = NumberSequenceKeypoint.new(a + 0.04, 0.8)
-        end
-        kp[#kp + 1] = NumberSequenceKeypoint.new(1, 1)
-        local gr = Instance.new("UIGradient")
-        gr.Rotation = 90
-        gr.Color = ColorSequence.new(Color3.fromRGB(0, 0, 0))
-        gr.Transparency = NumberSequence.new(kp)
-        gr.Parent = sf
-        sf.Parent = TW
-    end
-
     local tb = Instance.new("Frame")
     tb.Name = "_termTop"
-    tb.Size = UDim2.new(1, 0, 0, 30)
-    tb.BackgroundColor3 = Color3.fromRGB(14, 20, 15)
-    tb.BorderSizePixel = 0
+    tb.Size = UDim2.new(1, 0, 0, 44)
+    tb.BackgroundTransparency = 1
     tb.ZIndex = 60
     tb.Parent = TW
 
-    local ttl = Instance.new("TextLabel")
-    ttl.Size = UDim2.new(0.6, 0, 1, 0)
-    ttl.Position = UDim2.new(0, 10, 0, 0)
-    ttl.BackgroundTransparency = 1
-    ttl.Text = "VAVILON TERMINAL"
-    ttl.TextColor3 = TACCENT
-    ttl.Font = Enum.Font.Code
-    ttl.TextSize = 14
-    ttl.TextXAlignment = Enum.TextXAlignment.Left
-    ttl.ZIndex = 61
-    ttl.Parent = tb
+    do
+        local badge = Instance.new("Frame")
+        badge.Size = UDim2.fromOffset(28, 28)
+        badge.Position = UDim2.new(0, 12, 0.5, -14)
+        badge.BackgroundColor3 = C.dark
+        badge.BorderSizePixel = 0
+        badge.ZIndex = 61
+        badge.Parent = tb
+        Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 6)
+        local bv = Instance.new("TextLabel")
+        bv.Size = UDim2.fromScale(1, 1)
+        bv.BackgroundTransparency = 1
+        bv.Text = "V"
+        bv.TextColor3 = C.paper
+        bv.Font = Enum.Font.GothamBold
+        bv.TextSize = 16
+        bv.ZIndex = 62
+        bv.Parent = badge
+        local ttl = Instance.new("TextLabel")
+        ttl.Size = UDim2.new(0.5, 0, 1, 0)
+        ttl.Position = UDim2.new(0, 50, 0, 0)
+        ttl.BackgroundTransparency = 1
+        ttl.Text = "VAVILON | TERMINAL"
+        ttl.TextColor3 = C.text
+        ttl.Font = Enum.Font.GothamBold
+        ttl.TextSize = 16
+        ttl.TextXAlignment = Enum.TextXAlignment.Left
+        ttl.ZIndex = 61
+        ttl.Parent = tb
+    end
 
     local backBtn = Instance.new("TextButton")
-    backBtn.Size = UDim2.new(0, 120, 0, 20)
-    backBtn.Position = UDim2.new(1, -190, 0.5, -10)
-    backBtn.BackgroundColor3 = TBOX
+    backBtn.Size = UDim2.new(0, 110, 0, 24)
+    backBtn.Position = UDim2.new(1, -176, 0.5, -12)
+    backBtn.BackgroundColor3 = C.dark
     backBtn.BorderSizePixel = 0
-    backBtn.Text = "[ ALLUSIVE UI ]"
-    backBtn.TextColor3 = TGREEN
+    backBtn.Text = "ALLUSIVE UI"
+    backBtn.TextColor3 = C.darkText
     backBtn.Font = Enum.Font.Code
-    backBtn.TextSize = 12
+    backBtn.TextSize = 11
     backBtn.ZIndex = 61
     backBtn.Parent = tb
+    Instance.new("UICorner", backBtn).CornerRadius = UDim.new(0, 6)
     backBtn.MouseButton1Click:Connect(function()
         if state._termApply then state._termApply(false) end
     end)
 
     local closeBtn = Instance.new("TextButton")
-    closeBtn.Size = UDim2.new(0, 34, 0, 20)
-    closeBtn.Position = UDim2.new(1, -44, 0.5, -10)
-    closeBtn.BackgroundColor3 = TBOX
+    closeBtn.Size = UDim2.new(0, 24, 0, 24)
+    closeBtn.Position = UDim2.new(1, -36, 0.5, -12)
+    closeBtn.BackgroundColor3 = C.dark
     closeBtn.BorderSizePixel = 0
-    closeBtn.Text = "[X]"
-    closeBtn.TextColor3 = TGREEN
-    closeBtn.Font = Enum.Font.Code
+    closeBtn.Text = "X"
+    closeBtn.TextColor3 = C.darkText
+    closeBtn.Font = Enum.Font.GothamBold
     closeBtn.TextSize = 12
     closeBtn.ZIndex = 61
     closeBtn.Parent = tb
+    Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
     closeBtn.MouseButton1Click:Connect(function()
         TW.Visible = false
     end)
+
+    local conStrip = Instance.new("Frame")
+    conStrip.Size = UDim2.new(1, -24, 0, 58)
+    conStrip.Position = UDim2.new(0, 12, 0, 44)
+    conStrip.BackgroundColor3 = C.dark
+    conStrip.BorderSizePixel = 0
+    conStrip.ZIndex = 55
+    conStrip.Parent = TW
+    Instance.new("UICorner", conStrip).CornerRadius = UDim.new(0, 6)
+    do
+        local st = Instance.new("TextLabel")
+        st.Size = UDim2.new(0.6, 0, 0, 22)
+        st.Position = UDim2.new(0, 12, 0, 8)
+        st.BackgroundTransparency = 1
+        st.Text = "VAVILON  --  SYSTEM : ONLINE"
+        st.TextColor3 = C.darkText
+        st.Font = Enum.Font.Code
+        st.TextSize = 14
+        st.TextXAlignment = Enum.TextXAlignment.Left
+        st.ZIndex = 56
+        st.Parent = conStrip
+        local sub = Instance.new("TextLabel")
+        sub.Size = UDim2.new(0.6, 0, 0, 14)
+        sub.Position = UDim2.new(0, 12, 0, 32)
+        sub.BackgroundTransparency = 1
+        sub.Text = "ACCEPTING CHANGES"
+        sub.TextColor3 = Color3.fromRGB(96, 150, 106)
+        sub.Font = Enum.Font.Code
+        sub.TextSize = 10
+        sub.TextXAlignment = Enum.TextXAlignment.Left
+        sub.ZIndex = 56
+        sub.Parent = conStrip
+    end
+    local modLbl = Instance.new("TextLabel")
+    modLbl.Size = UDim2.new(0.35, -12, 1, 0)
+    modLbl.Position = UDim2.new(0.65, 0, 0, 0)
+    modLbl.BackgroundTransparency = 1
+    modLbl.Text = "MODULE | COMBAT"
+    modLbl.TextColor3 = C.darkText
+    modLbl.Font = Enum.Font.Code
+    modLbl.TextSize = 11
+    modLbl.TextXAlignment = Enum.TextXAlignment.Right
+    modLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    modLbl.ZIndex = 56
+    modLbl.Parent = conStrip
+
+    local tabStrip = Instance.new("ScrollingFrame")
+    tabStrip.Size = UDim2.new(1, -24, 0, 26)
+    tabStrip.Position = UDim2.new(0, 12, 0, 108)
+    tabStrip.BackgroundTransparency = 1
+    tabStrip.BorderSizePixel = 0
+    tabStrip.ScrollBarThickness = 0
+    tabStrip.ScrollingDirection = Enum.ScrollingDirection.X
+    tabStrip.CanvasSize = UDim2.new(0, 0, 0, 0)
+    tabStrip.AutomaticCanvasSize = Enum.AutomaticSize.X
+    tabStrip.ZIndex = 55
+    tabStrip.Parent = TW
+    do
+        local ll = Instance.new("UIListLayout")
+        ll.FillDirection = Enum.FillDirection.Horizontal
+        ll.Padding = UDim.new(0, 4)
+        ll.Parent = tabStrip
+        local pad = Instance.new("UIPadding")
+        pad.PaddingLeft = UDim.new(0, 2)
+        pad.Parent = tabStrip
+    end
+
+    local content = Instance.new("ScrollingFrame")
+    content.Name = "_termContent"
+    content.Size = UDim2.new(1, -190, 1, -176)
+    content.Position = UDim2.new(0, 12, 0, 140)
+    content.BackgroundTransparency = 1
+    content.BorderSizePixel = 0
+    content.ScrollBarThickness = 3
+    content.ScrollBarImageColor3 = C.greenDark
+    content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    content.CanvasSize = UDim2.new(0, 0, 0, 0)
+    content.ZIndex = 55
+    content.Parent = TW
+    do
+        local ll = Instance.new("UIListLayout")
+        ll.Padding = UDim.new(0, 4)
+        ll.Parent = content
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 2)
+        pad.PaddingRight = UDim.new(0, 6)
+        pad.PaddingBottom = UDim.new(0, 6)
+        pad.Parent = content
+    end
+
+    local side = Instance.new("Frame")
+    side.Size = UDim2.new(0, 164, 1, -176)
+    side.Position = UDim2.new(1, -176, 0, 140)
+    side.BackgroundColor3 = C.card
+    side.BorderSizePixel = 0
+    side.ZIndex = 55
+    side.Parent = TW
+    Instance.new("UICorner", side).CornerRadius = UDim.new(0, 6)
+    do
+        local st = Instance.new("UIStroke")
+        st.Color = C.cardLine
+        st.Thickness = 1
+        st.Parent = side
+        local head = Instance.new("Frame")
+        head.Size = UDim2.new(1, 0, 0, 20)
+        head.BackgroundColor3 = C.dark
+        head.BorderSizePixel = 0
+        head.ZIndex = 56
+        head.Parent = side
+        Instance.new("UICorner", head).CornerRadius = UDim.new(0, 6)
+        local ht = Instance.new("TextLabel")
+        ht.Size = UDim2.fromScale(1, 1)
+        ht.BackgroundTransparency = 1
+        ht.Text = " PERSONAL UNIT"
+        ht.TextColor3 = C.darkText
+        ht.Font = Enum.Font.Code
+        ht.TextSize = 10
+        ht.TextXAlignment = Enum.TextXAlignment.Left
+        ht.ZIndex = 57
+        ht.Parent = head
+        local mg = Instance.new("ImageLabel")
+        mg.Size = UDim2.fromOffset(96, 96)
+        mg.Position = UDim2.new(0.5, -48, 0, 34)
+        mg.BackgroundColor3 = C.paper
+        mg.BorderSizePixel = 0
+        mg.Image = "rbxthumb://type=Asset&id=7209933282&w=150&h=150"
+        mg.ZIndex = 56
+        mg.Parent = side
+        Instance.new("UICorner", mg).CornerRadius = UDim.new(0, 8)
+        do
+            local mst = Instance.new("UIStroke")
+            mst.Color = C.cardLine
+            mst.Thickness = 1
+            mst.Parent = mg
+        end
+        local st1 = Instance.new("TextLabel")
+        st1.Size = UDim2.new(1, -12, 0, 14)
+        st1.Position = UDim2.new(0, 12, 0, 142)
+        st1.BackgroundTransparency = 1
+        st1.Text = "VAVILON SYSTEM"
+        st1.TextColor3 = C.text
+        st1.Font = Enum.Font.Code
+        st1.TextSize = 10
+        st1.TextXAlignment = Enum.TextXAlignment.Left
+        st1.ZIndex = 56
+        st1.Parent = side
+        local st2 = Instance.new("TextLabel")
+        st2.Size = UDim2.new(1, -12, 0, 14)
+        st2.Position = UDim2.new(0, 12, 0, 156)
+        st2.BackgroundTransparency = 1
+        st2.Text = "CONTROL PANEL"
+        st2.TextColor3 = C.dim
+        st2.Font = Enum.Font.Code
+        st2.TextSize = 9
+        st2.TextXAlignment = Enum.TextXAlignment.Left
+        st2.ZIndex = 56
+        st2.Parent = side
+        local bars = Instance.new("TextLabel")
+        bars.Size = UDim2.new(1, -12, 0, 12)
+        bars.Position = UDim2.new(0, 12, 0, 176)
+        bars.BackgroundTransparency = 1
+        bars.Text = "////////////////////"
+        bars.TextColor3 = C.green
+        bars.Font = Enum.Font.Code
+        bars.TextSize = 8
+        bars.TextXAlignment = Enum.TextXAlignment.Left
+        bars.ZIndex = 56
+        bars.Parent = side
+    end
+
+    local foot = Instance.new("TextLabel")
+    foot.Size = UDim2.new(1, 0, 0, 20)
+    foot.Position = UDim2.new(0, 0, 1, -20)
+    foot.BackgroundTransparency = 1
+    foot.Text = "VAVILON | TERMINAL          MADEBYVIBERONIX          " .. (state.Version or "")
+    foot.TextColor3 = C.dim
+    foot.Font = Enum.Font.Code
+    foot.TextSize = 9
+    foot.ZIndex = 55
+    foot.Parent = TW
 
     do
         local dragging = false
@@ -16806,80 +16994,24 @@ end)))
         end)
     end
 
-    local foot = Instance.new("TextLabel")
-    foot.Size = UDim2.new(1, 0, 0, 18)
-    foot.Position = UDim2.new(0, 0, 1, -18)
-    foot.BackgroundColor3 = Color3.fromRGB(14, 20, 15)
-    foot.BorderSizePixel = 0
-    foot.Text = " VAVILON SYSTEM // MADEBYVIBERONIX // " .. (state.Version or "")
-    foot.TextColor3 = TDIM
-    foot.Font = Enum.Font.Code
-    foot.TextSize = 10
-    foot.TextXAlignment = Enum.TextXAlignment.Left
-    foot.ZIndex = 60
-    foot.Parent = TW
-
-    local rail = Instance.new("ScrollingFrame")
-    rail.Size = UDim2.new(0, 150, 1, -48)
-    rail.Position = UDim2.new(0, 0, 0, 30)
-    rail.BackgroundTransparency = 1
-    rail.BorderSizePixel = 0
-    rail.ScrollBarThickness = 2
-    rail.ScrollBarImageColor3 = TACCENT
-    rail.CanvasSize = UDim2.new(0, 0, 0, 0)
-    rail.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    rail.ZIndex = 55
-    rail.Parent = TW
-    do
-        local ll = Instance.new("UIListLayout")
-        ll.Padding = UDim.new(0, 2)
-        ll.Parent = rail
-        local pad = Instance.new("UIPadding")
-        pad.PaddingTop = UDim.new(0, 6)
-        pad.PaddingLeft = UDim.new(0, 6)
-        pad.PaddingRight = UDim.new(0, 6)
-        pad.Parent = rail
-    end
-
-    local content = Instance.new("ScrollingFrame")
-    content.Name = "_termContent"
-    content.Size = UDim2.new(1, -162, 1, -48)
-    content.Position = UDim2.new(0, 154, 0, 30)
-    content.BackgroundTransparency = 1
-    content.BorderSizePixel = 0
-    content.ScrollBarThickness = 2
-    content.ScrollBarImageColor3 = TACCENT
-    content.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    content.CanvasSize = UDim2.new(0, 0, 0, 0)
-    content.ZIndex = 55
-    content.Parent = TW
-    do
-        local ll = Instance.new("UIListLayout")
-        ll.Padding = UDim.new(0, 2)
-        ll.Parent = content
-        local pad = Instance.new("UIPadding")
-        pad.PaddingTop = UDim.new(0, 8)
-        pad.PaddingLeft = UDim.new(0, 10)
-        pad.PaddingRight = UDim.new(0, 10)
-        pad.PaddingBottom = UDim.new(0, 10)
-        pad.Parent = content
-    end
-
     state.TermRows = {}
 
-    local function mkTabBtn(name)
+    local function mkTabChip(idx, name)
         local b = Instance.new("TextButton")
-        b.Size = UDim2.new(1, 0, 0, 24)
-        b.BackgroundTransparency = 1
+        b.Size = UDim2.fromOffset(10 + #string.upper(name) * 7 + 26, 20)
+        b.BackgroundColor3 = C.card
         b.BorderSizePixel = 0
-        b.Text = "> " .. string.upper(name)
-        b.TextColor3 = TDIM
+        b.Text = string.format("%02d  %s", idx, string.upper(name))
+        b.TextColor3 = C.text
         b.Font = Enum.Font.Code
-        b.TextSize = 13
-        b.TextXAlignment = Enum.TextXAlignment.Left
-        b.TextTruncate = Enum.TextTruncate.AtEnd
+        b.TextSize = 11
         b.ZIndex = 56
-        b.Parent = rail
+        b.Parent = tabStrip
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+        local st = Instance.new("UIStroke")
+        st.Color = C.cardLine
+        st.Thickness = 1
+        st.Parent = b
         b.MouseButton1Click:Connect(function()
             if state._termRender then state._termRender(name) end
         end)
@@ -16887,9 +17019,15 @@ end)))
     end
 
     state._termRail = {}
-    for _, tname in ipairs(_tabList) do
-        if state.Pages[tname] then
-            state._termRail[tname] = mkTabBtn(tname)
+    do
+        local vis = {}
+        for _, tname in ipairs(_tabList) do
+            if state.Pages[tname] then
+                vis[#vis + 1] = tname
+            end
+        end
+        for i, tname in ipairs(vis) do
+            state._termRail[tname] = mkTabChip(i, tname)
         end
     end
 
@@ -16899,26 +17037,63 @@ end)))
         end
     end
 
-    local function mkRow(h, text, color, onClick)
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(1, 0, 0, h)
-        b.BackgroundColor3 = TBOX
-        b.BackgroundTransparency = 1
-        b.BorderSizePixel = 0
-        b.Text = text
-        b.TextColor3 = color or TGREEN
-        b.Font = Enum.Font.Code
-        b.TextSize = 13
-        b.TextXAlignment = Enum.TextXAlignment.Left
-        b.TextTruncate = Enum.TextTruncate.AtEnd
-        b.ZIndex = 56
-        b.Parent = content
-        if onClick then
-            b.MouseButton1Click:Connect(onClick)
-            b.MouseEnter:Connect(function() b.BackgroundTransparency = 0.4 end)
-            b.MouseLeave:Connect(function() b.BackgroundTransparency = 1 end)
-        end
-        return b
+    local function cardRow(h)
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(1, 0, 0, h)
+        f.BackgroundColor3 = C.card
+        f.BorderSizePixel = 0
+        f.ZIndex = 56
+        f.Parent = content
+        Instance.new("UICorner", f).CornerRadius = UDim.new(0, 6)
+        local st = Instance.new("UIStroke")
+        st.Color = C.cardLine
+        st.Thickness = 1
+        st.Parent = f
+        return f
+    end
+
+    local function cardLabel(parent, text, size, color, bold)
+        local l = Instance.new("TextLabel")
+        l.Size = UDim2.new(1, -140, 1, 0)
+        l.Position = UDim2.new(0, 10, 0, 0)
+        l.BackgroundTransparency = 1
+        l.Text = text
+        l.TextColor3 = color or C.text
+        l.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+        l.TextSize = size or 12
+        l.TextXAlignment = Enum.TextXAlignment.Left
+        l.TextTruncate = Enum.TextTruncate.AtEnd
+        l.ZIndex = 57
+        l.Parent = parent
+        return l
+    end
+
+    local function mkPill(parent, h)
+        local pill = Instance.new("TextButton")
+        pill.Size = UDim2.fromOffset(56, h - 12)
+        pill.Position = UDim2.new(1, -64, 0.5, -(h - 12) / 2)
+        pill.BackgroundColor3 = C.pillOff
+        pill.BorderSizePixel = 0
+        pill.Text = ""
+        pill.ZIndex = 58
+        pill.Parent = parent
+        Instance.new("UICorner", pill).CornerRadius = UDim.new(0, 10)
+        local pt = Instance.new("TextLabel")
+        pt.Size = UDim2.fromScale(1, 1)
+        pt.BackgroundTransparency = 1
+        pt.Text = "OFF"
+        pt.TextColor3 = C.text
+        pt.Font = Enum.Font.Code
+        pt.TextSize = 10
+        pt.ZIndex = 59
+        pt.Parent = pill
+        return pill, pt
+    end
+
+    local function syncPill(pt, pill, on)
+        pill.BackgroundColor3 = on and C.dark or C.pillOff
+        pt.Text = on and "ON" or "OFF"
+        pt.TextColor3 = on and C.darkText or C.text
     end
 
     local popup = nil
@@ -16929,28 +17104,29 @@ end)))
     local function rowPos(row)
         local ap = row.AbsolutePosition
         local twp = TW.AbsolutePosition
-        local x = ap.X - twp.X + 240
+        local x = ap.X - twp.X + 260
         local y = ap.Y - twp.Y
-        x = math.clamp(x, 4, math.max(4, TW.AbsoluteSize.X - 210))
-        y = math.clamp(y, 34, math.max(34, TW.AbsoluteSize.Y - 230))
+        x = math.clamp(x, 4, math.max(4, TW.AbsoluteSize.X - 214))
+        y = math.clamp(y, 44, math.max(44, TW.AbsoluteSize.Y - 234))
         return UDim2.fromOffset(x, y)
     end
 
     local function openPopup(items, getPos, onPick)
         closePopup()
         local pf = Instance.new("ScrollingFrame")
-        pf.Size = UDim2.new(0, 200, 0, math.min(#items * 22 + 8, 200))
-        pf.BackgroundColor3 = Color3.fromRGB(12, 18, 13)
+        pf.Size = UDim2.new(0, 200, 0, math.min(#items * 24 + 8, 200))
+        pf.BackgroundColor3 = C.card
         pf.BorderSizePixel = 0
-        pf.ScrollBarThickness = 2
-        pf.ScrollBarImageColor3 = TACCENT
+        pf.ScrollBarThickness = 3
+        pf.ScrollBarImageColor3 = C.greenDark
         pf.CanvasSize = UDim2.new(0, 0, 0, 0)
         pf.AutomaticCanvasSize = Enum.AutomaticSize.Y
         pf.ZIndex = 200
         pf.Parent = TW
+        Instance.new("UICorner", pf).CornerRadius = UDim.new(0, 6)
         do
             local st = Instance.new("UIStroke")
-            st.Color = Color3.fromRGB(62, 92, 70)
+            st.Color = C.cardLine
             st.Thickness = 1
             st.Parent = pf
             local ll = Instance.new("UIListLayout")
@@ -16965,13 +17141,13 @@ end)))
         end
         for i, it in ipairs(items) do
             local ib = Instance.new("TextButton")
-            ib.Size = UDim2.new(1, 0, 0, 20)
-            ib.BackgroundColor3 = TBOX
+            ib.Size = UDim2.new(1, 0, 0, 22)
+            ib.BackgroundColor3 = C.paper
             ib.BackgroundTransparency = 1
             ib.BorderSizePixel = 0
             ib.Text = "  " .. tostring(it)
-            ib.TextColor3 = TGREEN
-            ib.Font = Enum.Font.Code
+            ib.TextColor3 = C.text
+            ib.Font = Enum.Font.Gotham
             ib.TextSize = 12
             ib.TextXAlignment = Enum.TextXAlignment.Left
             ib.TextTruncate = Enum.TextTruncate.AtEnd
@@ -16981,18 +17157,23 @@ end)))
                 closePopup()
                 onPick(i, it)
             end)
-            ib.MouseEnter:Connect(function() ib.BackgroundTransparency = 0.4 end)
-            ib.MouseLeave:Connect(function() ib.BackgroundTransparency = 1 end)
+            ib.MouseEnter:Connect(function()
+                ib.BackgroundTransparency = 0
+                ib.BackgroundColor3 = C.dark
+                ib.TextColor3 = C.darkText
+            end)
+            ib.MouseLeave:Connect(function()
+                ib.BackgroundTransparency = 1
+                ib.TextColor3 = C.text
+            end)
         end
         pf.Position = getPos()
         popup = pf
     end
 
     local function refreshMarks()
-        for e, row in pairs(state.TermRows) do
-            if row and row.Parent and e.isOn ~= nil and e.label then
-                row.Text = (e.isOn and "[x] " or "[ ] ") .. e.label.Text
-            end
+        for e, syncFn in pairs(state.TermRows) do
+            pcall(syncFn)
         end
     end
     state._termRefresh = refreshMarks
@@ -17002,8 +17183,11 @@ end)))
         if not page then return end
         closePopup()
         state.TermCurrent = tabName
+        modLbl.Text = "MODULE | " .. string.upper(tabName)
         for tn, b in pairs(state._termRail) do
-            b.TextColor3 = (tn == tabName) and TACCENT or TDIM
+            local sel = (tn == tabName)
+            b.BackgroundColor3 = sel and C.dark or C.card
+            b.TextColor3 = sel and C.darkText or C.text
         end
         clearContent()
         state.TermRows = {}
@@ -17011,7 +17195,6 @@ end)))
             pcall(_showPage, tabName)
             page = state.Pages[tabName]
         end
-        mkRow(26, "> " .. string.upper(tabName), TACCENT, nil)
         local byWidget = {}
         for _, e in ipairs(state.Elements) do
             local w = e.container or e.btn or e.label
@@ -17021,93 +17204,173 @@ end)))
             local e = byWidget[d]
             if e then
                 if e.type == "toggle" then
-                    local row
-                    row = mkRow(28, (e.isOn and "[x] " or "[ ] ") .. (e.label and e.label.Text or ""), TGREEN, function()
+                    local card = cardRow(32)
+                    cardLabel(card, e.label and e.label.Text or "", 12, C.text, true)
+                    local pill, pt = mkPill(card, 32)
+                    local function sync()
+                        syncPill(pt, pill, e.isOn and true or false)
+                    end
+                    sync()
+                    pill.MouseButton1Click:Connect(function()
                         if e.toggle then pcall(e.toggle) end
-                        if row and row.Parent and e.label then
-                            row.Text = (e.isOn and "[x] " or "[ ] ") .. e.label.Text
-                        end
+                        sync()
                     end)
-                    state.TermRows[e] = row
+                    state.TermRows[e] = sync
                 elseif e.type == "check" then
-                    local row
-                    row = mkRow(28, (e.isOn and "[x] " or "[ ] ") .. (e.label and e.label.Text or ""), TGREEN, function()
+                    local card = cardRow(32)
+                    cardLabel(card, e.label and e.label.Text or "", 12, C.text, true)
+                    local pill, pt = mkPill(card, 32)
+                    local function sync()
+                        syncPill(pt, pill, e.isOn and true or false)
+                    end
+                    sync()
+                    pill.MouseButton1Click:Connect(function()
                         if e.click then pcall(e.click) end
-                        if row and row.Parent and e.label then
-                            row.Text = (e.isOn and "[x] " or "[ ] ") .. e.label.Text
+                        sync()
+                    end)
+                    card.InputBegan:Connect(function(input)
+                        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                            if e.click then pcall(e.click) end
+                            sync()
                         end
                     end)
-                    state.TermRows[e] = row
+                    state.TermRows[e] = sync
                 elseif e.type == "slider" then
-                    mkRow(18, (e.label and e.label.Text or "") .. "  [" .. tostring(e.valBox and e.valBox.Text or "") .. "]", TDIM, nil)
-                    do
-                        local bar = Instance.new("TextButton")
-                        bar.Size = UDim2.new(1, 0, 0, 14)
-                        bar.BackgroundColor3 = TBOX
-                        bar.BackgroundTransparency = 0.4
-                        bar.BorderSizePixel = 0
-                        bar.Text = ""
-                        bar.ZIndex = 56
-                        bar.Parent = content
-                        local fillF = Instance.new("Frame")
-                        local minv = e.min or 0
-                        local maxv = e.max or 1
+                    local card = cardRow(46)
+                    local lbl = cardLabel(card, e.label and e.label.Text or "", 12, C.text, true)
+                    lbl.Size = UDim2.new(1, -20, 0, 18)
+                    local val = Instance.new("TextLabel")
+                    val.Size = UDim2.new(0, 80, 0, 16)
+                    val.Position = UDim2.new(1, -90, 0, 4)
+                    val.BackgroundTransparency = 1
+                    val.Text = tostring(e.valBox and e.valBox.Text or "")
+                    val.TextColor3 = C.greenDark
+                    val.Font = Enum.Font.Code
+                    val.TextSize = 11
+                    val.TextXAlignment = Enum.TextXAlignment.Right
+                    val.ZIndex = 57
+                    val.Parent = card
+                    local bar = Instance.new("Frame")
+                    bar.Size = UDim2.new(1, -20, 0, 8)
+                    bar.Position = UDim2.new(0, 10, 1, -16)
+                    bar.BackgroundColor3 = C.pillOff
+                    bar.BorderSizePixel = 0
+                    bar.ZIndex = 57
+                    bar.Parent = card
+                    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+                    local fillF = Instance.new("Frame")
+                    fillF.BackgroundColor3 = C.green
+                    fillF.BorderSizePixel = 0
+                    fillF.ZIndex = 58
+                    fillF.Parent = bar
+                    Instance.new("UICorner", fillF).CornerRadius = UDim.new(1, 0)
+                    local minv = e.min or 0
+                    local maxv = e.max or 1
+                    local dragging = false
+                    local function redraw()
                         local cur = tonumber(e.valBox and e.valBox.Text) or minv
                         local p = (maxv > minv) and math.clamp((cur - minv) / (maxv - minv), 0, 1) or 0
                         fillF.Size = UDim2.new(p, 0, 1, 0)
-                        fillF.BackgroundColor3 = TACCENT
-                        fillF.BorderSizePixel = 0
-                        fillF.ZIndex = 57
-                        fillF.Parent = bar
-                        local dragging = false
-                        local function move(input)
-                            local ap = bar.AbsolutePosition
-                            local sz = bar.AbsoluteSize
-                            if sz.X <= 0 then return end
-                            local perc = math.clamp((input.Position.X - ap.X) / sz.X, 0, 1)
-                            fillF.Size = UDim2.new(perc, 0, 1, 0)
-                            if e.set then pcall(e.set, minv + perc * (maxv - minv)) end
+                        val.Text = tostring(e.valBox and e.valBox.Text or "")
+                    end
+                    redraw()
+                    local function move(input)
+                        local ap = bar.AbsolutePosition
+                        local sz = bar.AbsoluteSize
+                        if sz.X <= 0 then return end
+                        local perc = math.clamp((input.Position.X - ap.X) / sz.X, 0, 1)
+                        fillF.Size = UDim2.new(perc, 0, 1, 0)
+                        if e.set then pcall(e.set, minv + perc * (maxv - minv)) end
+                        redraw()
+                    end
+                    bar.InputBegan:Connect(function(input)
+                        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                            dragging = true
+                            move(input)
                         end
-                        bar.InputBegan:Connect(function(input)
-                            if input.UserInputType == Enum.UserInputType.MouseButton1 then
-                                dragging = true
-                                move(input)
-                            end
-                        end)
-                        services.UIS.InputChanged:Connect(function(input)
-                            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                                move(input)
-                            end
-                        end)
-                        services.UIS.InputEnded:Connect(function(input)
-                            if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
-                        end)
-                    end
+                    end)
+                    services.UIS.InputChanged:Connect(function(input)
+                        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                            move(input)
+                        end
+                    end)
+                    services.UIS.InputEnded:Connect(function(input)
+                        if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+                    end)
+                    state.TermRows[e] = redraw
                 elseif e.type == "dropdown" then
-                    local row
+                    local card = cardRow(32)
+                    cardLabel(card, e.label and e.label.Text or "", 12, C.text, true)
+                    local chip = Instance.new("TextButton")
+                    chip.Size = UDim2.new(0, 130, 0, 22)
+                    chip.Position = UDim2.new(1, -138, 0.5, -11)
+                    chip.BackgroundColor3 = C.dark
+                    chip.BorderSizePixel = 0
+                    chip.TextColor3 = C.darkText
+                    chip.Font = Enum.Font.Code
+                    chip.TextSize = 11
+                    chip.TextTruncate = Enum.TextTruncate.AtEnd
+                    chip.ZIndex = 58
+                    chip.Parent = card
+                    Instance.new("UICorner", chip).CornerRadius = UDim.new(0, 5)
                     local function dtext()
-                        return (e.label and e.label.Text or "") .. ": " .. tostring(e.get and e.get() or "")
+                        return tostring(e.get and e.get() or "") .. "  v"
                     end
-                    row = mkRow(28, dtext(), TGREEN, function()
+                    chip.Text = dtext()
+                    chip.MouseButton1Click:Connect(function()
                         if e.options and #e.options > 0 then
-                            openPopup(e.options, function() return rowPos(row) end, function(i2)
+                            openPopup(e.options, function() return rowPos(card) end, function(i2)
                                 if e.pick then pcall(e.pick, i2) end
-                                if row and row.Parent then row.Text = dtext() end
+                                chip.Text = dtext()
                             end)
                         end
                     end)
-                    row.Text = dtext()
+                    state.TermRows[e] = function()
+                        chip.Text = dtext()
+                    end
                 elseif e.type == "button" then
-                    mkRow(28, "[>] " .. (e.btn and e.btn.Text or ""), TACCENT, function()
+                    local card = cardRow(32)
+                    local lbl = cardLabel(card, (e.btn and e.btn.Text or ""), 12, C.text, true)
+                    local run = Instance.new("TextLabel")
+                    run.Size = UDim2.new(0, 60, 0, 22)
+                    run.Position = UDim2.new(1, -68, 0.5, -11)
+                    run.BackgroundColor3 = C.green
+                    run.BorderSizePixel = 0
+                    run.Text = "RUN"
+                    run.TextColor3 = C.paper
+                    run.Font = Enum.Font.GothamBold
+                    run.TextSize = 10
+                    run.ZIndex = 58
+                    run.Parent = card
+                    Instance.new("UICorner", run).CornerRadius = UDim.new(0, 5)
+                    local hit = Instance.new("TextButton")
+                    hit.Size = UDim2.fromScale(1, 1)
+                    hit.BackgroundTransparency = 1
+                    hit.Text = ""
+                    hit.ZIndex = 59
+                    hit.Parent = card
+                    hit.MouseButton1Click:Connect(function()
                         if e.click then pcall(e.click) end
                     end)
+                    hit.MouseEnter:Connect(function() lbl.TextColor3 = C.greenDark end)
+                    hit.MouseLeave:Connect(function() lbl.TextColor3 = C.text end)
                 elseif e.type == "keybind" then
-                    mkRow(26, (e.label and e.label.Text or "") .. " = " .. (e.btn and e.btn.Text or "?"), TDIM, nil)
+                    local card = cardRow(26)
+                    cardLabel(card, (e.label and e.label.Text or "") .. " = " .. (e.btn and e.btn.Text or "?"), 11, C.dim, false)
                 end
             elseif d:IsA("TextLabel") and not e then
                 local ht = d.Text:match("^━━━%s*(.-)%s*━━━$")
                 if ht and #ht > 0 then
-                    mkRow(24, "-- " .. string.upper(ht) .. " --", TACCENT, nil)
+                    local hdr = Instance.new("TextLabel")
+                    hdr.Size = UDim2.new(1, 0, 0, 22)
+                    hdr.BackgroundTransparency = 1
+                    hdr.Text = "  " .. string.upper(ht)
+                    hdr.TextColor3 = C.greenDark
+                    hdr.Font = Enum.Font.GothamBold
+                    hdr.TextSize = 11
+                    hdr.TextXAlignment = Enum.TextXAlignment.Left
+                    hdr.ZIndex = 56
+                    hdr.Parent = content
                 end
             end
         end
