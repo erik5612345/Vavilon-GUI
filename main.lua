@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v555"
+state.Version = "v556"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -329,7 +329,7 @@ __ctnEnv.VAVILON_LOG = function(...)
     -- build (vavilon-bug.lua sets VAVILON_DEBUG before loading main.lua)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print(...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V555: fully quiet normal build - every F9 diagnostic line is now gated behind the debug flag, the bug-report build lives in vavilon-bug.lua which sets the flag and loads main.lua")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V556: Matcha ports - ESP Skeleton (stickman over the rig bones, R6 and R15) and ESP Head Dot with glow as separate toggles, pool-safe lazy drawing, plus the AT camera aimer in copies now honors the camlock Prediction slider so the lock leads moving targets instead of trailing them")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1659,7 +1659,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
-    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(255, 80, 80), Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
+    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, Skeleton = false, HeadDot = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(255, 80, 80), Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
@@ -8938,7 +8938,9 @@ local function _buildPageContent(page, tabName)
             if state.GameProfile ~= "HoodCustoms" then _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 35 end
             _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 35
             _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 38
+            _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "ESP Skeleton (stickman)", "esp_skeleton", settings.ESP.Skeleton, function(v) settings.ESP.Skeleton = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "ESP Head Dot", "esp_headdot", settings.ESP.HeadDot, function(v) settings.ESP.HeadDot = v end) yOff = yOff + 38
             _makeToggle(panel, yOff, "Force Frame ESP (use if nothing renders)", "esp_forceframes", settings.ESP.ForceFrames, function(v)
                 settings.ESP.ForceFrames = v
                 state.ESPDrawApi = nil
@@ -11213,7 +11215,7 @@ _saveConfig = function(name)
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
             CustomAvatar = { Enabled = settings.CustomAvatar.Enabled, Image = settings.CustomAvatar.Image, Name = settings.CustomAvatar.Name },
             TargetTags = targetTags,
-            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Armor = settings.ESP.Armor, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, RenderDist = settings.ESP.RenderDist, ForceFrames = settings.ESP.ForceFrames, DmgNumbers = settings.ESP.DmgNumbers ~= false, DmgColor = col(settings.ESP.DmgColor), Color = col(settings.ESP.Color) },
+            ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Armor = settings.ESP.Armor, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, Skeleton = settings.ESP.Skeleton, HeadDot = settings.ESP.HeadDot, RenderDist = settings.ESP.RenderDist, ForceFrames = settings.ESP.ForceFrames, DmgNumbers = settings.ESP.DmgNumbers ~= false, DmgColor = col(settings.ESP.DmgColor), Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
@@ -11403,6 +11405,8 @@ _loadConfig = function(name)
             if data.ESP.Tracer ~= nil then settings.ESP.Tracer = data.ESP.Tracer end
             if data.ESP.Distance ~= nil then settings.ESP.Distance = data.ESP.Distance end
             if data.ESP.Look ~= nil then settings.ESP.Look = data.ESP.Look end
+            if data.ESP.Skeleton ~= nil then settings.ESP.Skeleton = data.ESP.Skeleton end
+            if data.ESP.HeadDot ~= nil then settings.ESP.HeadDot = data.ESP.HeadDot end
             if type(data.ESP.RenderDist) == "number" then settings.ESP.RenderDist = data.ESP.RenderDist end
             settings.ESP.Color = col2(data.ESP.Color, settings.ESP.Color)
             settings.ESP.DmgColor = col2(data.ESP.DmgColor, settings.ESP.DmgColor)
@@ -13737,6 +13741,13 @@ local _espHideDraw; _espHideDraw = CTN_NO_VIRTUALIZE(function(o)
     if d.dmg then
         for _, e in ipairs(d.dmg) do e.tx.Visible = false end
     end
+    if d.sk then
+        for _, l in ipairs(d.sk) do
+            if l.Visible then l.Visible = false end
+        end
+    end
+    if d.hd and d.hd.Visible then d.hd.Visible = false end
+    if d.hdG and d.hdG.Visible then d.hdG.Visible = false end
 end)
 
 local function _espDestroy(o)
@@ -13753,6 +13764,11 @@ local function _espDestroy(o)
             if o.d.dmg then
                 for _, e in ipairs(o.d.dmg) do e.tx.Visible = false end
             end
+            if o.d.sk then
+                for _, l in ipairs(o.d.sk) do l.Visible = false end
+            end
+            if o.d.hd then o.d.hd.Visible = false end
+            if o.d.hdG then o.d.hdG.Visible = false end
         end)
         o.d = nil
     end
@@ -13831,6 +13847,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local espDist = settings.ESP.Distance
     local espTracer = settings.ESP.Tracer
     local espLook = settings.ESP.Look
+    local espSkel = settings.ESP.Skeleton
+    local espHeadDot = settings.ESP.HeadDot
     local cam = workspace.CurrentCamera
     if not cam then return end
     local camPos = cam.CFrame.Position
@@ -13868,7 +13886,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     if not o or o.root ~= root then
                         if o then _espDestroy(o) end
                         o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, nextInfo = 0, lastHpKey = -1 }
-                        local d = { c = {}, dmg = {} }
+                        local d = { c = {}, dmg = {}, sk = {} }
                         for i = 1, 8 do d.c[i] = _espNewLine() end
                         for i = 1, 8 do d.c[i].Thickness = 3 end
                         for i = 1, 8 do d.c[i].From = Vector2.new(-50, -50) d.c[i].To = Vector2.new(-50, -50) end
@@ -14037,6 +14055,104 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         elseif d.ab.Visible then
                             d.ab.Visible = false
                             d.af.Visible = false
+                        end
+                        if espSkel then
+                            -- v556: Matcha-style skeleton ESP - Drawing lines
+                            -- between the rig bones, resolved once per character
+                            d.sk = d.sk or {}
+                            if o.skChar ~= char then
+                                o.skChar = char
+                                local bn = {}
+                                local r6 = char:FindFirstChild("Torso")
+                                local ut = char:FindFirstChild("UpperTorso")
+                                if r6 then
+                                    bn[1] = { char:FindFirstChild("Head"), r6 }
+                                    bn[2] = { r6, char:FindFirstChild("Left Arm") }
+                                    bn[3] = { r6, char:FindFirstChild("Right Arm") }
+                                    bn[4] = { r6, char:FindFirstChild("Left Leg") }
+                                    bn[5] = { r6, char:FindFirstChild("Right Leg") }
+                                elseif ut then
+                                    local lt = char:FindFirstChild("LowerTorso")
+                                    bn[1] = { char:FindFirstChild("Head"), ut }
+                                    bn[2] = { ut, lt }
+                                    local sides = { "Left", "Right" }
+                                    for si = 1, 2 do
+                                        local sfx = sides[si]
+                                        local ua = char:FindFirstChild(sfx .. "UpperArm")
+                                        local la2 = char:FindFirstChild(sfx .. "LowerArm")
+                                        local hd2 = char:FindFirstChild(sfx .. "Hand")
+                                        local ul = char:FindFirstChild(sfx .. "UpperLeg")
+                                        local ll2 = char:FindFirstChild(sfx .. "LowerLeg")
+                                        local ft = char:FindFirstChild(sfx .. "Foot")
+                                        if ut and ua then bn[#bn + 1] = { ut, ua } end
+                                        if ua and la2 then bn[#bn + 1] = { ua, la2 } end
+                                        if la2 and hd2 then bn[#bn + 1] = { la2, hd2 } end
+                                        if lt and ul then bn[#bn + 1] = { lt, ul } end
+                                        if ul and ll2 then bn[#bn + 1] = { ul, ll2 } end
+                                        if ll2 and ft then bn[#bn + 1] = { ll2, ft } end
+                                    end
+                                end
+                                o.bones = bn
+                            end
+                            local bn = o.bones
+                            if bn then
+                                local nSk = 0
+                                for bi = 1, #bn do
+                                    local bp = bn[bi]
+                                    if bp[1] and bp[2] then
+                                        local pa, oka = cam:WorldToViewportPoint(bp[1].Position)
+                                        local pb, okb = cam:WorldToViewportPoint(bp[2].Position)
+                                        if oka and okb then
+                                            nSk = nSk + 1
+                                            if not d.sk[nSk] then
+                                                d.sk[nSk] = _espNewLine()
+                                                d.sk[nSk].Thickness = 2
+                                            end
+                                            local sl = d.sk[nSk]
+                                            sl.From = Vector2.new(pa.X, pa.Y)
+                                            sl.To = Vector2.new(pb.X, pb.Y)
+                                            sl.Color = espColor
+                                            sl.Visible = true
+                                        end
+                                    end
+                                end
+                                for si = nSk + 1, #d.sk do
+                                    if d.sk[si].Visible then d.sk[si].Visible = false end
+                                end
+                            end
+                        elseif #d.sk > 0 then
+                            for _, l in ipairs(d.sk) do
+                                if l.Visible then l.Visible = false end
+                            end
+                        end
+                        if espHeadDot then
+                            local headHd = char:FindFirstChild("Head")
+                            if headHd then
+                                local ph, okh = cam:WorldToViewportPoint(headHd.Position)
+                                if okh then
+                                    if not d.hdG then
+                                        d.hdG = _espNewSquare(true, 0.35)
+                                        d.hd = _espNewSquare(true, 1)
+                                    end
+                                    d.hdG.Position = Vector2.new(ph.X - 6, ph.Y - 6)
+                                    d.hdG.Size = Vector2.new(12, 12)
+                                    d.hdG.Color = espColor
+                                    d.hdG.Visible = true
+                                    d.hd.Position = Vector2.new(ph.X - 2, ph.Y - 2)
+                                    d.hd.Size = Vector2.new(4, 4)
+                                    d.hd.Color = espColor
+                                    d.hd.Visible = true
+                                elseif d.hd and d.hd.Visible then
+                                    d.hd.Visible = false
+                                    d.hdG.Visible = false
+                                end
+                            elseif d.hd and d.hd.Visible then
+                                d.hd.Visible = false
+                                d.hdG.Visible = false
+                            end
+                        elseif d.hd and d.hd.Visible then
+                            d.hd.Visible = false
+                            d.hdG.Visible = false
                         end
                         if espTracer then
                             d.tr.From = Vector2.new(pos2d.X, vp.Y)
@@ -15844,6 +15960,16 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local trAT = cAT:FindFirstChild("HumanoidRootPart")
     local aimAT = headAT and headAT.Position or (trAT and trAT.Position)
     if not aimAT then return end
+    -- v556: Matcha-style velocity prediction - the AT camera lock leads
+    -- moving targets by the camlock Prediction slider instead of trailing
+    local refAT = trAT or headAT
+    if settings.Camlock.PredictionEnabled and refAT then
+        local pvAT = refAT.AssemblyLinearVelocity
+        local kAT = settings.Camlock.PredictionX or 0
+        if kAT > 0 and pvAT.Magnitude > 0.5 then
+            aimAT = aimAT + Vector3.new(pvAT.X * kAT, pvAT.Y * kAT, pvAT.Z * kAT)
+        end
+    end
     local camAT = workspace.CurrentCamera
     if not camAT then return end
     local _camP = camAT.CFrame.Position
