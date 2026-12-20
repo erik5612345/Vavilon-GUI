@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v542"
+state.Version = "v543"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V542: silent is probed at load, before the game-select menu - the copy script sources are read for the real MousePos command and mouse.Hit aiming; if neither mechanism exists silent shows Unsupported right away, otherwise live detect locks the working one")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V543: every game-dependent feature is now probed at load in copies - Shop and Skin Changer tabs, Auto Armor and Anti Stomp sections, the dance catalog, the skin engine and silent all appear only if the copy actually has that system; purely client-side features are never hidden")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -564,6 +564,7 @@ if not _gameDetected then
             local _siReadN = 0
             local _siCmd = nil
             local _siMouse = false
+            local _siStomp = false
             local _siStack = { services.Workspace, services.ReplicatedFirst, services.StarterGui, services.StarterPack, services.ReplicatedStorage }
             local _siDeadline = os.clock() + 0.5
             while #_siStack > 0 and _siReadN < 300 and os.clock() < _siDeadline do
@@ -578,6 +579,7 @@ if not _gameDetected then
                             if _m then _siCmd = _m end
                         end
                         if string.find(_low, "mouse.hit", 1, true) or string.find(_low, "mousehit", 1, true) then _siMouse = true end
+                        if string.find(_low, "stomp", 1, true) then _siStomp = true end
                     end
                 end
                 local _okKids2, _kids2 = pcall(_sc.GetChildren, _sc)
@@ -588,12 +590,13 @@ if not _gameDetected then
             state._siStatic = _siReadN > 0
             state._siHasPackets = _siCmd ~= nil
             state._siHasMouse = _siMouse
+            state._copyHas.stomp = _siStomp
             if _siCmd then state._hooklessCmd = _siCmd end
             if _siReadN > 0 and not _siCmd and not _siMouse then
                 state._siUnsupported = true
             end
             if _siReadN > 0 then
-                pcall(function() print("[Vavilon] silent probe: cmd=" .. tostring(_siCmd or "none") .. " mousehit=" .. tostring(_siMouse) .. " (read " .. _siReadN .. " scripts)" .. (state._siUnsupported and " - silent Unsupported" or "")) end)
+                pcall(function() print("[Vavilon] silent probe: cmd=" .. tostring(_siCmd or "none") .. " mousehit=" .. tostring(_siMouse) .. " stomp=" .. tostring(_siStomp) .. " (read " .. _siReadN .. " scripts)" .. (state._siUnsupported and " - silent Unsupported" or "")) end)
             else
                 pcall(function() print("[Vavilon] silent probe: script sources unreadable - silent detect will test live") end)
             end
@@ -8565,7 +8568,7 @@ local function _buildPageContent(page, tabName)
             end, true) yOff = yOff + 35
             end
 
-            if state.GameProfile ~= "HoodCustoms" then
+            if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.armor) then
             _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
                 settings.AutoArmor.Enabled = v
@@ -8882,7 +8885,7 @@ local function _buildPageContent(page, tabName)
 
             -- v495: Anti Stomp is hidden in HC - HC ignores the reset
             -- packets, it only works in Da Hood
-            if state.GameProfile ~= "HoodCustoms" then
+            if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.stomp) then
             _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
                 settings.AntiStomp.Enabled = v
