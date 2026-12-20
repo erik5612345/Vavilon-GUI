@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v565"
+state.Version = "v566"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -4246,6 +4246,8 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
         end
     end
 
+    element.toggle = toggle
+
     container.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then toggle() end
     end)
@@ -5028,6 +5030,14 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
         mark.Visible = element.isOn
     end
 
+    element.click = function()
+        _playClick()
+        element.isOn = not element.isOn
+        state.Values[key] = element.isOn
+        sync()
+        if cb then cb(element.isOn, nil) end
+    end
+
     row.MouseButton1Click:Connect(state._sfy(function()
         _playClick()
         element.isOn = not element.isOn
@@ -5158,10 +5168,11 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         tst.Parent = thumb
     end
 
-    table.insert(state.Elements, {
+    local element = {
         type = "slider", label = label, valLabel = valBox, valBox = valBox,
-        fill = fill, thumb = thumb, track = track, key = key
-    })
+        fill = fill, thumb = thumb, track = track, key = key, min = min, max = max
+    }
+    table.insert(state.Elements, element)
 
     local conn
     local dragging = false
@@ -5179,6 +5190,8 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         state.Values[key] = value
         if cb then cb(value) end
     end
+
+    element.set = setValue
 
     local function update(input)
         local tPos = track.AbsolutePosition
@@ -5315,7 +5328,17 @@ local function _makeDropdown(parent, y, text, items, def, cb)
         end)
     end
 
-    table.insert(state.Elements, { type = "dropdown", label = label, main = main, scroll = scroll, items = scrollItems })
+    table.insert(state.Elements, {
+        type = "dropdown", label = label, main = main, scroll = scroll, items = scrollItems,
+        options = items, get = function() return main.Text end,
+        pick = function(i2)
+            local it2 = items[i2]
+            if it2 then
+                main.Text = it2
+                if cb then cb(i2, it2) end
+            end
+        end
+    })
     main.MouseButton1Click:Connect(function()
         _playClick()
         state._ripple(main)
@@ -5886,7 +5909,7 @@ local function _makeButton(parent, y, text, cb)
         bst.Transparency = 0.55
         bst.Parent = btn
     end
-    table.insert(state.Elements, { type = "button", btn = btn })
+    table.insert(state.Elements, { type = "button", btn = btn, click = function() if cb then cb() end end })
     btn.MouseButton1Click:Connect(function()
         _playClick()
         if cb then cb() end
@@ -10734,15 +10757,10 @@ local function _buildPageContent(page, tabName)
             -- never selectable from the UI) + Terminal scanlines toggle
             _makeText(panel, yOff, "━━━ Interface ━━━", 24) yOff = yOff + 27
             do
-                local _tNames = {}
-                for _tn in pairs(themes) do _tNames[#_tNames + 1] = _tn end
-                table.sort(_tNames)
-                local _tIdx = 1
-                for _ti, _tn in ipairs(_tNames) do
-                    if _tn == state.Current then _tIdx = _ti break end
-                end
-                _makeDropdown(panel, yOff, "Interface Theme", _tNames, _tIdx, function(_i, _v)
-                    pcall(_applyTheme, _v)
+                local _tNames = { "Allusive", "Terminal" }
+                local _tIdx = state.TermActive and 2 or 1
+                _makeDropdown(panel, yOff, "UI Style", _tNames, _tIdx, function(_i, _v)
+                    if state._termApply then state._termApply(_v == "Terminal") end
                 end) yOff = yOff + 38
             end
             _makeToggle(panel, yOff, "Scanlines (Terminal theme)", "set_scanlines", settings.Interface.Scanlines ~= false, function(v)
@@ -11354,7 +11372,7 @@ _saveConfig = function(name)
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
             Theme = state.Current,
-            Interface = { Scanlines = settings.Interface.Scanlines ~= false },
+            Interface = { Scanlines = settings.Interface.Scanlines ~= false, UI = state.TermActive and "Terminal" or "Allusive" },
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
             Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
@@ -11678,6 +11696,9 @@ _loadConfig = function(name)
         if type(data.Interface) == "table" and data.Interface.Scanlines ~= nil then
             settings.Interface.Scanlines = data.Interface.Scanlines and true or false
             pcall(function() if state._applyScanlines then state._applyScanlines() end end)
+        end
+        if type(data.Interface) == "table" and data.Interface.UI == "Terminal" and state._termApply then
+            task.defer(function() pcall(state._termApply, true) end)
         end
         -- v561: the Theme name was saved since v379 but never applied back
         if type(data.Theme) == "string" and themes[data.Theme] then
@@ -16445,6 +16466,20 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             return
         end
         if key == settings.MenuKey then
+            if state.TermActive and state.TermWin then
+                if state.TermWin.Visible then
+                    state.TermWin.Visible = false
+                else
+                    pcall(function()
+                        if not ScreenGui.Parent then ScreenGui.Parent = game:GetService("CoreGui") end
+                        ScreenGui.Enabled = true
+                        ScreenGui.DisplayOrder = 999
+                    end)
+                    state.TermWin.Visible = true
+                    if state._termRender then pcall(state._termRender, state.TermCurrent or "Combat") end
+                end
+                return
+            end
             if _main.Visible then
                 -- v302: closing shrinks the window instead of vanishing it
                 pcall(function()
@@ -16651,6 +16686,455 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         if face:IsA("BasePart") then face.LocalTransparencyModifier = 1 end
     end
 end)))
+
+-- v566: second UI - Vavilon Terminal, a standalone console-style window
+-- that drives the exact same features through the shared control registry
+;(function()
+    local TGREEN = Color3.fromRGB(150, 230, 168)
+    local TACCENT = Color3.fromRGB(96, 220, 120)
+    local TDIM = Color3.fromRGB(96, 140, 104)
+    local TBG = Color3.fromRGB(8, 12, 9)
+    local TBOX = Color3.fromRGB(20, 30, 22)
+
+    local TW = Instance.new("Frame")
+    TW.Name = "_termWin"
+    TW.Size = UDim2.fromOffset(720, 460)
+    TW.Position = UDim2.new(0.5, -360, 0.5, -230)
+    TW.BackgroundColor3 = TBG
+    TW.BorderSizePixel = 0
+    TW.Visible = false
+    TW.ZIndex = 50
+    TW.Parent = ScreenGui
+    state.TermWin = TW
+
+    do
+        local bst = Instance.new("UIStroke")
+        bst.Color = Color3.fromRGB(62, 92, 70)
+        bst.Thickness = 1
+        bst.Parent = TW
+    end
+
+    do
+        local sf = Instance.new("Frame")
+        sf.Size = UDim2.fromScale(1, 1)
+        sf.BackgroundTransparency = 0
+        sf.BorderSizePixel = 0
+        sf.ZIndex = 400
+        local kp = {}
+        for i = 0, 8 do
+            local a = i / 9
+            kp[#kp + 1] = NumberSequenceKeypoint.new(a, 1)
+            kp[#kp + 1] = NumberSequenceKeypoint.new(a + 0.04, 0.8)
+        end
+        kp[#kp + 1] = NumberSequenceKeypoint.new(1, 1)
+        local gr = Instance.new("UIGradient")
+        gr.Rotation = 90
+        gr.Color = ColorSequence.new(Color3.fromRGB(0, 0, 0))
+        gr.Transparency = NumberSequence.new(kp)
+        gr.Parent = sf
+        sf.Parent = TW
+    end
+
+    local tb = Instance.new("Frame")
+    tb.Name = "_termTop"
+    tb.Size = UDim2.new(1, 0, 0, 30)
+    tb.BackgroundColor3 = Color3.fromRGB(14, 20, 15)
+    tb.BorderSizePixel = 0
+    tb.ZIndex = 60
+    tb.Parent = TW
+
+    local ttl = Instance.new("TextLabel")
+    ttl.Size = UDim2.new(0.6, 0, 1, 0)
+    ttl.Position = UDim2.new(0, 10, 0, 0)
+    ttl.BackgroundTransparency = 1
+    ttl.Text = "VAVILON TERMINAL"
+    ttl.TextColor3 = TACCENT
+    ttl.Font = Enum.Font.Code
+    ttl.TextSize = 14
+    ttl.TextXAlignment = Enum.TextXAlignment.Left
+    ttl.ZIndex = 61
+    ttl.Parent = tb
+
+    local backBtn = Instance.new("TextButton")
+    backBtn.Size = UDim2.new(0, 120, 0, 20)
+    backBtn.Position = UDim2.new(1, -190, 0.5, -10)
+    backBtn.BackgroundColor3 = TBOX
+    backBtn.BorderSizePixel = 0
+    backBtn.Text = "[ ALLUSIVE UI ]"
+    backBtn.TextColor3 = TGREEN
+    backBtn.Font = Enum.Font.Code
+    backBtn.TextSize = 12
+    backBtn.ZIndex = 61
+    backBtn.Parent = tb
+    backBtn.MouseButton1Click:Connect(function()
+        if state._termApply then state._termApply(false) end
+    end)
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 34, 0, 20)
+    closeBtn.Position = UDim2.new(1, -44, 0.5, -10)
+    closeBtn.BackgroundColor3 = TBOX
+    closeBtn.BorderSizePixel = 0
+    closeBtn.Text = "[X]"
+    closeBtn.TextColor3 = TGREEN
+    closeBtn.Font = Enum.Font.Code
+    closeBtn.TextSize = 12
+    closeBtn.ZIndex = 61
+    closeBtn.Parent = tb
+    closeBtn.MouseButton1Click:Connect(function()
+        TW.Visible = false
+    end)
+
+    do
+        local dragging = false
+        local dStart, pStart
+        tb.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                dragging = true
+                dStart = input.Position
+                pStart = TW.Position
+            end
+        end)
+        services.UIS.InputChanged:Connect(function(input)
+            if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+                local delta = input.Position - dStart
+                TW.Position = UDim2.new(pStart.X.Scale, pStart.X.Offset + delta.X, pStart.Y.Scale, pStart.Y.Offset + delta.Y)
+            end
+        end)
+        services.UIS.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+        end)
+    end
+
+    local foot = Instance.new("TextLabel")
+    foot.Size = UDim2.new(1, 0, 0, 18)
+    foot.Position = UDim2.new(0, 0, 1, -18)
+    foot.BackgroundColor3 = Color3.fromRGB(14, 20, 15)
+    foot.BorderSizePixel = 0
+    foot.Text = " VAVILON SYSTEM // MADEBYVIBERONIX // " .. (state.Version or "")
+    foot.TextColor3 = TDIM
+    foot.Font = Enum.Font.Code
+    foot.TextSize = 10
+    foot.TextXAlignment = Enum.TextXAlignment.Left
+    foot.ZIndex = 60
+    foot.Parent = TW
+
+    local rail = Instance.new("ScrollingFrame")
+    rail.Size = UDim2.new(0, 150, 1, -48)
+    rail.Position = UDim2.new(0, 0, 0, 30)
+    rail.BackgroundTransparency = 1
+    rail.BorderSizePixel = 0
+    rail.ScrollBarThickness = 2
+    rail.ScrollBarImageColor3 = TACCENT
+    rail.CanvasSize = UDim2.new(0, 0, 0, 0)
+    rail.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    rail.ZIndex = 55
+    rail.Parent = TW
+    do
+        local ll = Instance.new("UIListLayout")
+        ll.Padding = UDim.new(0, 2)
+        ll.Parent = rail
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 6)
+        pad.PaddingLeft = UDim.new(0, 6)
+        pad.PaddingRight = UDim.new(0, 6)
+        pad.Parent = rail
+    end
+
+    local content = Instance.new("ScrollingFrame")
+    content.Name = "_termContent"
+    content.Size = UDim2.new(1, -162, 1, -48)
+    content.Position = UDim2.new(0, 154, 0, 30)
+    content.BackgroundTransparency = 1
+    content.BorderSizePixel = 0
+    content.ScrollBarThickness = 2
+    content.ScrollBarImageColor3 = TACCENT
+    content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    content.CanvasSize = UDim2.new(0, 0, 0, 0)
+    content.ZIndex = 55
+    content.Parent = TW
+    do
+        local ll = Instance.new("UIListLayout")
+        ll.Padding = UDim.new(0, 2)
+        ll.Parent = content
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 8)
+        pad.PaddingLeft = UDim.new(0, 10)
+        pad.PaddingRight = UDim.new(0, 10)
+        pad.PaddingBottom = UDim.new(0, 10)
+        pad.Parent = content
+    end
+
+    state.TermRows = {}
+
+    local function mkTabBtn(name)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1, 0, 0, 24)
+        b.BackgroundTransparency = 1
+        b.BorderSizePixel = 0
+        b.Text = "> " .. string.upper(name)
+        b.TextColor3 = TDIM
+        b.Font = Enum.Font.Code
+        b.TextSize = 13
+        b.TextXAlignment = Enum.TextXAlignment.Left
+        b.TextTruncate = Enum.TextTruncate.AtEnd
+        b.ZIndex = 56
+        b.Parent = rail
+        b.MouseButton1Click:Connect(function()
+            if state._termRender then state._termRender(name) end
+        end)
+        return b
+    end
+
+    state._termRail = {}
+    for _, tname in ipairs(_tabList) do
+        if state.Pages[tname] then
+            state._termRail[tname] = mkTabBtn(tname)
+        end
+    end
+
+    local function clearContent()
+        for _, c in ipairs(content:GetChildren()) do
+            if not c:IsA("UIListLayout") and not c:IsA("UIPadding") then c:Destroy() end
+        end
+    end
+
+    local function mkRow(h, text, color, onClick)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1, 0, 0, h)
+        b.BackgroundColor3 = TBOX
+        b.BackgroundTransparency = 1
+        b.BorderSizePixel = 0
+        b.Text = text
+        b.TextColor3 = color or TGREEN
+        b.Font = Enum.Font.Code
+        b.TextSize = 13
+        b.TextXAlignment = Enum.TextXAlignment.Left
+        b.TextTruncate = Enum.TextTruncate.AtEnd
+        b.ZIndex = 56
+        b.Parent = content
+        if onClick then
+            b.MouseButton1Click:Connect(onClick)
+            b.MouseEnter:Connect(function() b.BackgroundTransparency = 0.4 end)
+            b.MouseLeave:Connect(function() b.BackgroundTransparency = 1 end)
+        end
+        return b
+    end
+
+    local popup = nil
+    local function closePopup()
+        if popup then popup:Destroy() popup = nil end
+    end
+
+    local function rowPos(row)
+        local ap = row.AbsolutePosition
+        local twp = TW.AbsolutePosition
+        local x = ap.X - twp.X + 240
+        local y = ap.Y - twp.Y
+        x = math.clamp(x, 4, math.max(4, TW.AbsoluteSize.X - 210))
+        y = math.clamp(y, 34, math.max(34, TW.AbsoluteSize.Y - 230))
+        return UDim2.fromOffset(x, y)
+    end
+
+    local function openPopup(items, getPos, onPick)
+        closePopup()
+        local pf = Instance.new("ScrollingFrame")
+        pf.Size = UDim2.new(0, 200, 0, math.min(#items * 22 + 8, 200))
+        pf.BackgroundColor3 = Color3.fromRGB(12, 18, 13)
+        pf.BorderSizePixel = 0
+        pf.ScrollBarThickness = 2
+        pf.ScrollBarImageColor3 = TACCENT
+        pf.CanvasSize = UDim2.new(0, 0, 0, 0)
+        pf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        pf.ZIndex = 200
+        pf.Parent = TW
+        do
+            local st = Instance.new("UIStroke")
+            st.Color = Color3.fromRGB(62, 92, 70)
+            st.Thickness = 1
+            st.Parent = pf
+            local ll = Instance.new("UIListLayout")
+            ll.Padding = UDim.new(0, 2)
+            ll.Parent = pf
+            local pad = Instance.new("UIPadding")
+            pad.PaddingTop = UDim.new(0, 4)
+            pad.PaddingLeft = UDim.new(0, 4)
+            pad.PaddingRight = UDim.new(0, 4)
+            pad.PaddingBottom = UDim.new(0, 4)
+            pad.Parent = pf
+        end
+        for i, it in ipairs(items) do
+            local ib = Instance.new("TextButton")
+            ib.Size = UDim2.new(1, 0, 0, 20)
+            ib.BackgroundColor3 = TBOX
+            ib.BackgroundTransparency = 1
+            ib.BorderSizePixel = 0
+            ib.Text = "  " .. tostring(it)
+            ib.TextColor3 = TGREEN
+            ib.Font = Enum.Font.Code
+            ib.TextSize = 12
+            ib.TextXAlignment = Enum.TextXAlignment.Left
+            ib.TextTruncate = Enum.TextTruncate.AtEnd
+            ib.ZIndex = 201
+            ib.Parent = pf
+            ib.MouseButton1Click:Connect(function()
+                closePopup()
+                onPick(i, it)
+            end)
+            ib.MouseEnter:Connect(function() ib.BackgroundTransparency = 0.4 end)
+            ib.MouseLeave:Connect(function() ib.BackgroundTransparency = 1 end)
+        end
+        pf.Position = getPos()
+        popup = pf
+    end
+
+    local function refreshMarks()
+        for e, row in pairs(state.TermRows) do
+            if row and row.Parent and e.isOn ~= nil and e.label then
+                row.Text = (e.isOn and "[x] " or "[ ] ") .. e.label.Text
+            end
+        end
+    end
+    state._termRefresh = refreshMarks
+
+    state._termRender = function(tabName)
+        local page = state.Pages[tabName]
+        if not page then return end
+        closePopup()
+        state.TermCurrent = tabName
+        for tn, b in pairs(state._termRail) do
+            b.TextColor3 = (tn == tabName) and TACCENT or TDIM
+        end
+        clearContent()
+        state.TermRows = {}
+        if not page:FindFirstChild("_panel", true) then
+            pcall(_showPage, tabName)
+            page = state.Pages[tabName]
+        end
+        mkRow(26, "> " .. string.upper(tabName), TACCENT, nil)
+        local byWidget = {}
+        for _, e in ipairs(state.Elements) do
+            local w = e.container or e.btn or e.label
+            if w and w.Parent and w:IsDescendantOf(page) then byWidget[w] = e end
+        end
+        for _, d in ipairs(page:GetDescendants()) do
+            local e = byWidget[d]
+            if e then
+                if e.type == "toggle" then
+                    local row
+                    row = mkRow(28, (e.isOn and "[x] " or "[ ] ") .. (e.label and e.label.Text or ""), TGREEN, function()
+                        if e.toggle then pcall(e.toggle) end
+                        if row and row.Parent and e.label then
+                            row.Text = (e.isOn and "[x] " or "[ ] ") .. e.label.Text
+                        end
+                    end)
+                    state.TermRows[e] = row
+                elseif e.type == "check" then
+                    local row
+                    row = mkRow(28, (e.isOn and "[x] " or "[ ] ") .. (e.label and e.label.Text or ""), TGREEN, function()
+                        if e.click then pcall(e.click) end
+                        if row and row.Parent and e.label then
+                            row.Text = (e.isOn and "[x] " or "[ ] ") .. e.label.Text
+                        end
+                    end)
+                    state.TermRows[e] = row
+                elseif e.type == "slider" then
+                    mkRow(18, (e.label and e.label.Text or "") .. "  [" .. tostring(e.valBox and e.valBox.Text or "") .. "]", TDIM, nil)
+                    do
+                        local bar = Instance.new("TextButton")
+                        bar.Size = UDim2.new(1, 0, 0, 14)
+                        bar.BackgroundColor3 = TBOX
+                        bar.BackgroundTransparency = 0.4
+                        bar.BorderSizePixel = 0
+                        bar.Text = ""
+                        bar.ZIndex = 56
+                        bar.Parent = content
+                        local fillF = Instance.new("Frame")
+                        local minv = e.min or 0
+                        local maxv = e.max or 1
+                        local cur = tonumber(e.valBox and e.valBox.Text) or minv
+                        local p = (maxv > minv) and math.clamp((cur - minv) / (maxv - minv), 0, 1) or 0
+                        fillF.Size = UDim2.new(p, 0, 1, 0)
+                        fillF.BackgroundColor3 = TACCENT
+                        fillF.BorderSizePixel = 0
+                        fillF.ZIndex = 57
+                        fillF.Parent = bar
+                        local dragging = false
+                        local function move(input)
+                            local ap = bar.AbsolutePosition
+                            local sz = bar.AbsoluteSize
+                            if sz.X <= 0 then return end
+                            local perc = math.clamp((input.Position.X - ap.X) / sz.X, 0, 1)
+                            fillF.Size = UDim2.new(perc, 0, 1, 0)
+                            if e.set then pcall(e.set, minv + perc * (maxv - minv)) end
+                        end
+                        bar.InputBegan:Connect(function(input)
+                            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                                dragging = true
+                                move(input)
+                            end
+                        end)
+                        services.UIS.InputChanged:Connect(function(input)
+                            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                                move(input)
+                            end
+                        end)
+                        services.UIS.InputEnded:Connect(function(input)
+                            if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+                        end)
+                    end
+                elseif e.type == "dropdown" then
+                    local row
+                    local function dtext()
+                        return (e.label and e.label.Text or "") .. ": " .. tostring(e.get and e.get() or "")
+                    end
+                    row = mkRow(28, dtext(), TGREEN, function()
+                        if e.options and #e.options > 0 then
+                            openPopup(e.options, function() return rowPos(row) end, function(i2)
+                                if e.pick then pcall(e.pick, i2) end
+                                if row and row.Parent then row.Text = dtext() end
+                            end)
+                        end
+                    end)
+                    row.Text = dtext()
+                elseif e.type == "button" then
+                    mkRow(28, "[>] " .. (e.btn and e.btn.Text or ""), TACCENT, function()
+                        if e.click then pcall(e.click) end
+                    end)
+                elseif e.type == "keybind" then
+                    mkRow(26, (e.label and e.label.Text or "") .. " = " .. (e.btn and e.btn.Text or "?"), TDIM, nil)
+                end
+            elseif d:IsA("TextLabel") and not e then
+                local ht = d.Text:match("^━━━%s*(.-)%s*━━━$")
+                if ht and #ht > 0 then
+                    mkRow(24, "-- " .. string.upper(ht) .. " --", TACCENT, nil)
+                end
+            end
+        end
+    end
+
+    state._termApply = function(on)
+        state.TermActive = on and true or false
+        closePopup()
+        TW.Visible = state.TermActive
+        _main.Visible = not state.TermActive
+        if state.TermActive then
+            pcall(function()
+                if not ScreenGui.Parent then ScreenGui.Parent = game:GetService("CoreGui") end
+                ScreenGui.Enabled = true
+                ScreenGui.DisplayOrder = 999
+            end)
+            state._termRender(state.TermCurrent or "Combat")
+        end
+    end
+
+    task.spawn(function()
+        while TW.Parent do
+            task.wait(0.5)
+            if TW.Visible then pcall(refreshMarks) end
+        end
+    end)
+end)()
 
 _applyTheme("Dark")
 pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
