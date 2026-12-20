@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v523"
+state.Version = "v524"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V523: copies - the Mouse.Hit __index hook is also deferred (installs only when silent is first enabled), so nothing hookmetamethod-based is present on load in copies; the Settings game panel is pcall-safe and reports its build in F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V524: game select popup - a Da Hood copy now has its own first card (Da Hood COPY, own icon, the copy's place id) pre-highlighted on the start screen; the DH and HC cards stay as before")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -12046,10 +12046,19 @@ do
             HoodCustoms = "rbxassetid://7734056411",
         }
         task.spawn(function()
-            pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms }) end)
+            pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms, "rbxassetid://7743876054" }) end)
         end)
-        for ci, gid in ipairs({ "DaHood", "HoodCustoms" }) do
+        -- v524: a Da Hood copy gets its OWN card first - "Da Hood COPY"
+        -- with its own icon and the copy's place id, pre-highlighted
+        local _cards = { { gid = "DaHood" }, { gid = "HoodCustoms" } }
+        if state._isCopy then
+            table.insert(_cards, 1, { gid = "DaHood", copy = true })
+        end
+        _gcard.Size = UDim2.fromOffset(504 + (#_cards - 2) * 236, 262)
+        for ci, _cd in ipairs(_cards) do
+            local gid = _cd.gid
             local gdef = state.GameProfiles[gid]
+            local _hl = _cd.copy or (state.GameProfile == gid and not state._isCopy)
             local card = Instance.new("TextButton")
             card.Size = UDim2.fromOffset(216, 148)
             card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
@@ -12062,15 +12071,15 @@ do
             Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
             local cst = Instance.new("UIStroke")
             cst.Color = themes[state.Current].Accent
-            cst.Thickness = (state.GameProfile == gid) and 2 or 1
-            cst.Transparency = (state.GameProfile == gid) and 0.05 or 0.8
+            cst.Thickness = _hl and 2 or 1
+            cst.Transparency = _hl and 0.05 or 0.8
             cst.ZIndex = 203
             cst.Parent = card
             local gIco = Instance.new("ImageLabel")
             gIco.Size = UDim2.fromOffset(44, 44)
             gIco.Position = UDim2.new(0.5, -22, 0, 18)
             gIco.BackgroundTransparency = 1
-            gIco.Image = _gameIcons[gid]
+            gIco.Image = _cd.copy and "rbxassetid://7743876054" or _gameIcons[gid]
             gIco.ImageColor3 = themes[state.Current].Text
             gIco.ZIndex = 203
             gIco.Parent = card
@@ -12078,7 +12087,7 @@ do
             gName.Size = UDim2.new(1, -16, 0, 20)
             gName.Position = UDim2.new(0, 8, 0, 68)
             gName.BackgroundTransparency = 1
-            gName.Text = gdef.name
+            gName.Text = _cd.copy and "Da Hood COPY" or gdef.name
             gName.TextColor3 = themes[state.Current].Text
             gName.Font = Enum.Font.GothamBold
             gName.TextSize = 16
@@ -12088,8 +12097,12 @@ do
             gSub.Size = UDim2.new(1, -16, 0, 16)
             gSub.Position = UDim2.new(0, 8, 0, 90)
             gSub.BackgroundTransparency = 1
-            gSub.Text = (state.GameProfile == gid) and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
-            gSub.TextColor3 = (state.GameProfile == gid) and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
+            if _cd.copy then
+                gSub.Text = "Copy - place " .. tostring(game.PlaceId)
+            else
+                gSub.Text = _hl and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
+            end
+            gSub.TextColor3 = _hl and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
             gSub.Font = Enum.Font.Gotham
             gSub.TextSize = 11
             gSub.ZIndex = 203
