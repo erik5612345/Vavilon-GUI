@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v531"
+state.Version = "v532"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V531: copies - Speed returns with a safe cap: WalkSpeed is clamped to 24 inside copies (the copy server rubber-bands and kicks higher values); real Da Hood and Hood Customs unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V532: copies - the Hookless Silent toggle moved to Settings > Game (copy only, nothing in real DH/HC), turning it off warns that hooks install and the copy detector may kick; hook install diagnostics added to F9")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2673,7 +2673,14 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
     -- only fall back to the exact MainEvent lookup for the real game
     local _mainEvent = state.GameRemote or state._mainRemoteOf()
         or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
-    if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then return end
+    if state._isCopy and (state._hookInstN or 0) < 4 then
+        state._hookInstN = (state._hookInstN or 0) + 1
+        pcall(function() print("[Vavilon] hookdiag: installing shot hook, remote=" .. tostring(_mainEvent and _mainEvent:GetFullName() or "nil")) end)
+    end
+    if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then
+        if state._isCopy then pcall(function() print("[Vavilon] hookdiag: shot hook NOT installed - no hookmetamethod/newcclosure in this executor") end) end
+        return
+    end
     local _unpack = unpack or table.unpack
     local _namecall
     local _ncWrap = newcclosure(function(self, ...)
@@ -2774,6 +2781,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
         end
     end)
     _namecallOk = true
+    if state._isCopy then pcall(function() print("[Vavilon] hookdiag: shot hook installed") end) end
 end)
 -- v522: copies with a namecall detector (their kick cites namecallInstance)
 -- crash the load while the hook is installed. In copies the hook goes in
@@ -2834,7 +2842,10 @@ state._installIndexHook = CTN_NO_VIRTUALIZE(function()
             end
         end)
     end)
-    if okH then _mouseHitOk = true end
+    if okH then
+        _mouseHitOk = true
+        if state._isCopy then pcall(function() print("[Vavilon] hookdiag: mouse index hook installed") end) end
+    end
 end)
 if state._isCopy then
     state._indexHookPending = true
@@ -8318,12 +8329,6 @@ local function _buildPageContent(page, tabName)
                     if _updateFovCircle then _updateFovCircle() end
                 end
             end, true) yOff = yOff + 35
-            if state._isCopy then
-                _makeToggle(panel, yOff, "Hookless Silent (no hooks)", "silent_hookless", settings.Silent.Hookless, function(v)
-                    settings.Silent.Hookless = v
-                    if state._toast then state._toast(v and "Hookless ON: silent works without hooks (packets only)" or "Hookless OFF: hooks come back after eject + reinject", themes[state.Current].Accent) end
-                end) yOff = yOff + 35
-            end
             if settings.Silent.Enabled then
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
@@ -10569,6 +10574,12 @@ local function _buildPageContent(page, tabName)
                 pcall(function() print("[Vavilon] game panel built: place " .. tostring(game.PlaceId) .. " copy=" .. tostring(state._isCopy)) end)
             end
             yOff = yOff + 52
+            if state._isCopy then
+                _makeToggle(panel, yOff, "Hookless Silent (copy only)", "silent_hookless", settings.Silent.Hookless, function(v)
+                    settings.Silent.Hookless = v
+                    if state._toast then state._toast(v and "Hookless ON: silent by packets, no hooks installed" or "Hookless OFF: hooks will install - this copy detector may kick", themes[state.Current].Accent) end
+                end) yOff = yOff + 35
+            end
             _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
                 state._profilePick = i
                 if v == "Da Hood" then
