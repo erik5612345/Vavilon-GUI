@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v514"
+state.Version = "v515"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V514: copies silent aim fix - the shot hook no longer requires a remote named MainEvent (uses the copy's resolved remote), logs the copy's FireServer commands (copydiag) so they can be mapped, and hit visuals/sounds now accept sticky silent-target HP drops like external cheats")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V515: rapid fire fix - only cooldown-like upvalues are zeroed now, copy guns kept ammo/damage in numeric upvalues and zeroing those blocked all shots; gun script detection also accepts nested/renamed scripts in copies")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -15233,8 +15233,11 @@ local function _rfZeroList(list)
     for _, item in ipairs(list) do
         local fn = item.fn
         for _, i in ipairs(item.idx) do
+            -- v515: only touch cooldown-like values (0 < v <= 3) - copy
+            -- guns keep ammo/damage as numeric upvalues too, and zeroing
+            -- those blocked all shots
             local ok, val = pcall(debug.getupvalue, fn, i)
-            if ok and type(val) == "number" and val > floor then
+            if ok and type(val) == "number" and val > floor and val <= 3 then
                 pcall(debug.setupvalue, fn, i, floor)
             end
         end
@@ -15251,18 +15254,18 @@ local function _rfScanTool(tool)
                 if ok and type(info) == "table" and info.nups then
                     for i = 1, info.nups do
                         local ok2, c = pcall(debug.getupvalue, fn, i)
-                        if ok2 and type(c) == "number" then
+                        if ok2 and type(c) == "number" and c > 0 and c <= 3 then
                             table.insert(idxs, i)
-                            if c ~= 0 then pcall(debug.setupvalue, fn, i, 0) end
+                            pcall(debug.setupvalue, fn, i, 0)
                         end
                     end
                 elseif type(getupvalues) == "function" then
                     local ok3, ups = pcall(getupvalues, fn)
                     if ok3 and type(ups) == "table" then
                         for i, c in pairs(ups) do
-                            if type(i) == "number" and type(c) == "number" then
+                            if type(i) == "number" and type(c) == "number" and c > 0 and c <= 3 then
                                 table.insert(idxs, i)
-                                if c ~= 0 then pcall(debug.setupvalue, fn, i, 0) end
+                                pcall(debug.setupvalue, fn, i, 0)
                             end
                         end
                     end
@@ -15286,7 +15289,23 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state._rfNext = nowRF0 + 0.1
     local char2 = LocalPlayer.Character
     local tool = char2 and char2:FindFirstChildOfClass("Tool")
-    if not (tool and tool:FindFirstChild("GunScript")) then return end
+    -- v515: copies nest/rename the gun script (their remote sat in
+    -- ReplicatedStuff.p1eb5ecd233a) - accept GunScript anywhere in the
+    -- tool or any LocalScript with "gun" in its name
+    local _isGun = false
+    if tool then
+        if tool:FindFirstChild("GunScript", true) then
+            _isGun = true
+        else
+            for _, d in ipairs(tool:GetDescendants()) do
+                if d:IsA("LocalScript") and d.Name:lower():find("gun", 1, true) then
+                    _isGun = true
+                    break
+                end
+            end
+        end
+    end
+    if not _isGun then return end
     local nowRF = os.clock()
     local cached = _rfState.cached[tool]
     if not cached or nowRF >= _rfState.nextScan then
