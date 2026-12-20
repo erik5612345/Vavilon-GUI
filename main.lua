@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v543"
+state.Version = "v544"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V543: every game-dependent feature is now probed at load in copies - Shop and Skin Changer tabs, Auto Armor and Anti Stomp sections, the dance catalog, the skin engine and silent all appear only if the copy actually has that system; purely client-side features are never hidden")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V544: Auto Target in copies without silent support aims with the camera itself - it points the view at the target head before each shot burst (camlock-style), manual camlock still wins when armed")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -15489,6 +15489,21 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     end
                 end
                 state._atAimOn = true
+                -- v544: in copies without silent support the gun reads the
+                -- bullet direction from the camera at the shot moment - AT
+                -- points the camera at the target head itself (camlock-style
+                -- aiming) so its shots land. Manual camlock wins if armed.
+                if state._isCopy and state._siUnsupported and not (_Camlock and _Camlock.Target) and e.tr and e.tr.Parent then
+                    local camAT = workspace.CurrentCamera
+                    local headAT = e.tr.Parent:FindFirstChild("Head") or e.tr
+                    if camAT and headAT then
+                        local _aimP = headAT.Position
+                        local _camP = camAT.CFrame.Position
+                        if (_aimP - _camP).Magnitude > 1 then
+                            camAT.CFrame = CFrame.new(_camP, _aimP)
+                        end
+                    end
+                end
                 -- v157: seated in a vehicle - EquipTool silently fails, stand up first
                 if hum.Sit then pcall(function() hum.Jump = true end) end
                 local tool = char:FindFirstChildOfClass("Tool")
