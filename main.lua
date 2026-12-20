@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v540"
+state.Version = "v541"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V540: copies probe themselves at load - the menu shows only the systems the copy actually has (skins/shop/armor/dances); Flick Silent and Auto-Tune removed - dead weight in camera-driven copies")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V541: silent auto-detect in copies - one run tests packets then the mouse index hook by off-aim hits, locks the working one, and if none steers bullets the silent section shows Unsupported (camlock is the way to aim there); Hookless toggle hides too")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -6793,6 +6793,7 @@ do
                 state._myShotAt = os.clock()
                 state._myShotTgt = state._shotTgt and state._shotTgt() or nil
                 if state._isCopy and state._hooklessBurst then pcall(state._hooklessBurst) end
+                if state._isCopy and state._siPhase then pcall(state._siShot) end
                 if (state._toolShotN or 0) < 5 then
                     state._toolShotN = (state._toolShotN or 0) + 1
                     pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
@@ -6892,6 +6893,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                         pcall(function() print("[Vavilon] hitdiag: HP drop " .. plr.Name .. " " .. tostring(prev) .. "->" .. tostring(curr) .. " shotAge=" .. (state._myShotAt and string.format("%.2f", nowHS - state._myShotAt) or "none") .. " shotTgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "any") .. " aimMatch=" .. tostring(_aimMatch) .. " hit=" .. tostring(_myHit)) end)
                     end
                     if _myHit then
+                        if state._siHit then pcall(state._siHit, plr, nowHS) end
                         _playHitSound()
                         if settings.HitEffect.Enabled then
                             pcall(function()
@@ -8373,7 +8375,11 @@ local function _buildPageContent(page, tabName)
                     if _updateFovCircle then _updateFovCircle() end
                 end
             end, true) yOff = yOff + 35
-            if settings.Silent.Enabled then
+            if state._isCopy and state._siUnsupported then
+                _makeText(panel, yOff, "Silent: Unsupported in this game", 20) yOff = yOff + 24
+                _makeText(panel, yOff, "Bullets read from the camera here - use Camlock", 18) yOff = yOff + 22
+            end
+            if settings.Silent.Enabled and not (state._isCopy and state._siUnsupported) then
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
             end
@@ -10619,11 +10625,13 @@ local function _buildPageContent(page, tabName)
             end
             yOff = yOff + 52
             if state._isCopy then
+                if not (state._isCopy and state._siUnsupported) then
                 _makeToggle(panel, yOff, "Hookless Silent (copy only)", "silent_hookless", settings.Silent.Hookless, function(v)
                     settings.Silent.Hookless = v
                     state._hooklessTouched = true
                     if state._toast then state._toast(v and "Hookless ON: silent by packets, no hooks installed" or "Hookless OFF: silent via mouse index hook - no namecall hook, no detector trigger", themes[state.Current].Accent) end
                 end) yOff = yOff + 35
+                end
             end
             _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
                 state._profilePick = i
@@ -12313,6 +12321,94 @@ end)))
 -- at the last aim point it received and no hookmetamethod is ever installed.
 -- Da Hood and Hood Customs never run this loop.
 if state._isCopy then
+    -- v541: silent auto-detect. One run per enable: the engine measures
+    -- off-aim hits for packets (hookless) first, then for the mouse index
+    -- hook. A mechanism landing >=50% of off-aim shots is locked in; if none
+    -- steers bullets the silent section becomes Unsupported - camlock is the
+    -- way to aim in this copy. Da Hood and Hood Customs never run this.
+    state._siStart = function()
+        if state._unhookIndex then pcall(state._unhookIndex) end
+        state._indexHookActive = false
+        settings.Silent.Hookless = true
+        state._siPhase = "packets"
+        state._siShots, state._siHits, state._siShotAt = 0, 0, nil
+        state._siPhaseStart = os.clock()
+        pcall(function() print("[Vavilon] silent detect: testing packets - shoot at players while AIMING AWAY, silent must be active") end)
+    end
+    state._siNext = function(_curSI)
+        if state._siPhase ~= _curSI then return end
+        if _curSI == "packets" then
+            settings.Silent.Hookless = false
+            state._indexHookPending = true
+            state._siPhase = "index"
+            state._siShots, state._siHits, state._siShotAt = 0, 0, nil
+            state._siPhaseStart = os.clock()
+            pcall(function() print("[Vavilon] silent detect: packets failed, testing mouse index hook") end)
+        else
+            state._siPhase = nil
+            state._siUnsupported = true
+            settings.Silent.Enabled = false
+            settings.Silent.Hookless = false
+            pcall(function() if state._unhookIndex then state._unhookIndex() end end)
+            pcall(function() print("[Vavilon] silent detect: no mechanism steers bullets here - silent Unsupported, use camlock") end)
+            if state._toast then state._toast("Silent unsupported in this game - use camlock", themes[state.Current].Accent) end
+            task.defer(function() if _showPageFn and state.CurrentTab then pcall(_showPageFn, state.CurrentTab) end end)
+        end
+    end
+    state._siLock = function(_nameSI)
+        state._siPhase = nil
+        state._siUnsupported = false
+        if _nameSI == "packets" then settings.Silent.Hookless = true end
+        pcall(function() print("[Vavilon] silent detect: '" .. _nameSI .. "' works - silent locked to " .. _nameSI) end)
+        if state._toast then state._toast("Silent works via " .. _nameSI, themes[state.Current].Accent) end
+    end
+    state._siShot = function()
+        if not _silentOn() then return end
+        local okSI, posSI = pcall(_silentAimData)
+        if not okSI or not posSI or posSI.X ~= posSI.X then return end
+        if not state._myShotTgt then return end
+        local camSI = workspace.CurrentCamera
+        if not camSI then return end
+        local _dSI = posSI - camSI.CFrame.Position
+        if _dSI.Magnitude < 1 then return end
+        if _dSI.Unit:Dot(camSI.CFrame.LookVector) < 0.978 then
+            state._siShots = (state._siShots or 0) + 1
+            state._siShotAt = os.clock()
+        end
+    end
+    state._siHit = function(plrSI, nowSI)
+        if not state._siPhase then return end
+        if not state._siShotAt or (nowSI - state._siShotAt) > 1.0 then return end
+        if not state._myShotTgt or state._myShotTgt ~= plrSI then return end
+        state._siHits = (state._siHits or 0) + 1
+        state._siShotAt = nil
+    end
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if not state._isCopy then return end
+        if state._siPhase then
+            local nowSI = os.clock()
+            local _elSI = nowSI - (state._siPhaseStart or nowSI)
+            local _nSI = state._siShots or 0
+            local _hSI = state._siHits or 0
+            if _nSI >= 4 or _elSI > 20 then
+                local _phSI = state._siPhase
+                if _nSI >= 3 and _hSI / _nSI >= 0.5 then
+                    state._siLock(_phSI)
+                else
+                    pcall(function() print("[Vavilon] silent detect: '" .. tostring(_phSI) .. "' failed (" .. _hSI .. "/" .. _nSI .. ")") end)
+                    state._siNext(_phSI)
+                end
+            end
+            return
+        end
+        if settings.Silent.Enabled and not state._siWasEnabled then
+            state._siWasEnabled = true
+            state._siUnsupported = false
+            state._siStart()
+        elseif not settings.Silent.Enabled then
+            state._siWasEnabled = false
+        end
+    end)))
     state._hooklessNext = 0
     state._hooklessN = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
