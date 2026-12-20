@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v514"
+state.Version = "v516"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V514: copies silent aim fix - the shot hook no longer requires a remote named MainEvent (uses the copy's resolved remote), logs the copy's FireServer commands (copydiag) so they can be mapped, and hit visuals/sounds now accept sticky silent-target HP drops like external cheats")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V516: flier/runner resolver upgrade - all player positions are now sampled every frame so the ping-backtrack has full 3-axis history from the first shot (CFrame fliers included), and the history is trimmed instead of wiped every refresh window")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2132,16 +2132,25 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
     -- never had 10 samples and silently did nothing. Clamp to a 0.1s minimum.
     local _refr = math.max(tonumber(settings.Resolver.Refresh) or 1.5, 0.1)
     if nowT - rec.refresh >= _refr then
-        table.clear(rec.entries)
-        table.clear(rec.times)
+        -- v516: trim instead of clearing - the global sampler keeps the
+        -- history warm, a hard clear wiped it on the first aim call and the
+        -- resolver silently did nothing for the next 10 frames
+        while #times > 0 and nowT - times[1] > _refr do
+            table.remove(times, 1)
+            table.remove(entries, 1)
+        end
         rec.refresh = nowT
         rec.pattern = nil
     end
     local cur = root.Position
     local entries = rec.entries
     local times = rec.times
-    entries[#entries + 1] = cur
-    times[#times + 1] = nowT
+    -- v516: the global sampler may have just recorded this root - do not
+    -- double-push the same instant
+    if not times[#times] or nowT - times[#times] >= 0.012 then
+        entries[#entries + 1] = cur
+        times[#times + 1] = nowT
+    end
     if #entries > 80 then table.remove(entries, 1) table.remove(times, 1) end
     if #entries < 10 then return fallback, false end
     local tol = settings.Resolver.Forgiveness
@@ -2208,6 +2217,32 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
     end
     return rec.pattern or fallback, rec.pattern ~= nil
 end)
+-- v516: global position sampler - the resolver history used to start empty
+-- for every new target (the first 10 calls silently did nothing), and a
+-- CFrame flier whose physics velocity is zero was only sampled while aimed
+-- at. Every player's root is sampled every frame so the ping-backtrack has
+-- real history (all three axes) from the very first shot.
+do
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        local nowS = os.clock()
+        for _, pl in ipairs(services.Players:GetPlayers()) do
+            local c = pl.Character
+            local r = c and c:FindFirstChild("HumanoidRootPart")
+            if r then
+                local h = state.ResolverHist
+                if not h then h = setmetatable({}, { __mode = "k" }) state.ResolverHist = h end
+                local rec = h[r]
+                if not rec then rec = { entries = {}, times = {}, refresh = nowS, scan = 0, pattern = nil } h[r] = rec end
+                local times = rec.times
+                if not times[#times] or nowS - times[#times] >= 0.012 then
+                    rec.entries[#rec.entries + 1] = r.Position
+                    times[#times + 1] = nowS
+                    if #rec.entries > 80 then table.remove(rec.entries, 1) table.remove(times, 1) end
+                end
+            end
+        end
+    end)))
+end
 
 local _strafeTarget = nil
 
@@ -15233,8 +15268,11 @@ local function _rfZeroList(list)
     for _, item in ipairs(list) do
         local fn = item.fn
         for _, i in ipairs(item.idx) do
+            -- v515: only touch cooldown-like values (0 < v <= 3) - copy
+            -- guns keep ammo/damage as numeric upvalues too, and zeroing
+            -- those blocked all shots
             local ok, val = pcall(debug.getupvalue, fn, i)
-            if ok and type(val) == "number" and val > floor then
+            if ok and type(val) == "number" and val > floor and val <= 3 then
                 pcall(debug.setupvalue, fn, i, floor)
             end
         end
@@ -15251,18 +15289,18 @@ local function _rfScanTool(tool)
                 if ok and type(info) == "table" and info.nups then
                     for i = 1, info.nups do
                         local ok2, c = pcall(debug.getupvalue, fn, i)
-                        if ok2 and type(c) == "number" then
+                        if ok2 and type(c) == "number" and c > 0 and c <= 3 then
                             table.insert(idxs, i)
-                            if c ~= 0 then pcall(debug.setupvalue, fn, i, 0) end
+                            pcall(debug.setupvalue, fn, i, 0)
                         end
                     end
                 elseif type(getupvalues) == "function" then
                     local ok3, ups = pcall(getupvalues, fn)
                     if ok3 and type(ups) == "table" then
                         for i, c in pairs(ups) do
-                            if type(i) == "number" and type(c) == "number" then
+                            if type(i) == "number" and type(c) == "number" and c > 0 and c <= 3 then
                                 table.insert(idxs, i)
-                                if c ~= 0 then pcall(debug.setupvalue, fn, i, 0) end
+                                pcall(debug.setupvalue, fn, i, 0)
                             end
                         end
                     end
@@ -15286,7 +15324,23 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     state._rfNext = nowRF0 + 0.1
     local char2 = LocalPlayer.Character
     local tool = char2 and char2:FindFirstChildOfClass("Tool")
-    if not (tool and tool:FindFirstChild("GunScript")) then return end
+    -- v515: copies nest/rename the gun script (their remote sat in
+    -- ReplicatedStuff.p1eb5ecd233a) - accept GunScript anywhere in the
+    -- tool or any LocalScript with "gun" in its name
+    local _isGun = false
+    if tool then
+        if tool:FindFirstChild("GunScript", true) then
+            _isGun = true
+        else
+            for _, d in ipairs(tool:GetDescendants()) do
+                if d:IsA("LocalScript") and d.Name:lower():find("gun", 1, true) then
+                    _isGun = true
+                    break
+                end
+            end
+        end
+    end
+    if not _isGun then return end
     local nowRF = os.clock()
     local cached = _rfState.cached[tool]
     if not cached or nowRF >= _rfState.nextScan then
