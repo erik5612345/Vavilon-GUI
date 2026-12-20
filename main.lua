@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v510"
+state.Version = "v511"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V510: the no-collide weapon fix now covers GUNS too (revolvers were the worst - the barrel hits the wall before the player); every part of any skinned tool is forced non-collidable and massless")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V511: silent aim vs runners - the resolver (ping backtrack) is now ON by default, and even with it off the plain silent path backtracks horizontal movers by the target's own ping, so shots land where the SERVER sees the runner, not where they were drawn")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1529,7 +1529,7 @@ local function _defaultSettings()
     },
     TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, Delay = 0.25, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
-    Resolver = { Enabled = false, Forgiveness = 10, Refresh = 1.5 },
+    Resolver = { Enabled = true, Forgiveness = 10, Refresh = 1.5 },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false, RandBind = "H", RandSelect = 3000, RandRadius = 45, RandSpeed = 60 },
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
@@ -2455,6 +2455,19 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
                 local _off = leadVel * lead
                 if _off.Magnitude > 5 then _off = _off.Unit * 5 end
                 pos = target.Position + _off
+            end
+            -- v511: the server sees a MOVER one ping behind the render - pull
+            -- the horizontal aim back by the target's own ping (the same
+            -- backtrack the resolver applies), otherwise fast strafers take
+            -- the shot beside them
+            if math.abs(vel.X) + math.abs(vel.Z) > 24 then
+                pcall(function()
+                    local bpl = services.Players:GetPlayerFromCharacter(target.Parent)
+                    if bpl then
+                        local btp = math.clamp(bpl:GetNetworkPing(), 0, 0.35)
+                        pos = pos - Vector3.new(vel.X, 0, vel.Z) * btp
+                    end
+                end)
             end
         else
             pos = target.Position
