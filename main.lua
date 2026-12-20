@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v573"
+state.Version = "v574"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -12131,7 +12131,8 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = 1 }):Play()
         end)
         pcall(function()
-            if state._railMode then
+            -- v574: the selected tab keeps its slide-out on mouse leave
+            if state._railMode and state.CurrentTab ~= tabName then
                 services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 24 + (state._tabIconSz or 16), 0, 40) }):Play()
                 local _hlbl = btn:FindFirstChild("_lbl")
                 if _hlbl then _hlbl.Visible = false end
@@ -12300,11 +12301,13 @@ do
             if not state._railMode then return end
             for tn, b in pairs(state.Buttons) do
                 if b and b.Parent then
-                    -- v467/v468: icon-only chip, 12px padding both sides
-                    -- so the icon sits centered; labels stay hidden
-                    local w = 24 + (state._tabIconSz or 16)
+                    -- v574: the selected tab stays slid out with its name
+                    -- visible; every other tab collapses back to its icon
+                    local iconW = (state._tabIconSz or 16)
+                    local sel = (tn == state.CurrentTab)
+                    local w = sel and (40 + iconW + _tabLblW(tn)) or (24 + iconW)
                     local lbl = b:FindFirstChild("_lbl")
-                    if lbl then lbl.Visible = false end
+                    if lbl then lbl.Visible = sel end
                     if math.abs(b.Size.X.Offset - w) > 1 then
                         services.TweenService:Create(b, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, w, 0, 40) }):Play()
                     end
