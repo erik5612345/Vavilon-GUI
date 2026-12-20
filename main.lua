@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v536"
+state.Version = "v538"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V536: copies - Silent Auto-Tune: the script itself tests every mechanism (packets, camera flick, mouse index hook) by measuring where off-aim bullets actually land and locks the one this copy accepts; remembered in the config")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V538: knock check hardened - in copies where the K.O/Dead flags are renamed or missing, a dead humanoid or a ragdolled body (Physics/PlatformStand state, how downed players lie) counts as down and is never targeted; real DH/HC unchanged since their flags are found as before")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2057,6 +2057,15 @@ local _checkKnock = CTN_NO_VIRTUALIZE(function(char)
     end
     if rec.ko and rec.ko.Value == true then return true end
     if rec.dead and rec.dead.Value == true then return true end
+    -- v538: copies rename or omit the K.O/Dead flags, which let the picker
+    -- lock downed bodies again. Universal "this body is down" signals: a
+    -- dead humanoid, or a ragdolled one - Da Hood downed bodies sit in
+    -- Physics/PlatformStand until they get up.
+    local humK = char:FindFirstChildOfClass("Humanoid")
+    if humK then
+        if humK.Health <= 0 then return true end
+        if humK.PlatformStand or humK:GetState() == Enum.HumanoidStateType.Physics then return true end
+    end
     return false
 end)
 
@@ -6748,7 +6757,13 @@ do
                 state._myShotTgt = state._shotTgt and state._shotTgt() or nil
                 if state._isCopy and state._hooklessBurst then pcall(state._hooklessBurst) end
                 if state._isCopy and settings.Silent.Flick then pcall(state._flickFire) end
-                if state._isCopy and settings.Silent.AutoTune and state._atPhase then pcall(state._autoTuneShot) end
+                if state._isCopy and settings.Silent.AutoTune and state._atPhase then
+                    pcall(state._autoTuneShot)
+                    if not state._myShotTgt and (state._atNoTgtN or 0) < 2 then
+                        state._atNoTgtN = (state._atNoTgtN or 0) + 1
+                        pcall(function() print("[Vavilon] autotune: no silent target in FOV - stand closer to players so it can measure") end)
+                    end
+                end
                 if (state._toolShotN or 0) < 5 then
                     state._toolShotN = (state._toolShotN or 0) + 1
                     pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
@@ -12409,13 +12424,16 @@ if state._isCopy then
         local _elapsed = nowAT - (state._atPhaseStart or nowAT)
         local _n = state._atShots or 0
         local _h = state._atHits or 0
-        if _n >= 4 or _elapsed > 45 then
+        if _n >= 4 or _elapsed > 20 then
             if _n >= 3 and _h / _n >= 0.5 then
                 local _nameAT = state._atPhase
                 state._atPhase = nil
                 settings.Silent.AutoMode = _nameAT
                 pcall(function() print("[Vavilon] autotune: '" .. _nameAT .. "' works - " .. _h .. "/" .. _n .. " off-aim hits, locked") end)
                 if state._toast then state._toast("Auto-tune: " .. _nameAT .. " locked (" .. _h .. "/" .. _n .. ")", themes[state.Current].Accent) end
+            elseif _n == 0 then
+                pcall(function() print("[Vavilon] autotune: '" .. tostring(state._atPhase) .. "' skipped - no testable shots. Stand NEAR players and aim AWAY from them") end)
+                _atNext(state._atPhase)
             else
                 pcall(function() print("[Vavilon] autotune: '" .. tostring(state._atPhase) .. "' failed (" .. _h .. "/" .. _n .. ")") end)
                 _atNext(state._atPhase)
