@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v519"
+state.Version = "v520"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V519: copies load fix - the optional spread-hook load no longer blocks or can kill the main load (it stalled 15s on missing Modules and a hostile Spread module could stack-overflow the whole load); the 5s keep-alive re-applies it as before")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V520: copy lite mode - in copies the skin engine (and its SkinModules requires), the game animation source scan, the catalog fetch, auto armor and the spread require are all skipped since everything is free there; combat features stay identical")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -532,7 +532,7 @@ if not _gameDetected then
         state._copyRemote = _rem
         state._isCopy = true
         _gameDetected = true
-        print("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded")
+        print("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded, copy lite (no skin changer/shop/armor)")
     else
         print("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - no MainEvent-like remote found, nothing loaded")
         return
@@ -2815,6 +2815,8 @@ if state.GameProfile ~= "HoodCustoms" then
     -- block or kill the main load.
     task.spawn(function()
         pcall(function()
+            -- v520: copy lite - do not touch the copy's modules at all
+            if state._isCopy then return end
             local rs = services.ReplicatedStorage
             local mods = rs:FindFirstChild("Modules") or rs:WaitForChild("Modules", 10)
             if not mods then return end
@@ -6892,6 +6894,10 @@ shared.Saved.GunModifiers = shared.Saved.GunModifiers or {}
 if type(shared.Saved.GunModifiers.SkinChanger) ~= "table" then
     shared.Saved.GunModifiers.SkinChanger = { Enabled = false, Skins = {} }
 end
+-- v520: copy lite - copies hand out every skin for free and their
+-- protection flags heavy loads (their kick cites namecallInstance); the
+-- engine also requires the game's SkinModules on load. Skip it entirely.
+if not state._isCopy then
 pcall(function()
     local v1 = unpack or table.unpack
     if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
@@ -8140,6 +8146,7 @@ pcall(function()
         print("[Vavilon] skin catalog: " .. #_names .. " modules in SkinModules")
     end)
 end)
+end
 
 state.SkinWeaponConfigs = {
     ['[Double-Barrel SG]'] = { name = "Double-Barrel SG", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Golden Age", "Electric", "Golden", "Shadow" } },
@@ -9778,7 +9785,8 @@ local function _buildPageContent(page, tabName)
                 task.spawn(function()
                     local got = {}
                     local seen = {}
-                    for _, kw in ipairs({ "dance", "emote" }) do
+                    -- v520: copy lite - skip the catalog HTTP fetch in copies
+                    for _, kw in ipairs(state._isCopy and {} or { "dance", "emote" }) do
                         pcall(function()
                             -- v413: Category=12 is the Emotes catalog
                             -- section - without it the search returned random
@@ -9857,7 +9865,8 @@ local function _buildPageContent(page, tabName)
             -- instances - the scan now also mines ModuleScript/Script sources
             -- and the cap is 150, so the full pack of BOTH games is picked up
             -- in the game it belongs to
-            if not state._anGameScanDone then
+            -- v520: copy lite - the source scan feeds the skin changer
+            if not state._anGameScanDone and not state._isCopy then
                 state._anGameScanDone = true
                 task.spawn(function()
                     local found = {}
@@ -13536,6 +13545,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     -- v373: Hood Customs has no armor at all (empty shop, no Armor value) -
     -- every tick was a pointless scan plus F9 spam
     if state.GameProfile == "HoodCustoms" then return end
+    -- v520: copy lite - armor is free in copies
+    if state._isCopy then return end
     -- v211: stand down during a C stack overflow storm - shop teleports plus
     -- hooks were feeding the saturation (storms clustered around armor spam)
     do
