@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v512"
+state.Version = "v513"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V512: hit visuals/sounds without camlock - shots are now also detected from the tool itself (Activated), not only from the Shoot packet, plus capped F9 hitdiag lines so a remaining miss can be pinned down")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V513: Da Hood copies injection fix - the copy detection now searches for the game remote recursively and by name match for up to 12s instead of requiring an exact MainEvent in ReplicatedStorage, and always prints what it found")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -494,14 +494,31 @@ if not _gameDetected then
     -- v488: Da Hood copies (Das Hood / Der Hood / the rest) ship their own
     -- place ids but reuse the same MainEvent remote - any place with one
     -- loads the Da Hood compatibility profile instead of refusing to start
-    local _rem = services.ReplicatedStorage:FindFirstChild("MainEvent")
-        or services.ReplicatedStorage:WaitForChild("MainEvent", 10)
+    -- v513: copies rename or relocate that remote, so look wider - exact
+    -- MainEvent first (recursively), then any RemoteEvent with "main" in
+    -- the name, retrying for up to 12s while slow copies finish loading.
+    -- The result (or the refusal) always prints so it is visible in F9
+    -- without debug mode.
+    local _rem = nil
+    for _try = 1, 12 do
+        _rem = services.ReplicatedStorage:FindFirstChild("MainEvent", true)
+        if not (_rem and _rem:IsA("RemoteEvent")) then
+            for _, c in ipairs(services.ReplicatedStorage:GetDescendants()) do
+                if c:IsA("RemoteEvent") and c.Name:lower():find("main", 1, true) then
+                    _rem = c
+                    break
+                end
+            end
+        end
+        if _rem and _rem:IsA("RemoteEvent") then break end
+        task.wait(1)
+    end
     if _rem and _rem:IsA("RemoteEvent") then
         state.GameProfile = "DaHood"
         _gameDetected = true
-        VAVILON_LOG("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - MainEvent remote found, Da Hood copy profile loaded")
+        print("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded")
     else
-        VAVILON_LOG("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - nothing loaded")
+        print("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - no MainEvent-like remote found, nothing loaded")
         return
     end
 end
