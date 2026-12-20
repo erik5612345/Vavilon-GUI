@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v550"
+state.Version = "v551"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V550: Auto Target stays strictly on its tagged targets - the between-kills camera fallback is removed (it could yank the view onto an old tag), and the universal down check refuses fast-moving alive bodies so AT never glues and stomps a launched or falling player")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V551: the AT camera lock survives deaths and respawns - the lock remembers its player even while the orbit engine clears the volatile target (knocked / respawning / own death), so the camera re-aims on the same tagged player the frame he is back instead of dropping")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -15589,6 +15589,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     end
                 end
                 state._atAimOn = true
+                -- v551: remember the locked player for the camera layer -
+                -- the orbit loop clears _strafeTarget the moment the target
+                -- is knocked / respawning, which dropped the AT camera lock
+                state._atCamPlr = e.plr
                 -- v157: seated in a vehicle - EquipTool silently fails, stand up first
                 if hum.Sit then pcall(function() hum.Jump = true end) end
                 local tool = char:FindFirstChildOfClass("Tool")
@@ -15746,10 +15750,13 @@ end))
 -- (Head first) while it attacks - manual camlock still wins when armed.
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if not state._isCopy or not state._siUnsupported then return end
-    if not settings.AutoTarget.Enabled then return end
-    if _Camlock and _Camlock.Target then return end
-    local tgtAT = _strafeTarget
-    if not tgtAT or not tgtAT.Parent then return end
+    if not settings.AutoTarget.Enabled then state._atCamPlr = nil return end
+    -- v551: the lock survives the user's death and the target's respawn -
+    -- _strafeTarget is volatile, _atCamPlr holds until AT disarms or the
+    -- player leaves. Manual camlock on a DIFFERENT player still wins.
+    local tgtAT = _strafeTarget or state._atCamPlr
+    if not tgtAT then return end
+    if not tgtAT.Parent then state._atCamPlr = nil return end
     local cAT = tgtAT.Character
     if not cAT then return end
     local headAT = cAT:FindFirstChild("Head")
