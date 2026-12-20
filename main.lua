@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v549"
+state.Version = "v550"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V549: Auto Target re-engages instantly after the target resets - the orbit hold and next-target checks use the universal down state (renamed K.O no longer fools them), spawn protection no longer drops the target from the list (AT orbits and aims but holds fire until ForceField ends), and the camera lock falls back to any standing tagged target between kills")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V550: Auto Target stays strictly on its tagged targets - the between-kills camera fallback is removed (it could yank the view onto an old tag), and the universal down check refuses fast-moving alive bodies so AT never glues and stomps a launched or falling player")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -14361,7 +14361,13 @@ state._stompable = function(c)
     else
         -- v548: copies rename K.O - universal down check (dead humanoid /
         -- ragdoll state), same fallback camlock has used since v539
+        -- v550: a launched or falling ALIVE player is also in the Physics
+        -- state for a moment - require the body to be nearly still before
+        -- we glue and stomp it
         if not _camIsKnocked(c) then return false end
+        local h550 = c:FindFirstChildOfClass("Humanoid")
+        local r550 = c:FindFirstChild("HumanoidRootPart")
+        if h550 and h550.Health > 0 and r550 and r550.AssemblyLinearVelocity.Magnitude > 12 then return false end
     end
     local h = c:FindFirstChildOfClass("Humanoid")
     if h and h.Health <= 0 then return false end
@@ -15743,20 +15749,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not settings.AutoTarget.Enabled then return end
     if _Camlock and _Camlock.Target then return end
     local tgtAT = _strafeTarget
-    if not (tgtAT and tgtAT.Parent) then
-        -- v549: between kills / while waiting for respawn keep the camera on
-        -- the first standing tagged target so the lock never drops visually
-        for _, pA in ipairs(services.Players:GetPlayers()) do
-            if pA ~= LocalPlayer and _tagOf(pA) == "autotarget" then
-                local cA = pA.Character
-                local hA = cA and cA:FindFirstChildOfClass("Humanoid")
-                if cA and hA and hA.Health > 0 and not _camIsKnocked(cA) then
-                    tgtAT = pA
-                    break
-                end
-            end
-        end
-    end
     if not tgtAT or not tgtAT.Parent then return end
     local cAT = tgtAT.Character
     if not cAT then return end
