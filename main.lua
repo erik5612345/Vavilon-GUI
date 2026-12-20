@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v551"
+state.Version = "v552"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V551: the AT camera lock survives deaths and respawns - the lock remembers its player even while the orbit engine clears the volatile target (knocked / respawning / own death), so the camera re-aims on the same tagged player the frame he is back instead of dropping")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V552: game select screen cleaned - no version text, a V mark instead of the VAVILON title, and a MadeByVibeRonix credit in the bottom-right corner of the card")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -12230,17 +12230,25 @@ do
         _gst.Transparency = 0.55
         _gst.ZIndex = 201
         _gst.Parent = _gcard
+        -- v552: a V mark instead of the VAVILON title - no version text on
+        -- the game select card (_gst reused - 200-local cap)
+        _gst = Instance.new("Frame")
+        _gst.Size = UDim2.fromOffset(28, 28)
+        _gst.Position = UDim2.new(0, 18, 0, 14)
+        _gst.BackgroundColor3 = themes[state.Current].Accent
+        _gst.BorderSizePixel = 0
+        _gst.ZIndex = 202
+        _gst.Parent = _gcard
+        Instance.new("UICorner", _gst).CornerRadius = UDim.new(0, 8)
         local _gttl = Instance.new("TextLabel")
-        _gttl.Size = UDim2.new(1, -28, 0, 28)
-        _gttl.Position = UDim2.new(0, 18, 0, 14)
+        _gttl.Size = UDim2.new(1, 0, 1, 0)
         _gttl.BackgroundTransparency = 1
-        _gttl.Text = "VAVILON  " .. tostring(state.Version)
-        _gttl.TextColor3 = themes[state.Current].Accent
+        _gttl.Text = "V"
+        _gttl.TextColor3 = Color3.fromRGB(15, 15, 18)
         _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 20
-        _gttl.TextXAlignment = Enum.TextXAlignment.Left
-        _gttl.ZIndex = 202
-        _gttl.Parent = _gcard
+        _gttl.TextSize = 17
+        _gttl.ZIndex = 203
+        _gttl.Parent = _gst
         local _gsub = Instance.new("TextLabel")
         _gsub.Size = UDim2.new(1, -28, 0, 16)
         _gsub.Position = UDim2.new(0, 18, 0, 42)
@@ -12252,6 +12260,21 @@ do
         _gsub.TextXAlignment = Enum.TextXAlignment.Left
         _gsub.ZIndex = 202
         _gsub.Parent = _gcard
+        -- v552: semi-transparent credit in the bottom-right corner, under
+        -- the game cards, styled like the menu's version tag (_gst reused)
+        _gst = Instance.new("TextLabel")
+        _gst.Size = UDim2.fromOffset(180, 14)
+        _gst.AnchorPoint = Vector2.new(1, 1)
+        _gst.Position = UDim2.new(1, -18, 1, -12)
+        _gst.BackgroundTransparency = 1
+        _gst.Text = "MadeByVibeRonix"
+        _gst.TextColor3 = themes[state.Current].Text
+        _gst.TextTransparency = 0.45
+        _gst.Font = Enum.Font.Gotham
+        _gst.TextSize = 10
+        _gst.TextXAlignment = Enum.TextXAlignment.Right
+        _gst.ZIndex = 202
+        _gst.Parent = _gcard
         local _picked = false
         -- v304: real assets only - ids from the proven old tab icon set
         local _gameIcons = {
