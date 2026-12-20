@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v564"
+state.Version = "v565"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -383,7 +383,7 @@ local themes = {
     -- v561: retro terminal palette (cream surfaces, deep green console
     -- accent, dark text). Light = light-theme tab pill handling in
     -- _applyTheme + the scanlines overlay gate.
-    Terminal = { Main = Color3.fromRGB(212, 209, 186), Sidebar = Color3.fromRGB(203, 200, 177), Content = Color3.fromRGB(207, 204, 181), Panel = Color3.fromRGB(198, 195, 170), Accent = Color3.fromRGB(70, 122, 64), AccentLight = Color3.fromRGB(224, 228, 204), Select = Color3.fromRGB(120, 158, 108), Text = Color3.fromRGB(42, 52, 40), Stroke = Color3.fromRGB(150, 148, 124), Outline = Color3.fromRGB(170, 168, 142), Light = true },
+    Terminal = { Main = Color3.fromRGB(203, 200, 176), Sidebar = Color3.fromRGB(194, 191, 166), Content = Color3.fromRGB(196, 193, 168), Panel = Color3.fromRGB(226, 224, 202), Accent = Color3.fromRGB(56, 116, 50), AccentLight = Color3.fromRGB(222, 228, 202), Select = Color3.fromRGB(88, 150, 80), Text = Color3.fromRGB(32, 44, 30), Stroke = Color3.fromRGB(136, 148, 118), Outline = Color3.fromRGB(158, 160, 132), Light = true },
 
 }
 
@@ -3194,16 +3194,18 @@ do
     local sf = Instance.new("Frame")
     sf.Name = "_scanlines"
     sf.Size = UDim2.fromScale(1, 1)
-    sf.BackgroundTransparency = 1
+    -- v565: must be 0 - UIGradient transparency multiplies with the frame's
+    -- own BackgroundTransparency, so 1 hid the stripes completely
+    sf.BackgroundTransparency = 0
     sf.BorderSizePixel = 0
     sf.Active = false
     sf.Visible = false
-    sf.ZIndex = 90
+    sf.ZIndex = 5000
     local kp = {}
     for i = 0, 8 do
         local a = i / 9
         kp[#kp + 1] = NumberSequenceKeypoint.new(a, 1)
-        kp[#kp + 1] = NumberSequenceKeypoint.new(a + 0.04, 0.72)
+        kp[#kp + 1] = NumberSequenceKeypoint.new(a + 0.04, 0.62)
     end
     kp[#kp + 1] = NumberSequenceKeypoint.new(1, 1)
     local gr = Instance.new("UIGradient")
@@ -6278,7 +6280,9 @@ local function _updateUITheme()
     for _, e in pairs(state.Elements) do
         if e.type == "toggle" then
             e.label.TextColor3 = t.Text
-            e.container.BackgroundColor3 = e.isOn and _tabSelectColor or Color3.fromRGB(82, 82, 94)
+            local ltT = t.Light == true
+            e.container.BackgroundColor3 = e.isOn and (ltT and t.Accent or _tabSelectColor) or (ltT and Color3.fromRGB(172, 170, 146) or Color3.fromRGB(82, 82, 94))
+            e.container.BackgroundTransparency = e.isOn and 0 or (ltT and 0 or 0.35)
         elseif e.type == "check" then
             e.label.TextColor3 = t.Text
             e.box.BackgroundColor3 = e.isOn and t.Accent or t.Panel
@@ -10942,15 +10946,17 @@ _applyTheme = function(name)
     _title.TextColor3 = t.Text
     _footerName.TextColor3 = t.Text
     local lightT = t.Light == true
+    local selBg = lightT and t.Accent or Color3.fromRGB(115, 115, 125)
+    local selTxt = lightT and Color3.fromRGB(232, 234, 214) or Color3.fromRGB(198, 200, 206)
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and Color3.fromRGB(115, 115, 125) or (lightT and t.Panel or Color3.fromRGB(38, 38, 46))
+        btn.BackgroundColor3 = selected and selBg or (lightT and t.Panel or Color3.fromRGB(38, 38, 46))
         btn.BackgroundTransparency = selected and 0 or (lightT and 0 or 0.25)
-        btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
+        btn.TextColor3 = selected and selTxt or t.Text
         local lbl = btn:FindFirstChild("_lbl")
-        if lbl then lbl.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
+        if lbl then lbl.TextColor3 = selected and selTxt or t.Text end
         local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
+        if icon then icon.ImageColor3 = selected and selTxt or t.Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then tbar.BackgroundColor3 = t.Accent end
         local stb = btn:FindFirstChildOfClass("UIStroke")
@@ -10996,7 +11002,7 @@ _applyTheme = function(name)
                 mg.Name = "_mascot"
                 mg.Size = UDim2.fromOffset(30, 30)
                 mg.AnchorPoint = Vector2.new(1, 0.5)
-                mg.Position = UDim2.new(1, -74, 0.5, 0)
+                mg.Position = UDim2.new(1, -120, 0.5, 0)
                 mg.BackgroundTransparency = 1
                 mg.Image = "rbxthumb://type=Asset&id=7209933282&w=150&h=150"
                 mg.ZIndex = 10
@@ -11006,7 +11012,7 @@ _applyTheme = function(name)
                 mt.Name = "_mascotTxt"
                 mt.Size = UDim2.fromOffset(170, 30)
                 mt.AnchorPoint = Vector2.new(1, 0.5)
-                mt.Position = UDim2.new(1, -110, 0.5, 0)
+                mt.Position = UDim2.new(1, -156, 0.5, 0)
                 mt.BackgroundTransparency = 1
                 mt.Text = "VAVILON SYSTEM\nCONTROL PANEL"
                 mt.TextColor3 = Color3.fromRGB(126, 214, 122)
