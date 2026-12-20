@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v521"
+state.Version = "v522"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V521: game panel in Settings - place id, detected remote path and a profile picker (Auto / Da Hood / Hood Customs) so Da Hood copies can be re-mapped manually; copies are analyzed automatically as before")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V522: copies vs namecall detector - the shot hook is no longer installed on load in copies (it goes in only when silent or camlock is first enabled), the getAim require is skipped there, and the desync watchdog stays quiet; the real game is unchanged")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2620,9 +2620,13 @@ __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
 end)
 
 local _gh, _old
-local _ok, _res = pcall(function()
+-- v522: copy lite - a hostile GunHandler module could kill the whole load
+local _ok, _res = false, nil
+if not state._isCopy then
+_ok, _res = pcall(function()
     return require(services.ReplicatedStorage.Modules.GunHandler)
 end)
+end
 if _ok then
     _gh = _res
     _old = _gh.getAim
@@ -2664,7 +2668,7 @@ if _ok then
 end
 
 local _namecallOk = false
-task.spawn(CTN_NO_VIRTUALIZE(function()
+state._installShotHook = CTN_NO_VIRTUALIZE(function()
     -- v514: copies rename the remote - use whatever detection resolved,
     -- only fall back to the exact MainEvent lookup for the real game
     local _mainEvent = state.GameRemote or state._mainRemoteOf()
@@ -2761,7 +2765,22 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
         end
     end)
     _namecallOk = true
-end))
+end)
+-- v522: copies with a namecall detector (their kick cites namecallInstance)
+-- crash the load while the hook is installed. In copies the hook goes in
+-- ONLY when silent or camlock is first enabled; the real game keeps the
+-- old install-on-load behavior.
+if state._isCopy then
+    state._shotHookPending = true
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+        if state._shotHookPending and (settings.Silent.Enabled or _Camlock.Active) then
+            state._shotHookPending = false
+            task.spawn(state._installShotHook)
+        end
+    end))
+else
+    task.spawn(state._installShotHook)
+end
 
 local _mouseHitOk = false
 task.spawn(CTN_NO_VIRTUALIZE(function()
@@ -6269,6 +6288,9 @@ end
 -- Detect it automatically and capture the moment with the v177 probe.
 state._desyncHits = 0
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+    -- v522: copy lite - copies stream characters differently and the
+    -- probe kept firing there (recurring stack overflow reports)
+    if state._isCopy then return end
     do
         -- v198: stay silent while a C stack overflow storm is active
         local _stE = __ctnEnv.CTN_STORM_GET()
