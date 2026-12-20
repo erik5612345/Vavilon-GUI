@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v559"
+state.Version = "v560"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -14088,7 +14088,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             -- between the rig bones, resolved once per character
                             d.sk = d.sk or {}
                             if o.skChar ~= char then
-                                o.skChar = char
                                 local bn = {}
                                 local r6 = char:FindFirstChild("Torso")
                                 local ut = char:FindFirstChild("UpperTorso")
@@ -14119,7 +14118,19 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                         if ll2 and ft then bn[#bn + 1] = { ll2, ft } end
                                     end
                                 end
-                                o.bones = bn
+                                -- v560: only cache the bone set when at least
+                                -- one bone resolved - a character seen in its
+                                -- first frame (fresh respawn) has no Torso yet,
+                                -- and caching the empty set killed the stickman
+                                -- for that character forever. Priority/whitelist
+                                -- targets are exactly the ones watched at respawn.
+                                if #bn > 0 then
+                                    o.skChar = char
+                                    o.bones = bn
+                                else
+                                    o.skChar = nil
+                                    o.bones = nil
+                                end
                             end
                             local bn = o.bones
                             if bn then
