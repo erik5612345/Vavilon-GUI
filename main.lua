@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v556"
+state.Version = "v557"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -12237,8 +12237,8 @@ do
         _gst.ZIndex = 201
         _gst.Parent = _gcard
         -- v552: a V mark instead of the VAVILON title - no version text on
-        -- the game select card. v554: wider ornament badge - panel pill with
-        -- an accent stroke, ornament lines and diamond accents around the V
+        -- the game select card. v554: wider ornament badge. v557: the white
+        -- accent square behind the V is back inside the ornament pill
         -- (children reuse _gttl - 200-local cap)
         _gst = Instance.new("Frame")
         _gst.Size = UDim2.fromOffset(132, 30)
@@ -12248,16 +12248,16 @@ do
         _gst.ZIndex = 202
         _gst.Parent = _gcard
         Instance.new("UICorner", _gst).CornerRadius = UDim.new(0, 8)
-        local _gttl = Instance.new("UIStroke")
+        _gttl = Instance.new("UIStroke")
         _gttl.Color = themes[state.Current].Accent
         _gttl.Thickness = 1
         _gttl.Transparency = 0.35
         _gttl.ZIndex = 202
         _gttl.Parent = _gst
         _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(26, 1)
+        _gttl.Size = UDim2.fromOffset(24, 1)
         _gttl.AnchorPoint = Vector2.new(0, 0.5)
-        _gttl.Position = UDim2.new(0, 14, 0.5, 0)
+        _gttl.Position = UDim2.new(0, 12, 0.5, 0)
         _gttl.BackgroundColor3 = themes[state.Current].Accent
         _gttl.BackgroundTransparency = 0.5
         _gttl.BorderSizePixel = 0
@@ -12266,7 +12266,7 @@ do
         _gttl = Instance.new("Frame")
         _gttl.Size = UDim2.fromOffset(5, 5)
         _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(0, 43, 0.5, 0)
+        _gttl.Position = UDim2.new(0, 40, 0.5, 0)
         _gttl.Rotation = 45
         _gttl.BackgroundColor3 = themes[state.Current].Accent
         _gttl.BackgroundTransparency = 0.25
@@ -12274,31 +12274,42 @@ do
         _gttl.ZIndex = 203
         _gttl.Parent = _gst
         _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(26, 1)
+        _gttl.Size = UDim2.fromOffset(5, 5)
+        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
+        _gttl.Position = UDim2.new(1, -40, 0.5, 0)
+        _gttl.Rotation = 45
+        _gttl.BackgroundColor3 = themes[state.Current].Accent
+        _gttl.BackgroundTransparency = 0.25
+        _gttl.BorderSizePixel = 0
+        _gttl.ZIndex = 203
+        _gttl.Parent = _gst
+        _gttl = Instance.new("Frame")
+        _gttl.Size = UDim2.fromOffset(24, 1)
         _gttl.AnchorPoint = Vector2.new(1, 0.5)
-        _gttl.Position = UDim2.new(1, -14, 0.5, 0)
+        _gttl.Position = UDim2.new(1, -12, 0.5, 0)
         _gttl.BackgroundColor3 = themes[state.Current].Accent
         _gttl.BackgroundTransparency = 0.5
         _gttl.BorderSizePixel = 0
         _gttl.ZIndex = 203
         _gttl.Parent = _gst
+        -- v557: the white square behind the V is back (v552 style) inside
+        -- the ornament badge - accent square with a dark V on it
         _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(5, 5)
+        _gttl.Size = UDim2.fromOffset(24, 24)
         _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(1, -43, 0.5, 0)
-        _gttl.Rotation = 45
+        _gttl.Position = UDim2.new(0.5, 0, 0.5, 0)
         _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.25
         _gttl.BorderSizePixel = 0
         _gttl.ZIndex = 203
         _gttl.Parent = _gst
+        Instance.new("UICorner", _gttl).CornerRadius = UDim.new(0, 6)
         _gttl = Instance.new("TextLabel")
         _gttl.Size = UDim2.new(1, 0, 1, 0)
         _gttl.BackgroundTransparency = 1
         _gttl.Text = "V"
-        _gttl.TextColor3 = themes[state.Current].Accent
+        _gttl.TextColor3 = Color3.fromRGB(15, 15, 18)
         _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 16
+        _gttl.TextSize = 15
         _gttl.ZIndex = 204
         _gttl.Parent = _gst
         local _gsub = Instance.new("TextLabel")
