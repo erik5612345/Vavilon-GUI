@@ -309,7 +309,7 @@ do
             -- event and helped freeze the client together with the storm
             if os.clock() > _sfyWarnAt then
                 _sfyWarnAt = os.clock() + 2
-                warn("[Vavilon] callback error:", _scMsg)
+                VAVILON_LOG("[Vavilon] callback error:", _scMsg)
             end
         end
     end
@@ -318,16 +318,18 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v554"
+state.Version = "v555"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
 -- eject diagnostics, storm reports) is routed through VAVILON_LOG and prints
 -- ONLY when getgenv().VAVILON_DEBUG = true was set BEFORE injecting.
 __ctnEnv.VAVILON_LOG = function(...)
-    if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
+    -- v555: quiet normal build - diagnostics print ONLY in the bug-report
+    -- build (vavilon-bug.lua sets VAVILON_DEBUG before loading main.lua)
+    if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print(...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V554: game select V mark redesigned into a wider ornament badge - panel pill with accent stroke, ornament lines and diamond accents around the V - plus a cosmetic fix so the silent detect log names the phase it actually came from")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V555: fully quiet normal build - every F9 diagnostic line is now gated behind the debug flag, the bug-report build lives in vavilon-bug.lua which sets the flag and loads main.lua")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -534,7 +536,7 @@ if not _gameDetected then
         state._copyRemote = _rem
         state._isCopy = true
         _gameDetected = true
-        print("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded, copy probe running")
+        VAVILON_LOG("[Vavilon] unknown place " .. tostring(game.PlaceId) .. " - copy remote '" .. _rem:GetFullName() .. "', Da Hood copy profile loaded, copy probe running")
         do
             -- v540: copy feature probe - the copy is read at load and the
             -- menu only shows the systems it actually has
@@ -556,7 +558,7 @@ if not _gameDetected then
                 end
             end
             state._copyHas = _has
-            pcall(function() print("[Vavilon] copy probe: skins=" .. tostring(_has.skins) .. " shop=" .. tostring(_has.shop) .. " armor=" .. tostring(_has.armor) .. " dances=" .. tostring(_has.dances) .. " (" .. _seen .. " nodes)") end)
+            pcall(function() VAVILON_LOG("[Vavilon] copy probe: skins=" .. tostring(_has.skins) .. " shop=" .. tostring(_has.shop) .. " armor=" .. tostring(_has.armor) .. " dances=" .. tostring(_has.dances) .. " (" .. _seen .. " nodes)") end)
             -- v542: silent mechanism probe - reads the copy's script sources
             -- at load, before the game-select menu. Captures the real MousePos
             -- command name, checks for mouse.Hit based aiming, and when
@@ -616,13 +618,13 @@ if not _gameDetected then
                 state._siUnsupported = true
             end
             if _siReadN > 0 then
-                pcall(function() print("[Vavilon] silent probe: cmd=" .. tostring(_siCmd or "none") .. " mousehit=" .. tostring(_siMouse) .. " mouseloc=" .. tostring(_siLoc) .. " stomp=" .. tostring(_siStomp) .. " (read " .. _siReadN .. " scripts, " .. _siBcN .. " bytecode)" .. (state._siUnsupported and " - silent Unsupported" or "")) end)
+                pcall(function() VAVILON_LOG("[Vavilon] silent probe: cmd=" .. tostring(_siCmd or "none") .. " mousehit=" .. tostring(_siMouse) .. " mouseloc=" .. tostring(_siLoc) .. " stomp=" .. tostring(_siStomp) .. " (read " .. _siReadN .. " scripts, " .. _siBcN .. " bytecode)" .. (state._siUnsupported and " - silent Unsupported" or "")) end)
             else
-                pcall(function() print("[Vavilon] silent probe: script sources unreadable - silent detect will test live") end)
+                pcall(function() VAVILON_LOG("[Vavilon] silent probe: script sources unreadable - silent detect will test live") end)
             end
         end
     else
-        print("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - no MainEvent-like remote found, nothing loaded")
+        VAVILON_LOG("[Vavilon] unknown game (place " .. tostring(game.PlaceId) .. ") - no MainEvent-like remote found, nothing loaded")
         return
     end
 end
@@ -718,7 +720,7 @@ state._loadHcLayer = function()
         local function dbg(...)
             if getgenv().VAVILON_DEBUG then
                 local args = { ... }
-                pcall(function() print("[Vavilon HC]", unpack(args)) end)
+                pcall(function() VAVILON_LOG("[Vavilon HC]", unpack(args)) end)
             end
         end
 
@@ -1246,7 +1248,7 @@ state._loadHcLayer = function()
                                         else _parts[#_parts + 1] = _tA .. "(" .. tostring(_vA) .. ")" end
                                     end
                                     -- v405: ALWAYS printed - this dump is the only way to find the real respawn packet, a few lines per knock
-                                    print("[Vavilon HC] K.O flow packet: " .. cmd .. " [" .. method .. "]" .. (#_parts > 0 and " " .. table.concat(_parts, ", ") or ""))
+                                    VAVILON_LOG("[Vavilon HC] K.O flow packet: " .. cmd .. " [" .. method .. "]" .. (#_parts > 0 and " " .. table.concat(_parts, ", ") or ""))
                                 end)
                             end
                         end
@@ -2784,10 +2786,10 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
         or services.ReplicatedStorage:WaitForChild("MainEvent", 15)
     if state._isCopy and (state._hookInstN or 0) < 4 then
         state._hookInstN = (state._hookInstN or 0) + 1
-        pcall(function() print("[Vavilon] hookdiag: installing shot hook, remote=" .. tostring(_mainEvent and _mainEvent:GetFullName() or "nil")) end)
+        pcall(function() VAVILON_LOG("[Vavilon] hookdiag: installing shot hook, remote=" .. tostring(_mainEvent and _mainEvent:GetFullName() or "nil")) end)
     end
     if not (_mainEvent and type(hookmetamethod) == "function" and type(newcclosure) == "function") then
-        if state._isCopy then pcall(function() print("[Vavilon] hookdiag: shot hook NOT installed - no hookmetamethod/newcclosure in this executor") end) end
+        if state._isCopy then pcall(function() VAVILON_LOG("[Vavilon] hookdiag: shot hook NOT installed - no hookmetamethod/newcclosure in this executor") end) end
         return
     end
     local _unpack = unpack or table.unpack
@@ -2814,7 +2816,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 state._copyCmds[_sig] = true
                 state._copyCmdN = (state._copyCmdN or 0) + 1
                 local _a1, _an = (...), select("#", ...)
-                pcall(function() print("[Vavilon] copydiag: " .. self:GetFullName() .. " " .. _mth .. " arg1=" .. tostring(_a1) .. " args=" .. tostring(_an)) end)
+                pcall(function() VAVILON_LOG("[Vavilon] copydiag: " .. self:GetFullName() .. " " .. _mth .. " arg1=" .. tostring(_a1) .. " args=" .. tostring(_an)) end)
             end
         end
         if self == _mainEvent then
@@ -2832,7 +2834,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 local _diagOk, _diagPos = pcall(_silentAimPos)
                 pcall(function()
                     local _dp = _diagOk and _diagPos or nil
-                    print("[Vavilon] shot diag #" .. tostring(state._shotDiagN) .. ": cmd=" .. tostring(args[1]) .. " silentOn=" .. tostring(_silentOn()) .. " aimPos=" .. (_dp and string.format("%.1f,%.1f,%.1f", _dp.X, _dp.Y, _dp.Z) or "nil") .. " arg2=" .. typeof(args[2]) .. " profile=" .. tostring(state.GameProfile))
+                    VAVILON_LOG("[Vavilon] shot diag #" .. tostring(state._shotDiagN) .. ": cmd=" .. tostring(args[1]) .. " silentOn=" .. tostring(_silentOn()) .. " aimPos=" .. (_dp and string.format("%.1f,%.1f,%.1f", _dp.X, _dp.Y, _dp.Z) or "nil") .. " arg2=" .. typeof(args[2]) .. " profile=" .. tostring(state.GameProfile))
                 end)
             end
             -- v506 (rewritten v512): remember OUR shot times - hit
@@ -2852,7 +2854,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 state._myShotTgt = state._shotTgt()
                 if (state._shotSeenN or 0) < 5 then
                     state._shotSeenN = (state._shotSeenN or 0) + 1
-                    pcall(function() print("[Vavilon] hitdiag: shot packet cmd=Shoot tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
+                    pcall(function() VAVILON_LOG("[Vavilon] hitdiag: shot packet cmd=Shoot tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
                 end
             end
             if _silentOn() then
@@ -2890,7 +2892,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
         end
     end)
     _namecallOk = true
-    if state._isCopy then pcall(function() print("[Vavilon] hookdiag: shot hook installed") end) end
+    if state._isCopy then pcall(function() VAVILON_LOG("[Vavilon] hookdiag: shot hook installed") end) end
 end)
 -- v522: copies with a namecall detector (their kick cites namecallInstance)
 -- crash the load while the hook is installed. In copies the hook goes in
@@ -2951,7 +2953,7 @@ state._installIndexHook = CTN_NO_VIRTUALIZE(function()
     end)
     if okH then
         _mouseHitOk = true
-        if state._isCopy then pcall(function() print("[Vavilon] hookdiag: mouse index hook installed") end) end
+        if state._isCopy then pcall(function() VAVILON_LOG("[Vavilon] hookdiag: mouse index hook installed") end) end
     end
 end)
 if state._isCopy then
@@ -6859,7 +6861,7 @@ do
                 if state._isCopy and state._siPhase then pcall(state._siShot) end
                 if (state._toolShotN or 0) < 5 then
                     state._toolShotN = (state._toolShotN or 0) + 1
-                    pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
+                    pcall(function() VAVILON_LOG("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
                 end
             end)
         end
@@ -6953,7 +6955,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                     end
                     if (state._dropDiagN or 0) < 8 then
                         state._dropDiagN = (state._dropDiagN or 0) + 1
-                        pcall(function() print("[Vavilon] hitdiag: HP drop " .. plr.Name .. " " .. tostring(prev) .. "->" .. tostring(curr) .. " shotAge=" .. (state._myShotAt and string.format("%.2f", nowHS - state._myShotAt) or "none") .. " shotTgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "any") .. " aimMatch=" .. tostring(_aimMatch) .. " hit=" .. tostring(_myHit)) end)
+                        pcall(function() VAVILON_LOG("[Vavilon] hitdiag: HP drop " .. plr.Name .. " " .. tostring(prev) .. "->" .. tostring(curr) .. " shotAge=" .. (state._myShotAt and string.format("%.2f", nowHS - state._myShotAt) or "none") .. " shotTgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "any") .. " aimMatch=" .. tostring(_aimMatch) .. " hit=" .. tostring(_myHit)) end)
                     end
                     if _myHit then
                         if state._siHit then pcall(state._siHit, plr, nowHS) end
@@ -7085,7 +7087,7 @@ pcall(function()
     local _xpcall = xpcall
     local wait = task.wait
     local function v16(p1)
-        warn("[SkinChanger Error]:", (tostring(p1)))
+        VAVILON_LOG("[SkinChanger Error]:", (tostring(p1)))
         return p1
     end
     local SkinAssets = ReplicatedStorage:FindFirstChild("SkinAssets")
@@ -8312,7 +8314,7 @@ pcall(function()
         for _, _c in ipairs(_sm:GetDescendants()) do
             if _c:IsA("ModuleScript") and #_names < 200 then _names[#_names + 1] = _c.Name end
         end
-        print("[Vavilon] skin catalog: " .. #_names .. " modules in SkinModules")
+        VAVILON_LOG("[Vavilon] skin catalog: " .. #_names .. " modules in SkinModules")
     end)
 end)
 end
@@ -9349,7 +9351,7 @@ local function _buildPageContent(page, tabName)
                         state._anBypNoApi = true
                         local _msg = "no getcustomasset/writefile on this executor - custom ids cannot be bypassed"
                         if _anStatus then _anStatus.Text = _msg end
-                        print("[Vavilon] dance: " .. _msg)
+                        VAVILON_LOG("[Vavilon] dance: " .. _msg)
                     end
                     return nil
                 end
@@ -9361,7 +9363,7 @@ local function _buildPageContent(page, tabName)
                         state._anBypLog[tostring(aid) .. "|" .. t] = true
                     end
                     if _anStatus then _anStatus.Text = t end
-                    print("[Vavilon] dance: " .. t)
+                    VAVILON_LOG("[Vavilon] dance: " .. t)
                 end
                 local dir = "vavilon_anims"
                 if isfolder and not isfolder(dir) then pcall(makefolder, dir) end
@@ -9430,7 +9432,7 @@ local function _buildPageContent(page, tabName)
                 local function _anStat(t)
                     if _anStatus then _anStatus.Text = t end
                     -- v418: always printed - dance reports need the F9 line
-                    print("[Vavilon] dance: " .. t)
+                    VAVILON_LOG("[Vavilon] dance: " .. t)
                 end
                 local ok, err = pcall(function()
                     local ch = LocalPlayer.Character
@@ -9997,9 +9999,9 @@ local function _buildPageContent(page, tabName)
                     end
                     if #got == 0 then got = _anFallback end
                     if #got > 0 and got == _anFallback then
-                        print("[Vavilon] dance catalog: request FAILED - executor likely blocks catalog.roblox.com, showing the " .. #got .. "-dance Roblox-owned fallback")
+                        VAVILON_LOG("[Vavilon] dance catalog: request FAILED - executor likely blocks catalog.roblox.com, showing the " .. #got .. "-dance Roblox-owned fallback")
                     else
-                        print("[Vavilon] dance catalog: " .. #got .. " emotes loaded")
+                        VAVILON_LOG("[Vavilon] dance catalog: " .. #got .. " emotes loaded")
                     end
                     for _, sd in ipairs(_anSaved()) do
                         local _dup = false
@@ -10682,7 +10684,7 @@ local function _buildPageContent(page, tabName)
             end)
             if not state._gamePanelOk then
                 state._gamePanelOk = true
-                pcall(function() print("[Vavilon] game panel built: place " .. tostring(game.PlaceId) .. " copy=" .. tostring(state._isCopy)) end)
+                pcall(function() VAVILON_LOG("[Vavilon] game panel built: place " .. tostring(game.PlaceId) .. " copy=" .. tostring(state._isCopy)) end)
             end
             yOff = yOff + 52
             if state._isCopy then
@@ -10709,7 +10711,7 @@ local function _buildPageContent(page, tabName)
                     end
                     if not _hadHook and state._installShotHook then task.spawn(state._installShotHook) end
                     if state._toast then state._toast("Scanning for 5s - MOVE AND SHOOT NOW so the commands show up", themes[state.Current].Accent) end
-                    pcall(function() print("[Vavilon] copy scan started - move and shoot during the next 5 seconds") end)
+                    pcall(function() VAVILON_LOG("[Vavilon] copy scan started - move and shoot during the next 5 seconds") end)
                     task.delay(5, function()
                         pcall(function()
                             local _aimCmd = nil
@@ -10723,16 +10725,16 @@ local function _buildPageContent(page, tabName)
                             end
                             if _aimCmd then
                                 state._hooklessCmd = _aimCmd
-                                pcall(function() print("[Vavilon] copy scan: hookless aim command = '" .. _aimCmd .. "'") end)
+                                pcall(function() VAVILON_LOG("[Vavilon] copy scan: hookless aim command = '" .. _aimCmd .. "'") end)
                             else
-                                pcall(function() print("[Vavilon] copy scan: no MousePos-like command seen - hookless keeps 'UpdateMousePos'") end)
+                                pcall(function() VAVILON_LOG("[Vavilon] copy scan: no MousePos-like command seen - hookless keeps 'UpdateMousePos'") end)
                             end
                         end)
                         pcall(function()
                             if not _hadHook and state._unhookNamecall then state._unhookNamecall() end
                         end)
                         state._copyScanning = false
-                        pcall(function() print("[Vavilon] copy scan done - copydiag lines above list the commands this copy fires") end)
+                        pcall(function() VAVILON_LOG("[Vavilon] copy scan done - copydiag lines above list the commands this copy fires") end)
                     end)
                 end) yOff = yOff + 37
             end
@@ -11284,10 +11286,10 @@ _loadConfig = function(name)
                     -- index-hook mode themselves this session
                     settings.Silent.Enabled = true
                     if state._hooklessTouched then
-                        pcall(function() print("[Vavilon] copy: silent from config - Hookless " .. (settings.Silent.Hookless and "ON" or "OFF, user choice kept")) end)
+                        pcall(function() VAVILON_LOG("[Vavilon] copy: silent from config - Hookless " .. (settings.Silent.Hookless and "ON" or "OFF, user choice kept")) end)
                     else
                         settings.Silent.Hookless = true
-                        pcall(function() print("[Vavilon] copy: silent from config - Hookless ON (no hooks installed)") end)
+                        pcall(function() VAVILON_LOG("[Vavilon] copy: silent from config - Hookless ON (no hooks installed)") end)
                     end
                 else
                     settings.Silent.Enabled = data.Silent.Enabled
@@ -11824,7 +11826,7 @@ do
             if _scMsg:find("stack overflow", 1, true) then
                 state._sfyStorm(_scMsg)
             else
-                warn("[Vavilon] page render error:", _scMsg)
+                VAVILON_LOG("[Vavilon] page render error:", _scMsg)
             end
         end
     end
@@ -12467,7 +12469,7 @@ if state._isCopy then
         state._siShots, state._siHits, state._siShotAt = 0, 0, nil
         state._siTotalShots = 0
         state._siPhaseStart = os.clock()
-        pcall(function() print("[Vavilon] silent detect: testing " .. tostring(state._siPhase) .. " - shoot at players while AIMING AWAY, silent must be active") end)
+        pcall(function() VAVILON_LOG("[Vavilon] silent detect: testing " .. tostring(state._siPhase) .. " - shoot at players while AIMING AWAY, silent must be active") end)
     end
     state._siFail = function(_why)
         state._siPhase = nil
@@ -12479,12 +12481,12 @@ if state._isCopy then
         -- run with real off-aim shots that never land proves Unsupported.
         if _why ~= "install" and (state._siTotalShots or 0) == 0 then
             state._siUnsupported = false
-            pcall(function() print("[Vavilon] silent detect: inconclusive - 0 testable shots this run (tgt=none means no silent target in FOV). Toggle Silent again, stand NEAR players and shoot while AIMING AWAY") end)
+            pcall(function() VAVILON_LOG("[Vavilon] silent detect: inconclusive - 0 testable shots this run (tgt=none means no silent target in FOV). Toggle Silent again, stand NEAR players and shoot while AIMING AWAY") end)
             if state._toast then state._toast("Silent detect inconclusive - shoot near players while aiming away, then toggle Silent again", themes[state.Current].Accent) end
             return
         end
         state._siUnsupported = true
-        pcall(function() print("[Vavilon] silent detect: no mechanism steers bullets here - silent Unsupported, use camlock") end)
+        pcall(function() VAVILON_LOG("[Vavilon] silent detect: no mechanism steers bullets here - silent Unsupported, use camlock") end)
         if state._toast then state._toast("Silent unsupported in this game - use camlock", themes[state.Current].Accent) end
         task.defer(function() if _showPageFn and state.CurrentTab then pcall(_showPageFn, state.CurrentTab) end end)
     end
@@ -12503,7 +12505,7 @@ if state._isCopy then
             state._siPhase = "index"
             state._siShots, state._siHits, state._siShotAt = 0, 0, nil
             state._siPhaseStart = os.clock()
-            pcall(function() print("[Vavilon] silent detect: packets failed, testing mouse index hook") end)
+            pcall(function() VAVILON_LOG("[Vavilon] silent detect: packets failed, testing mouse index hook") end)
         elseif _nxt == "location" then
             if _curSI == "packets" then settings.Silent.Hookless = false end
             local _okL = state._locInstall and state._locInstall() or false
@@ -12511,7 +12513,7 @@ if state._isCopy then
                 state._siPhase = "location"
                 state._siShots, state._siHits, state._siShotAt = 0, 0, nil
                 state._siPhaseStart = os.clock()
-                pcall(function() print("[Vavilon] silent detect: '" .. tostring(_curSI) .. "' failed, testing GetMouseLocation hook") end)
+                pcall(function() VAVILON_LOG("[Vavilon] silent detect: '" .. tostring(_curSI) .. "' failed, testing GetMouseLocation hook") end)
             else
                 state._siFail("install")
             end
@@ -12523,7 +12525,7 @@ if state._isCopy then
         state._siPhase = nil
         state._siUnsupported = false
         if _nameSI == "packets" then settings.Silent.Hookless = true end
-        pcall(function() print("[Vavilon] silent detect: '" .. _nameSI .. "' works - silent locked to " .. _nameSI) end)
+        pcall(function() VAVILON_LOG("[Vavilon] silent detect: '" .. _nameSI .. "' works - silent locked to " .. _nameSI) end)
         if state._toast then state._toast("Silent works via " .. _nameSI, themes[state.Current].Accent) end
     end
     state._siShot = function()
@@ -12593,7 +12595,7 @@ if state._isCopy then
                 if _nSI >= 3 and _hSI / _nSI >= 0.5 then
                     state._siLock(_phSI)
                 else
-                    pcall(function() print("[Vavilon] silent detect: '" .. tostring(_phSI) .. "' failed (" .. _hSI .. "/" .. _nSI .. ")") end)
+                    pcall(function() VAVILON_LOG("[Vavilon] silent detect: '" .. tostring(_phSI) .. "' failed (" .. _hSI .. "/" .. _nSI .. ")") end)
                     state._siNext(_phSI)
                 end
             end
@@ -12639,7 +12641,7 @@ if state._isCopy then
             pcall(function() state.GameRemote:FireServer(_cmdHL, _clHL) end)
             if (state._hooklessN or 0) < 3 then
                 state._hooklessN = state._hooklessN + 1
-                pcall(function() print("[Vavilon] hookless: " .. _cmdHL .. " sent " .. tostring(_clHL)) end)
+                pcall(function() VAVILON_LOG("[Vavilon] hookless: " .. _cmdHL .. " sent " .. tostring(_clHL)) end)
             end
         end
     end)))
@@ -12757,7 +12759,7 @@ end
                         -- session, no reload storm
                         if state._godAssetWarned ~= state._godGen then
                             state._godAssetWarned = state._godGen
-                            print("[Vavilon] Godmode: freeze anim asset failed to load - running on state block only (send this line from F9)")
+                            VAVILON_LOG("[Vavilon] Godmode: freeze anim asset failed to load - running on state block only (send this line from F9)")
                         end
                         return
                     end
@@ -12775,7 +12777,7 @@ end
                             pcall(function() trN:Stop() end)
                             if state._godTrack == trN then state._godTrack = nil end
                             state._godAssetNext = os.clock() + 3600
-                            print("[Vavilon] Godmode: freeze anim asset dead (engine async load failure) - running on state block only (send this line from F9)")
+                            VAVILON_LOG("[Vavilon] Godmode: freeze anim asset dead (engine async load failure) - running on state block only (send this line from F9)")
                         end
                     end)
                 end
@@ -12849,7 +12851,7 @@ end
                     root.CastShadow = false
                     ch.PrimaryPart = ghost
                 else
-                    print("[Vavilon] Godmode: no HumanoidRootPart - ghost root skipped, freeze anim + state block still ON")
+                    VAVILON_LOG("[Vavilon] Godmode: no HumanoidRootPart - ghost root skipped, freeze anim + state block still ON")
                 end
             end
             state._godOn = true
@@ -16261,7 +16263,7 @@ state._anSniffChar = function(char)
                 local _snJunk = { walkanim = true, runanim = true, jumpanim = true, fallanim = true, idleanim = true, idle = true, idle1 = true, idle2 = true, climb = true, climbanim = true, swim = true, sit = true, sitanim = true, sit2 = true, toolnone = true, toolnoneanim = true, none = true, jump = true, fall = true, walk = true, run = true }
                 if not _snJunk[string.lower(tostring(_sa.Name))] then
                     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then
-                        print("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ")")
+                        VAVILON_LOG("[Vavilon] sniff: animation id " .. _sid .. " played (" .. tostring(_sa.Name) .. ")")
                     end
                 end
             end
@@ -16304,7 +16306,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     local face = ch and ch:FindFirstChild("Face")
     if settings.Hitbox.Enabled and head and head.Transparency < 1 and not state._hdHbWarned then
         state._hdHbWarned = true
-        print("[Vavilon] Headless paused while Hitbox Expander is on - the expander owns the head part; turn Hitbox off if you want headless")
+        VAVILON_LOG("[Vavilon] Headless paused while Hitbox Expander is on - the expander owns the head part; turn Hitbox off if you want headless")
     end
     if head and not settings.Hitbox.Enabled then
         if head.Transparency < 1 then head.Transparency = 1 end
