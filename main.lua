@@ -210,7 +210,7 @@ local DAHOOD_DEFAULT_FOG = {
 }
 
 local state = {
-    Current = "Allusive",
+    Current = "Default",
     Values = {},
     Elements = {},
     Pages = {},
@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v572"
+state.Version = "v573"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -377,8 +377,8 @@ local themes = {
 
     ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
-    -- v311: Allusive-style palette (deep navy surfaces, blue-violet accent)
-    Allusive = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(150, 154, 164), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
+    -- v311: default palette (deep navy surfaces, blue-violet accent)
+    Default = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(150, 154, 164), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
 
 }
 
@@ -1659,7 +1659,6 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
-    Interface = { Scanlines = true },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, Skeleton = false, HeadDot = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(255, 80, 80), Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -3183,39 +3182,6 @@ local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
 
--- v561: Terminal-theme scanlines - one frame with a striped gradient, no
--- per-line frames. Toggle lives in Settings; only shows on light themes.
-do
-    local sf = Instance.new("Frame")
-    sf.Name = "_scanlines"
-    sf.Size = UDim2.fromScale(1, 1)
-    -- v565: must be 0 - UIGradient transparency multiplies with the frame's
-    -- own BackgroundTransparency, so 1 hid the stripes completely
-    sf.BackgroundTransparency = 0
-    sf.BorderSizePixel = 0
-    sf.Active = false
-    sf.Visible = false
-    sf.ZIndex = 5000
-    local kp = {}
-    for i = 0, 8 do
-        local a = i / 9
-        kp[#kp + 1] = NumberSequenceKeypoint.new(a, 1)
-        kp[#kp + 1] = NumberSequenceKeypoint.new(a + 0.04, 0.62)
-    end
-    kp[#kp + 1] = NumberSequenceKeypoint.new(1, 1)
-    local gr = Instance.new("UIGradient")
-    gr.Rotation = 90
-    gr.Color = ColorSequence.new(Color3.fromRGB(24, 34, 24))
-    gr.Transparency = NumberSequence.new(kp)
-    gr.Parent = sf
-    sf.Parent = _main
-    state._scanFrame = sf
-    state._applyScanlines = function()
-        if state._scanFrame then
-            state._scanFrame.Visible = settings.Interface.Scanlines ~= false and state.Current == "Terminal"
-        end
-    end
-end
 
 -- v562: Terminal theme font walker - swaps the Gotham family for the
 -- monospace Code font on light themes and restores the exact original font
@@ -10740,10 +10706,6 @@ local function _buildPageContent(page, tabName)
                     pcall(_applyTheme, _v)
                 end) yOff = yOff + 38
             end
-            _makeToggle(panel, yOff, "Scanlines (Terminal theme)", "set_scanlines", settings.Interface.Scanlines ~= false, function(v)
-                settings.Interface.Scanlines = v
-                if state._applyScanlines then state._applyScanlines() end
-            end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
             -- v207: keybinds HUD controls (previously Misc-only toggle)
@@ -10931,7 +10893,6 @@ _applyTheme = function(name)
     if not t then return end
     local oldT = themes[state.Current]
     state.Current = name
-    if state._applyScanlines then state._applyScanlines() end
     if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
     _main.BackgroundColor3 = t.Main
     _sidebar.BackgroundColor3 = t.Sidebar
@@ -11349,7 +11310,6 @@ _saveConfig = function(name)
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
             Theme = state.Current,
-            Interface = { Scanlines = settings.Interface.Scanlines ~= false },
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
             Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
@@ -11670,13 +11630,10 @@ _loadConfig = function(name)
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
             if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
         end
-        if type(data.Interface) == "table" and data.Interface.Scanlines ~= nil then
-            settings.Interface.Scanlines = data.Interface.Scanlines and true or false
-            pcall(function() if state._applyScanlines then state._applyScanlines() end end)
-        end
         -- v561: the Theme name was saved since v379 but never applied back
-        if type(data.Theme) == "string" and themes[data.Theme] then
-            pcall(_applyTheme, data.Theme)
+        if type(data.Theme) == "string" then
+            if data.Theme == "Allusive" then data.Theme = "Default" end
+            if themes[data.Theme] then pcall(_applyTheme, data.Theme) end
         end
         if type(data.Strafe) == "table" then
             if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
