@@ -1,4 +1,18 @@
 --!nolint
+-- v518: xpcall with no message handler turns any unprintable error
+-- (broken __tostring, stack overflow during unwinding) into a bare
+-- "error in error handling" - the real load cause stays hidden. The
+-- handler below captures a traceback safely.
+local __vavilon_hnd = function(e)
+    local _tb = nil
+    pcall(function() _tb = debug.traceback(tostring(e), 2) end)
+    if not _tb then
+        local _ty = "?"
+        pcall(function() _ty = typeof(e) end)
+        _tb = "unprintable load error: " .. _ty
+    end
+    return _tb
+end
 local __vavilon_ok, __vavilon_err = xpcall(function()
 if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
     function LPH_JIT_MAX(...) return ... end
@@ -304,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v517"
+state.Version = "v518"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V517: copy shot-path mapper - copydiag now logs EVERY RemoteEvent/RemoteFunction call (capped) instead of only the detected remote, so copies that fire through a different remote show their real shot path in F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V518: load diagnostics - a fatal load error now prints a real traceback instead of the bare 'error in error handling', so a failing copy can be pinned to the exact line")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -15810,7 +15824,7 @@ end, function(e)
 	f.Text = "[Vavilon] Load error: " .. tostring(e)
 	f.Parent = g
 	warn("[Vavilon] Load error:", e)
-end)
+end, __vavilon_hnd)
 if not __vavilon_ok then
 	warn("[Vavilon] Load failed:", __vavilon_err)
 end
