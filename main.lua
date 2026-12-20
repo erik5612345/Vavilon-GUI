@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v520"
+state.Version = "v521"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V520: copy lite mode - in copies the skin engine (and its SkinModules requires), the game animation source scan, the catalog fetch, auto armor and the spread require are all skipped since everything is free there; combat features stay identical")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V521: game panel in Settings - place id, detected remote path and a profile picker (Auto / Da Hood / Hood Customs) so Da Hood copies can be re-mapped manually; copies are analyzed automatically as before")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -504,6 +504,7 @@ for _gid, _gdef in pairs(state.GameProfiles) do
     if not _match and _gdef.gameId and tonumber(game.GameId) == _gdef.gameId then _match = true end
     if _match then state.GameProfile = _gid _gameDetected = true end
 end
+state._detectedProfile = state.GameProfile
 if not _gameDetected then
     -- v488: Da Hood copies (Das Hood / Der Hood / the rest) ship their own
     -- place ids but reuse the same MainEvent remote - any place with one
@@ -529,6 +530,7 @@ if not _gameDetected then
     end
     if _rem and _rem:IsA("RemoteEvent") then
         state.GameProfile = "DaHood"
+        state._detectedProfile = "DaHood"
         state._copyRemote = _rem
         state._isCopy = true
         _gameDetected = true
@@ -10469,8 +10471,53 @@ local function _buildPageContent(page, tabName)
             _makeDropdown(panel, yOff, "HUD Layout", { "Row", "Tab" }, (settings.Misc.KeybindsHUDLayout == "Tab") and 2 or 1, function(i, v)
                 settings.Misc.KeybindsHUDLayout = v
             end) yOff = yOff + 38
-            -- v390: the Game Profile dropdown is gone - the profile is
-            -- auto-detected from the place id and cannot be mis-picked
+            -- v521: game info + profile picker. Copies are detected and
+            -- analyzed automatically; the picker re-maps a copy to another
+            -- profile when its commands match better. The icon block shows
+            -- what is running under which id.
+            do
+                local _gi = Instance.new("Frame")
+                _gi.Size = UDim2.new(0, 44, 0, 44)
+                _gi.Position = UDim2.new(0, 10, 0, yOff)
+                _gi.BackgroundColor3 = themes[state.Current].Accent
+                _gi.Parent = panel
+                Instance.new("UICorner", _gi).CornerRadius = UDim.new(0, 8)
+                local _gil = Instance.new("TextLabel")
+                _gil.Size = UDim2.new(1, 0, 1, 0)
+                _gil.BackgroundTransparency = 1
+                _gil.Text = state._isCopy and "CPY" or (state.GameProfile == "HoodCustoms" and "HC" or "DH")
+                _gil.TextColor3 = Color3.fromRGB(255, 255, 255)
+                _gil.Font = Enum.Font.GothamBold
+                _gil.TextSize = 13
+                _gil.Parent = _gi
+                table.insert(state.Elements, { type = "misc", label = _gi })
+                local _gin = Instance.new("TextLabel")
+                _gin.Size = UDim2.new(1, -70, 0, 44)
+                _gin.Position = UDim2.new(0, 62, 0, yOff)
+                _gin.BackgroundTransparency = 1
+                _gin.Text = "Place " .. tostring(game.PlaceId) .. (state._isCopy and "  (Da Hood copy)" or "") .. "\n" .. (state.GameRemote and state.GameRemote:GetFullName() or "MainEvent")
+                _gin.TextColor3 = themes[state.Current].Text
+                _gin.TextTransparency = 0.25
+                _gin.Font = Enum.Font.Gotham
+                _gin.TextSize = 11
+                _gin.TextXAlignment = Enum.TextXAlignment.Left
+                _gin.TextYAlignment = Enum.TextYAlignment.Center
+                _gin.TextTruncate = Enum.TextTruncate.AtEnd
+                _gin.Parent = panel
+                table.insert(state.Elements, { type = "misc", label = _gin })
+            end
+            yOff = yOff + 52
+            _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
+                state._profilePick = i
+                if v == "Da Hood" then
+                    pcall(function() state._applyGameProfile("DaHood") end)
+                elseif v == "Hood Customs" then
+                    pcall(function() state._applyGameProfile("HoodCustoms") end)
+                else
+                    pcall(function() state._applyGameProfile(state._detectedProfile or state.GameProfile) end)
+                end
+                if state._toast then state._toast("Game profile: " .. v, themes[state.Current].Accent) end
+            end) yOff = yOff + 38
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 27
