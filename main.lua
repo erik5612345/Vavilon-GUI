@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v552"
+state.Version = "v553"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V552: game select screen cleaned - no version text, a V mark instead of the VAVILON title, and a MadeByVibeRonix credit in the bottom-right corner of the card")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V553: silent detect no longer claims Unsupported when it measured zero testable shots - a run with 0 measured shots is inconclusive: toggle Silent again and shoot near players while aiming away (the target must be in FOV), only a run with real off-aim shots that never land marks the copy Unsupported")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -12411,7 +12411,7 @@ if state._isCopy then
                 state._siPhase = "location"
             else
                 state._siPhase = nil
-                state._siFail()
+                state._siFail("install")
                 return
             end
         else
@@ -12419,16 +12419,25 @@ if state._isCopy then
             state._siPhase = "packets"
         end
         state._siShots, state._siHits, state._siShotAt = 0, 0, nil
+        state._siTotalShots = 0
         state._siPhaseStart = os.clock()
         pcall(function() print("[Vavilon] silent detect: testing " .. tostring(state._siPhase) .. " - shoot at players while AIMING AWAY, silent must be active") end)
     end
-    state._siFail = function()
+    state._siFail = function(_why)
         state._siPhase = nil
-        state._siUnsupported = true
         settings.Silent.Enabled = false
         settings.Silent.Hookless = false
         pcall(function() if state._unhookIndex then state._unhookIndex() end end)
         pcall(state._locUninstall)
+        -- v553: 0 measured shots = the test never ran, not a verdict. Only a
+        -- run with real off-aim shots that never land proves Unsupported.
+        if _why ~= "install" and (state._siTotalShots or 0) == 0 then
+            state._siUnsupported = false
+            pcall(function() print("[Vavilon] silent detect: inconclusive - 0 testable shots this run (tgt=none means no silent target in FOV). Toggle Silent again, stand NEAR players and shoot while AIMING AWAY") end)
+            if state._toast then state._toast("Silent detect inconclusive - shoot near players while aiming away, then toggle Silent again", themes[state.Current].Accent) end
+            return
+        end
+        state._siUnsupported = true
         pcall(function() print("[Vavilon] silent detect: no mechanism steers bullets here - silent Unsupported, use camlock") end)
         if state._toast then state._toast("Silent unsupported in this game - use camlock", themes[state.Current].Accent) end
         task.defer(function() if _showPageFn and state.CurrentTab then pcall(_showPageFn, state.CurrentTab) end end)
@@ -12458,7 +12467,7 @@ if state._isCopy then
                 state._siPhaseStart = os.clock()
                 pcall(function() print("[Vavilon] silent detect: index failed, testing GetMouseLocation hook") end)
             else
-                state._siFail()
+                state._siFail("install")
             end
         else
             state._siFail()
@@ -12482,6 +12491,7 @@ if state._isCopy then
         if _dSI.Magnitude < 1 then return end
         if _dSI.Unit:Dot(camSI.CFrame.LookVector) < 0.978 then
             state._siShots = (state._siShots or 0) + 1
+            state._siTotalShots = (state._siTotalShots or 0) + 1
             state._siShotAt = os.clock()
         end
     end
