@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v537"
+state.Version = "v538"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V537: copies - Silent Auto-Tune: empty phases (no testable shots) skip after 20s with a hint instead of 45s, and a capped F9 line tells you when no silent target is in FOV so shots cannot be measured")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V538: knock check hardened - in copies where the K.O/Dead flags are renamed or missing, a dead humanoid or a ragdolled body (Physics/PlatformStand state, how downed players lie) counts as down and is never targeted; real DH/HC unchanged since their flags are found as before")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2057,6 +2057,15 @@ local _checkKnock = CTN_NO_VIRTUALIZE(function(char)
     end
     if rec.ko and rec.ko.Value == true then return true end
     if rec.dead and rec.dead.Value == true then return true end
+    -- v538: copies rename or omit the K.O/Dead flags, which let the picker
+    -- lock downed bodies again. Universal "this body is down" signals: a
+    -- dead humanoid, or a ragdolled one - Da Hood downed bodies sit in
+    -- Physics/PlatformStand until they get up.
+    local humK = char:FindFirstChildOfClass("Humanoid")
+    if humK then
+        if humK.Health <= 0 then return true end
+        if humK.PlatformStand or humK:GetState() == Enum.HumanoidStateType.Physics then return true end
+    end
     return false
 end)
 
