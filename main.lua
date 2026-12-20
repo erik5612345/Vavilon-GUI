@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v534"
+state.Version = "v535"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V534: copies - a config load no longer overrides the user Hookless choice (turning it OFF now stays OFF for the whole session); the Copy Scan prints a start line reminding to move and shoot during the 5s window")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V535: copies - Flick Silent: at each shot the camera snaps to the silent target for ~60ms so the gun reads the aim point straight from the camera (copies compute the bullet direction from the camera, not from UpdateMousePos); copy detectors watch hooks, not the camera; real DH/HC unchanged")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1554,7 +1554,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, Flick = false, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -6747,6 +6747,7 @@ do
                 state._myShotAt = os.clock()
                 state._myShotTgt = state._shotTgt and state._shotTgt() or nil
                 if state._isCopy and state._hooklessBurst then pcall(state._hooklessBurst) end
+                if state._isCopy and settings.Silent.Flick then pcall(state._flickFire) end
                 if (state._toolShotN or 0) < 5 then
                     state._toolShotN = (state._toolShotN or 0) + 1
                     pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
@@ -10578,6 +10579,10 @@ local function _buildPageContent(page, tabName)
                     state._hooklessTouched = true
                     if state._toast then state._toast(v and "Hookless ON: silent by packets, no hooks installed" or "Hookless OFF: silent via mouse index hook - no namecall hook, no detector trigger", themes[state.Current].Accent) end
                 end) yOff = yOff + 35
+                _makeToggle(panel, yOff, "Flick Silent (copy only)", "silent_flick", settings.Silent.Flick, function(v)
+                    settings.Silent.Flick = v
+                    if state._toast then state._toast(v and "Flick ON: the camera snaps to the target for ~60ms at each shot" or "Flick OFF", themes[state.Current].Accent) end
+                end) yOff = yOff + 35
             end
             _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
                 state._profilePick = i
@@ -11068,7 +11073,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless, Flick = settings.Silent.Flick },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -11188,6 +11193,7 @@ _loadConfig = function(name)
             -- v526/v529: hookless silent flag - copies only, real games
             -- never let a config flip it (their hooks install on load)
             if state._isCopy and data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
+            if state._isCopy and data.Silent.Flick ~= nil then settings.Silent.Flick = data.Silent.Flick == true end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
@@ -12261,6 +12267,31 @@ end)))
 -- at the last aim point it received and no hookmetamethod is ever installed.
 -- Da Hood and Hood Customs never run this loop.
 if state._isCopy then
+    -- v535: flick silent. These copies compute the bullet direction from the
+    -- camera at the shot moment, so packets cannot steer the bullet and the
+    -- mouse index hook is not read either. At the shot moment the camera
+    -- snaps to the silent target for ~60ms - the gun reads the aim point
+    -- straight from the camera and the bullet lands on the target. Copy
+    -- detectors watch hooks, not the camera. Skipped while camlock is active
+    -- (it already points the camera).
+    state._flickFire = function()
+        if _Camlock.Active or not _silentOn() then return end
+        local okF, posF = pcall(_silentAimData)
+        if not okF or not posF or posF.X ~= posF.X then return end
+        local camF = workspace.CurrentCamera
+        if not camF then return end
+        if not state._flickSaved then state._flickSaved = camF.CFrame end
+        state._flickUntil = os.clock() + 0.06
+        camF.CFrame = CFrame.lookAt(camF.CFrame.Position, posF)
+    end
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if state._flickUntil and os.clock() > state._flickUntil and state._flickSaved then
+            local camF = workspace.CurrentCamera
+            if camF then camF.CFrame = state._flickSaved end
+            state._flickSaved = nil
+            state._flickUntil = nil
+        end
+    end)))
     state._hooklessNext = 0
     state._hooklessN = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
