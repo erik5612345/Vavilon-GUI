@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v567"
+state.Version = "v568"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -11022,7 +11022,7 @@ _applyTheme = function(name)
                 mg.AnchorPoint = Vector2.new(1, 0.5)
                 mg.Position = UDim2.new(1, -120, 0.5, 0)
                 mg.BackgroundTransparency = 1
-                mg.Image = "rbxthumb://type=Asset&id=7209933282&w=150&h=150"
+                mg.Image = "rbxthumb://type=Asset&id=5190496611&w=150&h=150"
                 mg.ZIndex = 10
                 mg.Parent = tb2
                 state._mascot = mg
@@ -16917,7 +16917,7 @@ end)))
         mg.Position = UDim2.new(0.5, -48, 0, 34)
         mg.BackgroundColor3 = C.paper
         mg.BorderSizePixel = 0
-        mg.Image = "rbxthumb://type=Asset&id=7209933282&w=150&h=150"
+        mg.Image = "rbxthumb://type=Asset&id=5190496611&w=150&h=150"
         mg.ZIndex = 56
         mg.Parent = side
         Instance.new("UICorner", mg).CornerRadius = UDim.new(0, 8)
