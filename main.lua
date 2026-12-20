@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v556"
+state.Version = "v563"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -379,6 +379,11 @@ local themes = {
 
     -- v311: Allusive-style palette (deep navy surfaces, blue-violet accent)
     Allusive = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(150, 154, 164), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
+
+    -- v561: retro terminal palette (cream surfaces, deep green console
+    -- accent, dark text). Light = light-theme tab pill handling in
+    -- _applyTheme + the scanlines overlay gate.
+    Terminal = { Main = Color3.fromRGB(212, 209, 186), Sidebar = Color3.fromRGB(203, 200, 177), Content = Color3.fromRGB(207, 204, 181), Panel = Color3.fromRGB(198, 195, 170), Accent = Color3.fromRGB(70, 122, 64), AccentLight = Color3.fromRGB(224, 228, 204), Select = Color3.fromRGB(120, 158, 108), Text = Color3.fromRGB(42, 52, 40), Stroke = Color3.fromRGB(150, 148, 124), Outline = Color3.fromRGB(170, 168, 142), Light = true },
 
 }
 
@@ -1642,7 +1647,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1659,6 +1664,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
+    Interface = { Scanlines = true },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, Skeleton = false, HeadDot = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(255, 80, 80), Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -2387,8 +2393,8 @@ local function _getTarget(fov, forceScan)
     if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget then
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
-        if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
-            and not _checkKnock(schar) then
+        if shum and (not settings.Silent.Live or (shum.Health > 0 and not _checkKnock(schar)))
+            and _tagOf(_strafeTarget) ~= "whitelist" then
             local spart = _aimPartOf(schar)
             if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
                 state._lastSilentPlr = _strafeTarget
@@ -2400,8 +2406,8 @@ local function _getTarget(fov, forceScan)
         if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
             local cchar = _Camlock.Target.Character
             local chum = cchar:FindFirstChildOfClass("Humanoid")
-            if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
-                and not _checkKnock(cchar) then
+            if chum and (not settings.Silent.Live or (chum.Health > 0 and not _checkKnock(cchar)))
+                and _tagOf(_Camlock.Target) ~= "whitelist" then
                 local cpart = _aimPartOf(cchar)
                 if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
                     state._lastSilentPlr = _Camlock.Target
@@ -2436,7 +2442,7 @@ local function _getTarget(fov, forceScan)
         if _lp and _lp.Parent and (not priOnly or _tagOf(_lp) == "priority") then
             local _lc = _lp.Character
             local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
-            if _lh and _lh.Health > 0 and not _checkKnock(_lc) then
+            if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
                 local _lpart = _aimPartOf(_lc)
                 if _lpart then
                     local _lpos, _lon = camera:WorldToScreenPoint(_lpart.Position)
@@ -2478,7 +2484,7 @@ local function _getTarget(fov, forceScan)
         local tag = _tagOf(v)
         if tag ~= "whitelist" and (not hasPri or tag == "priority") and v ~= LocalPlayer and v.Character then
             local hum = v.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 and not _checkKnock(v.Character) then
+            if hum and (not settings.Silent.Live or (hum.Health > 0 and not _checkKnock(v.Character))) then
                 local useP = (tag == "priority")
                 local lim = useP and pBestDist or bestDist
                 local nearEnough = true
@@ -3181,6 +3187,75 @@ Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 10)
 local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
+
+-- v561: Terminal-theme scanlines - one frame with a striped gradient, no
+-- per-line frames. Toggle lives in Settings; only shows on light themes.
+do
+    local sf = Instance.new("Frame")
+    sf.Name = "_scanlines"
+    sf.Size = UDim2.fromScale(1, 1)
+    sf.BackgroundTransparency = 1
+    sf.BorderSizePixel = 0
+    sf.Active = false
+    sf.Visible = false
+    sf.ZIndex = 90
+    local kp = {}
+    for i = 0, 8 do
+        local a = i / 9
+        kp[#kp + 1] = ColorSequenceKeypoint.new(a, 1)
+        kp[#kp + 1] = ColorSequenceKeypoint.new(a + 0.04, 0.72)
+    end
+    kp[#kp + 1] = ColorSequenceKeypoint.new(1, 1)
+    local gr = Instance.new("UIGradient")
+    gr.Rotation = 90
+    gr.Color = ColorSequence.new(Color3.fromRGB(24, 34, 24))
+    gr.Transparency = ColorSequence.new(kp)
+    gr.Parent = sf
+    sf.Parent = _main
+    state._scanFrame = sf
+    state._applyScanlines = function()
+        if state._scanFrame then
+            state._scanFrame.Visible = settings.Interface.Scanlines ~= false and state.Current == "Terminal"
+        end
+    end
+end
+
+-- v562: Terminal theme font walker - swaps the Gotham family for the
+-- monospace Code font on light themes and restores the exact original font
+-- per instance when switching back (weak-key map, no leaks)
+do
+    local fontMap = {
+        [Enum.Font.Gotham] = Enum.Font.Code,
+        [Enum.Font.GothamBold] = Enum.Font.Code,
+        [Enum.Font.GothamMedium] = Enum.Font.Code,
+        [Enum.Font.GothamBlack] = Enum.Font.Code,
+        [Enum.Font.GothamSemibold] = Enum.Font.Code,
+    }
+    state._fontOrig = setmetatable({}, { __mode = "k" })
+    state._applyThemeFont = function(root)
+        root = root or ScreenGui
+        local want = state.Current == "Terminal"
+        local function walk(o)
+            if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+                if want then
+                    local m = fontMap[o.Font]
+                    if m then
+                        if state._fontOrig[o] == nil then state._fontOrig[o] = o.Font end
+                        o.Font = m
+                    end
+                else
+                    local orig = state._fontOrig[o]
+                    if orig then
+                        o.Font = orig
+                        state._fontOrig[o] = nil
+                    end
+                end
+            end
+            for _, c in ipairs(o:GetChildren()) do walk(c) end
+        end
+        walk(root)
+    end
+end
 
 -- =====================================================================
 -- v201 UI FX LAYER - toasts, ripples, window polish, open animation
@@ -3921,6 +3996,7 @@ local _makeModeMenu = nil
 -- =====================================================================
 state.Tips = {
     ["Wall Check"] = "Skips targets behind walls - locks only through visible surfaces.",
+    ["Live Check"] = "Skips downed and dead bodies - silent only aims at living players.",
     ["Knock Check"] = "Never locks onto knocked (downed) players.",
     ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
 
@@ -6876,9 +6952,15 @@ do
     table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c) task.spawn(_watchChar, c) end))
     if LocalPlayer.Character then task.spawn(_watchChar, LocalPlayer.Character) end
 end
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+-- v559: hot-path globals hoisted as upvalues - obfuscated builds pay for
+-- every global lookup and this loop runs 10x a second over all players
+do
+    local _hsClock = os.clock
+    local _hsPlayers = services.Players
+    local _hsFloor = math.floor
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then return end
-    local nowHS = os.clock()
+    local nowHS = _hsClock()
     if nowHS < _hitNext then return end
     _hitNext = nowHS + 0.1
     pcall(function()
@@ -6899,10 +6981,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
         if tgt and tgt.Parent then _hitRecent[tgt.UserId] = nowHS state._hitTgtFreshUntil = nowHS + 2.5 end
     end)
-    if nowHS > (state._hitTgtFreshUntil or 0) then return end
+    -- v559: raw shots with no camlock/silent/AT target must still register -
+    -- this gate killed the whole HP loop whenever no target was fresh, so
+    -- hit visuals/sounds only ever fired with camlock on
+    if nowHS > (state._hitTgtFreshUntil or 0)
+        and not (state._myShotAt and nowHS - state._myShotAt <= 0.6) then return end
     local hsCache = state._hsRefCache
     if not hsCache then hsCache = setmetatable({}, { __mode = "k" }) state._hsRefCache = hsCache end
-    for _, plr in ipairs(services.Players:GetPlayers()) do
+    for _, plr in ipairs(_hsPlayers:GetPlayers()) do
         if plr ~= LocalPlayer then
             local c = plr.Character
             if c and c.Parent then
@@ -6921,9 +7007,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 end
                 local _key = ce.u or c
                 if ce.h then
-                    curr = math.floor(ce.h.Value + 0.5)
+                    curr = _hsFloor(ce.h.Value + 0.5)
                 else
-                    curr = ce.u and math.floor(ce.u.Health + 0.5) or nil
+                    curr = ce.u and _hsFloor(ce.u.Health + 0.5) or nil
                 end
                 local prev = _hitBase[_key]
                 _hitBase[_key] = curr
@@ -6983,6 +7069,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         end
     end
 end)))
+end
 
 local _vis = {
     cc = nil,
@@ -8450,6 +8537,9 @@ local function _buildPageContent(page, tabName)
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
             end
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 35
+            -- v558: visible Live Check toggle - the downed/dead filter was
+            -- unconditional since v489, now it can be seen and turned off
+            _makeToggle(panel, yOff, "Live Check", "silent_live", settings.Silent.Live, function(v) settings.Silent.Live = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 35
             -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
@@ -10636,6 +10726,25 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 42
             _makeText(panel, yOff, "Use Load Config to apply a saved config.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
+            -- v561: interface theme picker (the themes table existed but was
+            -- never selectable from the UI) + Terminal scanlines toggle
+            _makeText(panel, yOff, "━━━ Interface ━━━", 24) yOff = yOff + 27
+            do
+                local _tNames = {}
+                for _tn in pairs(themes) do _tNames[#_tNames + 1] = _tn end
+                table.sort(_tNames)
+                local _tIdx = 1
+                for _ti, _tn in ipairs(_tNames) do
+                    if _tn == state.Current then _tIdx = _ti break end
+                end
+                _makeDropdown(panel, yOff, "Interface Theme", _tNames, _tIdx, function(_i, _v)
+                    pcall(_applyTheme, _v)
+                end) yOff = yOff + 38
+            end
+            _makeToggle(panel, yOff, "Scanlines (Terminal theme)", "set_scanlines", settings.Interface.Scanlines ~= false, function(v)
+                settings.Interface.Scanlines = v
+                if state._applyScanlines then state._applyScanlines() end
+            end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
             -- v207: keybinds HUD controls (previously Misc-only toggle)
@@ -10823,6 +10932,7 @@ _applyTheme = function(name)
     if not t then return end
     local oldT = themes[state.Current]
     state.Current = name
+    if state._applyScanlines then state._applyScanlines() end
     if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
     _main.BackgroundColor3 = t.Main
     _sidebar.BackgroundColor3 = t.Sidebar
@@ -10831,10 +10941,11 @@ _applyTheme = function(name)
     _content.BackgroundColor3 = t.Content
     _title.TextColor3 = t.Text
     _footerName.TextColor3 = t.Text
+    local lightT = t.Light == true
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and Color3.fromRGB(115, 115, 125) or Color3.fromRGB(38, 38, 46)
-        btn.BackgroundTransparency = selected and 0 or 0.25
+        btn.BackgroundColor3 = selected and Color3.fromRGB(115, 115, 125) or (lightT and t.Panel or Color3.fromRGB(38, 38, 46))
+        btn.BackgroundTransparency = selected and 0 or (lightT and 0 or 0.25)
         btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
@@ -10861,6 +10972,64 @@ _applyTheme = function(name)
         if stroke then stroke.Enabled = (tn == state.Current) end
     end
     _updateUITheme()
+    -- v562: Terminal console panels - dark-green top bar and footer with
+    -- bright green mono text, like the retro terminal shells
+    do
+        local isTerm = (name == "Terminal")
+        local conBg = isTerm and Color3.fromRGB(24, 44, 26) or t.Panel
+        local conTxt = isTerm and Color3.fromRGB(126, 214, 122) or nil
+        local tb2 = state._topbar
+        if tb2 then
+            tb2.BackgroundColor3 = conBg
+            for _, c in ipairs(tb2:GetChildren()) do
+                if c:IsA("Frame") and c.Name == "" and c.Size == UDim2.new(1, 0, 0, 16) then
+                    c.BackgroundColor3 = conBg
+                end
+            end
+        end
+        -- v563: mascot block (right side of the top bar) - decal rendered
+        -- through rbxthumb, which resolves the asset client-side, so no
+        -- image-id conversion and no executor HTTP is needed
+        if isTerm then
+            if not state._mascot then
+                local mg = Instance.new("ImageLabel")
+                mg.Name = "_mascot"
+                mg.Size = UDim2.fromOffset(30, 30)
+                mg.AnchorPoint = Vector2.new(1, 0.5)
+                mg.Position = UDim2.new(1, -74, 0.5, 0)
+                mg.BackgroundTransparency = 1
+                mg.Image = "rbxthumb://type=Asset&id=7209933282&w=150&h=150"
+                mg.ZIndex = 10
+                mg.Parent = tb2
+                state._mascot = mg
+                local mt = Instance.new("TextLabel")
+                mt.Name = "_mascotTxt"
+                mt.Size = UDim2.fromOffset(170, 30)
+                mt.AnchorPoint = Vector2.new(1, 0.5)
+                mt.Position = UDim2.new(1, -110, 0.5, 0)
+                mt.BackgroundTransparency = 1
+                mt.Text = "VAVILON SYSTEM\nCONTROL PANEL"
+                mt.TextColor3 = Color3.fromRGB(126, 214, 122)
+                mt.Font = Enum.Font.Code
+                mt.TextSize = 9
+                mt.TextXAlignment = Enum.TextXAlignment.Right
+                mt.TextYAlignment = Enum.TextYAlignment.Center
+                mt.TextTransparency = 0.2
+                mt.ZIndex = 10
+                mt.Parent = tb2
+                state._mascotTxt = mt
+            end
+            state._mascot.Visible = true
+            state._mascotTxt.Visible = true
+        elseif state._mascot then
+            state._mascot.Visible = false
+            state._mascotTxt.Visible = false
+        end
+        _title.TextColor3 = conTxt or t.Accent
+        _footerName.TextColor3 = conTxt or t.Text
+        _brandTag.TextColor3 = conTxt or t.Text
+        if state._applyThemeFont then pcall(state._applyThemeFont) end
+    end
 end
 
 local function _showPage(name)
@@ -10896,6 +11065,7 @@ local function _showPage(name)
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
         local okBP, builtPanel = pcall(_buildPageContent, newPage, name)
+        pcall(function() if state._applyThemeFont then state._applyThemeFont(newPage) end end)
         local _oldP = newPage:FindFirstChild("_panelOld", true)
         local _oldPR = newPage:FindFirstChild("_panelROld", true)
         if okBP then
@@ -11178,9 +11348,10 @@ _saveConfig = function(name)
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
             Theme = state.Current,
+            Interface = { Scanlines = settings.Interface.Scanlines ~= false },
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -11275,6 +11446,7 @@ _loadConfig = function(name)
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
+            if data.Silent.Live ~= nil then settings.Silent.Live = data.Silent.Live end
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
             if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
@@ -11496,6 +11668,14 @@ _loadConfig = function(name)
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
             if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
+        end
+        if type(data.Interface) == "table" and data.Interface.Scanlines ~= nil then
+            settings.Interface.Scanlines = data.Interface.Scanlines and true or false
+            pcall(function() if state._applyScanlines then state._applyScanlines() end end)
+        end
+        -- v561: the Theme name was saved since v379 but never applied back
+        if type(data.Theme) == "string" and themes[data.Theme] then
+            pcall(_applyTheme, data.Theme)
         end
         if type(data.Strafe) == "table" then
             if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
@@ -12237,8 +12417,8 @@ do
         _gst.ZIndex = 201
         _gst.Parent = _gcard
         -- v552: a V mark instead of the VAVILON title - no version text on
-        -- the game select card. v554: wider ornament badge - panel pill with
-        -- an accent stroke, ornament lines and diamond accents around the V
+        -- the game select card. v554: wider ornament badge. v557: the white
+        -- accent square behind the V is back inside the ornament pill
         -- (children reuse _gttl - 200-local cap)
         _gst = Instance.new("Frame")
         _gst.Size = UDim2.fromOffset(132, 30)
@@ -12248,16 +12428,16 @@ do
         _gst.ZIndex = 202
         _gst.Parent = _gcard
         Instance.new("UICorner", _gst).CornerRadius = UDim.new(0, 8)
-        local _gttl = Instance.new("UIStroke")
+        _gttl = Instance.new("UIStroke")
         _gttl.Color = themes[state.Current].Accent
         _gttl.Thickness = 1
         _gttl.Transparency = 0.35
         _gttl.ZIndex = 202
         _gttl.Parent = _gst
         _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(26, 1)
+        _gttl.Size = UDim2.fromOffset(24, 1)
         _gttl.AnchorPoint = Vector2.new(0, 0.5)
-        _gttl.Position = UDim2.new(0, 14, 0.5, 0)
+        _gttl.Position = UDim2.new(0, 12, 0.5, 0)
         _gttl.BackgroundColor3 = themes[state.Current].Accent
         _gttl.BackgroundTransparency = 0.5
         _gttl.BorderSizePixel = 0
@@ -12266,7 +12446,7 @@ do
         _gttl = Instance.new("Frame")
         _gttl.Size = UDim2.fromOffset(5, 5)
         _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(0, 43, 0.5, 0)
+        _gttl.Position = UDim2.new(0, 40, 0.5, 0)
         _gttl.Rotation = 45
         _gttl.BackgroundColor3 = themes[state.Current].Accent
         _gttl.BackgroundTransparency = 0.25
@@ -12274,31 +12454,42 @@ do
         _gttl.ZIndex = 203
         _gttl.Parent = _gst
         _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(26, 1)
+        _gttl.Size = UDim2.fromOffset(5, 5)
+        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
+        _gttl.Position = UDim2.new(1, -40, 0.5, 0)
+        _gttl.Rotation = 45
+        _gttl.BackgroundColor3 = themes[state.Current].Accent
+        _gttl.BackgroundTransparency = 0.25
+        _gttl.BorderSizePixel = 0
+        _gttl.ZIndex = 203
+        _gttl.Parent = _gst
+        _gttl = Instance.new("Frame")
+        _gttl.Size = UDim2.fromOffset(24, 1)
         _gttl.AnchorPoint = Vector2.new(1, 0.5)
-        _gttl.Position = UDim2.new(1, -14, 0.5, 0)
+        _gttl.Position = UDim2.new(1, -12, 0.5, 0)
         _gttl.BackgroundColor3 = themes[state.Current].Accent
         _gttl.BackgroundTransparency = 0.5
         _gttl.BorderSizePixel = 0
         _gttl.ZIndex = 203
         _gttl.Parent = _gst
+        -- v557: the white square behind the V is back (v552 style) inside
+        -- the ornament badge - accent square with a dark V on it
         _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(5, 5)
+        _gttl.Size = UDim2.fromOffset(24, 24)
         _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(1, -43, 0.5, 0)
-        _gttl.Rotation = 45
+        _gttl.Position = UDim2.new(0.5, 0, 0.5, 0)
         _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.25
         _gttl.BorderSizePixel = 0
         _gttl.ZIndex = 203
         _gttl.Parent = _gst
+        Instance.new("UICorner", _gttl).CornerRadius = UDim.new(0, 6)
         _gttl = Instance.new("TextLabel")
         _gttl.Size = UDim2.new(1, 0, 1, 0)
         _gttl.BackgroundTransparency = 1
         _gttl.Text = "V"
-        _gttl.TextColor3 = themes[state.Current].Accent
+        _gttl.TextColor3 = Color3.fromRGB(15, 15, 18)
         _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 16
+        _gttl.TextSize = 15
         _gttl.ZIndex = 204
         _gttl.Parent = _gst
         local _gsub = Instance.new("TextLabel")
@@ -14061,7 +14252,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             -- between the rig bones, resolved once per character
                             d.sk = d.sk or {}
                             if o.skChar ~= char then
-                                o.skChar = char
                                 local bn = {}
                                 local r6 = char:FindFirstChild("Torso")
                                 local ut = char:FindFirstChild("UpperTorso")
@@ -14092,7 +14282,19 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                         if ll2 and ft then bn[#bn + 1] = { ll2, ft } end
                                     end
                                 end
-                                o.bones = bn
+                                -- v560: only cache the bone set when at least
+                                -- one bone resolved - a character seen in its
+                                -- first frame (fresh respawn) has no Torso yet,
+                                -- and caching the empty set killed the stickman
+                                -- for that character forever. Priority/whitelist
+                                -- targets are exactly the ones watched at respawn.
+                                if #bn > 0 then
+                                    o.skChar = char
+                                    o.bones = bn
+                                else
+                                    o.skChar = nil
+                                    o.bones = nil
+                                end
                             end
                             local bn = o.bones
                             if bn then
