@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v560"
+state.Version = "v561"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -379,6 +379,11 @@ local themes = {
 
     -- v311: Allusive-style palette (deep navy surfaces, blue-violet accent)
     Allusive = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(150, 154, 164), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
+
+    -- v561: retro terminal palette (cream surfaces, deep green console
+    -- accent, dark text). Light = light-theme tab pill handling in
+    -- _applyTheme + the scanlines overlay gate.
+    Terminal = { Main = Color3.fromRGB(212, 209, 186), Sidebar = Color3.fromRGB(203, 200, 177), Content = Color3.fromRGB(207, 204, 181), Panel = Color3.fromRGB(198, 195, 170), Accent = Color3.fromRGB(70, 122, 64), AccentLight = Color3.fromRGB(224, 228, 204), Select = Color3.fromRGB(120, 158, 108), Text = Color3.fromRGB(42, 52, 40), Stroke = Color3.fromRGB(150, 148, 124), Outline = Color3.fromRGB(170, 168, 142), Light = true },
 
 }
 
@@ -1659,6 +1664,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
+    Interface = { Scanlines = true },
     ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, Skeleton = false, HeadDot = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(255, 80, 80), Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
@@ -3181,6 +3187,38 @@ Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 10)
 local _uiScale = Instance.new("UIScale")
 _uiScale.Scale = settings.UIScale
 _uiScale.Parent = _main
+
+-- v561: Terminal-theme scanlines - one frame with a striped gradient, no
+-- per-line frames. Toggle lives in Settings; only shows on light themes.
+do
+    local sf = Instance.new("Frame")
+    sf.Name = "_scanlines"
+    sf.Size = UDim2.fromScale(1, 1)
+    sf.BackgroundTransparency = 1
+    sf.BorderSizePixel = 0
+    sf.Active = false
+    sf.Visible = false
+    sf.ZIndex = 90
+    local kp = {}
+    for i = 0, 8 do
+        local a = i / 9
+        kp[#kp + 1] = ColorSequenceKeypoint.new(a, 1)
+        kp[#kp + 1] = ColorSequenceKeypoint.new(a + 0.04, 0.72)
+    end
+    kp[#kp + 1] = ColorSequenceKeypoint.new(1, 1)
+    local gr = Instance.new("UIGradient")
+    gr.Rotation = 90
+    gr.Color = ColorSequence.new(Color3.fromRGB(24, 34, 24))
+    gr.Transparency = ColorSequence.new(kp)
+    gr.Parent = sf
+    sf.Parent = _main
+    state._scanFrame = sf
+    state._applyScanlines = function()
+        if state._scanFrame then
+            state._scanFrame.Visible = settings.Interface.Scanlines ~= false and state.Current == "Terminal"
+        end
+    end
+end
 
 -- =====================================================================
 -- v201 UI FX LAYER - toasts, ripples, window polish, open animation
@@ -10651,6 +10689,25 @@ local function _buildPageContent(page, tabName)
             end) yOff = yOff + 42
             _makeText(panel, yOff, "Use Load Config to apply a saved config.", 40) yOff = yOff + 50
         elseif tabName == "Settings" then
+            -- v561: interface theme picker (the themes table existed but was
+            -- never selectable from the UI) + Terminal scanlines toggle
+            _makeText(panel, yOff, "━━━ Interface ━━━", 24) yOff = yOff + 27
+            do
+                local _tNames = {}
+                for _tn in pairs(themes) do _tNames[#_tNames + 1] = _tn end
+                table.sort(_tNames)
+                local _tIdx = 1
+                for _ti, _tn in ipairs(_tNames) do
+                    if _tn == state.Current then _tIdx = _ti break end
+                end
+                _makeDropdown(panel, yOff, "Interface Theme", _tNames, _tIdx, function(_i, _v)
+                    pcall(_applyTheme, _v)
+                end) yOff = yOff + 38
+            end
+            _makeToggle(panel, yOff, "Scanlines (Terminal theme)", "set_scanlines", settings.Interface.Scanlines ~= false, function(v)
+                settings.Interface.Scanlines = v
+                if state._applyScanlines then state._applyScanlines() end
+            end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
 
             -- v207: keybinds HUD controls (previously Misc-only toggle)
@@ -10838,6 +10895,7 @@ _applyTheme = function(name)
     if not t then return end
     local oldT = themes[state.Current]
     state.Current = name
+    if state._applyScanlines then state._applyScanlines() end
     if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
     _main.BackgroundColor3 = t.Main
     _sidebar.BackgroundColor3 = t.Sidebar
@@ -10846,10 +10904,11 @@ _applyTheme = function(name)
     _content.BackgroundColor3 = t.Content
     _title.TextColor3 = t.Text
     _footerName.TextColor3 = t.Text
+    local lightT = t.Light == true
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and Color3.fromRGB(115, 115, 125) or Color3.fromRGB(38, 38, 46)
-        btn.BackgroundTransparency = selected and 0 or 0.25
+        btn.BackgroundColor3 = selected and Color3.fromRGB(115, 115, 125) or (lightT and t.Panel or Color3.fromRGB(38, 38, 46))
+        btn.BackgroundTransparency = selected and 0 or (lightT and 0 or 0.25)
         btn.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and Color3.fromRGB(198, 200, 206) or t.Text end
@@ -11193,6 +11252,7 @@ _saveConfig = function(name)
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
             Theme = state.Current,
+            Interface = { Scanlines = settings.Interface.Scanlines ~= false },
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
             Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
@@ -11512,6 +11572,14 @@ _loadConfig = function(name)
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
             if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
+        end
+        if type(data.Interface) == "table" and data.Interface.Scanlines ~= nil then
+            settings.Interface.Scanlines = data.Interface.Scanlines and true or false
+            pcall(function() if state._applyScanlines then state._applyScanlines() end end)
+        end
+        -- v561: the Theme name was saved since v379 but never applied back
+        if type(data.Theme) == "string" and themes[data.Theme] then
+            pcall(_applyTheme, data.Theme)
         end
         if type(data.Strafe) == "table" then
             if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
