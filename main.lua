@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v524"
+state.Version = "v525"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V524: game select popup - a Da Hood copy now has its own first card (Da Hood COPY, own icon, the copy's place id) pre-highlighted on the start screen; the DH and HC cards stay as before")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V525: copy lite - Shop and Skin Changer tabs are removed from the copy menu, and a shared config can no longer arm the shot hooks on load (silent must be enabled manually inside the copy, its protection kicks on hooks)")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -11097,7 +11097,17 @@ _loadConfig = function(name)
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
             if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
-            if data.Silent.Enabled ~= nil then settings.Silent.Enabled = data.Silent.Enabled end
+            if data.Silent.Enabled ~= nil then
+                -- v525: copies - a shared config must not arm the shot hooks
+                -- on load; the copy's namecall detector kicks on hooks. The
+                -- user can still enable silent manually inside the copy.
+                if state._isCopy and data.Silent.Enabled then
+                    settings.Silent.Enabled = false
+                    pcall(function() print("[Vavilon] copy lite: silent aim from config is OFF - enable it manually in this copy") end)
+                else
+                    settings.Silent.Enabled = data.Silent.Enabled
+                end
+            end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
@@ -11449,6 +11459,16 @@ if state.GameProfile == "HoodCustoms" then
         if not _hcHide[tn] then table.insert(_hcList, tn) end
     end
     _tabList = _hcList
+end
+-- v525: copy lite - skins and the shop are free in copies; the tabs would
+-- only expose dead features (the engine itself is skipped above)
+if state._isCopy then
+    local _cpList = {}
+    local _cpHide = { Shop = true, ["Skin Changer"] = true }
+    for _, tn in ipairs(_tabList) do
+        if not _cpHide[tn] then table.insert(_cpList, tn) end
+    end
+    _tabList = _cpList
 end
 
 local _tabIcons = {
