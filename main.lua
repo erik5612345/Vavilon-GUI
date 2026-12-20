@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v544"
+state.Version = "v545"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V544: Auto Target in copies without silent support aims with the camera itself - it points the view at the target head before each shot burst (camlock-style), manual camlock still wins when armed")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V545: stomp in copies goes through a real E keypress (renamed Stomp remotes no longer break Auto/Spam Stomp), the Speed slider is uncapped again in copies, and when silent is Unsupported the silent section is just a message - no silent controls at all")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -8408,6 +8408,10 @@ local function _buildPageContent(page, tabName)
 
         if tabName == "Combat" then
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 27
+            if state._isCopy and state._siUnsupported then
+                _makeText(panel, yOff, "Silent: Unsupported in this game", 20) yOff = yOff + 24
+                _makeText(panel, yOff, "Bullets read from the camera here - use Camlock", 18) yOff = yOff + 22
+            else
             _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
                 if m then
                     settings.Silent.Mode = m
@@ -8418,9 +8422,6 @@ local function _buildPageContent(page, tabName)
                     if _updateFovCircle then _updateFovCircle() end
                 end
             end, true) yOff = yOff + 35
-            if state._isCopy and state._siUnsupported then
-                _makeText(panel, yOff, "Silent: Unsupported in this game", 20) yOff = yOff + 24
-                _makeText(panel, yOff, "Bullets read from the camera here - use Camlock", 18) yOff = yOff + 22
             end
             if settings.Silent.Enabled and not (state._isCopy and state._siUnsupported) then
             if settings.Silent.Mode ~= "Always" then
@@ -8448,10 +8449,12 @@ local function _buildPageContent(page, tabName)
                 _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 42
             end
             end
+            if not (state._isCopy and state._siUnsupported) then
             _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end, true) yOff = yOff + 35
             if settings.Silent.PriorityOnly then
                 _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
                 yOff = yOff + _makePriorityPicker(panel, yOff)
+            end
             end
             _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 27
             -- v456: same check-circle + Always/Toggle/Hold control as Silent Aim and Camlock
@@ -8841,18 +8844,13 @@ local function _buildPageContent(page, tabName)
         elseif tabName == "Misc" then
             _makeText(panel, yOff, "━━━ Movement ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
-                -- v531: copies tolerate a small overshoot only
-                if state._isCopy and v and settings.Speed.Value > 24 then
-                    settings.Speed.Value = 24
-                    if state._toast then state._toast("Copy: speed capped at 24 - higher rubber-bands and kicks", themes[state.Current].Accent) end
-                end
                 settings.Speed.Enabled = v
                 if not v then settings.Speed.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.WalkSpeed = 16 end end
                 end
             end, true) yOff = yOff + 35
             if settings.Speed.Enabled then
-            _makeSlider(panel, yOff, "Speed Value", "speed_value", state._isCopy and math.min(settings.Speed.Value, 24) or settings.Speed.Value, 16, state._isCopy and 24 or 500, 1, function(v) settings.Speed.Value = state._isCopy and math.min(v, 24) or v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 35
             _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 37
             end
             _makeToggle(panel, yOff, "Jump Boost", "jump_enabled", settings.Jump.Enabled, function(v)
@@ -11397,11 +11395,6 @@ _loadConfig = function(name)
         if type(data.Speed) == "table" then
             if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
-            -- v531: copies tolerate a small speed overshoot only - cap it
-            if state._isCopy then
-                if settings.Speed.Value > 24 then settings.Speed.Value = 24 end
-                if settings.Speed.Enabled then pcall(function() print("[Vavilon] copy: Speed capped at 24 WalkSpeed - higher rubber-bands and kicks") end) end
-            end
             if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
         end
         if type(data.Jump) == "table" then
@@ -14669,6 +14662,22 @@ state._pressReload = function()
     end)
 end
 
+-- v545: copies rename the Stomp remote - a real E keypress uses the game's
+-- own stomp bind and works no matter what the remote command is called
+state._pressStomp = function()
+    pcall(function()
+        local vim = state._vim
+        if not vim then
+            vim = game:GetService("VirtualInputManager")
+            state._vim = vim
+        end
+        vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+        task.delay(0.05, function()
+            pcall(function() vim:SendKeyEvent(false, Enum.KeyCode.E, false, game) end)
+        end)
+    end)
+end
+
 -- v423: unreadable-ammo reload fallback - HC guns report nil ammo ("Auto
 -- Reload: ammo of [Revolver] unreadable (nil)"), and BOTH reload triggers
 -- need ammo <= 0, so with nil they never fired at all. We count Activations
@@ -15226,7 +15235,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             end
                             task.defer(function()
                                 for _sf = 1, 4 do
-                                    pcall(function() main:FireServer("Stomp") end)
+                                    -- v545: copies rename the Stomp remote - the E
+                                    -- keypress uses the game's own bind instead
+                                    if state._isCopy then
+                                        task.delay(_sf * 0.1, function() state._pressStomp() end)
+                                    else
+                                        pcall(function() main:FireServer("Stomp") end)
+                                    end
                                 end
                             end)
                         end
@@ -15445,7 +15460,13 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                             end
                             task.defer(function()
                                 for _sf = 1, 4 do
-                                    pcall(function() main:FireServer("Stomp") end)
+                                    -- v545: copies rename the Stomp remote - the E
+                                    -- keypress uses the game's own bind instead
+                                    if state._isCopy then
+                                        task.delay(_sf * 0.1, function() state._pressStomp() end)
+                                    else
+                                        pcall(function() main:FireServer("Stomp") end)
+                                    end
                                 end
                             end)
                         end
