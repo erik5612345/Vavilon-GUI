@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v561"
+state.Version = "v562"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -3217,6 +3217,43 @@ do
         if state._scanFrame then
             state._scanFrame.Visible = settings.Interface.Scanlines ~= false and state.Current == "Terminal"
         end
+    end
+end
+
+-- v562: Terminal theme font walker - swaps the Gotham family for the
+-- monospace Code font on light themes and restores the exact original font
+-- per instance when switching back (weak-key map, no leaks)
+do
+    local fontMap = {
+        [Enum.Font.Gotham] = Enum.Font.Code,
+        [Enum.Font.GothamBold] = Enum.Font.Code,
+        [Enum.Font.GothamMedium] = Enum.Font.Code,
+        [Enum.Font.GothamBlack] = Enum.Font.Code,
+        [Enum.Font.GothamSemibold] = Enum.Font.Code,
+    }
+    state._fontOrig = setmetatable({}, { __mode = "k" })
+    state._applyThemeFont = function(root)
+        root = root or ScreenGui
+        local want = state.Current == "Terminal"
+        local function walk(o)
+            if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+                if want then
+                    local m = fontMap[o.Font]
+                    if m then
+                        if state._fontOrig[o] == nil then state._fontOrig[o] = o.Font end
+                        o.Font = m
+                    end
+                else
+                    local orig = state._fontOrig[o]
+                    if orig then
+                        o.Font = orig
+                        state._fontOrig[o] = nil
+                    end
+                end
+            end
+            for _, c in ipairs(o:GetChildren()) do walk(c) end
+        end
+        walk(root)
     end
 end
 
@@ -10935,6 +10972,26 @@ _applyTheme = function(name)
         if stroke then stroke.Enabled = (tn == state.Current) end
     end
     _updateUITheme()
+    -- v562: Terminal console panels - dark-green top bar and footer with
+    -- bright green mono text, like the retro terminal shells
+    do
+        local isTerm = (name == "Terminal")
+        local conBg = isTerm and Color3.fromRGB(24, 44, 26) or t.Panel
+        local conTxt = isTerm and Color3.fromRGB(126, 214, 122) or nil
+        local tb2 = state._topbar
+        if tb2 then
+            tb2.BackgroundColor3 = conBg
+            for _, c in ipairs(tb2:GetChildren()) do
+                if c:IsA("Frame") and c.Name == "" and c.Size == UDim2.new(1, 0, 0, 16) then
+                    c.BackgroundColor3 = conBg
+                end
+            end
+        end
+        _title.TextColor3 = conTxt or t.Accent
+        _footerName.TextColor3 = conTxt or t.Text
+        _brandTag.TextColor3 = conTxt or t.Text
+        if state._applyThemeFont then pcall(state._applyThemeFont) end
+    end
 end
 
 local function _showPage(name)
@@ -10970,6 +11027,7 @@ local function _showPage(name)
             if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
         end
         local okBP, builtPanel = pcall(_buildPageContent, newPage, name)
+        pcall(function() if state._applyThemeFont then state._applyThemeFont(newPage) end end)
         local _oldP = newPage:FindFirstChild("_panelOld", true)
         local _oldPR = newPage:FindFirstChild("_panelROld", true)
         if okBP then
