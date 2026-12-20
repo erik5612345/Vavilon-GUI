@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v526"
+state.Version = "v527"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V526: copies - Hookless Silent (no hooks at all: the script itself sends UpdateMousePos packets at the silent target) + Scan Copy button in Settings > Game to log the copy remote commands")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V527: copies auto-adapt - Hookless now covers camlock too, a config that enables silent inside a copy auto-enables Hookless (no hooks installed), and Copy Scan learns which aim command the copy actually uses")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2682,6 +2682,15 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
         -- the detected remote at all - shots leave through some other
         -- remote/function. Log every remote call (capped) so the real shot
         -- path shows up in F9.
+        if state._isCopy and _mth == "FireServer" and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
+            -- v527: remember every command the copy fires so Copy Scan can
+            -- point hookless at the aim command this copy actually uses
+            local _a0 = (...)
+            if type(_a0) == "string" then
+                if not state._copyCmdArgs then state._copyCmdArgs = {} end
+                state._copyCmdArgs[_a0] = true
+            end
+        end
         if state._isCopy and (state._copyCmdN or 0) < 12 and typeof(self) == "Instance" and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
             if not state._copyCmds then state._copyCmds = {} end
             local _sig = _mth .. "|" .. self:GetFullName()
@@ -2773,7 +2782,7 @@ end)
 if state._isCopy then
     state._shotHookPending = true
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-        if state._shotHookPending and ((settings.Silent.Enabled and not settings.Silent.Hookless) or _Camlock.Active) then
+        if state._shotHookPending and not settings.Silent.Hookless and (settings.Silent.Enabled or _Camlock.Active) then
             state._shotHookPending = false
             task.spawn(state._installShotHook)
         end
@@ -10578,6 +10587,23 @@ local function _buildPageContent(page, tabName)
                     if state._toast then state._toast("Scanning copy remote commands for 5s - check F9", themes[state.Current].Accent) end
                     task.delay(5, function()
                         pcall(function()
+                            local _aimCmd = nil
+                            for _ca in pairs(state._copyCmdArgs or {}) do
+                                if _ca == "UpdateMousePos" or _ca == "UpdateMousePosUnscoped" or _ca == "GetMousePos" then _aimCmd = _ca break end
+                            end
+                            if not _aimCmd then
+                                for _ca in pairs(state._copyCmdArgs or {}) do
+                                    if type(_ca) == "string" and _ca:find("MousePos") then _aimCmd = _ca break end
+                                end
+                            end
+                            if _aimCmd then
+                                state._hooklessCmd = _aimCmd
+                                pcall(function() print("[Vavilon] copy scan: hookless aim command = '" .. _aimCmd .. "'") end)
+                            else
+                                pcall(function() print("[Vavilon] copy scan: no MousePos-like command seen - hookless keeps 'UpdateMousePos'") end)
+                            end
+                        end)
+                        pcall(function()
                             if not _hadHook and state._unhookNamecall then state._unhookNamecall() end
                         end)
                         state._copyScanning = false
@@ -11128,8 +11154,12 @@ _loadConfig = function(name)
                 -- on load; the copy's namecall detector kicks on hooks. The
                 -- user can still enable silent manually inside the copy.
                 if state._isCopy and data.Silent.Enabled then
-                    settings.Silent.Enabled = false
-                    pcall(function() print("[Vavilon] copy lite: silent aim from config is OFF - enable it manually in this copy") end)
+                    -- v527: hookless makes config-enabled silent safe in copies -
+                    -- no hookmetamethod hooks are installed, the copy's detector
+                    -- has nothing to see
+                    settings.Silent.Enabled = true
+                    settings.Silent.Hookless = true
+                    pcall(function() print("[Vavilon] copy: silent from config - Hookless ON (no hooks installed)") end)
                 else
                     settings.Silent.Enabled = data.Silent.Enabled
                 end
@@ -12207,17 +12237,28 @@ if state._isCopy then
     state._hooklessNext = 0
     state._hooklessN = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if not settings.Silent.Hookless or not settings.Silent.Enabled then return end
+        if not settings.Silent.Hookless then return end
         if not state.GameRemote then return end
         local nowHL = os.clock()
         if nowHL < state._hooklessNext then return end
         state._hooklessNext = nowHL + 0.033
-        local okHL, posHL = pcall(_silentAimData)
-        if okHL and posHL and posHL.X == posHL.X then
-            pcall(function() state.GameRemote:FireServer("UpdateMousePos", posHL) end)
+        local posHL = nil
+        if _silentOn() then
+            local okHL, pHL = pcall(_silentAimData)
+            if okHL and pHL and pHL.X == pHL.X then posHL = pHL end
+        elseif _Camlock.Active and _Camlock.Target then
+            -- v527: camlock without hooks - feed the server the camlock aim
+            -- point with the same packets, the camera path stays untouched
+            local okHL, pHL = pcall(_camGetHitPosition, _Camlock.Target)
+            if okHL and pHL then posHL = pHL end
+        end
+        if posHL then
+            local _cmdHL = state._hooklessCmd or "UpdateMousePos"
+            local _clHL = __ctnEnv.HB_CLAMP(posHL)
+            pcall(function() state.GameRemote:FireServer(_cmdHL, _clHL) end)
             if (state._hooklessN or 0) < 3 then
                 state._hooklessN = state._hooklessN + 1
-                pcall(function() print("[Vavilon] hookless: UpdateMousePos sent " .. tostring(posHL)) end)
+                pcall(function() print("[Vavilon] hookless: " .. _cmdHL .. " sent " .. tostring(_clHL)) end)
             end
         end
     end)))
