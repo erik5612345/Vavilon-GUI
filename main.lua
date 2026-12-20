@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v532"
+state.Version = "v533"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V532: copies - the Hookless Silent toggle moved to Settings > Game (copy only, nothing in real DH/HC), turning it off warns that hooks install and the copy detector may kick; hook install diagnostics added to F9")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V533: copies - silent never installs the namecall hook anymore (the copy detectors flag exactly that); with Hookless OFF silent runs on the mouse index hook alone - the direction the gun computes from mouse.Hit points at the silent target; Hookless ON stays packet-only")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2788,13 +2788,11 @@ end)
 -- ONLY when silent or camlock is first enabled; the real game keeps the
 -- old install-on-load behavior.
 if state._isCopy then
-    state._shotHookPending = true
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-        if state._shotHookPending and not settings.Silent.Hookless and (settings.Silent.Enabled or _Camlock.Active) then
-            state._shotHookPending = false
-            task.spawn(state._installShotHook)
-        end
-    end))
+    -- v533: copies never auto-install the namecall hook - their detectors
+    -- flag exactly that and kill the session. Silent inside a copy runs on
+    -- the mouse index hook alone (Hookless OFF) or on packets (Hookless ON);
+    -- the namecall hook only ever goes up through the manual Copy Scan.
+    state._shotHookPending = false
 else
     task.spawn(state._installShotHook)
 end
@@ -10577,7 +10575,7 @@ local function _buildPageContent(page, tabName)
             if state._isCopy then
                 _makeToggle(panel, yOff, "Hookless Silent (copy only)", "silent_hookless", settings.Silent.Hookless, function(v)
                     settings.Silent.Hookless = v
-                    if state._toast then state._toast(v and "Hookless ON: silent by packets, no hooks installed" or "Hookless OFF: hooks will install - this copy detector may kick", themes[state.Current].Accent) end
+                    if state._toast then state._toast(v and "Hookless ON: silent by packets, no hooks installed" or "Hookless OFF: silent via mouse index hook - no namecall hook, no detector trigger", themes[state.Current].Accent) end
                 end) yOff = yOff + 35
             end
             _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
