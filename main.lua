@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v568"
+state.Version = "v569"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -16843,7 +16843,8 @@ end)))
     tabStrip.Position = UDim2.new(0, 12, 0, 108)
     tabStrip.BackgroundTransparency = 1
     tabStrip.BorderSizePixel = 0
-    tabStrip.ScrollBarThickness = 0
+    tabStrip.ScrollBarThickness = 3
+    tabStrip.ScrollBarImageColor3 = C.greenDark
     tabStrip.ScrollingDirection = Enum.ScrollingDirection.X
     tabStrip.CanvasSize = UDim2.new(0, 0, 0, 0)
     tabStrip.AutomaticCanvasSize = Enum.AutomaticSize.X
@@ -17214,6 +17215,9 @@ end)))
                     pill.MouseButton1Click:Connect(function()
                         if e.toggle then pcall(e.toggle) end
                         sync()
+                        task.defer(function()
+                            if state._termRender and state.TermCurrent then pcall(state._termRender, state.TermCurrent) end
+                        end)
                     end)
                     state.TermRows[e] = sync
                 elseif e.type == "check" then
@@ -17227,11 +17231,17 @@ end)))
                     pill.MouseButton1Click:Connect(function()
                         if e.click then pcall(e.click) end
                         sync()
+                        task.defer(function()
+                            if state._termRender and state.TermCurrent then pcall(state._termRender, state.TermCurrent) end
+                        end)
                     end)
                     card.InputBegan:Connect(function(input)
                         if input.UserInputType == Enum.UserInputType.MouseButton1 then
                             if e.click then pcall(e.click) end
                             sync()
+                            task.defer(function()
+                                if state._termRender and state.TermCurrent then pcall(state._termRender, state.TermCurrent) end
+                            end)
                         end
                     end)
                     state.TermRows[e] = sync
@@ -17322,6 +17332,9 @@ end)))
                             openPopup(e.options, function() return rowPos(card) end, function(i2)
                                 if e.pick then pcall(e.pick, i2) end
                                 chip.Text = dtext()
+                                task.defer(function()
+                                    if state._termRender and state.TermCurrent then pcall(state._termRender, state.TermCurrent) end
+                                end)
                             end)
                         end
                     end)
@@ -17357,6 +17370,35 @@ end)))
                 elseif e.type == "keybind" then
                     local card = cardRow(26)
                     cardLabel(card, (e.label and e.label.Text or "") .. " = " .. (e.btn and e.btn.Text or "?"), 11, C.dim, false)
+                elseif e.type == "text" then
+                    local ht = e.label and e.label.Text or ""
+                    if #ht > 0 then
+                        local hdr = Instance.new("Frame")
+                        hdr.Size = UDim2.new(1, 0, 0, 26)
+                        hdr.BackgroundTransparency = 1
+                        hdr.ZIndex = 56
+                        hdr.Parent = content
+                        local htxt = Instance.new("TextLabel")
+                        htxt.Size = UDim2.new(1, -16, 0, 18)
+                        htxt.Position = UDim2.new(0, 8, 0, 0)
+                        htxt.BackgroundTransparency = 1
+                        htxt.Text = "  " .. string.upper(ht)
+                        htxt.TextColor3 = C.greenDark
+                        htxt.Font = Enum.Font.GothamBold
+                        htxt.TextSize = 11
+                        htxt.TextXAlignment = Enum.TextXAlignment.Left
+                        htxt.TextTruncate = Enum.TextTruncate.AtEnd
+                        htxt.ZIndex = 57
+                        htxt.Parent = hdr
+                        local hline = Instance.new("Frame")
+                        hline.Size = UDim2.new(1, -16, 0, 1)
+                        hline.Position = UDim2.new(0, 8, 1, -4)
+                        hline.BackgroundColor3 = C.cardLine
+                        hline.BackgroundTransparency = 0.35
+                        hline.BorderSizePixel = 0
+                        hline.ZIndex = 57
+                        hline.Parent = hdr
+                    end
                 end
             elseif d:IsA("TextLabel") and not e then
                 local ht = d.Text:match("^━━━%s*(.-)%s*━━━$")
