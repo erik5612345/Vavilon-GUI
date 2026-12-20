@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v516"
+state.Version = "v517"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V516: flier/runner resolver upgrade - all player positions are now sampled every frame so the ping-backtrack has full 3-axis history from the first shot (CFrame fliers included), and the history is trimmed instead of wiped every refresh window")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V517: copy shot-path mapper - copydiag now logs EVERY RemoteEvent/RemoteFunction call (capped) instead of only the detected remote, so copies that fire through a different remote show their real shot path in F9")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2658,6 +2658,20 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
     local _namecall
     local _ncWrap = newcclosure(function(self, ...)
         local _mth = getnamecallmethod()
+        -- v517: the MAINEVENT copy fired shots with NO FireServer through
+        -- the detected remote at all - shots leave through some other
+        -- remote/function. Log every remote call (capped) so the real shot
+        -- path shows up in F9.
+        if state._isCopy and (state._copyCmdN or 0) < 12 and typeof(self) == "Instance" and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
+            if not state._copyCmds then state._copyCmds = {} end
+            local _sig = _mth .. "|" .. self:GetFullName()
+            if not state._copyCmds[_sig] then
+                state._copyCmds[_sig] = true
+                state._copyCmdN = (state._copyCmdN or 0) + 1
+                local _a1, _an = (...), select("#", ...)
+                pcall(function() print("[Vavilon] copydiag: " .. self:GetFullName() .. " " .. _mth .. " arg1=" .. tostring(_a1) .. " args=" .. tostring(_an)) end)
+            end
+        end
         if self == _mainEvent then
             -- v207 (LuaProtect): the MainEvent branch keeps its checks; the
             -- common path (any non-MainEvent namecall) is one method compare
@@ -2665,18 +2679,6 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
             if _mth ~= "FireServer" or state._killed or __ctnEnv.CTN_DEAD() then return _namecall(self, ...) end
             local _n = select("#", ...)
             local args = { ... }
-            -- v514: copies may fire shots through other remotes/commands -
-            -- log the first unique FireServer calls (capped) so the copy's
-            -- real command names can be mapped from F9
-            if state._isCopy and (state._copyCmdN or 0) < 12 then
-                if not state._copyCmds then state._copyCmds = {} end
-                local _sig = self.Name .. "|" .. tostring(args[1])
-                if not state._copyCmds[_sig] then
-                    state._copyCmds[_sig] = true
-                    state._copyCmdN = (state._copyCmdN or 0) + 1
-                    pcall(function() print("[Vavilon] copydiag: remote=" .. self.Name .. " cmd=" .. tostring(args[1]) .. " args=" .. tostring(_n) .. " arg2=" .. typeof(args[2]) .. " arg3=" .. typeof(args[3])) end)
-                end
-            end
             -- v416: first 3 shots always print the silent state - this is the
             -- only way to see whether silent picked a target and where it
             -- pointed, without asking the user to pre-set VAVILON_DEBUG
