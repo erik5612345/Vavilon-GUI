@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v508"
+state.Version = "v509"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V508: knife skins now also play their native SLASH animation and slash sound on attack (35 skins have them) - equip anims/sounds unchanged; working whitelist skins are untouched")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V509: fixed the skinned knife blocking movement - the skin grip carries the weapon forward, so its parts hit the wall before the player; all parts of a skinned knife are now forced non-collidable and massless")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -7847,6 +7847,34 @@ pcall(function()
                     if p39.Parent == LocalPlayer.Character then t13.value17(p39, v413) end
                 end
             end
+            -- v509: a skinned knife kept CanCollide=true on its parts - the
+            -- skin grip carries the handle forward, so walking into a wall the
+            -- WEAPON hit it first and stopped the player. Every skinned knife
+            -- tool is forced non-collidable + massless (covers parts the
+            -- game's own applier creates after the SkinName change).
+            task.spawn(function()
+                while not state._killed do
+                    pcall(function()
+                        for tool, tbl in pairs(t13.value2) do
+                            if tbl and tbl.SkinName and tool.Parent
+                                and (tool.Name:lower():find("knife") ~= nil or tool.Name == "[Knife]") then
+                                for _, pp in ipairs(tool:GetDescendants()) do
+                                    if pp:IsA("BasePart") then
+                                        if pp.CanCollide then pp.CanCollide = false end
+                                        if not pp.Massless then pp.Massless = true end
+                                    end
+                                end
+                                local hd = tool:FindFirstChild("Handle")
+                                if hd and hd:IsA("BasePart") then
+                                    if hd.CanCollide then hd.CanCollide = false end
+                                    if not hd.Massless then hd.Massless = true end
+                                end
+                            end
+                        end
+                    end)
+                    task.wait(0.25)
+                end
+            end)
             local function v54(p40)
                 if not p40 then return end
                 local _next = next
