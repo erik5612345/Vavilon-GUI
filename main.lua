@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v518"
+state.Version = "v519"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V518: load diagnostics - a fatal load error now prints a real traceback instead of the bare 'error in error handling', so a failing copy can be pinned to the exact line")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V519: copies load fix - the optional spread-hook load no longer blocks or can kill the main load (it stalled 15s on missing Modules and a hostile Spread module could stack-overflow the whole load); the 5s keep-alive re-applies it as before")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2807,9 +2807,23 @@ local _spreadLib, _originalRoll
 -- v386: Hood Customs has no Spread module at all - the v305 name search never
 -- found one in months of logs, so the hook attempts are Da Hood only now
 if state.GameProfile ~= "HoodCustoms" then
-    pcall(function()
-        local gunHandlerScript = services.ReplicatedStorage:WaitForChild("Modules", 15):WaitForChild("GunHandler", 15)
-        _spreadLib = require(gunHandlerScript:WaitForChild("Spread", 15))
+    -- v519: copies kept the load hostage here - a missing Modules folder
+    -- stalled the whole load for 15s, and a hostile Spread module could
+    -- crash it fatally (a stack overflow is unprintable: it surfaces as
+    -- "error in error handling"). The spread hook is optional and the 5s
+    -- keep-alive below re-applies it anyway - try it detached, never
+    -- block or kill the main load.
+    task.spawn(function()
+        pcall(function()
+            local rs = services.ReplicatedStorage
+            local mods = rs:FindFirstChild("Modules") or rs:WaitForChild("Modules", 10)
+            if not mods then return end
+            local gs = mods:FindFirstChild("GunHandler") or mods:WaitForChild("GunHandler", 10)
+            if not gs then return end
+            local sl = gs:FindFirstChild("Spread") or gs:WaitForChild("Spread", 10)
+            if not sl then return end
+            _spreadLib = require(sl)
+        end)
     end)
 end
 state._unhookSpread = function()
