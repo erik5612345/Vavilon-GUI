@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v557"
+state.Version = "v558"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -1642,7 +1642,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -2387,8 +2387,8 @@ local function _getTarget(fov, forceScan)
     if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget then
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
-        if shum and shum.Health > 0 and _tagOf(_strafeTarget) ~= "whitelist"
-            and not _checkKnock(schar) then
+        if shum and (not settings.Silent.Live or (shum.Health > 0 and not _checkKnock(schar)))
+            and _tagOf(_strafeTarget) ~= "whitelist" then
             local spart = _aimPartOf(schar)
             if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
                 state._lastSilentPlr = _strafeTarget
@@ -2400,8 +2400,8 @@ local function _getTarget(fov, forceScan)
         if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
             local cchar = _Camlock.Target.Character
             local chum = cchar:FindFirstChildOfClass("Humanoid")
-            if chum and chum.Health > 0 and _tagOf(_Camlock.Target) ~= "whitelist"
-                and not _checkKnock(cchar) then
+            if chum and (not settings.Silent.Live or (chum.Health > 0 and not _checkKnock(cchar)))
+                and _tagOf(_Camlock.Target) ~= "whitelist" then
                 local cpart = _aimPartOf(cchar)
                 if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
                     state._lastSilentPlr = _Camlock.Target
@@ -2436,7 +2436,7 @@ local function _getTarget(fov, forceScan)
         if _lp and _lp.Parent and (not priOnly or _tagOf(_lp) == "priority") then
             local _lc = _lp.Character
             local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
-            if _lh and _lh.Health > 0 and not _checkKnock(_lc) then
+            if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
                 local _lpart = _aimPartOf(_lc)
                 if _lpart then
                     local _lpos, _lon = camera:WorldToScreenPoint(_lpart.Position)
@@ -2478,7 +2478,7 @@ local function _getTarget(fov, forceScan)
         local tag = _tagOf(v)
         if tag ~= "whitelist" and (not hasPri or tag == "priority") and v ~= LocalPlayer and v.Character then
             local hum = v.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 and not _checkKnock(v.Character) then
+            if hum and (not settings.Silent.Live or (hum.Health > 0 and not _checkKnock(v.Character))) then
                 local useP = (tag == "priority")
                 local lim = useP and pBestDist or bestDist
                 local nearEnough = true
@@ -3921,6 +3921,7 @@ local _makeModeMenu = nil
 -- =====================================================================
 state.Tips = {
     ["Wall Check"] = "Skips targets behind walls - locks only through visible surfaces.",
+    ["Live Check"] = "Skips downed and dead bodies - silent only aims at living players.",
     ["Knock Check"] = "Never locks onto knocked (downed) players.",
     ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
 
@@ -8450,6 +8451,9 @@ local function _buildPageContent(page, tabName)
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
             end
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 35
+            -- v558: visible Live Check toggle - the downed/dead filter was
+            -- unconditional since v489, now it can be seen and turned off
+            _makeToggle(panel, yOff, "Live Check", "silent_live", settings.Silent.Live, function(v) settings.Silent.Live = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 35
             -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
@@ -11180,7 +11184,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -11275,6 +11279,7 @@ _loadConfig = function(name)
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
+            if data.Silent.Live ~= nil then settings.Silent.Live = data.Silent.Live end
             if type(data.Silent.AimPart) == "string" then settings.Silent.AimPart = data.Silent.AimPart end
             if data.Silent.ShowCircle ~= nil then settings.Silent.ShowCircle = data.Silent.ShowCircle end
             if type(data.Silent.Mode) == "string" then settings.Silent.Mode = data.Silent.Mode end
