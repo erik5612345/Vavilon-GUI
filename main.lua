@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v574"
+state.Version = "v575"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -1990,6 +1990,9 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     local pClosest = nil
     local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = services.UIS:GetMouseLocation()
+    -- v575: my root was re-resolved twice per candidate; it is loop-invariant
+    local _myChar = LocalPlayer.Character
+    local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart") or nil
     for _, plr in ipairs(services.Players:GetPlayers()) do
         if plr ~= LocalPlayer and plr ~= excludePlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
             local Character = plr.Character
@@ -2006,17 +2009,15 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                     if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
                     if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
                     if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
-                    if not skip and settings.Camlock.MaxDistance > 0 then
-                        local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                        if myRoot and (myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
+                    if not skip and settings.Camlock.MaxDistance > 0 and _myRoot then
+                        if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
                     end
                     if not skip then
                         local Magnitude
                         if OnScreen then
                             Magnitude = (Vector2.new(Position.X, Position.Y) - MousePosition).Magnitude
                         else
-                            local behindRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                            Magnitude = behindRoot and (behindRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
+                            Magnitude = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
                         end
                         local useP = (_tagOf(plr) == "priority")
                         local lim = useP and pDistance or Distance
@@ -2030,27 +2031,6 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     end
     if pClosest then return pClosest end
     return Closest
-end
-
-local function _camIsHoldingGun()
-    local char = LocalPlayer.Character
-    if not char then return false end
-    local tool = char:FindFirstChildOfClass("Tool")
-    if not tool then return false end
-    if tool:FindFirstChild("Ammo") then return true end
-    if tool:FindFirstChild("Magazine") then return true end
-    local gunModule = services.ReplicatedStorage:FindFirstChild("Modules")
-    if gunModule then
-        local gunHandler = gunModule:FindFirstChild("GunHandler")
-        if gunHandler then
-            local success, module = pcall(function() return require(gunHandler) end)
-            if success and module and module.getGun then
-                local success2, gun = pcall(function() return module.getGun(tool) end)
-                if success2 and gun then return true end
-            end
-        end
-    end
-    return false
 end
 
 local _Camlock = { Target = nil, Active = false, Connection = nil }
@@ -2109,7 +2089,17 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if settings.Sticky and settings.Sticky.Enabled then
         Smoothing = 1
     end
-    local EasedSmoothing = services.TweenService:GetValue(Smoothing, Enum.EasingStyle[settings.Camlock.EasingStyle], Enum.EasingDirection[settings.Camlock.EasingDirection])
+    local EasedSmoothing
+    do
+        -- v575: Enum.EasingStyle[..] does a key search per frame; memoize it
+        local ec = state._camEase
+        if not ec then ec = { s = {}, d = {} } state._camEase = ec end
+        local es = ec.s[settings.Camlock.EasingStyle]
+        if not es then es = Enum.EasingStyle[settings.Camlock.EasingStyle] ec.s[settings.Camlock.EasingStyle] = es end
+        local ed = ec.d[settings.Camlock.EasingDirection]
+        if not ed then ed = Enum.EasingDirection[settings.Camlock.EasingDirection] ec.d[settings.Camlock.EasingDirection] = ed end
+        EasedSmoothing = services.TweenService:GetValue(Smoothing, es, ed)
+    end
     camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, HitPosition), EasedSmoothing)
 end)
 
@@ -13498,16 +13488,25 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not settings.Hitbox.Enabled and not next(state.HitboxCache) then return end
     _hbFrame = _hbFrame + 1
     if _hbFrame % 2 ~= 0 then return end
+    -- v575: tokenize the filter only when the setting changes (identical
+    -- result, the list was rebuilt every frame before)
     local _hbToks = nil
     do
         local _hbT = settings.Hitbox.Targets
-        if _hbT and _hbT ~= "" then
-            _hbToks = {}
-            for _rawTok in string.gmatch(string.lower(_hbT), "[^,;]+") do
-                local _tok = _rawTok:gsub("^%s+", ""):gsub("%s+$", "")
-                if _tok ~= "" then _hbToks[#_hbToks + 1] = _tok end
+        local _raw = _hbT or ""
+        if _raw ~= (state._hbToksRaw or "") then
+            state._hbToksRaw = _raw
+            local _list = nil
+            if _hbT and _hbT ~= "" then
+                _list = {}
+                for _rawTok in string.gmatch(string.lower(_hbT), "[^,;]+") do
+                    local _tok = _rawTok:gsub("^%s+", ""):gsub("%s+$", "")
+                    if _tok ~= "" then _list[#_list + 1] = _tok end
+                end
             end
+            state._hbToks = _list
         end
+        _hbToks = state._hbToks
     end
     for _, v in pairs(services.Players:GetPlayers()) do
         if v ~= LocalPlayer and v.Character then
