@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v569"
+state.Version = "v570"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -16837,6 +16837,47 @@ end)))
     modLbl.TextTruncate = Enum.TextTruncate.AtEnd
     modLbl.ZIndex = 56
     modLbl.Parent = conStrip
+
+    -- v570: live waveform in the console strip (the reference pulse line)
+    local wave = Instance.new("Frame")
+    wave.Name = "_termWave"
+    wave.Size = UDim2.new(0.26, 0, 0, 36)
+    wave.Position = UDim2.new(0.36, 0, 0.5, -18)
+    wave.BackgroundTransparency = 1
+    wave.ZIndex = 56
+    wave.Parent = conStrip
+    do
+        local ll = Instance.new("UIListLayout")
+        ll.FillDirection = Enum.FillDirection.Horizontal
+        ll.Padding = UDim.new(0, 3)
+        ll.VerticalAlignment = Enum.VerticalAlignment.Center
+        ll.Parent = wave
+    end
+    local waveBars = {}
+    for wi = 1, 30 do
+        local b = Instance.new("Frame")
+        b.Size = UDim2.new(0, 2, 0, 6)
+        b.BackgroundColor3 = C.darkText
+        b.BackgroundTransparency = 0.25
+        b.BorderSizePixel = 0
+        b.ZIndex = 57
+        b.Parent = wave
+        waveBars[wi] = b
+    end
+    task.spawn(function()
+        local wt = 0
+        while TW.Parent do
+            if TW.Visible then
+                wt = wt + 0.4
+                for wi = 1, #waveBars do
+                    local wv = math.abs(math.sin(wi * 0.42 + wt))
+                    waveBars[wi].Size = UDim2.new(0, 2, 0, 4 + wv * 28)
+                    waveBars[wi].BackgroundTransparency = 0.65 - wv * 0.5
+                end
+            end
+            task.wait(0.06)
+        end
+    end)
 
     local tabStrip = Instance.new("ScrollingFrame")
     tabStrip.Size = UDim2.new(1, -24, 0, 26)
