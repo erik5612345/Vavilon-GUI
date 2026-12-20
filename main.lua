@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v522"
+state.Version = "v523"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V522: copies vs namecall detector - the shot hook is no longer installed on load in copies (it goes in only when silent or camlock is first enabled), the getAim require is skipped there, and the desync watchdog stays quiet; the real game is unchanged")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V523: copies - the Mouse.Hit __index hook is also deferred (installs only when silent is first enabled), so nothing hookmetamethod-based is present on load in copies; the Settings game panel is pcall-safe and reports its build in F9")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2783,7 +2783,11 @@ else
 end
 
 local _mouseHitOk = false
-task.spawn(CTN_NO_VIRTUALIZE(function()
+-- v523: copies - same deferred install as the namecall hook. A copy's
+-- detector that flags hookmetamethod'd indexes must not see this on load;
+-- it goes in only when silent is first enabled. The real game keeps the
+-- install-on-load behavior.
+state._installIndexHook = CTN_NO_VIRTUALIZE(function()
     if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function" then return end
     local okH = pcall(function()
         local _oldIndex
@@ -2822,7 +2826,18 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
         end)
     end)
     if okH then _mouseHitOk = true end
-end))
+end)
+if state._isCopy then
+    state._indexHookPending = true
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+        if state._indexHookPending and settings.Silent.Enabled then
+            state._indexHookPending = false
+            task.spawn(state._installIndexHook)
+        end
+    end))
+else
+    task.spawn(state._installIndexHook)
+end
 
 local _spreadLib, _originalRoll
 -- v386: Hood Customs has no Spread module at all - the v305 name search never
@@ -10497,7 +10512,7 @@ local function _buildPageContent(page, tabName)
             -- analyzed automatically; the picker re-maps a copy to another
             -- profile when its commands match better. The icon block shows
             -- what is running under which id.
-            do
+            pcall(function()
                 local _gi = Instance.new("Frame")
                 _gi.Size = UDim2.new(0, 44, 0, 44)
                 _gi.Position = UDim2.new(0, 10, 0, yOff)
@@ -10517,7 +10532,7 @@ local function _buildPageContent(page, tabName)
                 _gin.Size = UDim2.new(1, -70, 0, 44)
                 _gin.Position = UDim2.new(0, 62, 0, yOff)
                 _gin.BackgroundTransparency = 1
-                _gin.Text = "Place " .. tostring(game.PlaceId) .. (state._isCopy and "  (Da Hood copy)" or "") .. "\n" .. (state.GameRemote and state.GameRemote:GetFullName() or "MainEvent")
+                _gin.Text = "Place " .. tostring(game.PlaceId) .. (state._isCopy and "  - Da Hood COPY" or "") .. "\n" .. (state.GameRemote and state.GameRemote:GetFullName() or "MainEvent")
                 _gin.TextColor3 = themes[state.Current].Text
                 _gin.TextTransparency = 0.25
                 _gin.Font = Enum.Font.Gotham
@@ -10527,6 +10542,10 @@ local function _buildPageContent(page, tabName)
                 _gin.TextTruncate = Enum.TextTruncate.AtEnd
                 _gin.Parent = panel
                 table.insert(state.Elements, { type = "misc", label = _gin })
+            end)
+            if not state._gamePanelOk then
+                state._gamePanelOk = true
+                pcall(function() print("[Vavilon] game panel built: place " .. tostring(game.PlaceId) .. " copy=" .. tostring(state._isCopy)) end)
             end
             yOff = yOff + 52
             _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
