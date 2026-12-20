@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v533"
+state.Version = "v534"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V533: copies - silent never installs the namecall hook anymore (the copy detectors flag exactly that); with Hookless OFF silent runs on the mouse index hook alone - the direction the gun computes from mouse.Hit points at the silent target; Hookless ON stays packet-only")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V534: copies - a config load no longer overrides the user Hookless choice (turning it OFF now stays OFF for the whole session); the Copy Scan prints a start line reminding to move and shoot during the 5s window")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -10575,6 +10575,7 @@ local function _buildPageContent(page, tabName)
             if state._isCopy then
                 _makeToggle(panel, yOff, "Hookless Silent (copy only)", "silent_hookless", settings.Silent.Hookless, function(v)
                     settings.Silent.Hookless = v
+                    state._hooklessTouched = true
                     if state._toast then state._toast(v and "Hookless ON: silent by packets, no hooks installed" or "Hookless OFF: silent via mouse index hook - no namecall hook, no detector trigger", themes[state.Current].Accent) end
                 end) yOff = yOff + 35
             end
@@ -10599,7 +10600,8 @@ local function _buildPageContent(page, tabName)
                         for _ck in pairs(state._copyCmds) do state._copyCmds[_ck] = nil end
                     end
                     if not _hadHook and state._installShotHook then task.spawn(state._installShotHook) end
-                    if state._toast then state._toast("Scanning copy remote commands for 5s - check F9", themes[state.Current].Accent) end
+                    if state._toast then state._toast("Scanning for 5s - MOVE AND SHOOT NOW so the commands show up", themes[state.Current].Accent) end
+                    pcall(function() print("[Vavilon] copy scan started - move and shoot during the next 5 seconds") end)
                     task.delay(5, function()
                         pcall(function()
                             local _aimCmd = nil
@@ -11169,12 +11171,16 @@ _loadConfig = function(name)
                 -- on load; the copy's namecall detector kicks on hooks. The
                 -- user can still enable silent manually inside the copy.
                 if state._isCopy and data.Silent.Enabled then
-                    -- v527: hookless makes config-enabled silent safe in copies -
-                    -- no hookmetamethod hooks are installed, the copy's detector
-                    -- has nothing to see
+                    -- v527/v534: silent from a config is safe in copies; only
+                    -- default Hookless ON when the user has not chosen the
+                    -- index-hook mode themselves this session
                     settings.Silent.Enabled = true
-                    settings.Silent.Hookless = true
-                    pcall(function() print("[Vavilon] copy: silent from config - Hookless ON (no hooks installed)") end)
+                    if state._hooklessTouched then
+                        pcall(function() print("[Vavilon] copy: silent from config - Hookless " .. (settings.Silent.Hookless and "ON" or "OFF, user choice kept")) end)
+                    else
+                        settings.Silent.Hookless = true
+                        pcall(function() print("[Vavilon] copy: silent from config - Hookless ON (no hooks installed)") end)
+                    end
                 else
                     settings.Silent.Enabled = data.Silent.Enabled
                 end
