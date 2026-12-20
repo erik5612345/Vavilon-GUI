@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v548"
+state.Version = "v549"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V548: Auto Target fixed in copies with renamed systems - stomps now recognize downed bodies without a K.O flag (universal down check), the camera aim runs in RenderStepped so it actually locks on the selected target instead of being clobbered, downed targets are never shot, and Auto Reload fires the Reload command captured from the copy bytecode")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V549: Auto Target re-engages instantly after the target resets - the orbit hold and next-target checks use the universal down state (renamed K.O no longer fools them), spawn protection no longer drops the target from the list (AT orbits and aims but holds fire until ForceField ends), and the camera lock falls back to any standing tagged target between kills")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -15165,7 +15165,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     local be = c and c:FindFirstChild("BodyEffects")
                     local ko = be and be:FindFirstChild("K.O")
                     local h = c and c:FindFirstChildOfClass("Humanoid")
-                    local _stand = c and h and h.Health > 0 and not (ko and ko.Value) and c:FindFirstChild("HumanoidRootPart") and true or false
+                    local _stand = c and h and h.Health > 0 and not (ko and ko.Value) and not _camIsKnocked(c) and c:FindFirstChild("HumanoidRootPart") and true or false
                     if ko and ko.Value then
                         _allBack = false
                     end
@@ -15342,7 +15342,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         for _, plr in ipairs(services.Players:GetPlayers()) do
             if plr ~= LocalPlayer and _atIsTarget(plr) then
                 local c = plr.Character
-                if c and not c:FindFirstChildOfClass("ForceField") then
+                if c then
                     -- v158: downed (K.O) bodies are handled ONLY by the stomp pass -
                     -- AT must never waste bullets (or shoot toward stale positions)
                     -- on a body that only needs a stomp
@@ -15427,7 +15427,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 local be2 = c2 and c2:FindFirstChild("BodyEffects")
                                 local ko2 = be2 and be2:FindFirstChild("K.O")
                                 local tr2 = c2 and c2:FindFirstChild("HumanoidRootPart")
-                                if h2 and h2.Health > 0 and tr2 and not (ko2 and ko2.Value) then
+                                if h2 and h2.Health > 0 and tr2 and not (ko2 and ko2.Value) and not _camIsKnocked(c2) then
                                     _nextUp = true
                                     break
                                 end
@@ -15714,7 +15714,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         end
                     end
                 end
-                if #_fireQ > 0 then
+                if #_fireQ > 0 and not (e.plr.Character and e.plr.Character:FindFirstChildOfClass("ForceField")) then
                     task.defer(function()
                         for _, _fq in ipairs(_fireQ) do
                             if _fq and _fq.Parent then pcall(function() _fq:Activate() end) end
@@ -15743,6 +15743,20 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not settings.AutoTarget.Enabled then return end
     if _Camlock and _Camlock.Target then return end
     local tgtAT = _strafeTarget
+    if not (tgtAT and tgtAT.Parent) then
+        -- v549: between kills / while waiting for respawn keep the camera on
+        -- the first standing tagged target so the lock never drops visually
+        for _, pA in ipairs(services.Players:GetPlayers()) do
+            if pA ~= LocalPlayer and _tagOf(pA) == "autotarget" then
+                local cA = pA.Character
+                local hA = cA and cA:FindFirstChildOfClass("Humanoid")
+                if cA and hA and hA.Health > 0 and not _camIsKnocked(cA) then
+                    tgtAT = pA
+                    break
+                end
+            end
+        end
+    end
     if not tgtAT or not tgtAT.Parent then return end
     local cAT = tgtAT.Character
     if not cAT then return end
