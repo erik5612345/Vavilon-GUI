@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v525"
+state.Version = "v526"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -327,7 +327,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V525: copy lite - Shop and Skin Changer tabs are removed from the copy menu, and a shared config can no longer arm the shot hooks on load (silent must be enabled manually inside the copy, its protection kicks on hooks)")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V526: copies - Hookless Silent (no hooks at all: the script itself sends UpdateMousePos packets at the silent target) + Scan Copy button in Settings > Game to log the copy remote commands")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -1554,7 +1554,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = false, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -2773,7 +2773,7 @@ end)
 if state._isCopy then
     state._shotHookPending = true
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-        if state._shotHookPending and (settings.Silent.Enabled or _Camlock.Active) then
+        if state._shotHookPending and ((settings.Silent.Enabled and not settings.Silent.Hookless) or _Camlock.Active) then
             state._shotHookPending = false
             task.spawn(state._installShotHook)
         end
@@ -2830,7 +2830,7 @@ end)
 if state._isCopy then
     state._indexHookPending = true
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-        if state._indexHookPending and settings.Silent.Enabled then
+        if state._indexHookPending and settings.Silent.Enabled and not settings.Silent.Hookless then
             state._indexHookPending = false
             task.spawn(state._installIndexHook)
         end
@@ -8308,6 +8308,12 @@ local function _buildPageContent(page, tabName)
                     if _updateFovCircle then _updateFovCircle() end
                 end
             end, true) yOff = yOff + 35
+            if state._isCopy then
+                _makeToggle(panel, yOff, "Hookless Silent (no hooks)", "silent_hookless", settings.Silent.Hookless, function(v)
+                    settings.Silent.Hookless = v
+                    if state._toast then state._toast(v and "Hookless ON: silent works without hooks (packets only)" or "Hookless OFF: hooks come back after eject + reinject", themes[state.Current].Accent) end
+                end) yOff = yOff + 35
+            end
             if settings.Silent.Enabled then
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
@@ -10559,6 +10565,26 @@ local function _buildPageContent(page, tabName)
                 end
                 if state._toast then state._toast("Game profile: " .. v, themes[state.Current].Accent) end
             end) yOff = yOff + 38
+            if state._isCopy then
+                _makeButton(panel, yOff, "Scan Copy Commands (5s)", function()
+                    if state._copyScanning then return end
+                    state._copyScanning = true
+                    local _hadHook = _namecallOk
+                    state._copyCmdN = 0
+                    if state._copyCmds then
+                        for _ck in pairs(state._copyCmds) do state._copyCmds[_ck] = nil end
+                    end
+                    if not _hadHook and state._installShotHook then task.spawn(state._installShotHook) end
+                    if state._toast then state._toast("Scanning copy remote commands for 5s - check F9", themes[state.Current].Accent) end
+                    task.delay(5, function()
+                        pcall(function()
+                            if not _hadHook and state._unhookNamecall then state._unhookNamecall() end
+                        end)
+                        state._copyScanning = false
+                        pcall(function() print("[Vavilon] copy scan done - copydiag lines above list the commands this copy fires") end)
+                    end)
+                end) yOff = yOff + 37
+            end
 
             -- v207: where the tab bar lives
             _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 27
@@ -10999,7 +11025,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -11108,6 +11134,8 @@ _loadConfig = function(name)
                     settings.Silent.Enabled = data.Silent.Enabled
                 end
             end
+            -- v526: hookless silent flag (copies only)
+            if data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
@@ -12169,6 +12197,31 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if settings.Silent.Enabled then pcall(_silentTrack) end
     _updateFovCircle()
 end)))
+
+-- v526: copies-only hookless silent. The namecall hook is exactly what the
+-- copy's protection detects, so with Hookless on the script sends its own
+-- UpdateMousePos packets at the silent target: the server registers the shot
+-- at the last aim point it received and no hookmetamethod is ever installed.
+-- Da Hood and Hood Customs never run this loop.
+if state._isCopy then
+    state._hooklessNext = 0
+    state._hooklessN = 0
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if not settings.Silent.Hookless or not settings.Silent.Enabled then return end
+        if not state.GameRemote then return end
+        local nowHL = os.clock()
+        if nowHL < state._hooklessNext then return end
+        state._hooklessNext = nowHL + 0.033
+        local okHL, posHL = pcall(_silentAimData)
+        if okHL and posHL and posHL.X == posHL.X then
+            pcall(function() state.GameRemote:FireServer("UpdateMousePos", posHL) end)
+            if (state._hooklessN or 0) < 3 then
+                state._hooklessN = state._hooklessN + 1
+                pcall(function() print("[Vavilon] hookless: UpdateMousePos sent " .. tostring(posHL)) end)
+            end
+        end
+    end)))
+end
 
 do
     local function _speedHookChar(char)
