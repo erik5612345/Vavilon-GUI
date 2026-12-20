@@ -304,7 +304,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v511"
+state.Version = "v512"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -313,7 +313,7 @@ state._bootClock = os.clock()
 __ctnEnv.VAVILON_LOG = function(...)
     if type(getgenv) == "function" and getgenv().VAVILON_DEBUG == true then print("[Vavilon]", ...) end
 end
-VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V511: silent aim vs runners - the resolver (ping backtrack) is now ON by default, and even with it off the plain silent path backtracks horizontal movers by the target's own ping, so shots land where the SERVER sees the runner, not where they were drawn")
+VAVILON_LOG("[Vavilon] " .. state.Version .. " loaded - V512: hit visuals/sounds without camlock - shots are now also detected from the tool itself (Activated), not only from the Shoot packet, plus capped F9 hitdiag lines so a remaining miss can be pinned down")
 -- mangled the user's own model (Framework "Humanoid is not a valid member"
 -- on our own character = stuck, no heal, no respawn).
 state._gen = (type(getgenv) == "function" and getgenv().VAVILON_GEN or 0) + 1
@@ -2618,20 +2618,25 @@ task.spawn(CTN_NO_VIRTUALIZE(function()
                     print("[Vavilon] shot diag #" .. tostring(state._shotDiagN) .. ": cmd=" .. tostring(args[1]) .. " silentOn=" .. tostring(_silentOn()) .. " aimPos=" .. (_dp and string.format("%.1f,%.1f,%.1f", _dp.X, _dp.Y, _dp.Z) or "nil") .. " arg2=" .. typeof(args[2]) .. " profile=" .. tostring(state.GameProfile))
                 end)
             end
-            -- v506: remember OUR shot times - hit visuals/sounds must only
-            -- fire for damage caused by our own shots, never by other
-            -- players fighting the same person
+            -- v506 (rewritten v512): remember OUR shot times - hit
+            -- visuals/sounds must only fire for damage caused by our own
+            -- shots, never by other players fighting the same person
+            if not state._shotTgt then
+                state._shotTgt = function()
+                    if _silentOn() and state._lastSilentPlr then return state._lastSilentPlr end
+                    if _Camlock.Active and _Camlock.Target then return _Camlock.Target end
+                    local _hct = state._hcHitTarget
+                    if _hct and _hct.plr and _hct.plr.Parent and os.clock() - (_hct.t or 0) <= 3 then return _hct.plr end
+                    return nil
+                end
+            end
             if args[1] == "Shoot" then
                 state._myShotAt = os.clock()
-                local _stgt = nil
-                if _silentOn() and state._lastSilentPlr then
-                    _stgt = state._lastSilentPlr
-                elseif _Camlock.Active and _Camlock.Target then
-                    _stgt = _Camlock.Target
-                elseif state._hcHitTarget and state._hcHitTarget.plr and os.clock() - (state._hcHitTarget.t or 0) <= 3 then
-                    _stgt = state._hcHitTarget.plr
+                state._myShotTgt = state._shotTgt()
+                if (state._shotSeenN or 0) < 5 then
+                    state._shotSeenN = (state._shotSeenN or 0) + 1
+                    pcall(function() print("[Vavilon] hitdiag: shot packet cmd=Shoot tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
                 end
-                state._myShotTgt = _stgt
             end
             if _silentOn() then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
@@ -6569,6 +6574,36 @@ local _hitNext = 0
 -- missed hits whenever the aim target switched or the character respawned
 local _hitBase = setmetatable({}, { __mode = "k" })
 local _hitRecent = {}
+-- v512: record our own shots straight from the tool itself. The Shoot
+-- packet watcher above only starts the timer when the shot leaves through
+-- MainEvent with that exact command name; if the game fires through a
+-- different remote or command, the timer never starts and hit visuals/
+-- sounds stay dead without camlock. Activated on our own tools covers
+-- every path (guns and melee alike).
+do
+    local _toolConns = {}
+    local function _hookTool(t)
+        if t:IsA("Tool") then
+            _toolConns[#_toolConns + 1] = t.Activated:Connect(function()
+                state._myShotAt = os.clock()
+                state._myShotTgt = state._shotTgt and state._shotTgt() or nil
+                if (state._toolShotN or 0) < 5 then
+                    state._toolShotN = (state._toolShotN or 0) + 1
+                    pcall(function() print("[Vavilon] hitdiag: tool Activated tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
+                end
+            end)
+        end
+    end
+    local function _watchChar(char)
+        for _, _c in ipairs(_toolConns) do pcall(function() _c:Disconnect() end) end
+        _toolConns = {}
+        if not char then return end
+        for _, t in ipairs(char:GetChildren()) do _hookTool(t) end
+        _toolConns[#_toolConns + 1] = char.ChildAdded:Connect(function(t) _hookTool(t) end)
+    end
+    table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(c) task.spawn(_watchChar, c) end))
+    if LocalPlayer.Character then task.spawn(_watchChar, LocalPlayer.Character) end
+end
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.HitSounds.Enabled and not settings.HitEffect.Enabled then return end
     local nowHS = os.clock()
@@ -6638,6 +6673,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                             and (state._myShotTgt == nil or state._myShotTgt == plr)
                     else
                         _myHit = _aimMatch
+                    end
+                    if (state._dropDiagN or 0) < 8 then
+                        state._dropDiagN = (state._dropDiagN or 0) + 1
+                        pcall(function() print("[Vavilon] hitdiag: HP drop " .. plr.Name .. " " .. tostring(prev) .. "->" .. tostring(curr) .. " shotAge=" .. (state._myShotAt and string.format("%.2f", nowHS - state._myShotAt) or "none") .. " shotTgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "any") .. " aimMatch=" .. tostring(_aimMatch) .. " hit=" .. tostring(_myHit)) end)
                     end
                     if _myHit then
                         _playHitSound()
