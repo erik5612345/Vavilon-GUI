@@ -318,7 +318,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v575"
+state.Version = "v576"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -7185,11 +7185,82 @@ pcall(function()
                 value6 = ReplicatedStorage:FindFirstChild("SkinModules"),
                 value7 = nil
             }
+            -- v576: normalized Da Hood knife lookup + original grips recovered
+            -- from the game's SkinModules data (kept as fallback for broken skins).
+            local function knifeKey(s)
+                return tostring(s or ""):lower():gsub(" ", ""):gsub("-", ""):gsub("_", ""):gsub("%[", ""):gsub("%]", "")
+            end
+            local function knifeCFrame(v)
+                if typeof(v) == "CFrame" then return v end
+                if type(v) == "table" then
+                    local ok, cf = pcall(function() return v.CFrame end)
+                    if ok and typeof(cf) == "CFrame" then return cf end
+                elseif typeof(v) == "Instance" and v:IsA("BasePart") then
+                    return v.CFrame
+                end
+                return nil
+            end
+            local function findKnifeSkin(name)
+                local Knives = t13.value6 and t13.value6:FindFirstChild("Knives")
+                if not Knives then return nil end
+                local exact = Knives:FindFirstChild(name)
+                if exact then return exact end
+                local wanted = knifeKey(name)
+                for _, skin in ipairs(Knives:GetChildren()) do
+                    if knifeKey(skin.Name) == wanted then return skin end
+                end
+                return nil
+            end
+            local KNIFE_GRIP_FALLBACK = {
+                katar = CFrame.new(-0.555824697, -0.533429861, 0.0668983459, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                kunai = CFrame.new(0.0728008747, 0.0431479923, 0.0373959541, 0, -1, 0, -0.99999994, 0, 0, 0, 0, -1),
+                pink = CFrame.new(-0.200906992, -0.0210727006, -0.00665473938, 0, 1, 0, -0.99999994, 0, 0, 0, 0, 1),
+                screwdriver = CFrame.new(0.109568655, -0.0280584544, 0.000621795654, 0, 1, 0, 0, 0, -0.99999994, -1, 0, 0),
+                kitchen = CFrame.new(0.0464496613, -0.208359778, -0.0175123215, 0, 0, -1, 0, 1, 0, 1, 0, 0),
+                buster = CFrame.new(0.284334183, -0.00799623132, 0.0138845444, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                scissor = CFrame.new(0.0672817826, 0.0748512968, -0.0330171585, -1, 0, 0, 0, -0.99999994, 0, 0, 0, 1),
+                boxcutter = CFrame.new(0.133508801, -0.0368869603, 0.0361539125, 1, 0, 0, 0, -1, 0, 0, 0, -1),
+                batsharp = CFrame.new(0.0205659866, 0.0712812394, -0.0301570892, 1, 0, 0, 0, -0.99999994, 0, 0, 0, -1),
+                redtiger = CFrame.new(0.176477551, 0.0276881456, 0.0265624225, 0, 1, 0, -1, 0, 0, 0, 0, 1),
+                golden = CFrame.new(0.269160748, 0.00606650487, -0.00481987, 0, 1, 0, 0, 0, -1, -1, 0, 0),
+                emerald = CFrame.new(0.154518723, 0.116676092, 0.000304222107, 0, 1, 0, -1, 0, 0, 0, 0, 1),
+                goldenagetanto = CFrame.new(0.395452857, -0.00876617432, -0.0173950195, 4.89857682e-16, 1, 1.62920671e-7, 1, -2.70329972e-14, 1.62920628e-7, 1.62920628e-7, 1.62920671e-7, -1),
+                whitetanto = CFrame.new(0.395452857, -0.00876617432, -0.0173950195, 4.89857682e-16, 1, 1.62920671e-7, 1, -2.70329972e-14, 1.62920628e-7, 1.62920628e-7, 1.62920671e-7, -1),
+                galacticred = CFrame.new(-0.261539459, 0.0143127441, 0.0307006836, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                dragon = CFrame.new(0.171493769, -0.0721282959, -0.0171813965, 8.15480348e-7, 0.99999994, 4.55676854e-7, -1.00000203, 6.4963109e-7, 2.51534473e-8, 2.88709696e-8, -4.56442649e-7, 1.00000012),
+                heaven = CFrame.new(0.147634387, 0.286956787, -0.00314331055, 8.88577406e-14, 0.798631966, 0.601811886, 1.75618051e-14, -0.601811886, 0.798631966, 1, 6.03960173e-14, 6.75013837e-14),
+                void = CFrame.new(0.0116134882, 0.0246582031, 0.00231933594, 1, 0, 0, 0, 1, 0, 0, 0, 1),
+                raygun = CFrame.new(-0.406901479, 0.0661621094, 0.0101928711, 1, 0, 0, 0, -1, 0, 0, 0, -1),
+                rgbbutterfly = CFrame.new(0.129888415, 0.0243530273, -0.0148620605, 1, 0, 0, 0, -1, 0, 0, 0, -1),
+                emeraldbutterfly = CFrame.new(0.129888415, 0.0243530273, -0.0148620605, 1, 0, 0, 0, -1, 0, 0, 0, -1),
+                lovekukri = CFrame.new(0.650018692, 0.419342041, -0.0283660889, 0, 1, 0, 0, 0, -1, -1, 0, 0),
+                shadow = CFrame.new(1.1250186, 0.0000305175781, 0.000396728516, 0, 1, 0, 1, 0, -4.37113883e-8, -4.37113883e-8, 0, -1),
+                frog = CFrame.new(0.763793707, 0.0409240723, -0.0497436523, 0.37460658, 0.927183867, 1.51057435e-7, -0.927183867, 0.37460658, 6.10311588e-8, -1.99520325e-23, -1.62920685e-7, 1),
+                cartoon = CFrame.new(0.009542346, 0.0122070312, 0.00538635254, 2.38220323e-8, 1.00000095, -7.88475063e-10, -1.00000298, -2.35862601e-8, 1.92318112e-7, -1.9185245e-7, -7.88077159e-10, 1.00000429),
+                stars = CFrame.new(0.983487725, 0.0367431641, -0.00146484375, 0, 1, 0, -1, 0, 0, 0, 0, 1),
+                cyankarambit = CFrame.new(-0.0699813366, -0.0199928284, 0.151672363, 6.21539241e-22, 1, 0, 1, 6.21539241e-22, -3.57623663e-17, 3.57623663e-17, 0, -1),
+                mystical = CFrame.new(0.146238923, 0.0104064941, -0.0165710449, -3.94430029e-31, 1, 0, 1.00000429, 0, 0, 0, 0, -1.00000429),
+                rgbkarambit = CFrame.new(0.147634387, 0.286956787, -0.00314331055, 8.88577406e-14, 0.798631966, 0.601811886, 1.75618051e-14, -0.601811886, 0.798631966, 1, 6.03960173e-14, 6.75013837e-14),
+                gpoknife = CFrame.new(0.693048477, -0.0903320312, -0.00289916992, -1, 2.44929371e-16, 1.99520294e-23, 2.44929371e-16, 1, 1.62920685e-7, 1.99520325e-23, 1.62920685e-7, -1),
+                gpoknifeprestige = CFrame.new(0.693048477, -0.0903320312, -0.00289916992, -1, 2.44929371e-16, 1.99520294e-23, 2.44929371e-16, 1, 1.62920685e-7, 1.99520325e-23, 1.62920685e-7, -1),
+                candy = CFrame.new(0.844940186, 0.132034421, -0.0134277344, -2.27373675e-13, 3.69608081e-26, -1, -4.33481159e-13, 0.999999523, -3.69608266e-26, 1, -4.33480942e-13, 2.27373675e-13),
+                blackmarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                redmarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                purplemarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                pinkmarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                orangemarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                greenmarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                brownmarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+                bluemarker = CFrame.new(0.0356717706, 0.0152872801, 0.023607254, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+            }
+            local function knifeGripFallback(name)
+                return KNIFE_GRIP_FALLBACK[knifeKey(name)] or KNIFE_GRIP_FALLBACK[name]
+            end
             local function v43(p5)
-                local v77 = p5:lower():gsub(" ", "")
+                local v77 = knifeKey(p5)
                 local v78 = v77 == "goldenagetanto"
-                if not v78 then v78 = v77 == "gpo-knife" end
-                if not v78 then v78 = v77 == "gpo-knifeprestige" end
+                if not v78 then v78 = v77 == "gpoknife" end
+                if not v78 then v78 = v77 == "gpoknifeprestige" end
                 if not v78 then v78 = v77 == "heaven" end
                 if not v78 then v78 = v77 == "lovekukri" end
                 if not v78 then v78 = v77 == "purpledagger" end
@@ -7321,10 +7392,10 @@ pcall(function()
                         end
                         local Animator = Humanoid:FindFirstChildOfClass("Animator")
                         if Animator then
-                            local v132 = p13:lower():gsub(" ", "")
+                            local v132 = knifeKey(p13)
                             local s1, s2
                             if v132 == "goldenagetanto" then s1 = "rbxassetid://13473404819" s2 = "rbxassetid://5917819099" end
-                            if v132 == "gpo-knife" or v132 == "gpo-knifeprestige" then s1 = "rbxassetid://14014278925" s2 = "rbxassetid://4604390759" end
+                            if v132 == "gpoknife" or v132 == "gpoknifeprestige" then s1 = "rbxassetid://14014278925" s2 = "rbxassetid://4604390759" end
                             if v132 == "heaven" then s1 = "rbxassetid://14500266726" s2 = "rbxassetid://14489860007" end
                             if v132 == "purpledagger" then s1 = "rbxassetid://17824999722" s2 = "rbxassetid://17822743153" end
                             if v132 == "bluedagger" then s1 = "rbxassetid://17824995184" s2 = "rbxassetid://17822737046" end
@@ -7365,7 +7436,7 @@ pcall(function()
                 local value6 = t13.value6
                 if value6 then value6 = t13.value6:FindFirstChild("Knives") end
                 if not value6 then return end
-                local p13_2 = value6:FindFirstChild(p13)
+                local p13_2 = findKnifeSkin(p13)
                 if not p13_2 then return end
                 local clone = p13_2:Clone()
                 clone.Name = p13
@@ -7384,9 +7455,9 @@ pcall(function()
                 Motor6D.Part1 = Part
                 Motor6D.Parent = Part
                 local v147, s3, s4
-                local v149 = p13:lower():gsub(" ", "")
+                local v149 = knifeKey(p13)
                 if v149 == "goldenagetanto" then v147 = new(0, -0.2, -1.2) * CFrame.Angles(rad(90), rad(263.7), rad(180)) s3 = "rbxassetid://13473404819" s4 = "rbxassetid://5917819099" end
-                if v149 == "gpo-knife" or v149 == "gpo-knifeprestige" then v147 = new(0, -0.32, -1.07) * CFrame.Angles(rad(90), rad(-97.4), rad(90)) s3 = "rbxassetid://14014278925" s4 = "rbxassetid://4604390759" end
+                if v149 == "gpoknife" or v149 == "gpoknifeprestige" then v147 = new(0, -0.32, -1.07) * CFrame.Angles(rad(90), rad(-97.4), rad(90)) s3 = "rbxassetid://14014278925" s4 = "rbxassetid://4604390759" end
                 if v149 == "heaven" then v147 = new(-0.02, -0.82, 0.2) * CFrame.Angles(rad(64.42), rad(3.79), rad(0)) s3 = "rbxassetid://14500266726" s4 = "rbxassetid://14489860007" end
                 if v149 == "lovekukri" then v147 = new(-0.14, 0.14, -1.62) * CFrame.Angles(rad(-90), rad(180), rad(-4.97)) end
                 if v149 == "purpledagger" then v147 = new(-0.13, -0.24, -1.8) * CFrame.Angles(rad(89.05), rad(96.63), rad(180)) s3 = "rbxassetid://17824999722" s4 = "rbxassetid://17822743153" end
@@ -7479,8 +7550,23 @@ pcall(function()
                 local v171 = v47()
                 if not v171 then return nil end
                 local v172 = v171[p14] or v171["[" .. p14:gsub("%[", ""):gsub("%]", "") .. "]"]
+                if not v172 then
+                    local wantedWeapon = knifeKey(p14)
+                    for k, v in pairs(v171) do
+                        if knifeKey(k) == wantedWeapon or knifeKey(k) == knifeKey("[" .. p14 .. "]") then
+                            v172 = v
+                            break
+                        end
+                    end
+                end
                 if not v172 then return nil end
-                return v172[p15] or v172[p15:gsub("-", " ")] or v172[p15:gsub("-", "")]
+                local exact = v172[p15] or v172[p15:gsub("-", " ")] or v172[p15:gsub("-", "")]
+                if exact then return exact end
+                local wantedSkin = knifeKey(p15)
+                for k, v in pairs(v172) do
+                    if knifeKey(k) == wantedSkin then return v end
+                end
+                return nil
             end
             function t13.value10(p16, _, p18)
                 if not t13.value6 then return nil end
@@ -7544,9 +7630,8 @@ pcall(function()
             local cFrame = CFrame.new(-0.00207519531, 0.0318723917, 0.0401077271, 0, 0, -1, 0, 1, 0, 1, 0, 0)
             t13.value11 = { ["[Silencer]:Electric"] = cFrame, ["[Glock]:Electric"] = cFrame }
             function t13.value12(p19, p20, p21)
-                local v204 = p21
-                if p21 then v204 = p21.CFrame if v204 then v204 = typeof(p21.CFrame) == "CFrame" end end
-                if v204 then return p21.CFrame end
+                local v204 = knifeCFrame(p21)
+                if v204 then return v204 end
                 local v205 = t13.value11[p19.Name .. ":" .. p20]
                 if not v205 then v205 = CFrame.new() end
                 return v205
@@ -7740,6 +7825,104 @@ pcall(function()
                 t13.value3 = {}
                 t13.value4 = {}
             end
+            -- v576: fallback for knife skins that the generic path could not
+            -- attach. Working skins keep their existing path and offsets.
+            t13.knifeFallback = function(tool, skinName, skinData)
+                if not tool or not skinName then return false end
+                local skin = findKnifeSkin(skinName)
+                if not skin then return false end
+                local handle = tool:FindFirstChild("Handle")
+                local DefaultPart = tool:FindFirstChild("Default")
+                if not DefaultPart or not DefaultPart:IsA("BasePart") then
+                    DefaultPart = handle and handle:IsA("BasePart") and handle or nil
+                end
+                if not DefaultPart then return false end
+                local grip = knifeCFrame(skinData) or knifeGripFallback(skinName)
+                if not grip then
+                    local gripOk, gripCf = pcall(function() return tool.GripCFrame end)
+                    if gripOk and typeof(gripCf) == "CFrame" then grip = gripCf end
+                end
+                if not grip then return false end
+                local cloneOk, clone = pcall(function() return skin:Clone() end)
+                if not cloneOk then return false end
+                clone.Name = "\000"
+                clone:SetAttribute("_skinclone", true)
+                local parts = {}
+                if clone:IsA("BasePart") then
+                    parts[1] = clone
+                else
+                    for _, part in ipairs(clone:GetDescendants()) do
+                        if part:IsA("BasePart") then table.insert(parts, part) end
+                    end
+                end
+                if #parts == 0 then
+                    clone:Destroy()
+                    return false
+                end
+                local primary = nil
+                if clone:IsA("Model") then primary = clone.PrimaryPart end
+                if not primary then
+                    for _, part in ipairs(parts) do
+                        if part.Name == "Handle" or part.Name == "Handle.R" then
+                            primary = part
+                            break
+                        end
+                    end
+                end
+                primary = primary or parts[1]
+                if clone:IsA("Model") and not clone.PrimaryPart then clone.PrimaryPart = primary end
+                if t13.value2[tool] then t13.value16(tool) end
+                local rec = {
+                    SkinName = skinName,
+                    Fallback = true,
+                    OriginalSkinName = handle and handle:GetAttribute("SkinName") or "",
+                    OriginalTextureID = DefaultPart.TextureID,
+                    OriginalTransparency = DefaultPart.Transparency,
+                    OriginalLTM = DefaultPart.LocalTransparencyModifier,
+                    Default = DefaultPart,
+                    ClonedChildren = { clone },
+                    Connections = {},
+                    HiddenParts = {},
+                }
+                t13.value2[tool] = rec
+                if handle then handle:SetAttribute("SkinName", skinName) end
+                local commitOk, commitErr = pcall(function()
+                    rec.HiddenParts = v51(tool, DefaultPart, clone)
+                    DefaultPart.LocalTransparencyModifier = 1
+                    local anchor = Instance.new("Part")
+                    anchor.Name = "\000"
+                    anchor.Size = Vector3.new(0.001, 0.001, 0.001)
+                    anchor.Transparency = 1
+                    anchor.CanCollide = false
+                    anchor.Anchored = false
+                    anchor.Massless = true
+                    anchor.Parent = DefaultPart
+                    table.insert(rec.ClonedChildren, anchor)
+                    local mount = Instance.new("Weld")
+                    mount.Part0 = DefaultPart
+                    mount.Part1 = anchor
+                    mount.C0 = CFrame.new()
+                    mount.C1 = CFrame.new()
+                    mount.Parent = anchor
+                    for _, part in ipairs(parts) do
+                        part.CanCollide = false
+                        part.Massless = true
+                        part.Anchored = false
+                        local weld = Instance.new("Weld")
+                        weld.Part0 = anchor
+                        weld.Part1 = part
+                        weld.C0 = grip
+                        weld.C1 = part.CFrame:ToObjectSpace(primary.CFrame)
+                        weld.Parent = part
+                    end
+                    clone.Parent = DefaultPart
+                end)
+                if not commitOk then
+                    t13.value16(tool)
+                    VAVILON_LOG("[SkinChanger] knife fallback failed: " .. tostring(commitErr))
+                end
+                return true
+            end
             function t13.value17(p36, p37)
                 if not p36 then return end
                 local v280 = t13.value2[p36]
@@ -7780,9 +7963,8 @@ pcall(function()
                             if Handle:GetAttribute("SkinName") ~= p37 then Handle:SetAttribute("SkinName", p37) end
                         end)
                         table.insert(t13.value2[p36].Connections, connection)
-                        local v297 = v290
-                        if v297 then v297 = v290.CFrame if v297 then v297 = typeof(v290.CFrame) == "CFrame" end end
-                        if v297 then _pcall(function() p36.GripCFrame = v290.CFrame end) end
+                        local v297 = knifeCFrame(v290) or knifeGripFallback(p37)
+                        if v297 then _pcall(function() p36.GripCFrame = v297 end) end
                         return
                     end
                     return
@@ -7812,6 +7994,10 @@ pcall(function()
                 if not v312 then v312 = p36.Name == "[Knife]" end
                 local v313 = p36.Name:lower():sub(2, -2)
                 local v314 = v48(p36.Name, p37)
+                local knifeGrip = nil
+                if v312 then
+                    knifeGrip = knifeCFrame(v314) or knifeGripFallback(p37)
+                end
                 local v315
                 local v316 = not v312 and t13.value14(v314, p37) or nil
                 if v312 then
@@ -7946,11 +8132,12 @@ pcall(function()
                     if not v316 then v316 = t13.value10(p37, "[" .. v313 .. "]", false) end
                 end
                 if v316 then
-                    local v339 = t13.value12(p36, p37, v314)
+                    local v339 = t13.value12(p36, p37, knifeGrip and { CFrame = knifeGrip } or v314)
                     local v340 = t13.value13(Default, v316, v339)
                     t13.value2[p36].HiddenParts = v51(p36, Default, v340)
                     table.insert(t13.value2[p36].ClonedChildren, v340)
                 else
+                    if v312 and not v43(p37) and t13.knifeFallback(p36, p37, v314) then return end
                     local v341 = v314
                     if v341 then v341 = v314.TextureID end
                     if v341 then
@@ -7958,7 +8145,7 @@ pcall(function()
                         local v343 = typeof(TextureID2) == "Instance"
                         if v343 then v343 = TextureID2:IsA("MeshPart") end
                         if v343 then
-                            local v344 = t13.value12(p36, p37, v314)
+                            local v344 = t13.value12(p36, p37, knifeGrip and { CFrame = knifeGrip } or v314)
                             local v345 = t13.value13(Default, TextureID2, v344)
                             t13.value2[p36].HiddenParts = v51(p36, Default, v345)
                             table.insert(t13.value2[p36].ClonedChildren, v345)
@@ -7973,15 +8160,14 @@ pcall(function()
                         if v43(p37) then return end
                         t13.value2[p36].OriginalLTM = Default.LocalTransparencyModifier
                         Default.LocalTransparencyModifier = 1
-                        local v348 = v314
-                        if v348 then v348 = v314.CFrame if v348 then v348 = typeof(v314.CFrame) == "CFrame" end end
+                        local v348 = knifeGrip or knifeCFrame(v314)
                         if v348 then
                             local v349, v350 = _pcall(function() return p36.GripCFrame end)
                             local v351 = t13.value2[p36]
                             local v352 = v349 and v350
                             if not v352 then v352 = CFrame.new() end
                             v351.OriginalGripCFrame = v352
-                            _pcall(function() p36.GripCFrame = v314.CFrame end)
+                            _pcall(function() p36.GripCFrame = v348 end)
                         end
                     end
                 end
@@ -8194,7 +8380,8 @@ pcall(function()
                     if p39.Parent == LocalPlayer.Character then t13.value8(LocalPlayer.Character, p39, v413) end
                 else
                     t13.value17(p39, v413)
-                    if v415 then
+                    if not t13.value2[p39] then return end
+                    if v415 and not t13.value2[p39].Fallback then
                         local _sk = __ctnEnv.SKIN_ANIM[v413:lower():gsub(" ", "")]
                         if _sk then
                             local connectionSk = p39.Equipped:Connect(function()
@@ -8382,6 +8569,38 @@ state.SkinWeaponConfigs = {
     ['[Flintlock]'] = { name = "Flintlock", skins = { "Default", "Valentine", "Galaxy", "Luck", "Inferno", "Red Hot", "Christmas Wrap", "Electric", "Golden", "Shadow" } },
     ['[Knife]'] = { name = "Knife", skins = { "Default", "Aqua", "Arcane", "Balloon", "Ban Hammer", "Banana", "Beary", "Block", "Blossom", "Blue Dagger", "Brainrot", "Bubu", "Butterfly", "Candy", "Cartoon", "Cat", "Cupid", "CyanKarambit", "Dragon", "Duck", "Emerald", "Emerald Butterfly", "Etheral", "Frog", "GPO-Knife", "GPO-Knife Prestige", "GPOII", "Gothic", "Green Dagger", "Grumpy", "Halloween 26", "Halloween23", "Heartbreak", "Heaven", "Jade", "Jellyfish", "Kawaii", "Kingpin", "Love", "Lovely", "Metal", "Military", "Mochi", "Moon", "Music", "Mystical", "Nightmare", "Penguin Ice Cream", "Petal", "Popsicle", "Portal", "PumpkinCat", "Purple Dagger", "RGB Bubu", "RGB Butterfly", "RGB Karambit", "Raygun", "Red Dagger", "Reporter Hammer", "Reptile", "Ribbon", "RoseKarambit", "Ruby Fan", "Runic", "Sakura", "Samurai", "Shader", "Shark", "Shrimp", "Skull", "Solar", "Soul", "SoulII", "SpiderLily", "Spooky", "Stars", "Sushi", "Undead", "Unicorn", "VIP", "Void", "Watermelon", "WinterKarambit", "Wire", "Wither", "World", "Wraith", "XMAS", "XMAS24", "Xmas25", "White Tanto" } },
 }
+
+-- v576: merge the game's actual knife catalog with the existing list.
+do
+    local _sm = services.ReplicatedStorage:WaitForChild("SkinModules", 5)
+    local _knives = _sm and _sm:WaitForChild("Knives", 5)
+    local _cfg = state.SkinWeaponConfigs['[Knife]']
+    if _knives and _cfg then
+        local _names = {}
+        local _seen = {}
+        local function _key(s)
+            return tostring(s or ""):lower():gsub(" ", ""):gsub("-", ""):gsub("_", ""):gsub("%[", ""):gsub("%]", "")
+        end
+        local function _add(n)
+            local k = _key(n)
+            if k ~= "" and not _seen[k] then
+                _seen[k] = true
+                table.insert(_names, n)
+            end
+        end
+        _add("Default")
+        for _, n in ipairs(_cfg.skins or {}) do _add(n) end
+        for _, skin in ipairs(_knives:GetChildren()) do
+            if skin:IsA("Model") or skin:IsA("BasePart") or skin:IsA("Folder") then _add(skin.Name) end
+        end
+        table.sort(_names, function(a, b)
+            if a == "Default" then return b ~= "Default" end
+            if b == "Default" then return false end
+            return a < b
+        end)
+        _cfg.skins = _names
+    end
+end
 
 -- v307: external-style groupbox - a titled strip above each content panel
 local function _groupbox(parent, title, pos, size)
@@ -8687,6 +8906,9 @@ local function _buildPageContent(page, tabName)
             end, true) yOff = yOff + 35
             _makeText(panel, yOff, "Pick a skin for each weapon - changes apply live.", 24) yOff = yOff + 27
             local _wcfg = state.SkinWeaponConfigs or {}
+            local function _normSkin(s)
+                return tostring(s or ""):lower():gsub(" ", ""):gsub("-", ""):gsub("_", ""):gsub("%[", ""):gsub("%]", "")
+            end
             local _scGroups = {
                 { "Pistols", { "[Revolver]", "[Glock]", "[Silencer]", "[Deagle]", "[Flintlock]" } },
                 { "SMG & Rifles", { "[SMG]", "[AK47]", "[AR]", "[SilencerAR]", "[AUG]", "[P90]", "[LMG]", "[DrumGun]", "[Rifle]" } },
@@ -8699,7 +8921,11 @@ local function _buildPageContent(page, tabName)
                     local _wdef = _wcfg[_wkey]
                     if _wdef then
                         local _cur = (_scTab and _scTab.Skins and _scTab.Skins[_wkey]) or "Default"
-                        _makeDropdown(panel, yOff, _wdef.name, _wdef.skins, table.find(_wdef.skins, _cur) or 1, function(i, v)
+                        local _curIdx = 1
+                        for _i, _n in ipairs(_wdef.skins) do
+                            if _normSkin(_n) == _normSkin(_cur) then _curIdx = _i break end
+                        end
+                        _makeDropdown(panel, yOff, _wdef.name, _wdef.skins, _curIdx, function(i, v)
                             if _scTab then _scTab.Skins[_wkey] = v end
                         end) yOff = yOff + 42
                     end
