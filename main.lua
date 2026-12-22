@@ -3358,7 +3358,7 @@ local function _makeFrameCircle()
     stroke.Thickness = 1.5
     stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     stroke.Parent = f
-    f.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
+    f.Parent = ScreenGui
     return setmetatable({}, {
         __index = function(_, k)
             if k == "Remove" then return function() f:Destroy() end end
