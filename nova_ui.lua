@@ -596,7 +596,7 @@ function Window:PlayTestSound()
 	local sound
 	local ok = pcall(function()
 		sound = Instance.new("Sound")
-		sound.Name = "NovaTestSound"
+		sound.Name = "VavilonTestSound"
 		sound.SoundId = "rbxassetid://1841867652"
 		sound.Volume = 0.35
 		sound.Parent = workspace
@@ -674,9 +674,6 @@ function Window:Destroy()
 	if self.ScreenGui then
 		self.ScreenGui:Destroy()
 	end
-	if _G.NovaWindow == self then
-		_G.NovaWindow = nil
-	end
 end
 
 function Nova:CreateWindow(options)
@@ -708,7 +705,7 @@ function Nova:CreateWindow(options)
 	}, Window)
 
 	self.ScreenGui = Instance.new("ScreenGui")
-	self.ScreenGui.Name = "NovaUI"
+	self.ScreenGui.Name = "VavilonUI"
 	self.ScreenGui.ResetOnSpawn = false
 	self.ScreenGui.IgnoreGuiInset = true
 	self.ScreenGui.Parent = player:WaitForChild("PlayerGui")
@@ -784,8 +781,8 @@ function Nova:CreateWindow(options)
 	local logo = makeFrame(self.Sidebar, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(23, 23), initialAccent, 0)
 	addCircleCorner(logo)
 	addStroke(logo, C.white, 1, 0.7)
-	makeLabel(logo, "Letter", "N", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
-	makeLabel(self.Sidebar, "AppName", "NOVA", UDim2.fromOffset(110, 24), UDim2.fromOffset(68, 26), 20, C.text, FONT_BOLD)
+	makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
+	makeLabel(self.Sidebar, "AppName", "VAVILON", UDim2.fromOffset(110, 24), UDim2.fromOffset(68, 26), 16, C.text, FONT_BOLD)
 	makeLabel(self.Sidebar, "Version", "v1.0.0", UDim2.fromOffset(110, 16), UDim2.fromOffset(68, 46), 11, C.dim)
 	self:_registerAccent(function(accent)
 		logoGlow.BackgroundColor3 = accent
@@ -2071,42 +2068,80 @@ function Card:AddHitboxPreview()
 		edge(back[index], back[nextIndex], self.Window.Accent, 1.5)
 		edge(front[index], back[index], self.Window.Accent, 1.2)
 	end
-	local bodyX = centerX + offset / 2
-	local headY = centerY - 43
-	local shoulderY = centerY - 20
-	local hipY = centerY + 19
-	local kneeY = centerY + 42
-	local footY = centerY + 65
-	local head = makeFrame(container, "HitboxHead", UDim2.fromOffset(16, 16), UDim2.fromOffset(bodyX - 8, headY), C.dim, 1, 3, C.dim, 1)
-	head.ZIndex = 4
-	local torso = makeFrame(container, "HitboxTorso", UDim2.fromOffset(28, 42), UDim2.fromOffset(bodyX - 14, centerY - 23), C.dim, 1, 3, C.dim, 1)
-	torso.ZIndex = 4
-	local function bodyEdge(a, b, thickness)
-		local line = makeLineFrame(container, a[1], a[2], b[1], b[2], C.dim, thickness or 1.2)
-		line.ZIndex = 4
-		return line
+	local bodyScale = 20
+	local bodyCenterX = centerX + offset / 2
+	local bodyCenterY = centerY + 20 - offset / 2
+	local bodyCorners = {
+		{ -1, -1, -1 }, { 1, -1, -1 }, { 1, 1, -1 }, { -1, 1, -1 },
+		{ -1, -1, 1 }, { 1, -1, 1 }, { 1, 1, 1 }, { -1, 1, 1 },
+	}
+	local bodyEdges = {
+		{ 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 1 },
+		{ 5, 6 }, { 6, 7 }, { 7, 8 }, { 8, 5 },
+		{ 1, 5 }, { 2, 6 }, { 3, 7 }, { 4, 8 },
+	}
+	local bodyBoxes = {}
+	local function setBodyVertex(vertex, x, y, z)
+		vertex.X = bodyCenterX + x * bodyScale + z * bodyScale * 0.24
+		vertex.Y = bodyCenterY - y * bodyScale - z * bodyScale * 0.24
 	end
-	bodyEdge({ bodyX, headY + 16 }, { bodyX, centerY - 23 })
-	bodyEdge({ bodyX - 14, shoulderY }, { bodyX + 14, shoulderY })
-	bodyEdge({ bodyX - 14, hipY }, { bodyX + 14, hipY })
-	bodyEdge({ bodyX - 14, shoulderY + 3 }, { bodyX - 28, centerY + 2 })
-	bodyEdge({ bodyX - 28, centerY + 2 }, { bodyX - 25, centerY + 25 })
-	bodyEdge({ bodyX + 14, shoulderY + 3 }, { bodyX + 28, centerY + 2 })
-	bodyEdge({ bodyX + 28, centerY + 2 }, { bodyX + 25, centerY + 25 })
-	bodyEdge({ bodyX - 7, hipY }, { bodyX - 10, kneeY })
-	bodyEdge({ bodyX - 10, kneeY }, { bodyX - 13, footY })
-	bodyEdge({ bodyX + 7, hipY }, { bodyX + 10, kneeY })
-	bodyEdge({ bodyX + 10, kneeY }, { bodyX + 13, footY })
-	bodyEdge({ bodyX - 14, shoulderY }, { bodyX - 14 + offset, shoulderY - offset }, 1)
-	bodyEdge({ bodyX + 14, shoulderY }, { bodyX + 14 + offset, shoulderY - offset }, 1)
-	bodyEdge({ bodyX - 7, hipY }, { bodyX - 7 + offset, hipY - offset }, 1)
-	bodyEdge({ bodyX + 7, hipY }, { bodyX + 7 + offset, hipY - offset }, 1)
+	local function renderBodyBox(box)
+		for index, corner in ipairs(bodyCorners) do
+			setBodyVertex(
+				box.Vertices[index],
+				box.X + corner[1] * box.SX / 2,
+				box.Y + corner[2] * box.SY / 2,
+				box.Z + corner[3] * box.SZ / 2
+			)
+		end
+		for index, edge in ipairs(bodyEdges) do
+			local a = box.Vertices[edge[1]]
+			local b = box.Vertices[edge[2]]
+			positionLine(box.Lines[index], a.X, a.Y, b.X, b.Y, 1.2)
+		end
+	end
+	local function makeBodyBox(name, x, y, z, sx, sy, sz)
+		local box = { X = x, Y = y, Z = z, SX = sx, SY = sy, SZ = sz, Vertices = {}, Lines = {} }
+		for index = 1, 8 do
+			box.Vertices[index] = { X = 0, Y = 0 }
+		end
+		for _ = 1, 12 do
+			local line = makeLineFrame(container, 0, 0, 1, 0, C.dim, 1.2)
+			line.Name = name .. "Line"
+			line.ZIndex = 4
+			table.insert(box.Lines, line)
+		end
+		table.insert(bodyBoxes, box)
+		return box
+	end
+	makeBodyBox("R6Head", 0, 2, 0, 1, 1, 1)
+	makeBodyBox("R6Torso", 0, 0.5, 0, 2, 2, 1)
+	makeBodyBox("R6LeftArm", -1.5, 0.5, 0, 1, 2, 1)
+	makeBodyBox("R6RightArm", 1.5, 0.5, 0, 1, 2, 1)
+	makeBodyBox("R6LeftLeg", -0.5, -1.5, 0, 1, 2, 1)
+	makeBodyBox("R6RightLeg", 0.5, -1.5, 0, 1, 2, 1)
+	local function renderBody()
+		for _, box in ipairs(bodyBoxes) do
+			renderBodyBox(box)
+		end
+	end
+	renderBody()
+	local frontFace = makeFrame(container, "HitboxCubeFace", UDim2.fromOffset(1, 1), UDim2.fromOffset(0, 0), self.Window.Accent, 0.94)
+	local backFace = makeFrame(container, "HitboxCubeFace", UDim2.fromOffset(1, 1), UDim2.fromOffset(0, 0), self.Window.Accent, 0.94)
+	frontFace.ZIndex = 3
+	backFace.ZIndex = 3
+	frontFace.Position = UDim2.fromOffset(front[1][1], front[1][2])
+	frontFace.Size = UDim2.fromOffset(boxWidth, boxHeight)
+	backFace.Position = UDim2.fromOffset(back[1][1], back[1][2])
+	backFace.Size = UDim2.fromOffset(boxWidth, boxHeight)
+	local cubeFaces = { frontFace, backFace }
 
 	local preview = {
 		Frame = container,
 		Window = self.Window,
 		Tab = self.Tab,
 		CubeLines = cubeLines,
+		CubeFaces = cubeFaces,
 		SizeX = 5,
 		SizeY = 5,
 		SizeZ = 5,
@@ -2117,15 +2152,22 @@ function Card:AddHitboxPreview()
 		if self.Window.CurrentTab ~= self.Tab then
 			return
 		end
+		boxWidth = clamp(20 * self.SizeX, 20, width * 0.55)
+		boxHeight = clamp(20 * self.SizeY, 20, height * 0.62)
+		offset = clamp(4.8 * self.SizeZ, 4.8, 48)
+		bodyScale = math.max(1, math.min(20, boxWidth / 4, boxHeight / 5))
+		bodyCenterX = centerX + offset / 2
+		bodyCenterY = centerY + 20 - offset / 2
+		renderBody()
 		if not self.ShowBox or self.Opacity <= 0 then
 			for _, line in ipairs(cubeLines) do
 				line.Visible = false
 			end
+			for _, face in ipairs(cubeFaces) do
+				face.Visible = false
+			end
 			return
 		end
-		boxWidth = clamp(20 * self.SizeX, 20, width * 0.55)
-		boxHeight = clamp(20 * self.SizeY, 20, height * 0.62)
-		offset = clamp(4.8 * self.SizeZ, 4.8, 48)
 		front[1][1] = centerX - boxWidth / 2
 		front[1][2] = centerY - boxHeight / 2 + 20
 		front[2][1] = centerX + boxWidth / 2
@@ -2149,6 +2191,16 @@ function Card:AddHitboxPreview()
 			lineIndex = lineIndex + 1
 		end
 		local transparency = 1 - clamp(self.Opacity / 100, 0, 1)
+		local faceTransparency = 1 - clamp(self.Opacity / 100, 0, 1) * 0.14
+		frontFace.Position = UDim2.fromOffset(front[1][1], front[1][2])
+		frontFace.Size = UDim2.fromOffset(boxWidth, boxHeight)
+		backFace.Position = UDim2.fromOffset(back[1][1], back[1][2])
+		backFace.Size = UDim2.fromOffset(boxWidth, boxHeight)
+		for _, face in ipairs(cubeFaces) do
+			face.BackgroundColor3 = self.Window.Accent
+			face.BackgroundTransparency = faceTransparency
+			face.Visible = true
+		end
 		for _, line in ipairs(cubeLines) do
 			line.BackgroundColor3 = self.Window.Accent
 			line.BackgroundTransparency = transparency
@@ -2177,6 +2229,9 @@ function Card:AddHitboxPreview()
 	end)
 	preview:_render()
 	self:_addControl(container, height)
+	for _, line in ipairs(cubeLines) do
+		line.ZIndex = 5
+	end
 	return preview
 end
 
@@ -2295,7 +2350,7 @@ function Nova:CreateDemo()
 	local settings = window:AddTab("Settings", "Sound, window and configuration")
 
 	local welcome = home:AddCard(nil, "full")
-	welcome:AddLabel("Welcome back", 20, C.text)
+	welcome:AddLabel("Welcome to VAVILON", 20, C.text)
 	welcome:AddLabel("Pick a module on the left, or tweak the look in Theme.", 12, C.dim)
 	local _, statTiles = welcome:AddStatRow({
 		{ Value = "1 / 4", Label = "Active modules", Icon = "bolt" },
@@ -2324,14 +2379,14 @@ function Nova:CreateDemo()
 		window:PlayTestSound()
 	end)
 	quickActions:AddButton("Show notification", "Secondary", function()
-		window:Toast("Hello from NOVA", window.Accent)
+		window:Toast("Hello from VAVILON", window.Accent)
 	end)
 	quickActions:AddButton("Reset all settings", "Danger", function()
 		window:ResetSettings()
 		window:Toast("Settings reset to defaults", C.green)
 	end)
 	local activity = home:AddCard("ACTIVITY", "full")
-	activity:AddInfoRow("NOVA started", "Ready")
+	activity:AddInfoRow("VAVILON started", "Ready")
 	activity:AddInfoRow("Interface", "Roblox Instance.new")
 
 	local camlock = aim:AddCard("CAMLOCK", 0)
@@ -2449,7 +2504,7 @@ function Nova:CreateDemo()
 	livePreview:AddToggle("Sample toggle", true)
 	livePreview:AddSlider("Sample slider", 0, 100, 60, nil, "%.0f")
 	livePreview:AddButton("Primary button", "Primary", function()
-		window:Toast("Hello from NOVA", window.Accent)
+		window:Toast("Hello from VAVILON", window.Accent)
 	end)
 
 	local sound = settings:AddCard("SOUND", 0)
@@ -2484,11 +2539,4 @@ Nova.Colors = C
 Nova.Accents = ACCENTS
 Nova.AccentOrder = ACCENT_ORDER
 
-_G.Nova = Nova
-if _G.NovaWindow and type(_G.NovaWindow) == "table" and _G.NovaWindow.Destroy then
-	pcall(function()
-		_G.NovaWindow:Destroy()
-	end)
-end
-_G.NovaWindow = Nova:CreateDemo()
-return _G.NovaWindow
+return Nova
