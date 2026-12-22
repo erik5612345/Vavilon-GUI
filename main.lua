@@ -13874,6 +13874,11 @@ local function _espText(v, tag, hum, showHp, showDist, myRoot, root)
 end
 
 local _espBlack = Color3.fromRGB(0, 0, 0)
+local _espPriorityColor = Color3.fromRGB(255, 200, 90)
+local _espWhitelistColor = Color3.fromRGB(80, 255, 180)
+local _espAutoTargetColor = Color3.fromRGB(255, 90, 90)
+local _espArmorColor = Color3.fromRGB(52, 131, 235)
+local _espDmgColor = Color3.fromRGB(255, 80, 80)
 local _espWasOn = false
 local _espFrame = 0
 local _espInsetY = 0
@@ -13941,6 +13946,7 @@ local function _frameSquare(transp)
             if k == "Filled" or k == "Transparency" or k == "Thickness" then return end
             if k == "Position" then f.Position = UDim2.new(0, v.X, 0, v.Y - _espInsetY) return end
             if k == "Size" then f.Size = UDim2.new(0, math.max(v.X, 1), 0, math.max(v.Y, 1)) return end
+            rawset(o, k, v)
         end,
     })
 end
@@ -14027,7 +14033,7 @@ local function _espNewSquare(filled, transp)
     })
 end
 
-local function _espNewText()
+local function _espNewText(noRegistry)
     if state.ESPDrawApi == nil then
         local okT = false
         if type(Drawing) ~= "nil" then
@@ -14042,7 +14048,7 @@ local function _espNewText()
     if state.ESPDrawApi then
         local d = Drawing.new("Text")
         local _reg = type(getgenv) == "function" and getgenv().VAVILON_DRAWINGS
-        if type(_reg) == "table" then _reg[#_reg + 1] = d end
+        if not noRegistry and type(_reg) == "table" then _reg[#_reg + 1] = d end
         d.Size = 14
         d.Center = true
         d.Outline = true
@@ -14098,6 +14104,26 @@ local function _espNewText()
             rawset(o, k, v)
         end,
     })
+end
+
+local function _espLineTo(l, fx, fy, tx, ty)
+    if l._fx == fx and l._fy == fy and l._tx == tx and l._ty == ty then return end
+    l._fx, l._fy, l._tx, l._ty = fx, fy, tx, ty
+    l.From = Vector2.new(fx, fy)
+    l.To = Vector2.new(tx, ty)
+end
+
+local function _espSquareTo(s, x, y, w, h)
+    if s._x == x and s._y == y and s._w == w and s._h == h then return end
+    s._x, s._y, s._w, s._h = x, y, w, h
+    s.Position = Vector2.new(x, y)
+    s.Size = Vector2.new(math.max(w, 1), math.max(h, 1))
+end
+
+local function _espTextTo(t, x, y)
+    if t._x == x and t._y == y then return end
+    t._x, t._y = x, y
+    t.Position = Vector2.new(x, y)
 end
 
 local _espHideDraw; _espHideDraw = CTN_NO_VIRTUALIZE(function(o)
@@ -14182,7 +14208,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not espOn then
         if _espWasOn then
             _espWasOn = false
-            state.EspWasOnMirror = false
             for _, o in pairs(state.ESPPool) do
                 _espHideDraw(o)
             end
@@ -14192,29 +14217,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     _espWasOn = true
     if state.EspForceRebuild then
         state.EspForceRebuild = nil
-        state.EspPoolRebuild = 0
-    end
-    if not state.EspWasOnMirror then
-        state.EspWasOnMirror = true
-        state.EspPoolRebuild = 0
+        for _, o in pairs(state.ESPPool) do _espDestroy(o) end
+        state.ESPPool = {}
     end
     do
         local _nowE = os.clock()
-        if _nowE - _espFrame < 0.03 then return end
+        local minFrame = state.ESPDrawApi == false and 0.066 or 0.03
+        if _nowE - _espFrame < minFrame then return end
         _espFrame = _nowE
-    end
-    do
-        local _nowR = os.clock()
-        -- v197: the 15s periodic rebuild is GONE for Drawing mode - it
-        -- destroyed and recreated 16*N drawings in one frame every 15s
-        -- mid-session (the ESP 12->11->1 decay in the v196 log) and grew
-        -- the eject drain to 1026 objects. Pool entries are now only
-        -- rebuilt when a player respawns (o.root ~= root) or leaves.
-        if state.ESPDrawApi == false and _nowR >= (state.EspPoolRebuild or 0) then
-            state.EspPoolRebuild = _nowR + 60
-            for _, o in pairs(state.ESPPool) do _espDestroy(o) end
-            state.ESPPool = {}
-        end
     end
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
@@ -14232,8 +14242,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local vp = cam.ViewportSize
     local fovTan = math.tan(math.rad(cam.FieldOfView / 2))
     do
-        local gi = services.GuiService:GetGuiInset()
-        _espInsetY = gi.Y
+        local _nowGui = os.clock()
+        if _nowGui >= (state._espGuiAt or 0) then
+            state._espGuiAt = _nowGui + 1
+            local gi = services.GuiService:GetGuiInset()
+            _espInsetY = gi.Y
+        end
     end
     local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     -- v485: GetPlayers() allocates a table every frame - refresh at 2Hz
@@ -14254,15 +14268,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     if state._modSeen and state._modSeen[v.UserId] then
                         espColor = settings.ESP.ModColor
                     elseif tag == "priority" then
-                        espColor = Color3.fromRGB(255, 200, 90)
+                        espColor = _espPriorityColor
                     elseif tag == "whitelist" then
-                        espColor = Color3.fromRGB(80, 255, 180)
+                        espColor = _espWhitelistColor
                     elseif tag == "autotarget" then
-                        espColor = Color3.fromRGB(255, 90, 90)
+                        espColor = _espAutoTargetColor
                     end
-                    if not o or o.root ~= root then
-                        if o then _espDestroy(o) end
-                        o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, nextInfo = 0, lastHpKey = -1 }
+                    if not o or not o.d then
+                        o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, nextInfo = 0, nextSkel = 0, lastHpKey = -1 }
                         local d = { c = {}, dmg = {}, sk = {} }
                         for i = 1, 8 do d.c[i] = _espNewLine() end
                         for i = 1, 8 do d.c[i].Thickness = 3 end
@@ -14273,7 +14286,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         d.ab = _espNewSquare(true, 0.6)
                         d.ab.Color = _espBlack
                         d.af = _espNewSquare(true, 1)
-                        d.af.Color = Color3.fromRGB(52, 131, 235)
+                        d.af.Color = _espArmorColor
                         d.tr = _espNewLine()
                         d.tr.Thickness = 1
                         d.tr.Transparency = 0.25
@@ -14289,6 +14302,25 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         d.ix.Position = Vector2.new(-50, -50)
                         o.d = d
                         state.ESPPool[v.UserId] = o
+                    elseif o.root ~= root then
+                        o.root = root
+                        o.hum = nil
+                        o.beChar = nil
+                        o.be = nil
+                        o.hvN, o.hcN, o.mvN, o.arN = nil, nil, nil, nil
+                        o.skChar = nil
+                        o.bones = nil
+                        o.lastHpRaw = nil
+                        o.lastHpKey = -1
+                        o.lastText = nil
+                        o.lastInfo = nil
+                        o.lastColor = nil
+                        o.nextText = 0
+                        o.nextInfo = 0
+                        o.nextSkel = 0
+                        for _, e in ipairs(o.d.dmg) do pcall(function() e.tx.Remove() end) end
+                        o.d.dmg = {}
+                        _espHideDraw(o)
                     end
                     o.root = root
                     local hum = o.hum
@@ -14311,15 +14343,27 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         if not (o.mvN and o.mvN.Parent == be) then o.mvN = be:FindFirstChild("MaxHealth") end
                         if not (o.arN and o.arN.Parent == be) then o.arN = be:FindFirstChild("Armor") end
                     end
+                    local d = o.d
                     if o.lastColor ~= espColor then
                         o.lastColor = espColor
-                        o.d.tx.Color = espColor
-                        o.d.ix.Color = espColor
+                        d.tx.Color = espColor
+                        d.ix.Color = espColor
+                        d.tr.Color = espColor
+                        d.ll.Color = espColor
+                        for i = 1, 8 do d.c[i].Color = espColor end
+                        for _, l in ipairs(d.sk) do l.Color = espColor end
+                        if d.hd then d.hd.Color = espColor end
+                        if d.hdG then d.hdG.Color = espColor end
                     end
-                    local d = o.d
                     local alive = not hum or hum.Health > 0
                     local pos2d, onScr = cam:WorldToViewportPoint(root.Position)
-                    local pdOk = not myRoot or (myRoot.Position - root.Position).Magnitude <= settings.ESP.RenderDist
+                    local pdOk = true
+                    if myRoot then
+                        local renderDist = settings.ESP.RenderDist
+                        local mrp, rp = myRoot.Position, root.Position
+                        local mdx, mdy, mdz = mrp.X - rp.X, mrp.Y - rp.Y, mrp.Z - rp.Z
+                        pdOk = renderDist >= 0 and (mdx * mdx + mdy * mdy + mdz * mdz <= renderDist * renderDist)
+                    end
                     if alive and onScr and pdOk then
                         local distV = (camPos - root.Position).Magnitude
                         local boxH = math.clamp(6.5 * (vp.Y / 2) / (fovTan * distV), 10, 900)
@@ -14338,9 +14382,9 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             if o.hcN and o.hcN.Value < _hpN then _hpN = o.hcN.Value end
                             if o.lastHpRaw == nil then o.lastHpRaw = _hpN end
                             if _hpN < o.lastHpRaw - 0.5 and alive then
-                                local e = { tx = _espNewText(), t0 = _nowD, val = math.floor(o.lastHpRaw - _hpN + 0.5), dx = (math.random() * 2 - 1) * 18 }
+                                local e = { tx = _espNewText(true), t0 = _nowD, val = math.floor(o.lastHpRaw - _hpN + 0.5), dx = (math.random() * 2 - 1) * 18 }
                                 e.tx.Text = "-" .. tostring(e.val)
-                                e.tx.Color = settings.ESP.DmgColor or Color3.fromRGB(255, 80, 80)
+                                e.tx.Color = settings.ESP.DmgColor or _espDmgColor
                                 e.tx.Size = 16
                                 d.dmg[#d.dmg + 1] = e
                                 if #d.dmg > 4 then
@@ -14356,9 +14400,9 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                     pcall(function() e.tx.Remove() end)
                                     table.remove(d.dmg, i)
                                 else
-                                    e.tx.Position = Vector2.new(pos2d.X + e.dx, y0 - 6 - age * 42)
+                                    _espTextTo(e.tx, pos2d.X + e.dx, y0 - 6 - age * 42)
                                     e.tx.Transparency = math.clamp(age / 1.1, 0, 1)
-                                    e.tx.Visible = true
+                                    if not e.tx.Visible then e.tx.Visible = true end
                                 end
                             end
                         elseif #d.dmg > 0 then
@@ -14367,17 +14411,16 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         end
                         if espBox then
                             local c = d.c
-                            c[1].From = Vector2.new(x0, y0) c[1].To = Vector2.new(x0 + cl, y0)
-                            c[2].From = Vector2.new(x0, y0) c[2].To = Vector2.new(x0, y0 + cl)
-                            c[3].From = Vector2.new(x1, y0) c[3].To = Vector2.new(x1 - cl, y0)
-                            c[4].From = Vector2.new(x1, y0) c[4].To = Vector2.new(x1, y0 + cl)
-                            c[5].From = Vector2.new(x0, y1) c[5].To = Vector2.new(x0 + cl, y1)
-                            c[6].From = Vector2.new(x0, y1) c[6].To = Vector2.new(x0, y1 - cl)
-                            c[7].From = Vector2.new(x1, y1) c[7].To = Vector2.new(x1 - cl, y1)
-                            c[8].From = Vector2.new(x1, y1) c[8].To = Vector2.new(x1, y1 - cl)
+                            _espLineTo(c[1], x0, y0, x0 + cl, y0)
+                            _espLineTo(c[2], x0, y0, x0, y0 + cl)
+                            _espLineTo(c[3], x1, y0, x1 - cl, y0)
+                            _espLineTo(c[4], x1, y0, x1, y0 + cl)
+                            _espLineTo(c[5], x0, y1, x0 + cl, y1)
+                            _espLineTo(c[6], x0, y1, x0, y1 - cl)
+                            _espLineTo(c[7], x1, y1, x1 - cl, y1)
+                            _espLineTo(c[8], x1, y1, x1, y1 - cl)
                             for i = 1, 8 do
-                                c[i].Color = espColor
-                                c[i].Visible = true
+                                if not c[i].Visible then c[i].Visible = true end
                             end
                         elseif d.c[1].Visible then
                             for i = 1, 8 do d.c[i].Visible = false end
@@ -14397,14 +14440,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                 o.lastHpKey = hpKey
                                 d.hf.Color = Color3.fromRGB(math.floor(255 * (1 - frac) + 0.5), math.floor(255 * frac + 0.5), 0)
                             end
-                            d.hb.Position = Vector2.new(x0 - 8, y0)
-                            d.hb.Size = Vector2.new(4, boxH)
-                            d.hb.Visible = true
+                            _espSquareTo(d.hb, x0 - 8, y0, 4, boxH)
+                            if not d.hb.Visible then d.hb.Visible = true end
                             if frac > 0 then
-                                d.hf.Position = Vector2.new(x0 - 7, y0 + boxH * (1 - frac))
-                                d.hf.Size = Vector2.new(2, boxH * frac)
-                                d.hf.Visible = true
-                            else
+                                _espSquareTo(d.hf, x0 - 7, y0 + boxH * (1 - frac), 2, boxH * frac)
+                                if not d.hf.Visible then d.hf.Visible = true end
+                            elseif d.hf.Visible then
                                 d.hf.Visible = false
                             end
                         elseif d.hb.Visible then
@@ -14415,14 +14456,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             local ar = o.arN
                             if ar then
                                 local frac = math.clamp(ar.Value / 100, 0, 1)
-                                d.ab.Position = Vector2.new(x1 + 4, y0)
-                                d.ab.Size = Vector2.new(4, boxH)
-                                d.ab.Visible = true
+                                _espSquareTo(d.ab, x1 + 4, y0, 4, boxH)
+                                if not d.ab.Visible then d.ab.Visible = true end
                                 if frac > 0 then
-                                    d.af.Position = Vector2.new(x1 + 5, y0 + boxH * (1 - frac))
-                                    d.af.Size = Vector2.new(2, boxH * frac)
-                                    d.af.Visible = true
-                                else
+                                    _espSquareTo(d.af, x1 + 5, y0 + boxH * (1 - frac), 2, boxH * frac)
+                                    if not d.af.Visible then d.af.Visible = true end
+                                elseif d.af.Visible then
                                     d.af.Visible = false
                                 end
                             elseif d.ab.Visible then
@@ -14483,7 +14522,9 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                 end
                             end
                             local bn = o.bones
-                            if bn then
+                            local _nowSkel = os.clock()
+                            if bn and _nowSkel >= (o.nextSkel or 0) then
+                                o.nextSkel = _nowSkel + 0.05
                                 local nSk = 0
                                 for bi = 1, #bn do
                                     local bp = bn[bi]
@@ -14495,12 +14536,11 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                             if not d.sk[nSk] then
                                                 d.sk[nSk] = _espNewLine()
                                                 d.sk[nSk].Thickness = 2
+                                                d.sk[nSk].Color = espColor
                                             end
                                             local sl = d.sk[nSk]
-                                            sl.From = Vector2.new(pa.X, pa.Y)
-                                            sl.To = Vector2.new(pb.X, pb.Y)
-                                            sl.Color = espColor
-                                            sl.Visible = true
+                                            _espLineTo(sl, pa.X, pa.Y, pb.X, pb.Y)
+                                            if not sl.Visible then sl.Visible = true end
                                         end
                                     end
                                 end
@@ -14521,15 +14561,13 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                     if not d.hdG then
                                         d.hdG = _espNewSquare(true, 0.35)
                                         d.hd = _espNewSquare(true, 1)
+                                        d.hdG.Color = espColor
+                                        d.hd.Color = espColor
                                     end
-                                    d.hdG.Position = Vector2.new(ph.X - 6, ph.Y - 6)
-                                    d.hdG.Size = Vector2.new(12, 12)
-                                    d.hdG.Color = espColor
-                                    d.hdG.Visible = true
-                                    d.hd.Position = Vector2.new(ph.X - 2, ph.Y - 2)
-                                    d.hd.Size = Vector2.new(4, 4)
-                                    d.hd.Color = espColor
-                                    d.hd.Visible = true
+                                    _espSquareTo(d.hdG, ph.X - 6, ph.Y - 6, 12, 12)
+                                    if not d.hdG.Visible then d.hdG.Visible = true end
+                                    _espSquareTo(d.hd, ph.X - 2, ph.Y - 2, 4, 4)
+                                    if not d.hd.Visible then d.hd.Visible = true end
                                 elseif d.hd and d.hd.Visible then
                                     d.hd.Visible = false
                                     d.hdG.Visible = false
@@ -14543,10 +14581,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             d.hdG.Visible = false
                         end
                         if espTracer then
-                            d.tr.From = Vector2.new(pos2d.X, vp.Y)
-                            d.tr.To = Vector2.new(pos2d.X, y1)
-                            d.tr.Color = espColor
-                            d.tr.Visible = true
+                            _espLineTo(d.tr, pos2d.X, vp.Y, pos2d.X, y1)
+                            if not d.tr.Visible then d.tr.Visible = true end
                         elseif d.tr.Visible then
                             d.tr.Visible = false
                         end
@@ -14556,12 +14592,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                 local lookLen = math.clamp(distV * 0.4, 1.5, 6)
                                 local p1, ok1 = cam:WorldToViewportPoint(head.Position)
                                 local p2, ok2 = cam:WorldToViewportPoint(head.Position + root.CFrame.LookVector * lookLen)
-                                local okLen = (Vector2.new(p2.X, p2.Y) - Vector2.new(p1.X, p1.Y)).Magnitude <= math.max(vp.X, vp.Y) * 0.3
+                                local ldx, ldy = p2.X - p1.X, p2.Y - p1.Y
+                                local maxLookLen = math.max(vp.X, vp.Y) * 0.3
+                                local okLen = ldx * ldx + ldy * ldy <= maxLookLen * maxLookLen
                                 if ok1 and ok2 and okLen then
-                                    d.ll.From = Vector2.new(p1.X, p1.Y)
-                                    d.ll.To = Vector2.new(p2.X, p2.Y)
-                                    d.ll.Color = espColor
-                                    d.ll.Visible = true
+                                    _espLineTo(d.ll, p1.X, p1.Y, p2.X, p2.Y)
+                                    if not d.ll.Visible then d.ll.Visible = true end
                                 elseif d.ll.Visible then
                                     d.ll.Visible = false
                                 end
@@ -14586,9 +14622,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                     d.tx.Text = nm
                                 end
                             end
-                            d.tx.Position = Vector2.new(pos2d.X, y0 - 18)
-                            d.tx.Color = espColor
-                            d.tx.Visible = true
+                            _espTextTo(d.tx, pos2d.X, y0 - 18)
+                            if not d.tx.Visible then d.tx.Visible = true end
                         elseif d.tx.Visible then
                             d.tx.Visible = false
                         end
@@ -14602,9 +14637,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                     d.ix.Text = info
                                 end
                             end
-                            d.ix.Position = Vector2.new(pos2d.X, y1 + 4)
-                            d.ix.Color = espColor
-                            d.ix.Visible = true
+                            _espTextTo(d.ix, pos2d.X, y1 + 4)
+                            if not d.ix.Visible then d.ix.Visible = true end
                         elseif d.ix.Visible then
                             d.ix.Visible = false
                         end
