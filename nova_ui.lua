@@ -1068,7 +1068,11 @@ function Nova:CreateWindow(options)
 		self.CloseButton.TextColor3 = C.dim
 	end)
 	self.CloseButton.Activated:Connect(function()
-		self:Destroy()
+		if type(self.OnClose) == "function" then
+			self.OnClose()
+		else
+			self:Destroy()
+		end
 	end)
 
 	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(DESIGN_WIDTH, DESIGN_HEIGHT)
