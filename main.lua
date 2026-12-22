@@ -436,7 +436,11 @@ local function _playHover()
         _play(_hoverSound, 0.12)
     end)
 end
+local _lastClickSoundAt = -1
 local function _playClick()
+    local _nowClick = os.clock()
+    if _nowClick - _lastClickSoundAt < 0.03 then return end
+    _lastClickSoundAt = _nowClick
     pcall(function()
         if type(settings) == "table" and settings.UISound then
             if settings.UISound.Enabled == false then return end
@@ -2351,7 +2355,7 @@ end
 local function _getTarget(fov, forceScan)
     local mpos = Vector2.new(mouse.X, mouse.Y)
     -- v150: Auto Target forces silent aim onto its target, cursor position is irrelevant
-    if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget then
+    if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget and not _Camlock.Active then
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
         if shum and (not settings.Silent.Live or (shum.Health > 0 and not _checkKnock(schar)))
@@ -2562,6 +2566,13 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
         local target = _getTarget()
         if not target or not target.Parent then return end
         tgtPart = target
+        if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character == target.Parent then
+            local camPos = _camGetHitPosition(_Camlock.Target)
+            if camPos then
+                pos = camPos
+                return
+            end
+        end
         local pred = _silentPrediction()
         if pred ~= 0 then
             local tchar = target.Parent
@@ -2610,7 +2621,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             -- the horizontal aim back by the target's own ping (the same
             -- backtrack the resolver applies), otherwise fast strafers take
             -- the shot beside them
-            if math.abs(vel.X) + math.abs(vel.Z) > 24 then
+            if not _Camlock.Active and math.abs(vel.X) + math.abs(vel.Z) > 24 then
                 pcall(function()
                     local bpl = services.Players:GetPlayerFromCharacter(target.Parent)
                     if bpl then
@@ -3277,45 +3288,6 @@ end
 local function _novaPreviewChanged()
     if state._novaLivePreviewRefresh then pcall(state._novaLivePreviewRefresh) end
 end
-
-local _SEARCH_INDEX = {
-    { label = "Silent Aim", tab = "Silent Aim", words = "silent aim fov spread prediction knock wall aimbot aim lock" },
-    { label = "Camlock", tab = "Combat", words = "camlock camera smooth pull prediction hitpart" },
-    { label = "TriggerBot", tab = "Combat", words = "trigger bot auto shoot delay" },
-    { label = "Hitbox", tab = "Rage", words = "hitbox head size transparency color" },
-    { label = "Orbit / Strafe", tab = "Rage", words = "orbit strafe radius height speed random" },
-    { label = "Auto Target", tab = "Rage", words = "auto target stomp kill range" },
-    { label = "Rapid Fire", tab = "Rage", words = "rapid fire fire rate" },
-    { label = "Resolver", tab = "Rage", words = "resolver forgiveness desync" },
-    { label = "Auto Armor", tab = "Shop", words = "auto armor buy shop" },
-    { label = "Auto Buy (after death)", tab = "Shop", words = "auto buy guns ammo shop after death" },
-    { label = "ESP", tab = "ESP", words = "esp box name health armor distance tracer drawing wallhack chams" },
-    { label = "Damage Indicator", tab = "ESP", words = "damage indicator numbers feed hit marker cysense" },
-    { label = "Speed / Jump / Spider", tab = "Misc", words = "speed jump spider walkspeed jumppower speedhack hack" },
-    { label = "No Clip", tab = "Misc", words = "noclip no clip through walls noclipping" },
-    { label = "Anti Stomp", tab = "Misc", words = "anti stomp protect reset" },
-    { label = "Hit Sounds", tab = "Visuals", words = "hit sound bubble volume" },
-    { label = "Hit Effect", tab = "Visuals", words = "hit effect color time" },
-    { label = "World Visuals", tab = "Visuals", words = "fullbright no shadows ambient saturation" },
-    { label = "Sky / Fog", tab = "SkyBox", words = "sky fog contrast atmosphere" },
-    { label = "Whitelist / Priority", tab = "Whitelist", words = "whitelist priority players ignore" },
-    { label = "Headless / Korblox (Avatar)", tab = "Skin Changer", words = "headless korblox avatar leg accessories" },
-    { label = "Skin Changer", tab = "Skin Changer", words = "skin changer texture weapon skins galaxy inferno matrix reddeath goldglory" },
-    { label = "Theme", tab = "Theme", words = "theme accent color interface background" },
-    { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
-    { label = "Configs", tab = "Configs", words = "config save load delete setup" },
-    { label = "Session Dashboard", tab = "Session", words = "session stats fps ping uptime stomps log" },
-    { label = "Click TP", tab = "Misc", words = "click tp teleport point" },
-    { label = "Infinite Jump", tab = "Misc", words = "inf jump infinite jump fly" },
-    { label = "Save Character (Reset)", tab = "Misc", words = "save reset character respawn" },
-    { label = "Fog", tab = "SkyBox", words = "fog color intensity distance remove" },
-    { label = "Hitbox Expander", tab = "Rage", words = "hitbox head expand size rage" },
-    { label = "Auto Stomp", tab = "Rage", words = "auto stomp spam stomp knock" },
-    { label = "Keybinds HUD", tab = "Settings", words = "keybinds hud overlay binds list" },
-    { label = "UI Scale", tab = "Settings", words = "ui scale size interface zoom" },
-    { label = "UI Sounds", tab = "Settings", words = "ui sound click hover volume preset" },
-    { label = "Background", tab = "Theme", words = "background galaxy nebula aurora gradient" },
-}
 
 local function _makeNovaTheme(t, accent)
     local accentColor = accent or t.Accent
@@ -5663,10 +5635,17 @@ end
 -- v307: external-style groupbox - a titled strip above each content panel
 local function _buildPageContent(page, tabName)
     local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
-    local panel = page:AddCard("Options", twoCol and 0 or "full")
+    local panelTitle = "Options"
+    if tabName == "Combat" then
+        panelTitle = "CAMLOCK"
+    elseif tabName == "Rage" then
+        panelTitle = "HITBOX EXPANDER"
+    end
+    local panel = page:AddCard(panelTitle, twoCol and 0 or "full")
     local panelR = nil
     if twoCol and tabName ~= "Silent Aim" and tabName ~= "Rage" then
-        panelR = page:AddCard("Extra", 1)
+        local rightTitle = tabName == "Combat" and "CAMLOCK PREDICTION" or "Extra"
+        panelR = page:AddCard(rightTitle, 1)
     end
     local leftPanel = panel
     local leftYOff = 0
@@ -5713,7 +5692,6 @@ local function _buildPageContent(page, tabName)
             statusRow:SetValue(enabled and "Enabled" or "Disabled")
         end }
         state._novaHitboxPreview.Refresh()
-        panelR = page:AddCard("Extra", 1)
     end
 
         if tabName == "Silent Aim" then
@@ -6023,6 +6001,200 @@ end
         elseif tabName == "Combat" then
             do
     (function()
+    local control
+    local callback = function(v, m)
+                if m then
+                    settings.Camlock.Mode = m
+                    if m == "Always" then _camDisable() end
+                else
+                    settings.Camlock.Enabled = v
+                    if not v then _camDisable() end
+                end
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Camlock", settings.Camlock.Enabled, function(nextValue)
+        state.Values["cam_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(value)
+        if callback then callback(control.Value, value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            if settings.Camlock.Enabled then
+            if settings.Camlock.Mode ~= "Always" then
+                do
+    (function()
+    local callback = function(v) settings.Camlock.ToggleKey = v end
+    local control = (panel):AddKeybind("Camlock Keybind", settings.Camlock.ToggleKey, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
+            end
+            do
+    (function()
+    local callback = function(i, v) settings.Camlock.HitPart = v end
+    return (panel):AddDropdown("Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 37
+            do
+    (function()
+    local callback = function(v) settings.Camlock.FOVRadius = v end
+    return (panel):AddSlider("Camlock FOV Radius", 0, 1000, settings.Camlock.FOVRadius, function(value)
+        state.Values["cam_fov"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v)
+                settings.Camlock.ShowCircle = v
+                if _updateFovCircle then _updateFovCircle() end
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Show FOV Circle", settings.Camlock.ShowCircle, function(nextValue)
+        state.Values["cam_showcircle"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Camlock.MaxDistance = v end
+    return (panel):AddSlider("Max Distance", 0, 100000, settings.Camlock.MaxDistance, function(value)
+        state.Values["cam_max_dist"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Camlock.Smooth = v end
+    return (panel):AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
+        state.Values["cam_smooth"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.001)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Camlock.Conditions.Knocked = v end
+    local onMode = nil
+    control = (panel):AddToggle("Knock Check", settings.Camlock.Conditions.Knocked, function(nextValue)
+        state.Values["cam_knock"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Sticky.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Sticky Aim", settings.Sticky.Enabled, function(nextValue)
+        state.Values["sticky_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            end
+
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Camlock.PredictionEnabled = v end
+    local onMode = nil
+    control = (panelR):AddToggle("Prediction", settings.Camlock.PredictionEnabled, function(nextValue)
+        state.Values["cam_pred_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v)
+                settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
+            end
+    return (panelR):AddSlider("Prediction Value", 0.001, 0.1, settings.Camlock.PredictionX, function(value)
+        state.Values["cam_pred_x"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.001)
+end)()
+end
+            do
+    (function()
     local value = tostring("━━━ Trigger Bot ━━━")
     if value:find("━━━", 1, true) == 1 then
         value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -6156,227 +6328,81 @@ end
  yOff = yOff + 38
 
 
-            leftYOff = yOff
-            panel = panelR
-            yOff = 0
-
-            do
-    (function()
-    local value = tostring("━━━ Camlock ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-    (function()
-    local control
-    local callback = function(v, m)
-                if m then
-                    settings.Camlock.Mode = m
-                    if m == "Always" then _camDisable() end
-                else
-                    settings.Camlock.Enabled = v
-                    if not v then _camDisable() end
-                end
-            end
-    local onMode = nil
-    control = (panel):AddToggle("Camlock", settings.Camlock.Enabled, function(nextValue)
-        state.Values["cam_enabled"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end, nil, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(value)
-        if callback then callback(control.Value, value) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            if settings.Camlock.Enabled then
-            if settings.Camlock.Mode ~= "Always" then
-                do
-    (function()
-    local callback = function(v) settings.Camlock.ToggleKey = v end
-    local control = (panel):AddKeybind("Camlock Keybind", settings.Camlock.ToggleKey, function(key)
-        _playClick()
-        if callback then callback(key) end
-        _novaPreviewChanged()
-    end)
-    local startListening = control.StartListening
-    local stopListening = control.StopListening
-    control.StartListening = function(self)
-        _keybindCapture = true
-        startListening(self)
-    end
-    control.StopListening = function(self)
-        _keybindCapture = false
-        stopListening(self)
-    end
-    return control
-end)()
-end
- yOff = yOff + 37
-            end
-            do
-    (function()
-    local callback = function(i, v) settings.Camlock.HitPart = v end
-    return (panel):AddDropdown("Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 37
-            do
-    (function()
-    local callback = function(v) settings.Camlock.FOVRadius = v end
-    return (panel):AddSlider("Camlock FOV Radius", 0, 1000, settings.Camlock.FOVRadius, function(value)
-        state.Values["cam_fov"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 1)
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local control
-    local callback = function(v)
-                settings.Camlock.ShowCircle = v
-                if _updateFovCircle then _updateFovCircle() end
-            end
-    local onMode = nil
-    control = (panel):AddToggle("Show FOV Circle", settings.Camlock.ShowCircle, function(nextValue)
-        state.Values["cam_showcircle"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local callback = function(v) settings.Camlock.MaxDistance = v end
-    return (panel):AddSlider("Max Distance", 0, 100000, settings.Camlock.MaxDistance, function(value)
-        state.Values["cam_max_dist"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 1)
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local callback = function(v) settings.Camlock.Smooth = v end
-    return (panel):AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
-        state.Values["cam_smooth"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 0.001)
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local control
-    local callback = function(v) settings.Camlock.PredictionEnabled = v end
-    local onMode = nil
-    control = (panel):AddToggle("Prediction", settings.Camlock.PredictionEnabled, function(nextValue)
-        state.Values["cam_pred_enabled"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local callback = function(v)
-                settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
-            end
-    return (panel):AddSlider("Prediction Value", 0.001, 0.1, settings.Camlock.PredictionX, function(value)
-        state.Values["cam_pred_x"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 0.001)
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local control
-    local callback = function(v) settings.Camlock.Conditions.Knocked = v end
-    local onMode = nil
-    control = (panel):AddToggle("Knock Check", settings.Camlock.Conditions.Knocked, function(nextValue)
-        state.Values["cam_knock"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local control
-    local callback = function(v) settings.Sticky.Enabled = v end
-    local onMode = nil
-    control = (panel):AddToggle("Sticky Aim", settings.Sticky.Enabled, function(nextValue)
-        state.Values["sticky_enabled"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            end
 
         elseif tabName == "Rage" then
             do
     (function()
-    local value = tostring("Bannable")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
+    local control
+    local callback = function(v) settings.Hitbox.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Hitbox Expander", settings.Hitbox.Enabled, function(nextValue)
+        state.Values["hitbox_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
 end)()
 end
+ yOff = yOff + 35
+            if settings.Hitbox.Enabled then
+            do
+    (function()
+    local callback = function(v) settings.Hitbox.HeadSize = math.clamp(v, 1, 30) end
+    return (panel):AddSlider("Hitbox Size", 1, 30, settings.Hitbox.HeadSize, function(value)
+        state.Values["hitbox_size"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Hitbox.Transparency = v end
+    return (panel):AddSlider("Transparency", 0, 1, settings.Hitbox.Transparency, function(value)
+        state.Values["hitbox_trans"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.01)
+end)()
+end
+ yOff = yOff + 42
+            do
+    (function()
+    local callback = function(color)
+                settings.Hitbox.Color = color
+            end
+    local control = (panel):AddColorPicker("Hitbox Color", settings.Hitbox.Color, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
+end
+ yOff = yOff + 44
+            do
+    (function()
+    local callback = function(text)
+                settings.Hitbox.Targets = text
+            end
+    local control = (panel):AddTextBox("Only these players (empty = all)", settings.Hitbox.Targets or "", function(text, enterPressed)
+        if callback then callback(text, enterPressed) end
+        _novaPreviewChanged()
+    end)
+    return control, control
+end)()
+end
+ yOff = yOff + 35
+            end
 
-            yOff = yOff + 28
+ yOff = yOff + 28
             do
     (function()
     local value = tostring("━━━ Orbit ━━━")
@@ -6612,91 +6638,16 @@ end)()
 end
  yOff = yOff + 35
             end
-            leftYOff = yOff
-            panel = panelR
-            yOff = 0
 
             do
     (function()
-    local value = tostring("━━━ Hitbox Expander ━━━")
+    local value = tostring("Bannable")
     if value:find("━━━", 1, true) == 1 then
         value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
     end
     return (panel):AddLabel(value, 13)
 end)()
 end
- yOff = yOff + 27
-            do
-    (function()
-    local control
-    local callback = function(v) settings.Hitbox.Enabled = v end
-    local onMode = nil
-    control = (panel):AddToggle("Hitbox Expander", settings.Hitbox.Enabled, function(nextValue)
-        state.Values["hitbox_enabled"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            if settings.Hitbox.Enabled then
-            do
-    (function()
-    local callback = function(v) settings.Hitbox.HeadSize = math.clamp(v, 1, 30) end
-    return (panel):AddSlider("Hitbox Size", 1, 30, settings.Hitbox.HeadSize, function(value)
-        state.Values["hitbox_size"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 0.1)
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local callback = function(v) settings.Hitbox.Transparency = v end
-    return (panel):AddSlider("Transparency", 0, 1, settings.Hitbox.Transparency, function(value)
-        state.Values["hitbox_trans"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 0.01)
-end)()
-end
- yOff = yOff + 42
-            do
-    (function()
-    local callback = function(color)
-                settings.Hitbox.Color = color
-            end
-    local control = (panel):AddColorPicker("Hitbox Color", settings.Hitbox.Color, function(color)
-        _playClick()
-        if callback then callback(color) end
-        _novaPreviewChanged()
-    end)
-    return control, control.Swatch
-end)()
-end
- yOff = yOff + 44
-            do
-    (function()
-    local callback = function(text)
-                settings.Hitbox.Targets = text
-            end
-    local control = (panel):AddTextBox("Only these players (empty = all)", settings.Hitbox.Targets or "", function(text, enterPressed)
-        if callback then callback(text, enterPressed) end
-        _novaPreviewChanged()
-    end)
-    return control, control
-end)()
-end
- yOff = yOff + 35
-            end
 
         elseif tabName == "Skin Changer" then
             -- v314: the Avatar tab merged in - avatar toggles sit in the left
@@ -8830,7 +8781,23 @@ end
                 for _, d in ipairs(_cyPack) do table.insert(_anFallback, d) end
             end
             state._anDeadIds = state._anDeadIds or {}
-            local _anList = state._anCatalogCache
+            local _anList = state._anCatalogCache or {}
+            local _initialSeen = {}
+            for _, d in ipairs(_anList) do _initialSeen[tostring(d[2])] = true end
+            for _, d in ipairs(_anFallback) do
+                local _key = tostring(d[2])
+                if not _initialSeen[_key] then
+                    _initialSeen[_key] = true
+                    table.insert(_anList, d)
+                end
+            end
+            for _, d in ipairs(_anSaved()) do
+                local _key = tostring(d[2])
+                if not _initialSeen[_key] then
+                    _initialSeen[_key] = true
+                    table.insert(_anList, d)
+                end
+            end
             local _anRows = {}
             local function _anSyncSel()
                 for _, r in ipairs(_anRows) do
@@ -8940,7 +8907,7 @@ end
                     end)
                 end
             end
-            if not _anList then
+            if not state._anCatalogCache or #state._anCatalogCache == 0 then
                 task.spawn(function()
                     local got = {}
                     local seen = {}
@@ -9360,6 +9327,12 @@ end
                     state._novaWindow:SetTheme(_makeNovaTheme(themes[state.Current], color))
                 end
             end)
+            accentCard:AddColorPicker("Custom Accent Color", (state._novaWindow and state._novaWindow.Accent) or state._novaAccentOverride or themes[state.Current].Accent, function(color)
+                state._novaAccentOverride = color
+                if state._novaWindow then
+                    state._novaWindow:SetTheme(_makeNovaTheme(themes[state.Current], color))
+                end
+            end)
             panel:AddLabel("Choose a background", 15)
             local backgroundNames = { "None", "Galaxy", "Nebula", "Aurora", "Sunset", "Samurai", "Candy" }
             for _, name in ipairs(backgroundNames) do
@@ -9391,7 +9364,7 @@ end
                 for _, file in ipairs(files) do
                     local normalized = tostring(file):gsub("\\", "/")
                     local extension = normalized:lower():match("%.([%w]+)$")
-                    if (extension == "png" or extension == "jpg" or extension == "jpeg" or extension == "webp" or extension == "gif") and not seenBackground[normalized] then
+                    if (extension == "png" or extension == "jpg" or extension == "jpeg" or extension == "webp") and not seenBackground[normalized] then
                         seenBackground[normalized] = true
                         table.insert(backgroundFiles, normalized)
                     end
@@ -9399,6 +9372,8 @@ end
             end
             scanBackgroundDirectory("vavilon_bg")
             scanBackgroundDirectory("")
+            scanBackgroundDirectory("workspace/vavilon_bg")
+            scanBackgroundDirectory("workspace")
             local getAsset = getcustomasset or getsynasset
             if #backgroundFiles == 0 then
                 do
@@ -9443,23 +9418,6 @@ end
                     yOff = yOff + 35
                 end
             end
-            do
-    (function()
-    local value = tostring("━━━ Picture ID ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
-
-            yOff = yOff + 27
-            local backgroundId = panel:AddTextBox("Picture ID", "", nil)
-            panel:AddButton("Apply Picture ID", "Primary", function()
-                settings.Background.Preset = "Custom"
-                settings.Background.Custom = backgroundId.Text
-                _applyBackground("Custom", backgroundId.Text)
-            end)
         elseif tabName == "Configs" then
             local configBox = panel:AddTextBox("Config name", state.LastConfig or "", nil)
             panel:AddButton("Save Config", "Primary", function()
@@ -9536,33 +9494,6 @@ end)()
 end
 
         elseif tabName == "Settings" then
-            local searchCard = page:AddCard("SEARCH", "full")
-            local searchList = searchCard:AddScrollingList(180)
-            local searchRebuild
-            local searchBox = searchCard:AddTextBox("Search settings", "", nil)
-            searchRebuild = function()
-                if not searchList.Parent then return end
-                for _, child in ipairs(searchList:GetChildren()) do child:Destroy() end
-                local filter = string.lower(searchBox.Text or "")
-                local count = 0
-                for _, entry in ipairs(_SEARCH_INDEX) do
-                    local haystack = string.lower(tostring(entry.label) .. " " .. tostring(entry.words or ""))
-                    if filter == "" or string.find(haystack, filter, 1, true) then
-                        count = count + 1
-                        local targetTab = entry.tab
-                        local button = searchCard:AddButton(entry.label, "Secondary", function() if _showPageFn then _showPageFn(targetTab) end end, searchList)
-                        button.Position = UDim2.fromOffset(0, (count - 1) * 40)
-                    end
-                end
-                if count == 0 then searchCard:AddLabel("No settings found.", 12, nil, searchList) end
-                searchList.CanvasSize = UDim2.fromOffset(0, math.max(1, count) * 40)
-            end
-            searchBox:GetPropertyChangedSignal("Text"):Connect(searchRebuild)
-            searchRebuild()
-            state._openSearch = function()
-                if _showPageFn then _showPageFn("Settings") end
-                if searchBox and searchBox.Parent then searchBox:CaptureFocus() end
-            end
             -- v561: interface theme picker (the themes table existed but was
             -- never selectable from the UI) + Terminal scanlines toggle
             do
@@ -9709,10 +9640,7 @@ end
 end)()
 end
  yOff = yOff + 38
-            -- v521: game info + profile picker. Copies are detected and
-            -- analyzed automatically; the picker re-maps a copy to another
-            -- profile when its commands match better. The icon block shows
-            -- what is running under which id.
+            -- v521: game info. Copies are detected and analyzed automatically.
             do
     (function()
     local value = tostring("Place " .. tostring(game.PlaceId) .. (state._isCopy and "  - Da Hood COPY" or ""))
@@ -9723,30 +9651,6 @@ end
 end)()
 end
 
-            yOff = yOff + 30
-            if state._isCopy then
-            end
-            do
-    (function()
-    local callback = function(i, v)
-                state._profilePick = i
-                if v == "Da Hood" then
-                    pcall(function() state._applyGameProfile("DaHood") end)
-                elseif v == "Hood Customs" then
-                    pcall(function() state._applyGameProfile("HoodCustoms") end)
-                else
-                    pcall(function() state._applyGameProfile(state._detectedProfile or state.GameProfile) end)
-                end
-                if state._toast then state._toast("Game profile: " .. v, themes[state.Current].Accent) end
-            end
-    return (panel):AddDropdown("Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 38
             if state._isCopy then
                 do
     (function()
@@ -10088,7 +9992,7 @@ _saveConfig = function(name)
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
             Theme = state.Current,
-            Accent = col(state._novaWindow and state._novaWindow.Accent or themes[state.Current].Accent),
+            Accent = col(state._novaWindow and state._novaWindow.Accent or state._novaAccentOverride or themes[state.Current].Accent),
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
             Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
@@ -10649,7 +10553,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/ea857586cc069eae4fc0683b6800801e55207f0d/nova_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/119879ac312fa4151bcd4c204f2ac19cfde902b0/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -10737,7 +10641,10 @@ end
 
 do
     assert(state.NovaUI, "VAVILON UI module is not loaded")
-    local window = state.NovaUI:CreateWindow({ Accent = themes[state.Current].Accent })
+    local window = state.NovaUI:CreateWindow({
+        Accent = themes[state.Current].Accent,
+        OnClick = _playClick,
+    })
     window.ScreenGui.DisplayOrder = 2000
     state._novaWindow = window
     window:_registerFPSCallback(function(fps)
@@ -10895,6 +10802,7 @@ do
             Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui,
             Cards = _cards,
             OnHover = _playHover,
+            OnClick = _playClick,
             OnPick = function(card)
                 if _picked then return end
                 _picked = true
@@ -14735,10 +14643,6 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
         local key = _mouseBtnName or input.KeyCode.Name
-        if key == "F" and (services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) or services.UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
-            if state._novaWindow and state._novaWindow:IsVisible() and state._openSearch then state._openSearch() end
-            return
-        end
         if key == settings.MenuKey then
             if state._novaWindow then state._novaWindow:ToggleVisible() end
             return
