@@ -514,6 +514,9 @@ function Window:_own(connection)
 end
 
 function Window:_registerAccent(callback)
+	if self._suspendListeners then
+		return
+	end
 	table.insert(self._accentListeners, callback)
 	callback(self.Accent)
 end
@@ -597,6 +600,9 @@ function Window:_registerModuleCallback(callback)
 end
 
 function Window:_registerResetCallback(callback)
+	if self._suspendListeners then
+		return
+	end
 	table.insert(self._resetCallbacks, callback)
 end
 
@@ -647,6 +653,17 @@ function Window:SelectTab(tab, instant)
 		self._stripeTween:Play()
 	end
 	self:_notifyTabChanged()
+end
+
+function Window:SetVisible(visible)
+	if self._closed then
+		return
+	end
+	self.Frame.Visible = not not visible
+end
+
+function Window:ToggleVisible()
+	self:SetVisible(not self.Frame.Visible)
 end
 
 function Window:ToggleMinimize()
@@ -1258,6 +1275,16 @@ function Tab:AddCard(title, column)
 	end
 	card:_refreshHeight()
 	return card
+end
+
+function Tab:ClearCards()
+	for _, card in ipairs(self.Cards) do
+		if card.Frame then
+			card.Frame:Destroy()
+		end
+	end
+	self.Cards = {}
+	self.Page.CanvasSize = UDim2.fromOffset(0, PAGE_HEIGHT)
 end
 
 function Card:_refreshHeight()
