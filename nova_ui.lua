@@ -1125,11 +1125,12 @@ function Window:SetTheme(palette)
 end
 
 function Window:SetBackground(name, customPath)
-	if not self.Root or not self.Frame then
+	if not self.Frame then
 		return self
 	end
 	if not self._backgroundFrame then
-		self._backgroundFrame = makeFrame(self.Root, "Background", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.bg, 0)
+		self._backgroundFrame = makeFrame(self.Frame, "Background", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.bg, 0, 16)
+		self._backgroundFrame.ClipsDescendants = true
 		self._backgroundFrame.ZIndex = 0
 		self._backgroundImage = Instance.new("ImageLabel")
 		self._backgroundImage.Name = "BackgroundImage"
@@ -1530,6 +1531,7 @@ function Nova:CreateWindow(options)
 		1
 	)
 	self.Frame.Active = true
+	self.Frame.ClipsDescendants = true
 	self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	self.UIScale.Parent = self.Frame
 
@@ -3983,7 +3985,7 @@ function Nova:CreateModeSelector(options)
 	local overlayColor = Color3.fromRGB(8, 9, 14)
 	local panelColor = Color3.fromRGB(22, 24, 38)
 	local panelBorder = Color3.fromRGB(37, 40, 58)
-	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), overlayColor, 0.45)
+	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), overlayColor, 0.65)
 	Nova:RegisterThemeRoot(root)
 	root.ZIndex = 200
 	local count = math.max(1, #sourceCards)
