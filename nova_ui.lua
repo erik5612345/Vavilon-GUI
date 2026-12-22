@@ -1193,7 +1193,7 @@ function Card:AddFPSGraph()
 	local width = self.Width - CARD_PADDING_X * 2
 	local height = 75
 	local container = makeFrame(self.Frame, "FPSGraph", UDim2.fromOffset(width, height), UDim2.fromOffset(0, 0), C.frame, 0, 8, C.border, 1)
-	container.ClipsChildren = true
+	container.ClipsDescendants = true
 	local plotX = 6
 	local plotY = 6
 	local plotWidth = math.max(1, width - 12)
