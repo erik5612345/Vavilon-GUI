@@ -4538,113 +4538,28 @@ end
 -- =====================================================================
 do
     -- ---------------- keybinds HUD
-    local hud = Instance.new("Frame")
-    hud.Name = "_vavilonHud"
-    hud.AutomaticSize = Enum.AutomaticSize.XY
-    hud.Size = UDim2.new(0, 0, 0, 0)
-    -- v283: default sits bottom-left, just above Da Hood's own HUD (mic/cash)
-    hud.AnchorPoint = Vector2.new(0, 1)
-    -- v300: a bit lower, closer to the bottom key area
-    hud.Position = UDim2.new(0, 8, 1, -95)
-    hud.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-    hud.BackgroundTransparency = 0.25
-    hud.BorderSizePixel = 0
-    hud.ZIndex = 40
-    hud.Parent = ScreenGui
-    state._kbHud = hud
-    Instance.new("UICorner", hud).CornerRadius = UDim.new(0, 10)
-    -- v281: live-resizable HUD (Settings > HUD Size)
-    local hudScale = Instance.new("UIScale")
-    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
-    hudScale.Parent = hud
-    local hudSt = Instance.new("UIStroke")
-    hudSt.Color = themes[state.Current].Stroke
-    hudSt.Transparency = 0.5
-    hudSt.Parent = hud
-    local hudList = Instance.new("UIListLayout")
-    -- v278: horizontal HUD by request
-    hudList.FillDirection = Enum.FillDirection.Horizontal
-    hudList.VerticalAlignment = Enum.VerticalAlignment.Center
-    hudList.Padding = UDim.new(0, 8)
-    hudList.SortOrder = Enum.SortOrder.LayoutOrder
-    hudList.Parent = hud
-    local hudPad = Instance.new("UIPadding")
-    hudPad.PaddingTop = UDim.new(0, 6)
-    hudPad.PaddingBottom = UDim.new(0, 8)
-    hudPad.PaddingLeft = UDim.new(0, 8)
-    hudPad.PaddingRight = UDim.new(0, 8)
-    hudPad.Parent = hud
-    local hudTitle = Instance.new("TextLabel")
-    -- v279: scale-1 width inside an AutomaticSize parent stretched the HUD across
-    -- the whole screen - the title sizes to its own text now
-    hudTitle.AutomaticSize = Enum.AutomaticSize.X
-    hudTitle.Size = UDim2.new(0, 0, 0, 14)
-    hudTitle.BackgroundTransparency = 1
-    hudTitle.Text = "KEYBINDS"
-    hudTitle.TextColor3 = themes[state.Current].Accent
-    hudTitle.TextSize = 10
-    hudTitle.Font = Enum.Font.GothamBold
-    hudTitle.TextXAlignment = Enum.TextXAlignment.Left
-    hudTitle.ZIndex = 41
-    hudTitle.LayoutOrder = 0
-    hudTitle.Parent = hud
-
-    -- v207: HUD is draggable - hold anywhere on it and move
-    do
-        local _hDrag, _hStart, _hPos, _hConn
-        hud.InputBegan:Connect(state._sfy(function(input)
-            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-            _hDrag = true
-            _hStart = input.Position
-            _hPos = hud.Position
-            if _hConn then _hConn:Disconnect() end
-            _hConn = services.UIS.InputChanged:Connect(function(move)
-                if not _hDrag then return end
-                if move.UserInputType ~= Enum.UserInputType.MouseMovement and move.UserInputType ~= Enum.UserInputType.Touch then return end
-                local delta = move.Position - _hStart
-                hud.Position = UDim2.new(_hPos.X.Scale, _hPos.X.Offset + delta.X, _hPos.Y.Scale, _hPos.Y.Offset + delta.Y)
-            end)
-        end))
-        table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                _hDrag = false
-                if _hConn then _hConn:Disconnect() _hConn = nil end
-            end
-        end)))
+    if not state.NovaUI then
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/9bffe12cc5d89fdc7101b8520d7a9d00dc192dd5/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
+    local _hudController = state.NovaUI:CreateKeybindHUD({
+        Parent = ScreenGui,
+        Connections = state.Connections,
+        InputService = services.UIS,
+        Wrap = state._sfy,
+        Accent = themes[state.Current].Accent,
+        OnlyActive = function() return settings.Misc.KeybindsHUDActive end,
+        GetAccent = function() return themes[state.Current].Accent end,
+    })
+    local hud = _hudController.Frame
+    state._kbHud = hud
+    local hudScale = _hudController.Scale
+    local hudSt = _hudController.Stroke
+    local hudList = _hudController.List
+    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
 
     local hudRows = {}
     local function _hudRow(order, label, bindFn, activeFn, always)
-        local r = Instance.new("TextLabel")
-        -- v278: horizontal HUD rows size to their text
-        r.AutomaticSize = Enum.AutomaticSize.X
-        r.Size = UDim2.new(0, 0, 0, 15)
-        r.BackgroundTransparency = 1
-        r.Text = label
-        r.TextSize = 11
-        r.Font = Enum.Font.GothamBold
-        r.TextXAlignment = Enum.TextXAlignment.Left
-        r.ZIndex = 41
-        r.LayoutOrder = order
-        r.Parent = hud
-        hudRows[#hudRows + 1] = function()
-            local okB, btxt = pcall(bindFn)
-            if not okB then btxt = "?" end
-            local act = false
-            if activeFn then
-                local okA, a = pcall(activeFn)
-                act = okA and a == true
-            end
-            -- v207: "only active binds" mode hides rows whose feature is off
-            if not always then
-                r.Visible = (settings.Misc.KeybindsHUDActive == false) or act
-            end
-            if not r.Visible then return end
-            btxt = tostring(btxt)
-            if btxt == "nil" or btxt == "" then btxt = "None" end
-            r.Text = label .. "  [" .. btxt .. "]"
-            r.TextColor3 = act and themes[state.Current].Accent or Color3.fromRGB(158, 158, 168)
-        end
+        table.insert(hudRows, _hudController:AddRow(order, label, bindFn, activeFn, always))
     end
     _hudRow(1, "Silent", function() return settings.Silent.Bind end, function() return settings.Silent.Enabled end)
     _hudRow(2, "Speed", function() return settings.Speed.Bind end, function() return settings.Speed.Enabled and settings.Speed.Active end)
@@ -13179,219 +13094,47 @@ do
     local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
     local _stGS = __ctnEnv.CTN_STORM_GET()
     if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
-        -- v305: the main menu stays hidden until a game is picked
         state._gameSelectOpen = true
         pcall(function() _main.Visible = false end)
-        local _gs = Instance.new("Frame")
-        _gs.Name = "_gameSelect"
-        _gs.Size = UDim2.fromScale(1, 1)
-        _gs.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
-        _gs.BackgroundTransparency = 1
-        _gs.BorderSizePixel = 0
-        _gs.ZIndex = 200
-        _gs.Parent = ScreenGui
-        local _gcard = Instance.new("Frame")
-        _gcard.Size = UDim2.fromOffset(504, 262)
-        _gcard.Position = UDim2.fromScale(0.5, 0.5)
-        _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gcard.BackgroundColor3 = themes[state.Current].Main
-        _gcard.BorderSizePixel = 0
-        _gcard.ZIndex = 201
-        _gcard.Parent = _gs
-        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 12)
-        local _gst = Instance.new("UIStroke")
-        _gst.Color = themes[state.Current].Accent
-        _gst.Thickness = 1
-        _gst.Transparency = 0.55
-        _gst.ZIndex = 201
-        _gst.Parent = _gcard
-        -- v552: a V mark instead of the VAVILON title - no version text on
-        -- the game select card. v554: wider ornament badge. v557: the white
-        -- accent square behind the V is back inside the ornament pill
-        -- (children reuse _gttl - 200-local cap)
-        _gst = Instance.new("Frame")
-        _gst.Size = UDim2.fromOffset(132, 30)
-        _gst.Position = UDim2.new(0, 18, 0, 12)
-        _gst.BackgroundColor3 = themes[state.Current].Panel
-        _gst.BorderSizePixel = 0
-        _gst.ZIndex = 202
-        _gst.Parent = _gcard
-        Instance.new("UICorner", _gst).CornerRadius = UDim.new(0, 8)
-        _gttl = Instance.new("UIStroke")
-        _gttl.Color = themes[state.Current].Accent
-        _gttl.Thickness = 1
-        _gttl.Transparency = 0.35
-        _gttl.ZIndex = 202
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(24, 1)
-        _gttl.AnchorPoint = Vector2.new(0, 0.5)
-        _gttl.Position = UDim2.new(0, 12, 0.5, 0)
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.5
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(5, 5)
-        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(0, 40, 0.5, 0)
-        _gttl.Rotation = 45
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.25
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(5, 5)
-        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(1, -40, 0.5, 0)
-        _gttl.Rotation = 45
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.25
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(24, 1)
-        _gttl.AnchorPoint = Vector2.new(1, 0.5)
-        _gttl.Position = UDim2.new(1, -12, 0.5, 0)
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.5
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        -- v557: the white square behind the V is back (v552 style) inside
-        -- the ornament badge - accent square with a dark V on it
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(24, 24)
-        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(0.5, 0, 0.5, 0)
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        Instance.new("UICorner", _gttl).CornerRadius = UDim.new(0, 6)
-        _gttl = Instance.new("TextLabel")
-        _gttl.Size = UDim2.new(1, 0, 1, 0)
-        _gttl.BackgroundTransparency = 1
-        _gttl.Text = "V"
-        _gttl.TextColor3 = Color3.fromRGB(15, 15, 18)
-        _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 15
-        _gttl.ZIndex = 204
-        _gttl.Parent = _gst
-        local _gsub = Instance.new("TextLabel")
-        _gsub.Size = UDim2.new(1, -28, 0, 16)
-        _gsub.Position = UDim2.new(0, 18, 0, 42)
-        _gsub.BackgroundTransparency = 1
-        _gsub.Text = "Select your game - the profile adapts the remote setup"
-        _gsub.TextColor3 = themes[state.Current].Text
-        _gsub.Font = Enum.Font.Gotham
-        _gsub.TextSize = 12
-        _gsub.TextXAlignment = Enum.TextXAlignment.Left
-        _gsub.ZIndex = 202
-        _gsub.Parent = _gcard
-        -- v552: semi-transparent credit in the bottom-right corner, under
-        -- the game cards, styled like the menu's version tag (_gst reused)
-        _gst = Instance.new("TextLabel")
-        _gst.Size = UDim2.fromOffset(180, 14)
-        _gst.AnchorPoint = Vector2.new(1, 1)
-        _gst.Position = UDim2.new(1, -18, 1, -12)
-        _gst.BackgroundTransparency = 1
-        _gst.Text = "MadeByVibeRonix"
-        _gst.TextColor3 = themes[state.Current].Text
-        _gst.TextTransparency = 0.45
-        _gst.Font = Enum.Font.Gotham
-        _gst.TextSize = 10
-        _gst.TextXAlignment = Enum.TextXAlignment.Right
-        _gst.ZIndex = 202
-        _gst.Parent = _gcard
-        local _picked = false
-        -- v304: real assets only - ids from the proven old tab icon set
         local _gameIcons = {
-            -- v312: target = Da Hood, shield = Hood Customs
             DaHood = "rbxassetid://7743872758",
             HoodCustoms = "rbxassetid://7734056411",
         }
         task.spawn(function()
             pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms, "rbxassetid://7743876054" }) end)
         end)
-        -- v524: a Da Hood copy gets its OWN card first - "Da Hood COPY"
-        -- with its own icon and the copy's place id, pre-highlighted
         local _cards = { { gid = "DaHood" }, { gid = "HoodCustoms" } }
         if state._isCopy then
             table.insert(_cards, 1, { gid = "DaHood", copy = true })
         end
-        _gcard.Size = UDim2.fromOffset(504 + (#_cards - 2) * 236, 262)
-        for ci, _cd in ipairs(_cards) do
+        for _, _cd in ipairs(_cards) do
             local gid = _cd.gid
             local gdef = state.GameProfiles[gid]
             local _hl = _cd.copy or (state.GameProfile == gid and not state._isCopy)
-            local card = Instance.new("TextButton")
-            card.Size = UDim2.fromOffset(216, 148)
-            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
-            card.BackgroundColor3 = themes[state.Current].Panel
-            card.BorderSizePixel = 0
-            card.Text = ""
-            card.AutoButtonColor = false
-            card.ZIndex = 202
-            card.Parent = _gcard
-            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
-            local cst = Instance.new("UIStroke")
-            cst.Color = themes[state.Current].Accent
-            cst.Thickness = _hl and 2 or 1
-            cst.Transparency = _hl and 0.05 or 0.8
-            cst.ZIndex = 203
-            cst.Parent = card
-            local gIco = Instance.new("ImageLabel")
-            gIco.Size = UDim2.fromOffset(44, 44)
-            gIco.Position = UDim2.new(0.5, -22, 0, 18)
-            gIco.BackgroundTransparency = 1
-            gIco.Image = _cd.copy and "rbxassetid://7743876054" or _gameIcons[gid]
-            gIco.ImageColor3 = themes[state.Current].Text
-            gIco.ZIndex = 203
-            gIco.Parent = card
-            local gName = Instance.new("TextLabel")
-            gName.Size = UDim2.new(1, -16, 0, 20)
-            gName.Position = UDim2.new(0, 8, 0, 68)
-            gName.BackgroundTransparency = 1
-            gName.Text = _cd.copy and "Da Hood COPY" or gdef.name
-            gName.TextColor3 = themes[state.Current].Text
-            gName.Font = Enum.Font.GothamBold
-            gName.TextSize = 16
-            gName.ZIndex = 203
-            gName.Parent = card
-            local gSub = Instance.new("TextLabel")
-            gSub.Size = UDim2.new(1, -16, 0, 16)
-            gSub.Position = UDim2.new(0, 8, 0, 90)
-            gSub.BackgroundTransparency = 1
+            _cd.Id = gid
+            _cd.Title = _cd.copy and "Da Hood COPY" or gdef.name
+            _cd.Icon = _cd.copy and "rbxassetid://7743876054" or _gameIcons[gid]
+            _cd.Copy = _cd.copy
+            _cd.Highlighted = _hl
             if _cd.copy then
-                gSub.Text = "Copy - place " .. tostring(game.PlaceId)
+                _cd.Subtitle = "Copy - place " .. tostring(game.PlaceId)
+            elseif _hl then
+                _cd.Subtitle = "Detected (place " .. tostring(game.PlaceId) .. ")"
             else
-                gSub.Text = _hl and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
+                _cd.Subtitle = "Place " .. tostring(gdef.place)
             end
-            gSub.TextColor3 = _hl and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
-            gSub.Font = Enum.Font.Gotham
-            gSub.TextSize = 11
-            gSub.ZIndex = 203
-            gSub.Parent = card
-            card.MouseEnter:Connect(function()
-                _playHover()
-                pcall(function()
-                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].AccentLight }):Play()
-                end)
-            end)
-            card.MouseLeave:Connect(function()
-                pcall(function()
-                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].Panel }):Play()
-                end)
-            end)
-            card.MouseButton1Click:Connect(function()
+        end
+        local _picked = false
+        assert(state.NovaUI, "VAVILON UI module is not loaded")
+        state._modeSelector = state.NovaUI:CreateModeSelector({
+            Parent = ScreenGui,
+            Cards = _cards,
+            OnHover = _playHover,
+            OnPick = function(card)
                 if _picked then return end
                 _picked = true
                 _playClick()
-                state._applyGameProfile(gid)
+                state._applyGameProfile(card.Id)
                 pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function() _main.Visible = true end)
@@ -13399,21 +13142,12 @@ do
                 pcall(function()
                     if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
                 end)
-                pcall(function()
-                    services.TweenService:Create(_gs, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                    services.TweenService:Create(_gcard, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                end)
-                task.delay(0.22, function() pcall(function() _gs:Destroy() end) end)
-            end)
-        end
+            end,
+        })
     else
-        -- v403: a re-inject skips this popup (VAVILON_GAME_SEEN) - the card
-        -- click was the ONLY place that loaded the HC layer, so every
-        -- re-inject ran with no layer and a dead silent aim
         pcall(function() state._loadHcLayer() end)
     end
 end
-pcall(function() if state._novaStyleGameSelect then state._novaStyleGameSelect() end end)
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
