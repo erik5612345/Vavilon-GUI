@@ -148,7 +148,7 @@ local function makeLabel(parent, name, text, size, position, textSize, color, fo
 	object.BorderSizePixel = 0
 	object.TextColor3 = color or C.text
 	object.TextTransparency = 0
-	object.TextSize = textSize or 16
+	object.TextSize = textSize or 14
 	object.Font = font or FONT_REGULAR
 	object.TextXAlignment = xAlignment or Enum.TextXAlignment.Left
 	object.TextYAlignment = Enum.TextYAlignment.Center
@@ -169,7 +169,7 @@ local function makeTextButton(parent, name, size, position, text)
 	object.BorderSizePixel = 0
 	object.TextColor3 = C.text
 	object.TextTransparency = 0
-	object.TextSize = 16
+	object.TextSize = 14
 	object.Font = FONT_REGULAR
 	object.TextXAlignment = Enum.TextXAlignment.Center
 	object.TextYAlignment = Enum.TextYAlignment.Center
@@ -419,8 +419,8 @@ local function buildStatTile(parent, window, x, width, value, label, icon)
 	addCircleCorner(iconBackground)
 	addStroke(iconBackground, C.border, 1, 0)
 	local iconObject = makeVectorIcon(tile, icon or "info", UDim2.fromOffset(19, 19), window.Accent)
-	local valueLabel = makeLabel(tile, "Value", tostring(value or ""), UDim2.fromOffset(math.max(1, width - 66), 24), UDim2.fromOffset(56, 7), 20, C.text, FONT_BOLD)
-	makeLabel(tile, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 66), 16), UDim2.fromOffset(56, 31), 13, C.dim)
+	local valueLabel = makeLabel(tile, "Value", tostring(value or ""), UDim2.fromOffset(math.max(1, width - 66), 24), UDim2.fromOffset(56, 7), 18, C.text, FONT_BOLD)
+	makeLabel(tile, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 66), 16), UDim2.fromOffset(56, 31), 11, C.dim)
 	window:_registerAccent(function(accent)
 		iconBackground.BackgroundColor3 = C.frame:Lerp(accent, 0.15)
 		iconObject:SetColor(accent)
@@ -447,6 +447,50 @@ end
 
 function Window:_registerFPSCallback(callback)
 	table.insert(self._fpsCallbacks, callback)
+end
+
+function Window:GetSessionTime()
+	local elapsed = math.max(0, os.clock() - self._sessionStartedAt)
+	local totalSeconds = math.floor(elapsed)
+	return string.format("%02d:%02d", math.floor(totalSeconds / 60), totalSeconds % 60)
+end
+
+function Window:_registerSessionCallback(callback)
+	table.insert(self._sessionCallbacks, callback)
+	callback(self:GetSessionTime())
+end
+
+function Window:_activeModuleCount()
+	local count = 0
+	for _, tab in ipairs(self.Tabs) do
+		if tab.ModuleEnabled then
+			count = count + 1
+		end
+	end
+	return count
+end
+
+function Window:_notifyModuleChanged()
+	local count = self:_activeModuleCount()
+	for _, callback in ipairs(self._moduleCallbacks) do
+		callback(count)
+	end
+end
+
+function Window:_registerModuleCallback(callback)
+	table.insert(self._moduleCallbacks, callback)
+	callback(self:_activeModuleCount())
+end
+
+function Window:_registerResetCallback(callback)
+	table.insert(self._resetCallbacks, callback)
+end
+
+function Window:ResetSettings()
+	self:SetAccent(ACCENTS.Violet)
+	for _, callback in ipairs(self._resetCallbacks) do
+		callback()
+	end
 end
 
 function Window:SetAccent(accent)
@@ -481,10 +525,10 @@ function Window:SelectTab(tab, instant)
 	cancelTween(self._stripeTween)
 	if instant then
 		self.ActivePill.Position = UDim2.fromOffset(12, y)
-		self.ActiveStripe.Position = UDim2.fromOffset(12, y + 11)
+		self.ActiveStripe.Position = UDim2.fromOffset(12, y + 10)
 	else
 		self._pillTween = tweenTo(self.ActivePill, { Position = UDim2.fromOffset(12, y) }, 0.22)
-		self._stripeTween = tweenTo(self.ActiveStripe, { Position = UDim2.fromOffset(12, y + 11) }, 0.22)
+		self._stripeTween = tweenTo(self.ActiveStripe, { Position = UDim2.fromOffset(12, y + 10) }, 0.22)
 		self._pillTween:Play()
 		self._stripeTween:Play()
 	end
@@ -503,18 +547,54 @@ function Window:ToggleMinimize()
 	tween:Play()
 end
 
+function Window:PlayTestSound()
+	if self._closed then
+		return
+	end
+	local sound
+	local ok = pcall(function()
+		sound = Instance.new("Sound")
+		sound.Name = "NovaTestSound"
+		sound.SoundId = "rbxassetid://1841867652"
+		sound.Volume = 0.35
+		sound.Parent = workspace
+		sound:Play()
+	end)
+	if not ok then
+		if sound then
+			pcall(function()
+				sound:Destroy()
+			end)
+		end
+		self:Toast("Audio unavailable", C.dim)
+		return
+	end
+	if sound.Ended then
+		sound.Ended:Connect(function()
+			sound:Destroy()
+		end)
+	end
+	task.delay(2, function()
+		if sound.Parent then
+			sound:Destroy()
+		end
+	end)
+	self:Toast("Test sound played", C.green)
+end
+
 function Window:Toast(text, color)
 	if self._closed then
 		return
 	end
 	color = color and resolveAccent(color) or self.Accent
 	local width = 300
-	local finalX = DESIGN_WIDTH - 18 - width
+	local finalPosition = UDim2.new(1, -width - 18, 1, -62)
+	local hiddenPosition = UDim2.new(1, -18, 1, -62)
 	local toast = makeFrame(
-		self.Frame,
+		self.Root,
 		"Toast",
 		UDim2.fromOffset(width, 44),
-		UDim2.fromOffset(finalX + 330, DESIGN_HEIGHT - 62),
+		hiddenPosition,
 		C.toast,
 		0,
 		12,
@@ -524,14 +604,14 @@ function Window:Toast(text, color)
 	toast.ZIndex = 1000
 	local icon = makeFrame(toast, "Icon", UDim2.fromOffset(20, 20), UDim2.fromOffset(12, 12), color, 0)
 	addCircleCorner(icon)
-	makeLabel(toast, "Text", tostring(text), UDim2.fromOffset(width - 58, 44), UDim2.fromOffset(42, 0), 16, C.text)
-	local enter = tweenTo(toast, { Position = UDim2.fromOffset(finalX, DESIGN_HEIGHT - 62) }, 0.35)
+	makeLabel(toast, "Text", tostring(text), UDim2.fromOffset(width - 58, 44), UDim2.fromOffset(42, 0), 14, C.text)
+	local enter = tweenTo(toast, { Position = finalPosition }, 0.35)
 	enter:Play()
 	task.delay(3.2, function()
 		if not toast.Parent then
 			return
 		end
-		local exit = tweenTo(toast, { Position = UDim2.fromOffset(finalX + 330, DESIGN_HEIGHT - 62) }, 0.35)
+		local exit = tweenTo(toast, { Position = hiddenPosition }, 0.35)
 		exit:Play()
 		task.delay(0.35, function()
 			toast:Destroy()
@@ -571,6 +651,14 @@ function Nova:CreateWindow(options)
 		_currentTab = nil,
 		_accentListeners = {},
 		_fpsCallbacks = {},
+		_sessionCallbacks = {},
+		_moduleCallbacks = {},
+		_resetCallbacks = {},
+		_sessionStartedAt = os.clock(),
+		_lastSessionSecond = -1,
+		_fpsValue = 60,
+		_fpsFrames = 0,
+		_fpsElapsed = 0,
 		_connections = {},
 		_minimized = false,
 		_closed = false,
@@ -628,10 +716,10 @@ function Nova:CreateWindow(options)
 			UDim2.fromOffset(diameter, diameter),
 			UDim2.fromOffset(DESIGN_WIDTH - 40 - diameter / 2, -30 - diameter / 2),
 			initialAccent,
-			0.983
+			0.97
 		)
 		addCircleCorner(glow)
-		glow.ZIndex = 0
+		glow.ZIndex = 1
 		self:_registerAccent(function(accent)
 			glow.BackgroundColor3 = accent
 		end)
@@ -655,7 +743,7 @@ function Nova:CreateWindow(options)
 	addStroke(logo, C.white, 1, 0.7)
 	makeLabel(logo, "Letter", "N", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
 	makeLabel(self.Sidebar, "AppName", "NOVA", UDim2.fromOffset(110, 24), UDim2.fromOffset(68, 26), 20, C.text, FONT_BOLD)
-	makeLabel(self.Sidebar, "Version", "v1.0.0", UDim2.fromOffset(110, 16), UDim2.fromOffset(68, 46), 13, C.dim)
+	makeLabel(self.Sidebar, "Version", "v1.0.0", UDim2.fromOffset(110, 16), UDim2.fromOffset(68, 46), 11, C.dim)
 	self:_registerAccent(function(accent)
 		logoGlow.BackgroundColor3 = accent
 		logo.BackgroundColor3 = accent
@@ -666,8 +754,8 @@ function Nova:CreateWindow(options)
 		"ActivePill",
 		UDim2.fromOffset(172, 40),
 		UDim2.fromOffset(12, 96),
-		C.sidebar:Lerp(initialAccent, 0.15),
-		0,
+		initialAccent,
+		0.85,
 		10,
 		initialAccent,
 		1
@@ -675,22 +763,24 @@ function Nova:CreateWindow(options)
 	self.ActivePill.ZIndex = 2
 	local pillStroke = self.ActivePill:FindFirstChildOfClass("UIStroke")
 	if pillStroke then
-		pillStroke.Transparency = 0
+		pillStroke.Transparency = 0.72
 	end
 	self.ActiveStripe = makeFrame(
 		self.Sidebar,
 		"ActiveStripe",
-		UDim2.fromOffset(3.5, 18),
-		UDim2.fromOffset(12, 107),
+		UDim2.fromOffset(3.5, 20),
+		UDim2.fromOffset(12, 106),
 		initialAccent,
 		0,
 		2
 	)
 	self.ActiveStripe.ZIndex = 3
 	self:_registerAccent(function(accent)
-		self.ActivePill.BackgroundColor3 = C.sidebar:Lerp(accent, 0.15)
+		self.ActivePill.BackgroundColor3 = accent
+		self.ActivePill.BackgroundTransparency = 0.85
 		if pillStroke then
 			pillStroke.Color = accent
+			pillStroke.Transparency = 0.72
 		end
 		self.ActiveStripe.BackgroundColor3 = accent
 	end)
@@ -711,9 +801,9 @@ function Nova:CreateWindow(options)
 	addCircleCorner(statusGlow)
 	local statusDot = makeFrame(status, "StatusDot", UDim2.fromOffset(7.2, 7.2), UDim2.fromOffset(16.4, 19.4), C.white, 0)
 	addCircleCorner(statusDot)
-	local readyLabel = makeLabel(status, "Ready", "Ready", UDim2.fromOffset(110, 20), UDim2.fromOffset(38, 6), 16, C.text)
+	local readyLabel = makeLabel(status, "Ready", "Ready", UDim2.fromOffset(110, 20), UDim2.fromOffset(38, 6), 14, C.text)
 	readyLabel.TextTransparency = 0
-	self.FPSLabel = makeLabel(status, "FPS", "60 FPS", UDim2.fromOffset(110, 16), UDim2.fromOffset(38, 26), 13, C.dim)
+	self.FPSLabel = makeLabel(status, "FPS", "60 FPS", UDim2.fromOffset(110, 16), UDim2.fromOffset(38, 26), 11, C.dim)
 	self.FPSLabel.TextTransparency = 0
 	setDescendantZIndex(status, 3)
 
@@ -773,7 +863,7 @@ function Nova:CreateWindow(options)
 		"Dashboard",
 		UDim2.fromOffset(480, 24),
 		UDim2.fromOffset(SIDEBAR_WIDTH + 24, 14),
-		20,
+		18,
 		C.text,
 		FONT_BOLD
 	)
@@ -784,7 +874,7 @@ function Nova:CreateWindow(options)
 		"Overview and quick actions",
 		UDim2.fromOffset(480, 16),
 		UDim2.fromOffset(SIDEBAR_WIDTH + 24, 36),
-		13,
+		12,
 		C.dim
 	)
 	self.HeaderSubtitle.ZIndex = 3
@@ -853,16 +943,37 @@ function Nova:CreateWindow(options)
 	self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	self.Frame.Position = UDim2.fromScale(0.5, 0.5)
 
-	local fps = 60
-	self:_own(RunService.Heartbeat:Connect(function(deltaTime)
+	self:_own(RunService.RenderStepped:Connect(function(deltaTime)
+		if self._closed or deltaTime <= 0 then
+			return
+		end
+		self._fpsFrames = self._fpsFrames + 1
+		self._fpsElapsed = self._fpsElapsed + deltaTime
+		if self._fpsElapsed < 0.25 then
+			return
+		end
+		local measuredFPS = self._fpsFrames / self._fpsElapsed
+		local frameMs = self._fpsElapsed * 1000 / self._fpsFrames
+		self._fpsValue = measuredFPS
+		self.FPSLabel.Text = tostring(math.floor(measuredFPS + 0.5)) .. " FPS"
+		for _, callback in ipairs(self._fpsCallbacks) do
+			callback(measuredFPS, frameMs)
+		end
+		self._fpsFrames = 0
+		self._fpsElapsed = 0
+	end))
+
+	self:_own(RunService.Heartbeat:Connect(function()
 		if self._closed then
 			return
 		end
-		local instantaneous = 1 / math.max(deltaTime, 0.0001)
-		fps = fps * 0.95 + instantaneous * 0.05
-		self.FPSLabel.Text = tostring(math.floor(fps + 0.5)) .. " FPS"
-		for _, callback in ipairs(self._fpsCallbacks) do
-			callback(fps, deltaTime * 1000)
+		local second = math.floor(math.max(0, os.clock() - self._sessionStartedAt))
+		if second ~= self._lastSessionSecond then
+			self._lastSessionSecond = second
+			local sessionTime = string.format("%02d:%02d", math.floor(second / 60), second % 60)
+			for _, callback in ipairs(self._sessionCallbacks) do
+				callback(sessionTime)
+			end
 		end
 		local currentViewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
 		if currentViewport and currentViewport ~= self._viewport and not self._dragging then
@@ -902,7 +1013,7 @@ function Window:AddTab(name, subtitle, title)
 	tab.Icon = makeVectorIcon(tab.Button, icons[index] or "info", UDim2.fromOffset(17, 11), C.dim)
 	tab.Icon.Frame.Visible = true
 	tab.Icon.Frame.ZIndex = 5
-	tab.Label = makeLabel(tab.Button, "Label", tab.Name, UDim2.fromOffset(110, 40), UDim2.fromOffset(48, 0), 16, C.dim)
+	tab.Label = makeLabel(tab.Button, "Label", tab.Name, UDim2.fromOffset(110, 40), UDim2.fromOffset(48, 0), 14, C.dim)
 	tab.Label.Visible = true
 	tab.Label.ZIndex = 5
 	local indicator = makeFrame(tab.Button, "ModuleIndicator", UDim2.fromOffset(12, 12), UDim2.fromOffset(150, 14), C.green, 0)
@@ -961,10 +1072,15 @@ function Tab:Refresh()
 end
 
 function Tab:SetModuleEnabled(enabled)
-	self.ModuleEnabled = not not enabled
+	local nextValue = not not enabled
+	if self.ModuleEnabled == nextValue then
+		return
+	end
+	self.ModuleEnabled = nextValue
 	if self.ModuleIndicator then
 		self.ModuleIndicator.Visible = self.ModuleEnabled
 	end
+	self.Window:_notifyModuleChanged()
 end
 
 function Tab:_reflow()
@@ -1029,7 +1145,7 @@ function Tab:AddCard(title, column)
 		local dot = makeFrame(card.Frame, "TitleDot", UDim2.fromOffset(6, 6), UDim2.fromOffset(CARD_PADDING_X + 3, CARD_PADDING_Y + 5), self.Window.Accent, 0)
 		addCircleCorner(dot)
 		dot.ZIndex = 3
-		local titleLabel = makeLabel(card.Frame, "Title", tostring(title), UDim2.fromOffset(math.max(1, width - 50), CARD_TITLE_HEIGHT), UDim2.fromOffset(CARD_PADDING_X + 14, CARD_PADDING_Y), 13, C.dim)
+		local titleLabel = makeLabel(card.Frame, "Title", tostring(title), UDim2.fromOffset(math.max(1, width - 50), CARD_TITLE_HEIGHT), UDim2.fromOffset(CARD_PADDING_X + 14, CARD_PADDING_Y), 11, C.dim)
 		titleLabel.ZIndex = 3
 		titleLabel.TextTransparency = 0
 		self.Window:_registerAccent(function(accent)
@@ -1058,7 +1174,7 @@ function Card:_addControl(control, height)
 end
 
 function Card:AddLabel(text, textSize, color)
-	textSize = textSize or 16
+	textSize = textSize or 14
 	local label = makeLabel(
 		self.Frame,
 		"Label",
@@ -1077,22 +1193,44 @@ function Card:AddFPSGraph()
 	local width = self.Width - CARD_PADDING_X * 2
 	local height = 75
 	local container = makeFrame(self.Frame, "FPSGraph", UDim2.fromOffset(width, height), UDim2.fromOffset(0, 0), C.frame, 0, 8, C.border, 1)
+	container.ClipsChildren = true
+	local plotX = 6
+	local plotY = 6
 	local plotWidth = math.max(1, width - 12)
-	local plotHeight = height - 12
-	local baseY = 6 + plotHeight
-	local barCount = 24
-	local gap = 2
-	local barWidth = math.max(1, (plotWidth - gap * (barCount - 1)) / barCount)
-	local bars = {}
-	local lines = {}
-	for i = 1, barCount do
-		local x = 6 + (i - 1) * (barWidth + gap)
-		local bar = makeFrame(container, "FPSBar", UDim2.fromOffset(barWidth, 1), UDim2.fromOffset(x, baseY), self.Window.Accent, 0, 1)
-		bar.Visible = false
-		table.insert(bars, bar)
+	local plotHeight = math.max(1, height - 12)
+	local baseY = plotY + plotHeight
+	local pointCount = 32
+	local segmentWidth = plotWidth / (pointCount - 1)
+	local gridLines = {}
+	for i = 1, 2 do
+		local y = plotY + plotHeight * i / 3
+		local line = makeLineFrame(container, plotX, y, plotX + plotWidth, y, C.border, 1)
+		line.Name = "FPSGrid"
+		line.BackgroundTransparency = 0.4
+		line.ZIndex = 1
+		table.insert(gridLines, line)
 	end
-	for _ = 1, barCount - 1 do
-		local line = makeLineFrame(container, 0, 0, 1, 0, self.Window.Accent, 1.5)
+	for i = 1, 4 do
+		local x = plotX + plotWidth * i / 5
+		local line = makeLineFrame(container, x, plotY, x, baseY, C.border, 1)
+		line.Name = "FPSGrid"
+		line.BackgroundTransparency = 0.4
+		line.ZIndex = 1
+		table.insert(gridLines, line)
+	end
+
+	local fillSegments = {}
+	for _ = 1, pointCount - 1 do
+		local fill = makeFrame(container, "FPSFill", UDim2.fromOffset(segmentWidth + 0.5, 1), UDim2.fromOffset(plotX, baseY), self.Window.Accent, 0.88)
+		fill.ZIndex = 2
+		fill.Visible = false
+		table.insert(fillSegments, fill)
+	end
+	local lines = {}
+	for _ = 1, pointCount - 1 do
+		local line = makeLineFrame(container, plotX, baseY, plotX + segmentWidth, baseY, self.Window.Accent, 2)
+		line.Name = "FPSLine"
+		line.ZIndex = 3
 		line.Visible = false
 		table.insert(lines, line)
 	end
@@ -1102,36 +1240,49 @@ function Card:AddFPSGraph()
 		Window = self.Window,
 		History = {},
 		MsHistory = {},
-		Bars = bars,
+		GridLines = gridLines,
+		FillSegments = fillSegments,
 		Lines = lines,
+		PlotX = plotX,
+		PlotY = plotY,
+		PlotWidth = plotWidth,
 		PlotHeight = plotHeight,
 		BaseY = baseY,
-		BarWidth = barWidth,
-		Gap = gap,
-		MaxFPS = 60,
+		PointCount = pointCount,
+		SegmentWidth = segmentWidth,
+		MaxFPS = 144,
 	}
 
 	function graph:_render()
 		local points = {}
-		for i = 1, barCount do
-			local value = self.History[i] or 0
-			local ratio = clamp(value / self.MaxFPS, 0, 1)
-			local barHeight = value > 0 and math.max(1, self.PlotHeight * ratio) or 0
-			local x = 6 + (i - 1) * (self.BarWidth + self.Gap)
-			local bar = self.Bars[i]
-			bar.Size = UDim2.fromOffset(self.BarWidth, barHeight)
-			bar.Position = UDim2.fromOffset(x, self.BaseY - barHeight)
-			bar.Visible = value > 0
-			bar.BackgroundColor3 = self.Window.Accent
-			points[i] = Vector2.new(x + self.BarWidth / 2, self.BaseY - barHeight)
+		local offset = self.PointCount - #self.History
+		for i = 1, self.PointCount do
+			local historyIndex = i - offset
+			if historyIndex >= 1 then
+				local value = self.History[historyIndex] or 0
+				local ratio = clamp(value / self.MaxFPS, 0, 1)
+				local x = self.PlotX + (i - 1) * self.SegmentWidth
+				local y = self.BaseY - self.PlotHeight * ratio
+				points[i] = Vector2.new(x, y)
+			end
 		end
-		for i = 1, #self.Lines do
+		for i = 1, self.PointCount - 1 do
+			local left = points[i]
+			local right = points[i + 1]
+			local fill = self.FillSegments[i]
 			local line = self.Lines[i]
-			if self.History[i] and self.History[i + 1] then
-				positionLine(line, points[i].X, points[i].Y, points[i + 1].X, points[i + 1].Y, 1.5)
+			if left and right then
+				local fillHeight = math.max(0, self.BaseY - math.min(left.Y, right.Y))
+				fill.Size = UDim2.fromOffset(self.SegmentWidth + 0.5, fillHeight)
+				fill.Position = UDim2.fromOffset(left.X, self.BaseY - fillHeight)
+				fill.BackgroundColor3 = self.Window.Accent
+				fill.BackgroundTransparency = 0.88
+				fill.Visible = fillHeight > 0
+				positionLine(line, left.X, left.Y, right.X, right.Y, 2)
 				line.BackgroundColor3 = self.Window.Accent
 				line.Visible = true
 			else
+				fill.Visible = false
 				line.Visible = false
 			end
 		end
@@ -1164,10 +1315,10 @@ function Card:AddFPSGraph()
 	function graph:Push(fps, frameMs)
 		table.insert(self.History, fps)
 		table.insert(self.MsHistory, frameMs)
-		if #self.History > barCount then
+		if #self.History > self.PointCount then
 			table.remove(self.History, 1)
 		end
-		if #self.MsHistory > barCount then
+		if #self.MsHistory > self.PointCount then
 			table.remove(self.MsHistory, 1)
 		end
 		self:_render()
@@ -1175,7 +1326,24 @@ function Card:AddFPSGraph()
 	end
 
 	self:_addControl(container, height)
+	for _, gridLine in ipairs(gridLines) do
+		gridLine.ZIndex = 3
+	end
+	for _, fill in ipairs(fillSegments) do
+		fill.ZIndex = 4
+	end
+	for _, line in ipairs(lines) do
+		line.ZIndex = 5
+	end
 	graph:_render()
+	self.Window:_registerAccent(function(accent)
+		for _, fill in ipairs(fillSegments) do
+			fill.BackgroundColor3 = accent
+		end
+		for _, line in ipairs(lines) do
+			line.BackgroundColor3 = accent
+		end
+	end)
 	self.Window:_registerFPSCallback(function(fps, frameMs)
 		graph:Push(fps, frameMs)
 	end)
@@ -1185,8 +1353,8 @@ end
 function Card:AddInfoRow(key, value)
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "InfoRow", UDim2.fromOffset(width, 28), UDim2.fromOffset(0, 0), C.white, 1)
-	makeLabel(container, "Key", tostring(key or ""), UDim2.fromOffset(math.floor(width / 2), 20), UDim2.fromOffset(0, 0), 16, C.dim)
-	local valueLabel = makeLabel(container, "Value", tostring(value or ""), UDim2.fromOffset(math.floor(width / 2), 20), UDim2.fromOffset(math.floor(width / 2), 0), 16, C.text, FONT_REGULAR, Enum.TextXAlignment.Right)
+	makeLabel(container, "Key", tostring(key or ""), UDim2.fromOffset(math.floor(width / 2), 20), UDim2.fromOffset(0, 0), 13, C.dim)
+	local valueLabel = makeLabel(container, "Value", tostring(value or ""), UDim2.fromOffset(math.floor(width / 2), 20), UDim2.fromOffset(math.floor(width / 2), 0), 13, C.text, FONT_REGULAR, Enum.TextXAlignment.Right)
 	makeFrame(container, "Line", UDim2.fromOffset(width, 1), UDim2.fromOffset(0, 22), C.border, 0)
 	self:_addControl(container, 28)
 	return {
@@ -1213,9 +1381,10 @@ function Card:AddStatRow(tiles)
 	local gap = 10
 	local tileWidth = math.floor((width - gap * (count - 1)) / count)
 	local container = makeFrame(self.Frame, "StatRow", UDim2.fromOffset(width, 56), UDim2.fromOffset(0, 0), C.white, 1)
+	local tileObjects = {}
 	for index = 1, count do
 		local data = tiles[index] or {}
-		buildStatTile(
+		local tile = buildStatTile(
 			container,
 			self.Window,
 			(index - 1) * (tileWidth + gap),
@@ -1224,9 +1393,10 @@ function Card:AddStatRow(tiles)
 			data.Label or data[2],
 			data.Icon or data[3]
 		)
+		table.insert(tileObjects, tile)
 	end
 	self:_addControl(container, 56)
-	return container
+	return container, tileObjects
 end
 
 function Card:AddButton(text, style, callback)
@@ -1243,6 +1413,7 @@ function Card:AddButton(text, style, callback)
 	button.TextTransparency = 0
 	addCorner(button, 8)
 	local stroke = addStroke(button, C.border, 1, 0)
+	local glowStroke = addStroke(button, self.Window.Accent, 3, 0.75)
 	local buttonState = {
 		Hovered = false,
 		Style = style,
@@ -1270,6 +1441,8 @@ function Card:AddButton(text, style, callback)
 			fill = buttonState.Hovered and C.buttonHover or C.frame
 			border = buttonState.Hovered and C.border:Lerp(self.Window.Accent, 0.55) or C.border
 		end
+		glowStroke.Color = self.Window.Accent
+		glowStroke.Transparency = buttonState.Style == "primary" and 0.75 or 1
 		if animated then
 			cancelTween(buttonState.FillTween)
 			cancelTween(buttonState.StrokeTween)
@@ -1327,16 +1500,16 @@ function Card:AddToggle(label, initialValue, callback, description)
 	local container = makeTextButton(self.Frame, "Toggle", UDim2.fromOffset(width, height), UDim2.fromOffset(0, 0), "")
 	local hoverBackground = makeFrame(container, "Hover", UDim2.fromOffset(width + 16, height + 4), UDim2.fromOffset(-8, -2), C.white, 1, 8)
 	hoverBackground.ZIndex = 1
-	local labelObject = makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 60), 20), UDim2.fromOffset(0, description and 3 or 6), 16, C.text)
+	local labelObject = makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 60), 20), UDim2.fromOffset(0, description and 3 or 6), 14, C.text)
 	labelObject.ZIndex = 2
 	if description then
-		makeLabel(container, "Description", tostring(description), UDim2.fromOffset(math.max(1, width - 60), 16), UDim2.fromOffset(0, 22), 13, C.dim).ZIndex = 2
+		makeLabel(container, "Description", tostring(description), UDim2.fromOffset(math.max(1, width - 60), 16), UDim2.fromOffset(0, 22), 11, C.dim).ZIndex = 2
 	end
 	local trackX = width - 42
 	local trackY = (height - 22) / 2
 	local track = makeFrame(container, "Track", UDim2.fromOffset(42, 22), UDim2.fromOffset(trackX, trackY), C.track, 0, 11)
 	track.ZIndex = 2
-	local glow = addStroke(track, self.Window.Accent, 1.5, 1)
+	local glow = addStroke(track, self.Window.Accent, 3, 1)
 	local knob = makeFrame(container, "Knob", UDim2.fromOffset(16, 16), UDim2.fromOffset(trackX + 3, trackY + 3), C.knobOff, 0)
 	addCircleCorner(knob)
 	knob.ZIndex = 3
@@ -1345,6 +1518,7 @@ function Card:AddToggle(label, initialValue, callback, description)
 		Frame = container,
 		Window = self.Window,
 		Value = not not initialValue,
+		DefaultValue = not not initialValue,
 		Callback = callback,
 	}
 	function toggle:_render(animated)
@@ -1353,7 +1527,7 @@ function Card:AddToggle(label, initialValue, callback, description)
 		local knobColor = C.knobOff:Lerp(C.white, on and 1 or 0)
 		local knobX = trackX + (on and 23 or 3)
 		glow.Color = self.Window.Accent
-		glow.Transparency = on and 0 or 1
+		glow.Transparency = on and 0.75 or 1
 		if animated then
 			cancelTween(self._trackTween)
 			cancelTween(self._knobTween)
@@ -1398,6 +1572,9 @@ function Card:AddToggle(label, initialValue, callback, description)
 	end)
 	toggle:_render(false)
 	self:_addControl(container, height)
+	self.Window:_registerResetCallback(function()
+		toggle:SetValue(toggle.DefaultValue)
+	end)
 	return toggle
 end
 
@@ -1414,8 +1591,8 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Slider", UDim2.fromOffset(width, 44), UDim2.fromOffset(0, 0), C.white, 1)
 	container.Active = true
-	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 20), UDim2.fromOffset(0, 1), 16, C.text)
-	local valueLabel = makeLabel(container, "Value", "", UDim2.fromOffset(110, 20), UDim2.fromOffset(width - 110, 1), 16, C.dim, FONT_REGULAR, Enum.TextXAlignment.Right)
+	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 20), UDim2.fromOffset(0, 1), 14, C.text)
+	local valueLabel = makeLabel(container, "Value", "", UDim2.fromOffset(110, 20), UDim2.fromOffset(width - 110, 1), 13, C.dim, FONT_REGULAR, Enum.TextXAlignment.Right)
 	local trackWidth = math.max(1, width - 16)
 	local track = makeFrame(container, "Track", UDim2.fromOffset(trackWidth, 6), UDim2.fromOffset(8, 31), C.track, 0, 3)
 	local fill = makeFrame(container, "Fill", UDim2.fromOffset(0, 6), UDim2.fromOffset(8, 31), self.Window.Accent, 0, 3)
@@ -1439,6 +1616,7 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 		_hovered = false,
 		_dragging = false,
 	}
+	slider.DefaultValue = slider.Value
 
 	function slider:_render(animated)
 		local ratio = clamp((self.Value - self.Min) / (self.Max - self.Min), 0, 1)
@@ -1536,6 +1714,9 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 	end)
 	slider:_render(false)
 	self:_addControl(container, 44)
+	self.Window:_registerResetCallback(function()
+		slider:SetValue(slider.DefaultValue)
+	end)
 	return slider
 end
 
@@ -1546,14 +1727,14 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 	end
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Dropdown", UDim2.fromOffset(width, 58), UDim2.fromOffset(0, 0), C.white, 1)
-	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 16), UDim2.fromOffset(0, 0), 16, C.text)
+	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 16), UDim2.fromOffset(0, 0), 14, C.text)
 	local button = makeTextButton(container, "Button", UDim2.fromOffset(width, 34), UDim2.fromOffset(0, 22), "")
 	button.BackgroundColor3 = C.frame
 	button.BackgroundTransparency = 0
 	addCorner(button, 8)
 	local stroke = addStroke(button, C.border, 1, 0)
-	local currentLabel = makeLabel(button, "Current", "", UDim2.fromOffset(math.max(1, width - 36), 34), UDim2.fromOffset(12, 0), 16, C.text)
-	makeLabel(button, "Arrow", "v", UDim2.fromOffset(20, 34), UDim2.fromOffset(width - 24, 0), 14, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
+	local currentLabel = makeLabel(button, "Current", "", UDim2.fromOffset(math.max(1, width - 36), 34), UDim2.fromOffset(12, 0), 14, C.text)
+	makeLabel(button, "Arrow", "v", UDim2.fromOffset(20, 34), UDim2.fromOffset(width - 24, 0), 12, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
 	local popupHeight = math.max(36, #list * 32 + 8)
 	local popup = makeFrame(container, "Popup", UDim2.fromOffset(width, popupHeight), UDim2.fromOffset(0, 58), C.popup, 0, 10, C.border, 1)
 	popup.Visible = false
@@ -1592,6 +1773,7 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 		Index = #list > 0 and clamp(math.floor(selectedIndex or 1), 1, #list) or 1,
 		Callback = callback,
 	}
+	dropdown.DefaultIndex = dropdown.Index
 	function dropdown:_render()
 		currentLabel.Text = self.Items[self.Index] or ""
 		for index, itemButton in ipairs(itemButtons) do
@@ -1632,6 +1814,9 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 	end)
 	dropdown:_render()
 	self:_addControl(container, 58)
+	self.Window:_registerResetCallback(function()
+		dropdown:SetIndex(dropdown.DefaultIndex)
+	end)
 	return dropdown
 end
 
@@ -1642,7 +1827,7 @@ function Card:AddKeybind(label, initialKey, callback)
 	end
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Keybind", UDim2.fromOffset(width, 34), UDim2.fromOffset(0, 0), C.white, 1)
-	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 140), 34), UDim2.fromOffset(0, 0), 16, C.text)
+	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 140), 34), UDim2.fromOffset(0, 0), 14, C.text)
 	local button = makeTextButton(container, "Button", UDim2.fromOffset(128, 28), UDim2.fromOffset(width - 128, 3), "")
 	button.BackgroundColor3 = C.frame
 	button.BackgroundTransparency = 0
@@ -1657,6 +1842,7 @@ function Card:AddKeybind(label, initialKey, callback)
 		Listening = false,
 		_hovered = false,
 	}
+	keybind.DefaultKey = initialKey
 	function keybind:_render(animated)
 		local fill = self._hovered and C.buttonHover or C.frame
 		local border = self._hovered and C.border:Lerp(self.Window.Accent, 0.5) or C.border
@@ -1740,16 +1926,21 @@ function Card:AddKeybind(label, initialKey, callback)
 	end)
 	keybind:_render(false)
 	self:_addControl(container, 34)
+	self.Window:_registerResetCallback(function()
+		keybind:StopListening()
+		keybind:SetKey(keybind.DefaultKey)
+	end)
 	return keybind
 end
 
 function Card:AddTextBox(label, initialText, callback)
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "TextBoxContainer", UDim2.fromOffset(width, 58), UDim2.fromOffset(0, 0), C.white, 1)
-	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 16), UDim2.fromOffset(0, 0), 16, C.text)
+	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 16), UDim2.fromOffset(0, 0), 14, C.text)
+	local defaultText = tostring(initialText or "")
 	local box = Instance.new("TextBox")
 	box.Name = "Input"
-	box.Text = tostring(initialText or "")
+	box.Text = defaultText
 	box.PlaceholderText = "Enter text"
 	box.Size = UDim2.fromOffset(width, 34)
 	box.Position = UDim2.fromOffset(0, 22)
@@ -1758,7 +1949,7 @@ function Card:AddTextBox(label, initialText, callback)
 	box.BorderSizePixel = 0
 	box.TextColor3 = C.text
 	box.TextTransparency = 0
-	box.TextSize = 16
+	box.TextSize = 14
 	box.Font = FONT_REGULAR
 	box.TextXAlignment = Enum.TextXAlignment.Left
 	box.TextYAlignment = Enum.TextYAlignment.Center
@@ -1781,6 +1972,10 @@ function Card:AddTextBox(label, initialText, callback)
 		end
 	end)
 	self:_addControl(container, 58)
+	self.Window:_registerResetCallback(function()
+		box.Text = defaultText
+		stroke.Color = C.border
+	end)
 	return box
 end
 
@@ -1825,8 +2020,36 @@ function Card:AddHitboxPreview()
 		edge(back[index], back[nextIndex], self.Window.Accent, 1.5)
 		edge(front[index], back[index], self.Window.Accent, 1.2)
 	end
-	makeLineFrame(container, centerX, centerY - 35, centerX, centerY + 55, C.dim, 1.2)
-	makeLineFrame(container, centerX - 35, centerY + 10, centerX + 35, centerY + 10, C.dim, 1.2)
+	local bodyX = centerX + offset / 2
+	local headY = centerY - 43
+	local shoulderY = centerY - 20
+	local hipY = centerY + 19
+	local kneeY = centerY + 42
+	local footY = centerY + 65
+	local head = makeFrame(container, "HitboxHead", UDim2.fromOffset(16, 16), UDim2.fromOffset(bodyX - 8, headY), C.dim, 1, 3, C.dim, 1)
+	head.ZIndex = 4
+	local torso = makeFrame(container, "HitboxTorso", UDim2.fromOffset(28, 42), UDim2.fromOffset(bodyX - 14, centerY - 23), C.dim, 1, 3, C.dim, 1)
+	torso.ZIndex = 4
+	local function bodyEdge(a, b, thickness)
+		local line = makeLineFrame(container, a[1], a[2], b[1], b[2], C.dim, thickness or 1.2)
+		line.ZIndex = 4
+		return line
+	end
+	bodyEdge({ bodyX, headY + 16 }, { bodyX, centerY - 23 })
+	bodyEdge({ bodyX - 14, shoulderY }, { bodyX + 14, shoulderY })
+	bodyEdge({ bodyX - 14, hipY }, { bodyX + 14, hipY })
+	bodyEdge({ bodyX - 14, shoulderY + 3 }, { bodyX - 28, centerY + 2 })
+	bodyEdge({ bodyX - 28, centerY + 2 }, { bodyX - 25, centerY + 25 })
+	bodyEdge({ bodyX + 14, shoulderY + 3 }, { bodyX + 28, centerY + 2 })
+	bodyEdge({ bodyX + 28, centerY + 2 }, { bodyX + 25, centerY + 25 })
+	bodyEdge({ bodyX - 7, hipY }, { bodyX - 10, kneeY })
+	bodyEdge({ bodyX - 10, kneeY }, { bodyX - 13, footY })
+	bodyEdge({ bodyX + 7, hipY }, { bodyX + 10, kneeY })
+	bodyEdge({ bodyX + 10, kneeY }, { bodyX + 13, footY })
+	bodyEdge({ bodyX - 14, shoulderY }, { bodyX - 14 + offset, shoulderY - offset }, 1)
+	bodyEdge({ bodyX + 14, shoulderY }, { bodyX + 14 + offset, shoulderY - offset }, 1)
+	bodyEdge({ bodyX - 7, hipY }, { bodyX - 7 + offset, hipY - offset }, 1)
+	bodyEdge({ bodyX + 7, hipY }, { bodyX + 7 + offset, hipY - offset }, 1)
 
 	local preview = { Frame = container, Window = self.Window }
 	self.Window:_registerAccent(function(accent)
@@ -1921,7 +2144,7 @@ function Card:AddAccentPresets()
 		swatch.Activated:Connect(function()
 			self.Window:SetAccent(name)
 		end)
-		makeLabel(container, "Name" .. name, name, UDim2.fromOffset(60, 14), UDim2.fromOffset(x, y + 42), 10, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
+		makeLabel(container, "Name" .. name, name, UDim2.fromOffset(60, 14), UDim2.fromOffset(x, y + 42), 11, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
 		table.insert(swatches, { Name = name, Stroke = stroke })
 	end
 	self.Window:_registerAccent(function(accent)
@@ -1944,13 +2167,25 @@ function Nova:CreateDemo()
 	local settings = window:AddTab("Settings", "Sound, window and configuration")
 
 	local welcome = home:AddCard(nil, "full")
-	welcome:AddLabel("Welcome back", 30, C.text)
-	welcome:AddLabel("Pick a module on the left, or tweak the look in Theme.", 16, C.dim)
-	welcome:AddStatRow({
+	welcome:AddLabel("Welcome back", 20, C.text)
+	welcome:AddLabel("Pick a module on the left, or tweak the look in Theme.", 12, C.dim)
+	local _, statTiles = welcome:AddStatRow({
 		{ Value = "1 / 4", Label = "Active modules", Icon = "bolt" },
 		{ Value = "00:00", Label = "Session time", Icon = "info" },
 		{ Value = "60 FPS", Label = "Frame rate", Icon = "sliders" },
 	})
+	local activeModulesTile = statTiles[1]
+	local sessionTile = statTiles[2]
+	local frameRateTile = statTiles[3]
+	window:_registerSessionCallback(function(value)
+		sessionTile:SetValue(value)
+	end)
+	window:_registerFPSCallback(function(fps)
+		frameRateTile:SetValue(string.format("%d FPS", math.floor(fps + 0.5)))
+	end)
+	window:_registerModuleCallback(function(count)
+		activeModulesTile:SetValue(tostring(count) .. " / 4")
+	end)
 	local performance = home:AddCard("PERFORMANCE", 0)
 	local fpsGraph = performance:AddFPSGraph()
 	local averageRow = performance:AddInfoRow("Average frame", "0.0 ms")
@@ -1958,13 +2193,13 @@ function Nova:CreateDemo()
 	fpsGraph:SetInfoRows(averageRow, peakRow)
 	local quickActions = home:AddCard("QUICK ACTIONS", 1)
 	quickActions:AddButton("Play test sound", "Primary", function()
-		window:Toast("Test sound played", C.green)
+		window:PlayTestSound()
 	end)
 	quickActions:AddButton("Show notification", "Secondary", function()
 		window:Toast("Hello from NOVA", window.Accent)
 	end)
 	quickActions:AddButton("Reset all settings", "Danger", function()
-		window:SetAccent(ACCENTS.Violet)
+		window:ResetSettings()
 		window:Toast("Settings reset to defaults", C.green)
 	end)
 	local activity = home:AddCard("ACTIVITY", "full")
@@ -2079,7 +2314,7 @@ function Nova:CreateDemo()
 		window:Toast("No config file yet", C.dim)
 	end)
 	configuration:AddButton("Reset to defaults", "Danger", function()
-		window:SetAccent(ACCENTS.Violet)
+		window:ResetSettings()
 		window:Toast("Settings reset to defaults", C.green)
 	end)
 	local about = settings:AddCard("ABOUT", 1)
