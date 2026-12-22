@@ -4154,15 +4154,7 @@ function _vis.cleanupAll()
     if _vis.cc then pcall(function() _vis.cc:Destroy() end) _vis.cc = nil end
 end
 
--- =====================================================================
--- v204 UI: collapsible sections. After a page is built, every section
--- header (created by _makeText from a header-prefixed title) becomes
--- clickable: a click folds/unfolds everything below it up to the next
--- header. Chevron icon + canvas size recalc included. Stored on state
--- (200-local limit safe).
--- =====================================================================
--- v278: collapsible sections removed by request - every section stays
--- expanded, no chevrons, no click-to-fold anywhere in the UI
+-- Sections remain expanded; Nova cards own their layout.
 state._applyCollapse = function(panel) end
 
 -- v276: Skin Changer ported from the proven changer script (SkinModules/SkinAssets based,
