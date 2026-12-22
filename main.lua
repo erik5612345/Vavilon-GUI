@@ -4387,10 +4387,10 @@ end
 
 -- ---------------------------- settings search
 local _SEARCH_INDEX = {
-    { label = "Silent Aim", tab = "Combat", words = "silent aim fov spread prediction knock wall aimbot aim lock" },
+    { label = "Silent Aim", tab = "Silent Aim", words = "silent aim fov spread prediction knock wall aimbot aim lock" },
     { label = "Camlock", tab = "Combat", words = "camlock camera smooth pull prediction hitpart" },
     { label = "TriggerBot", tab = "Combat", words = "trigger bot auto shoot delay" },
-    { label = "Hitbox", tab = "Combat", words = "hitbox head size transparency color" },
+    { label = "Hitbox", tab = "Rage", words = "hitbox head size transparency color" },
     { label = "Orbit / Strafe", tab = "Rage", words = "orbit strafe radius height speed random" },
     { label = "Auto Target", tab = "Rage", words = "auto target stomp kill range" },
     { label = "Rapid Fire", tab = "Rage", words = "rapid fire fire rate" },
@@ -4417,7 +4417,7 @@ local _SEARCH_INDEX = {
     { label = "Infinite Jump", tab = "Misc", words = "inf jump infinite jump fly" },
     { label = "Save Character (Reset)", tab = "Misc", words = "save reset character respawn" },
     { label = "Fog", tab = "SkyBox", words = "fog color intensity distance remove" },
-    { label = "Hitbox Expander", tab = "Combat", words = "hitbox head expand size rage" },
+    { label = "Hitbox Expander", tab = "Rage", words = "hitbox head expand size rage" },
     { label = "Auto Stomp", tab = "Rage", words = "auto stomp spam stomp knock" },
     { label = "Keybinds HUD", tab = "Settings", words = "keybinds hud overlay binds list" },
     { label = "UI Scale", tab = "Settings", words = "ui scale size interface zoom" },
@@ -4608,7 +4608,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/ac9ac7e37e41f22c34ae1b64b26f498ca3448fae/nova_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/41d8ca0bbfa06b0b9604f1853d57cf6b3b6b02c3/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -4621,6 +4621,7 @@ do
     })
     local hud = _hudController.Frame
     state._kbHud = hud
+    state._kbHudController = _hudController
     local hudScale = _hudController.Scale
     local hudSt = _hudController.Stroke
     local hudList = _hudController.List
@@ -6580,6 +6581,28 @@ state._coreGuiSweep = function(tag)
     if _n > 0 then VAVILON_LOG("[Vavilon] Eject: CoreGui sweep removed " .. _n .. " leftover gui(s) (" .. tostring(tag) .. ")") end
 end
 local function _killAll()
+    state._killed = true
+    state._gameSelectOpen = false
+    _keybindCapture = false
+    if state._novaLegacy then state._novaLegacy.Ready = false end
+    if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
+    for _, connection in ipairs(state.Connections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    state.Connections = {}
+    if state._sessionConn then
+        pcall(function() state._sessionConn:Disconnect() end)
+        state._sessionConn = nil
+    end
+    if state._kbHudController then
+        pcall(function() state._kbHudController:Destroy() end)
+        state._kbHudController = nil
+    end
+    state._kbHud = nil
+    if state._novaWindow then
+        pcall(function() state._novaWindow:Destroy() end)
+    end
+    pcall(function() ScreenGui:Destroy() end)
     local _okEj, _errEj = pcall(function()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
@@ -6827,7 +6850,7 @@ local function _killAll()
     _customSky = nil
     state._diagProbe("eject+b4", true)
     _keybindCapture = false
-    ScreenGui:Destroy()
+    pcall(function() ScreenGui:Destroy() end)
     pcall(function() if state._novaWindow then state._novaWindow:Destroy() end end)
     state._diagProbe("eject+b5", true)
     local _restoreSky = function()
@@ -6861,6 +6884,28 @@ local function _killAll()
     pcall(function() if state._unhookIndex then state._unhookIndex() end end)
     pcall(function() if state._unhookNamecall then state._unhookNamecall() end end)
     pcall(function() if state._unhookSpread then state._unhookSpread() end end)
+    _restoreSky()
+    if _vis and _vis.cleanupAll then pcall(_vis.cleanupAll) end
+    pcall(function()
+        local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+        for _, child in ipairs(playerGui:GetChildren()) do
+            if child:IsA("ScreenGui") and (child.Name == "VavilonUI" or child.Name == "_ui" or tostring(child.Name):sub(1, 8) == "_vavilon") then
+                pcall(function() child:Destroy() end)
+            end
+        end
+    end)
+    if type(getgenv) == "function" then
+        getgenv().VAVILON_GAME_SEEN = nil
+        getgenv().VAVILON_UNLOAD = nil
+        getgenv().VAVILON_DRAWINGS = {}
+        getgenv().VAVILON_HOOKS = {}
+        getgenv().VAVILON_STORM = nil
+        getgenv().VAVILON_DEAD = true
+    end
+    state._novaWindow = nil
+    state._kbHud = nil
+    state._kbHudController = nil
+    state._modeSelector = nil
     VAVILON_LOG("[Vavilon] Eject: metamethod hooks restore attempted (index/namecall/spread)")
     state._killed = true
     VAVILON_LOG("[Vavilon] Ejected - all visuals removed")
@@ -8694,7 +8739,7 @@ local function _buildPageContent(page, tabName)
                 end
             end
         end)
-        local twoCol = (tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
+        local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
         local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 54), twoCol and UDim2.new(0.5, -8, 1, -58) or UDim2.new(1, 0, 1, -58))
         local panel = Instance.new("ScrollingFrame")
         panel.Name = "_panel"
@@ -8759,7 +8804,7 @@ local function _buildPageContent(page, tabName)
         local leftYOff = 0
         local yOff = 0
 
-        if tabName == "Combat" then
+        if tabName == "Silent Aim" then
             _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 27
             if state._isCopy and state._siUnsupported then
                 _makeText(panel, yOff, "Silent: Unsupported in this game", 20) yOff = yOff + 24
@@ -8812,6 +8857,10 @@ local function _buildPageContent(page, tabName)
                 yOff = yOff + _makePriorityPicker(panel, yOff)
             end
             end
+            leftYOff = yOff
+            panel = panelR
+            yOff = 0
+        elseif tabName == "Combat" then
             _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 27
             -- v456: same check-circle + Always/Toggle/Hold control as Silent Aim and Camlock
             _makeCheck(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, settings.TriggerBot.Mode, function(v, m)
@@ -11073,6 +11122,7 @@ local function _buildPageContent(page, tabName)
                     if _tn == state.Current then _tIdx = _ti break end
                 end
                 _makeDropdown(panel, yOff, "Interface Theme", _tNames, _tIdx, function(_i, _v)
+                    state._novaAccentOverride = nil
                     pcall(_applyTheme, _v)
                 end) yOff = yOff + 38
             end
@@ -11243,10 +11293,12 @@ local function _buildPageContent(page, tabName)
             Instance.new("UICorner", kill).CornerRadius = UDim.new(0, 12)
             state.KillBtn = kill
 
-            kill.MouseButton1Click:Connect(function()
+            local function _ejectFromSettings()
                 _playClick()
                 _killAll()
-            end)
+            end
+            kill.MouseButton1Click:Connect(_ejectFromSettings)
+            state._novaRegister("button", kill, { Label = "Eject", Callback = _ejectFromSettings })
             yOff = yOff + 70
         end
 
@@ -11685,6 +11737,7 @@ _saveConfig = function(name)
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
             Theme = state.Current,
+            Accent = col(state._novaWindow and state._novaWindow.Accent or themes[state.Current].Accent),
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
             Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
@@ -11756,6 +11809,7 @@ _loadConfig = function(name)
     local _cfgPath = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
         state._configLoading = true
+        state._novaAccentOverride = nil
         if not isfile or not readfile then return end
         if not isfile(_cfgPath) then
             local _safe = select(2, _getConfigPath(name))
@@ -12075,6 +12129,18 @@ _loadConfig = function(name)
                 if data.SkinChanger.Enabled ~= nil then _scL.Enabled = data.SkinChanger.Enabled == true end
             end)
         end
+        if state._novaWindow then
+            local accentColor = themes[state.Current].Accent
+            if type(data.Accent) == "table" then
+                accentColor = Color3.new(
+                    (tonumber(data.Accent.R) or 0) / 255,
+                    (tonumber(data.Accent.G) or 0) / 255,
+                    (tonumber(data.Accent.B) or 0) / 255
+                )
+            end
+            state._novaAccentOverride = accentColor
+            pcall(function() state._novaWindow:SetAccent(accentColor) end)
+        end
     end)
     state._configLoading = false
     -- v472: page rebuild runs OUTSIDE the settings pcall - if the UI fails
@@ -12087,6 +12153,9 @@ _loadConfig = function(name)
             _showPage(state.CurrentTab)
         end
     end)
+    if state._novaWindowRefresh then
+        pcall(state._novaWindowRefresh)
+    end
     if _cfgOk then
         VAVILON_LOG("[Vavilon] config loaded: " .. tostring(name and name ~= "" and name or "default"))
     else
@@ -12145,6 +12214,7 @@ _resetToDefaults = function()
     end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
     pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
+    state._novaAccentOverride = nil
     _applyTheme("Dark Purple")
     pcall(function() if setfpscap then setfpscap(settings.FPS.Cap) end end)
     if _updateFovCircle then _updateFovCircle() end
@@ -12166,7 +12236,7 @@ end))
 state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower" }
 
 local _tabList = {
-    "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
+    "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
     "Skin Changer", "Animations",
     "Theme", "Settings", "Configs", "Session"
 }
@@ -12196,6 +12266,7 @@ if state._isCopy then
 end
 
 local _tabIcons = {
+    ["Silent Aim"] = "rbxassetid://7733765307",
     -- v312: one consistent Lucide icon set (the widely-used standalone
     -- decals), a fitting icon per tab:
     --   Combat crosshair / Shop cart / Rage flame / Visuals eye /
@@ -12324,7 +12395,8 @@ task.spawn(function()
 end)
 
 local _tabDescriptions = {
-    Combat = "Silent aim, camlock and hitbox",
+    ["Silent Aim"] = "Silent aim, FOV, prediction and targeting",
+    Combat = "Camlock, trigger bot and rapid fire",
     Rage = "Orbit, Resolver, Wall Bang, hitbox expander",
     Shop = "Buy guns and auto buy after death",
     Visuals = "Hit sounds, hit effect color, world visuals",
@@ -12550,6 +12622,9 @@ do
     end
     window.OnClose = function() window:SetVisible(false) end
     state._novaWindow = window
+    window.OnAccentChanged = function(accent)
+        state._novaAccentOverride = accent
+    end
     state._novaTabs = {}
     local legacyToast = state._toast
     state._toast = function(text, accent)
@@ -12619,6 +12694,12 @@ do
         end)
     end
 
+    local function notifyLegacyChanged(entry)
+        if state._novaControlChanged then
+            pcall(state._novaControlChanged, entry)
+        end
+    end
+
     local function addLegacyEntry(card, entry)
         if entry.Kind == "label" then
             card:AddLabel(entry.Text or "", 11)
@@ -12627,23 +12708,28 @@ do
             local modes = entry.Modes
             card:AddToggle(entry.Label or entry.Key or "Toggle", entryValue(entry) == true, function(value)
                 if type(entry.SetValue) == "function" then entry.SetValue(value) end
+                notifyLegacyChanged(entry)
                 queueRefresh()
             end, nil, modes, initialMode, type(entry.SetMode) == "function" and function(mode)
                 entry.SetMode(mode)
+                notifyLegacyChanged(entry)
                 queueRefresh()
             end or nil)
         elseif entry.Kind == "slider" then
             card:AddSlider(entry.Label or entry.Key or "Slider", entry.Min or 0, entry.Max or 100, tonumber(entryValue(entry)) or entry.Min or 0, function(value)
                 if type(entry.SetValue) == "function" then entry.SetValue(value) end
+                notifyLegacyChanged(entry)
             end, entry.Format)
         elseif entry.Kind == "dropdown" then
             card:AddDropdown(entry.Label or "Dropdown", entry.Items or {}, entry.GetIndex and entry.GetIndex() or entry.DefaultIndex or 1, function(index, value)
                 if type(entry.SetIndex) == "function" then entry.SetIndex(index, value) end
+                notifyLegacyChanged(entry)
                 queueRefresh()
             end)
         elseif entry.Kind == "keybind" then
             local control = card:AddKeybind(entry.Label or "Keybind", entryValue(entry) or entry.DefaultValue, function(key)
                 if type(entry.SetValue) == "function" then entry.SetValue(key) end
+                notifyLegacyChanged(entry)
                 queueRefresh()
             end)
             local startListening = control.StartListening
@@ -12660,22 +12746,25 @@ do
             local initialColor = type(entry.GetColor) == "function" and entry.GetColor() or entry.DefaultColor
             card:AddColorPicker(entry.Label or "Color", initialColor, function(color)
                 if type(entry.SetColor) == "function" then entry.SetColor(color) end
+                notifyLegacyChanged(entry)
             end)
         elseif entry.Kind == "textbox" then
             card:AddTextBox(entry.Label or "Input", entryValue(entry) or entry.DefaultValue or "", function(text)
                 if type(entry.SetValue) == "function" then entry.SetValue(text) end
+                notifyLegacyChanged(entry)
                 queueRefresh()
             end)
         elseif entry.Kind == "button" then
             local lower = tostring(entry.Label or ""):lower()
             local style = "Secondary"
-            if lower:find("reset") or lower:find("delete") then
+            if lower:find("reset") or lower:find("delete") or lower:find("eject") or lower:find("unload") then
                 style = "Danger"
             elseif lower:find("save") or lower:find("buy") or lower:find("play") then
                 style = "Primary"
             end
             card:AddButton(entry.Label or "Button", style, function()
                 if type(entry.Callback) == "function" then entry.Callback() end
+                notifyLegacyChanged(entry)
                 queueRefresh()
             end)
         elseif entry.Kind == "priority" then
@@ -12695,6 +12784,7 @@ do
                             state.PlayerTags[target.UserId] = "priority"
                         end
                         if type(entry.Rebuild) == "function" then entry.Rebuild() end
+                        notifyLegacyChanged(entry)
                         queueRefresh()
                     end)
                 end
@@ -12704,10 +12794,142 @@ do
         end
     end
 
+    local function isHitboxEntry(entry)
+        local key = tostring(entry.Key or ""):lower()
+        local label = tostring(entry.Label or entry.Text or ""):lower()
+        return key:find("hitbox", 1, true) ~= nil
+            or label:find("hitbox", 1, true) ~= nil
+            or label:find("only these players", 1, true) ~= nil
+    end
+
+    local function silentGroup(entry)
+        local key = tostring(entry.Key or ""):lower()
+        local label = tostring(entry.Label or entry.Text or ""):lower()
+        if entry.Kind == "priority" then return "filters" end
+        if key:find("pred", 1, true) or key:find("spread", 1, true) or key:find("lead", 1, true) or key:find("void", 1, true)
+            or label:find("prediction", 1, true) or label:find("spread", 1, true) or label:find("lead", 1, true) then
+            return "prediction"
+        end
+        if key:find("wall", 1, true) or key:find("live", 1, true) or key:find("showcircle", 1, true) or key:find("prionly", 1, true)
+            or label:find("wall", 1, true) or label:find("live", 1, true) or label:find("priority", 1, true) or label:find("fov circle", 1, true) then
+            return "filters"
+        end
+        if key:find("enabled", 1, true) or label:find("silent aim", 1, true) or label:find("keybind", 1, true)
+            or label:find("unsupported", 1, true) or label:find("bullets read", 1, true) then
+            return "activation"
+        end
+        return "targeting"
+    end
+
+    local function buildSilentAimCards(novaTab)
+        state._novaSilentPreview = nil
+        local previewCard = novaTab:AddCard("FOV PREVIEW", 0)
+        local fov = previewCard:AddFovPreview(settings.Silent.FOV or 150, settings.Silent.ShowCircle == true)
+        local targetRow = previewCard:AddInfoRow("Target Part", settings.Silent.AimPart or "Head")
+        local chanceRow = previewCard:AddInfoRow("Hit Chance", "100%")
+        local statusRow = previewCard:AddInfoRow("Status", settings.Silent.Enabled and "Enabled" or "Disabled")
+        local definitions = {
+            activation = { "ACTIVATION", 1 },
+            targeting = { "TARGETING", 1 },
+            filters = { "FILTERS", 0 },
+            prediction = { "PREDICTION", 0 },
+        }
+        local groups = {}
+        local function groupCard(group)
+            if not groups[group] then
+                local definition = definitions[group] or definitions.targeting
+                groups[group] = novaTab:AddCard(definition[1], definition[2])
+            end
+            return groups[group]
+        end
+        for _, entry in ipairs(legacy.Controls) do
+            if entry.Tab == "Silent Aim" and entry.Kind ~= "section" then
+                addLegacyEntry(groupCard(silentGroup(entry)), entry)
+            end
+        end
+        local function refresh()
+            if not fov then return end
+            local radius = tonumber(settings.Silent.FOV) or 150
+            if math.abs((fov.Radius or 0) - radius) > 0.001 then fov:SetRadius(radius) end
+            local showCircle = settings.Silent.ShowCircle == true
+            if fov.CircleVisible ~= showCircle then fov:SetCircleVisible(showCircle) end
+            if not fov.UseAccent then fov:SetAccent() end
+            targetRow:SetValue(settings.Silent.AimPart or "Head")
+            local spread = tonumber(settings.Silent.Spread) or 0
+            local chance = tonumber(settings.Silent.HitChance) or math.clamp(100 - spread * 0.5, 0, 100)
+            chanceRow:SetValue(string.format("%.0f%%", chance))
+            statusRow:SetValue(settings.Silent.Enabled and "Enabled" or "Disabled")
+        end
+        state._novaSilentPreview = { Refresh = refresh, FOV = fov }
+        refresh()
+    end
+
+    local function buildHitboxCards(novaTab)
+        state._novaHitboxPreview = nil
+        local previewCard = novaTab:AddCard("PREVIEW", 0)
+        local view = previewCard:AddHitboxPreview()
+        local sizeRow = previewCard:AddInfoRow("Size", "1.00 x 1.00 x 1.00")
+        local volumeRow = previewCard:AddInfoRow("Volume", "1.0")
+        local statusRow = previewCard:AddInfoRow("Status", settings.Hitbox.Enabled and "Enabled" or "Disabled")
+        local settingsCard = novaTab:AddCard("HITBOX EXPANDER", 1)
+        for _, entry in ipairs(legacy.Controls) do
+            if entry.Tab == "Rage" and isHitboxEntry(entry) and entry.Kind ~= "section" then
+                addLegacyEntry(settingsCard, entry)
+            end
+        end
+        local function refresh()
+            if not view then return end
+            local enabled = settings.Hitbox.Enabled == true
+            local size = math.clamp(tonumber(settings.Hitbox.HeadSize) or 1, 0.01, 30)
+            local transparency = math.clamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
+            view:SetDimensions(size, size, size, (1 - transparency) * 100, enabled)
+            view:SetEnabled(enabled)
+            view:SetColor(settings.Hitbox.Color or window.Accent)
+            sizeRow:SetValue(string.format("%.2f x %.2f x %.2f", size, size, size))
+            volumeRow:SetValue(string.format("%.1f", size * size * size))
+            statusRow:SetValue(enabled and "Enabled" or "Disabled")
+        end
+        state._novaHitboxPreview = { Refresh = refresh, View = view }
+        refresh()
+    end
+
+    local function buildThemeAccentCard(novaTab)
+        local card = novaTab:AddCard("ACCENT COLOR", 0)
+        local themeForAccent = {
+            Violet = "Dark Purple", Ocean = "Dark Blue", Mint = "Dark Green", Sakura = "Dark Pink",
+            Amber = "Dark Orange", Coral = "Dark Red", Lime = "Dark Green", Cyber = "Dark Cyan",
+        }
+        card:AddAccentPresets(function(name)
+            local color = nova.Accents[name]
+            if color then state._novaAccentOverride = color end
+            local themeName = themeForAccent[name]
+            if themeName and themes[themeName] then pcall(_applyTheme, themeName) end
+            if color then window:SetAccent(color) end
+        end)
+    end
+
+    state._novaControlChanged = function()
+        if state._novaSilentPreview then pcall(state._novaSilentPreview.Refresh) end
+        if state._novaHitboxPreview then pcall(state._novaHitboxPreview.Refresh) end
+    end
+    state._novaLivePreviewRefresh = function()
+        if state._novaSilentPreview then pcall(state._novaSilentPreview.Refresh) end
+        if state._novaHitboxPreview then pcall(state._novaHitboxPreview.Refresh) end
+    end
+
     local function buildCards(novaTab, tabName)
+        if tabName == "Silent Aim" then
+            buildSilentAimCards(novaTab)
+            return
+        end
+        if tabName == "Rage" then
+            buildHitboxCards(novaTab)
+        elseif tabName == "Theme" then
+            buildThemeAccentCard(novaTab)
+        end
         local cards = {}
         for _, entry in ipairs(legacy.Controls) do
-            if entry.Tab == tabName and entry.Kind ~= "section" then
+            if entry.Tab == tabName and entry.Kind ~= "section" and not (tabName == "Rage" and isHitboxEntry(entry)) then
                 local key = tostring(entry.Panel) .. "|" .. tostring(entry.Section) .. "|" .. tostring(entry.Column)
                 local card = cards[key]
                 if not card then
@@ -12766,7 +12988,30 @@ do
     state._novaRequestRefresh = queueRefresh
     state._novaWindowRefresh = function()
         if not legacy.Ready or legacy.Building or state._configLoading then return end
-        pcall(function() window:SetAccent(themes[state.Current].Accent) end)
+        local t = themes[state.Current]
+        local accent = state._novaAccentOverride or t.Accent
+        local panel = t.Panel
+        local frame = panel:Lerp(accent, 0.08)
+        local hover = panel:Lerp(accent, 0.16)
+        pcall(function()
+            window:SetTheme({
+                Accent = accent,
+                bg = t.Main,
+                sidebar = t.Sidebar,
+                card = panel,
+                frame = frame,
+                track = t.Stroke or t.Outline,
+                border = t.Outline,
+                text = t.Text,
+                dim = t.Text:Lerp(panel, 0.35),
+                popup = panel,
+                frameHover = hover,
+                frameActive = hover,
+                buttonHover = hover,
+                scrollHover = hover,
+                toast = panel,
+            })
+        end)
         if settings.UIScale then window.UIScale.Scale = settings.UIScale end
         local current = window.CurrentTab
         if current and current.Name ~= "Home" then rebuildTab(current.Name) end
@@ -12792,6 +13037,9 @@ do
         pcall(function() if _resetToDefaults then _resetToDefaults() end end)
         window:Toast("Settings reset to defaults", window.Accent)
     end)
+    actionsCard:AddButton("Eject", "Danger", function()
+        if _killAll then _killAll() end
+    end)
 
     for _, tabName in ipairs(_tabList) do
         local novaTab = window:AddTab(tabName, _tabDescriptions[tabName] or "", tabName)
@@ -12806,6 +13054,7 @@ do
         if now < (state._novaDashboardNext or 0) then return end
         state._novaDashboardNext = now + 0.25
         updateDashboard()
+        if state._novaLivePreviewRefresh then pcall(state._novaLivePreviewRefresh) end
     end)))
 
     if state._kbHud then state._kbHud.Parent = window.ScreenGui end
@@ -17939,6 +18188,9 @@ if type(getgenv) == "function" then
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
         pcall(function() ScreenGui:Destroy() end)
         pcall(function() if state._novaWindow then state._novaWindow:Destroy() end end)
+        getgenv().VAVILON_GAME_SEEN = nil
+        getgenv().VAVILON_DRAWINGS = {}
+        getgenv().VAVILON_HOOKS = {}
         getgenv().VAVILON_UNLOAD = nil
     end
 end
