@@ -5077,8 +5077,8 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     trackC.Parent = row
 
     local track = Instance.new("Frame")
-    track.Size = UDim2.new(1, 0, 0.3, 0)
-    track.Position = UDim2.new(0, 0, 0.5, -0.15)
+    track.Size = UDim2.new(1, 0, 0, 4)
+    track.Position = UDim2.new(0, 0, 0.5, -2)
     track.BackgroundColor3 = Color3.fromRGB(42, 45, 66)
     track.BackgroundTransparency = 0.65
     track.BorderSizePixel = 0
@@ -5097,8 +5097,8 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
     local thumb = Instance.new("Frame")
-    thumb.Size = UDim2.new(0, 16, 0, 16)
-    thumb.Position = UDim2.new(p, -8, 0.5, -8)
+    thumb.Size = UDim2.new(0, 12, 0, 12)
+    thumb.Position = UDim2.new(p, -6, 0.5, -6)
     -- v201: accent knob with a dark ring
     thumb.BackgroundColor3 = themes[state.Current].Accent
     thumb.BorderSizePixel = 0
@@ -5126,7 +5126,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         -- v201: smooth fill/knob slide instead of instant snap
         pcall(function()
             services.TweenService:Create(fill, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(np, 0, 1, 0) }):Play()
-            services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(np, -8, 0.5, -8) }):Play()
+            services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(np, -6, 0.5, -6) }):Play()
         end)
         valBox.Text = formatValue(value)
         state.Values[key] = value
@@ -5148,7 +5148,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         dragging = true
         -- v201: knob grows while dragging
         pcall(function()
-            services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 19, 0, 19) }):Play()
+            services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 14, 0, 14) }):Play()
         end)
         update(input)
         if conn then conn:Disconnect() end
@@ -5166,7 +5166,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
             dragging = false
             -- v201: knob settles back
             pcall(function()
-                services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 16, 0, 16) }):Play()
+                services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 12, 0, 12) }):Play()
             end)
             if conn then conn:Disconnect() conn = nil end
         end
@@ -12606,6 +12606,7 @@ state._novaStylePage = function(page, tabName)
                     e.label.Font = Enum.Font.Gotham
                     e.fill.BackgroundColor3 = t.Accent
                     e.track.BackgroundColor3 = Color3.fromRGB(42, 45, 66)
+                    e.track.BackgroundTransparency = 0.25
                     e.thumb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
                     local ts = e.thumb:FindFirstChildOfClass("UIStroke")
                     if ts then
@@ -12614,6 +12615,8 @@ state._novaStylePage = function(page, tabName)
                         ts.Transparency = 0.2
                     end
                     e.valBox.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
+                    e.valBox.BackgroundTransparency = 1
+                    e.valBox.TextXAlignment = Enum.TextXAlignment.Right
                     e.valBox.TextColor3 = t.Accent
                 elseif e.type == "dropdown" then
                     e.label.TextColor3 = t.Text
@@ -12797,7 +12800,7 @@ state._novaChrome = function(top)
         if separator then separator.Visible = false end
         local mark = tb:FindFirstChild("_novaLogoMark")
         if mark then
-            mark.Position = UDim2.new(0, 16, 0, 14)
+            mark.Position = UDim2.new(0, 22, 0, 14)
             mark.Size = UDim2.fromOffset(36, 36)
             mark.BackgroundColor3 = t.Accent
             local mc = mark:FindFirstChildOfClass("UICorner")
@@ -12822,8 +12825,8 @@ state._novaChrome = function(top)
             pageTitle.ZIndex = 10
             pageTitle.Parent = tb
         end
-        pageTitle.Position = UDim2.new(0, 232, 0, 10)
-        pageTitle.Size = UDim2.new(1, -500, 0, 24)
+        pageTitle.Position = UDim2.new(0, top and 12 or 220, 0, 10)
+        pageTitle.Size = UDim2.new(1, -460, 0, 24)
         pageTitle.TextColor3 = t.Text
         local pageDesc = tb:FindFirstChild("_novaPageDesc")
         if not pageDesc then
@@ -12837,8 +12840,8 @@ state._novaChrome = function(top)
             pageDesc.ZIndex = 10
             pageDesc.Parent = tb
         end
-        pageDesc.Position = UDim2.new(0, 232, 0, 36)
-        pageDesc.Size = UDim2.new(1, -500, 0, 16)
+        pageDesc.Position = UDim2.new(0, top and 12 or 220, 0, 36)
+        pageDesc.Size = UDim2.new(1, -460, 0, 16)
         pageDesc.TextColor3 = Color3.fromRGB(141, 146, 174)
         local hide = tb:FindFirstChild("_hideBtn")
         if hide then
@@ -12869,7 +12872,7 @@ state._novaChrome = function(top)
     end
     if _title then
         _title.Text = "Vavilon"
-        _title.Position = UDim2.new(0, 64, 0, 10)
+        _title.Position = UDim2.new(0, 68, 0, 10)
         _title.Size = UDim2.new(0, 160, 0, 26)
         _title.TextColor3 = t.Text
         _title.Font = Enum.Font.GothamBold
@@ -12879,7 +12882,7 @@ state._novaChrome = function(top)
     end
     if _brandTag then
         _brandTag.Text = "V 1.0.0"
-        _brandTag.Position = UDim2.new(0, 64, 0, 36)
+        _brandTag.Position = UDim2.new(0, 68, 0, 36)
         _brandTag.Size = UDim2.new(0, 160, 0, 14)
         _brandTag.TextColor3 = Color3.fromRGB(141, 146, 174)
         _brandTag.TextTransparency = 0
@@ -13039,7 +13042,7 @@ state._novaLayout = function(mode)
         _pageHolder.Size = UDim2.new(1, -30, 1, -138)
     else
         _sidebar.Position = UDim2.new(0, 0, 0, 66)
-        _sidebar.Size = UDim2.new(0, 220, 1, -66)
+        _sidebar.Size = UDim2.new(0, 196, 1, -66)
         _tabRow.Position = UDim2.new(0, 12, 0, 30)
         _tabRow.Size = UDim2.new(1, -24, 1, -102)
         _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -13051,8 +13054,8 @@ state._novaLayout = function(mode)
         _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
         _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
         _tabRowPad.PaddingBottom = UDim.new(0, 6)
-        _content.Position = UDim2.new(0, 232, 0, 0)
-        _content.Size = UDim2.new(1, -244, 1, 0)
+        _content.Position = UDim2.new(0, 201, 0, 0)
+        _content.Size = UDim2.new(1, -213, 1, 0)
         _pageHolder.Position = UDim2.new(0, 15, 0, 66)
         _pageHolder.Size = UDim2.new(1, -30, 1, -78)
     end
