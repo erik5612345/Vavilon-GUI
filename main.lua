@@ -11766,7 +11766,7 @@ table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
     end
 end))
 
-(function()
+;(function()
     local _timer = { Connected = true }
     function _timer:Disconnect()
         self.Connected = false
@@ -14734,7 +14734,7 @@ end))
 -- v415: headless persistence - the game (or a knock/revive without a new
 -- CharacterAdded) re-shows the head after a couple of deaths; re-apply every
 -- second while the toggle is on
-(function()
+;(function()
     local _timer = { Connected = true }
     function _timer:Disconnect()
         self.Connected = false
