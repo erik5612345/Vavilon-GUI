@@ -10644,7 +10644,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/b4836a90b2428a4bc9c0f1cb580c43c2b2eddf78/nova_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/a4d499c6a0af270f802d482e220bdfa7d28ee4ee/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
