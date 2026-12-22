@@ -193,7 +193,9 @@ local function recolorObject(object, map)
 			object.BackgroundColor3 = recolorValue(object.BackgroundColor3, map)
 			object.BorderColor3 = recolorValue(object.BorderColor3, map)
 			if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
-				object.TextColor3 = recolorValue(object.TextColor3, map)
+				if not object:GetAttribute("NovaFixedTextColor") then
+					object.TextColor3 = recolorValue(object.TextColor3, map)
+				end
 			end
 			if object:IsA("ImageLabel") then
 				object.ImageColor3 = recolorValue(object.ImageColor3, map)
@@ -2120,6 +2122,12 @@ function Card:AddLabel(text, textSize, color, parent)
 	if not parent then
 		self:_addControl(label, textSize + 8)
 	end
+	return label
+end
+
+function Card:AddFixedLabel(text, textSize, color, parent)
+	local label = self:AddLabel(text, textSize, color, parent)
+	label:SetAttribute("NovaFixedTextColor", true)
 	return label
 end
 
