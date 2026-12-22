@@ -403,6 +403,20 @@ local function _makeStroke(parent)
     return nil
 end
 
+local function _addInputPadding(box)
+    if not box then return nil end
+    local existing = box:FindFirstChildOfClass("UIPadding")
+    if existing then
+        existing.PaddingLeft = UDim.new(0, 12)
+        return existing
+    end
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 12)
+    padding.PaddingRight = UDim.new(0, 8)
+    padding.Parent = box
+    return padding
+end
+
 local _UI_CLICK_SOUNDS = {
     ["Default"] = "rbxassetid://113397864512278",
     ["Roblox Click"] = "rbxasset://sounds/clickfast.wav",
@@ -4466,6 +4480,7 @@ local function _openSearchPanel()
         local _padS = Instance.new("UIPadding")
         _padS.PaddingLeft = UDim.new(0, 8)
         _padS.Parent = box
+        _addInputPadding(box)
     end
     local sf = Instance.new("ScrollingFrame")
     sf.Size = UDim2.new(1, -12, 1, -48)
@@ -5086,6 +5101,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     valBox.ClearTextOnFocus = false
     valBox.TextXAlignment = Enum.TextXAlignment.Center
     valBox.Parent = row
+    _addInputPadding(valBox)
     Instance.new("UICorner", valBox).CornerRadius = UDim.new(0, 6)
 
     local trackC = Instance.new("Frame")
@@ -5548,6 +5564,7 @@ local function _makeHexInput(parent, y, placeholder, defaultValue, cb, applyOnBl
     box.ClearTextOnFocus = false
     box.TextXAlignment = Enum.TextXAlignment.Center
     box.Parent = row
+    _addInputPadding(box)
     Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
 
     table.insert(state.Elements, { type = "textbox", label = label, box = box })
@@ -5840,6 +5857,7 @@ local function _makePriorityPicker(parent, y)
         local _padP = Instance.new("UIPadding")
         _padP.PaddingLeft = UDim.new(0, 8)
         _padP.Parent = box
+        _addInputPadding(box)
     end
     local list = Instance.new("Frame")
     list.Size = UDim2.new(1, -20, 0, 0)
@@ -6038,6 +6056,7 @@ do
         local _padNa = Instance.new("UIPadding")
         _padNa.PaddingLeft = UDim.new(0, 8)
         _padNa.Parent = nameBox
+        _addInputPadding(nameBox)
     end
     table.insert(state.Elements, { type = "textbox", label = title, box = nameBox })
 
@@ -6092,6 +6111,7 @@ do
         local _padMa = Instance.new("UIPadding")
         _padMa.PaddingLeft = UDim.new(0, 8)
         _padMa.Parent = manualBox
+        _addInputPadding(manualBox)
     end
     table.insert(state.Elements, { type = "textbox", label = title, box = manualBox })
 
@@ -9281,6 +9301,7 @@ local function _buildPageContent(page, tabName)
             _skyBox.ClearTextOnFocus = false
             _skyBox.TextXAlignment = Enum.TextXAlignment.Center
             _skyBox.Parent = panel
+            _addInputPadding(_skyBox)
             Instance.new("UICorner", _skyBox).CornerRadius = UDim.new(0, 6)
             table.insert(state.Elements, { type = "textbox", label = _skyLbl, box = _skyBox })
             _skyBox.FocusLost:Connect(function(enterPressed)
@@ -9452,6 +9473,7 @@ local function _buildPageContent(page, tabName)
                 local _padT = Instance.new("UIPadding")
                 _padT.PaddingLeft = UDim.new(0, 10)
                 _padT.Parent = tgtSearch
+                _addInputPadding(tgtSearch)
             end
             table.insert(state.Elements, { type = "button", btn = tgtSearch })
             state._novaRegister("textbox", tgtSearch, {
@@ -9593,7 +9615,7 @@ local function _buildPageContent(page, tabName)
                         tgtRebuild()
                     end
                     row.MouseButton1Click:Connect(state._novaRawCallback)
-                    state._novaRegister("button", row, { Label = v.Name, Callback = state._novaRawCallback })
+                    state._novaRegister("button", row, { Label = v.Name, Callback = state._novaRawCallback, Player = v })
                     row.MouseButton2Click:Connect(function()
                         _playClick()
                         -- v150: Spectate removed from the popup - it lives in the dock below the list
@@ -10197,6 +10219,7 @@ local function _buildPageContent(page, tabName)
                 local _padA = Instance.new("UIPadding")
                 _padA.PaddingLeft = UDim.new(0, 10)
                 _padA.Parent = _anSearch
+                _addInputPadding(_anSearch)
             end
             table.insert(state.Elements, { type = "button", btn = _anSearch })
             state._novaRegister("textbox", _anSearch, {
@@ -10695,6 +10718,7 @@ local function _buildPageContent(page, tabName)
                     local _padN = Instance.new("UIPadding")
                     _padN.PaddingLeft = UDim.new(0, 10)
                     _padN.Parent = nmBox
+                    _addInputPadding(nmBox)
                 end
                 table.insert(state.Elements, { type = "button", btn = nmBox })
                 state._novaRegister("textbox", nmBox, {
@@ -10723,6 +10747,7 @@ local function _buildPageContent(page, tabName)
                     local _padI = Instance.new("UIPadding")
                     _padI.PaddingLeft = UDim.new(0, 10)
                     _padI.Parent = idBox
+                    _addInputPadding(idBox)
                 end
                 table.insert(state.Elements, { type = "button", btn = idBox })
                 state._novaRegister("textbox", idBox, {
@@ -11074,6 +11099,7 @@ local function _buildPageContent(page, tabName)
             _bgIdBox.ClearTextOnFocus = false
             _bgIdBox.TextXAlignment = Enum.TextXAlignment.Center
             _bgIdBox.Parent = panel
+            _addInputPadding(_bgIdBox)
             Instance.new("UICorner", _bgIdBox).CornerRadius = UDim.new(0, 6)
             state._novaRegister("textbox", _bgIdBox, {
                 Label = "Picture ID",
@@ -11110,6 +11136,7 @@ local function _buildPageContent(page, tabName)
             local _cfgPad = Instance.new("UIPadding")
             _cfgPad.PaddingLeft = UDim.new(0, 8)
             _cfgPad.Parent = _cfgBox
+            _addInputPadding(_cfgBox)
             table.insert(state.Elements, { type = "textbox", label = _cfgBox, box = _cfgBox })
             state._novaRegister("textbox", _cfgBox, {
                 Label = "Config name",
@@ -11269,13 +11296,6 @@ local function _buildPageContent(page, tabName)
                     end)
                 end) yOff = yOff + 37
             end
-
-            -- v207: where the tab bar lives
-            _makeText(panel, yOff, "━━━ Tabs Layout ━━━", 24) yOff = yOff + 27
-            _makeDropdown(panel, yOff, "Tab Bar Position", { "Side", "Top" }, (settings.Misc.TabsLayout == "Top") and 2 or 1, function(i, v)
-                settings.Misc.TabsLayout = v
-                pcall(function() if state._applyTabLayout then state._applyTabLayout(v) end end)
-            end) yOff = yOff + 38
 
             _makeText(panel, yOff, "━━━ UI Click Sounds ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Click Sounds", "uisound_enabled", settings.UISound.Enabled, function(v)
@@ -12658,7 +12678,7 @@ do
     if state._gameSelectOpen then
         window:SetVisible(false)
     end
-    window.ScreenGui.DisplayOrder = 999
+    window.ScreenGui.DisplayOrder = 2000
     local novaSetVisible = window.SetVisible
     window.SetVisible = function(self, visible)
         novaSetVisible(self, visible)
@@ -12744,9 +12764,9 @@ do
         end
     end
 
-    local function addLegacyEntry(card, entry, pairedEntry)
+    local function addLegacyEntry(card, entry, pairedEntry, playerList)
         if pairedEntry and entry.Kind == "button" and pairedEntry.Kind == "dropdown" then
-            card:AddPlayerRow(entry.Label or "Player", pairedEntry.Items or {}, pairedEntry.GetIndex and pairedEntry.GetIndex() or pairedEntry.DefaultIndex or 1, function()
+            local row = card:AddPlayerRow(entry.Label or "Player", pairedEntry.Items or {}, pairedEntry.GetIndex and pairedEntry.GetIndex() or pairedEntry.DefaultIndex or 1, function()
                 if type(entry.Callback) == "function" then entry.Callback() end
                 notifyLegacyChanged(entry)
                 queueRefresh()
@@ -12754,7 +12774,12 @@ do
                 if type(pairedEntry.SetIndex) == "function" then pairedEntry.SetIndex(index, value) end
                 notifyLegacyChanged(pairedEntry)
                 queueRefresh()
-            end)
+            end, entry.Player, playerList)
+            if playerList then
+                local y = (#playerList:GetChildren() - 1) * 40
+                row.Frame.Position = UDim2.fromOffset(0, y)
+                playerList.CanvasSize = UDim2.fromOffset(0, #playerList:GetChildren() * 40)
+            end
             return
         end
         if entry.Kind == "label" then
@@ -12877,6 +12902,12 @@ do
         return "targeting"
     end
 
+    local function isBulletSpreadEntry(entry)
+        local key = tostring(entry.Key or ""):lower()
+        local label = tostring(entry.Label or entry.Text or ""):lower()
+        return key == "silent_spread" or label == "bullet spread"
+    end
+
     local function buildSilentAimCards(novaTab)
         state._novaSilentPreview = nil
         local previewCard = novaTab:AddCard("FOV PREVIEW", 0)
@@ -12898,9 +12929,20 @@ do
             end
             return groups[group]
         end
+        local spreadEntries = {}
         for _, entry in ipairs(legacy.Controls) do
             if entry.Tab == "Silent Aim" and entry.Kind ~= "section" then
-                addLegacyEntry(groupCard(silentGroup(entry)), entry)
+                if isBulletSpreadEntry(entry) then
+                    table.insert(spreadEntries, entry)
+                else
+                    addLegacyEntry(groupCard(silentGroup(entry)), entry)
+                end
+            end
+        end
+        if #spreadEntries > 0 then
+            local spreadCard = novaTab:AddCard("BULLET SPREAD", "full")
+            for _, entry in ipairs(spreadEntries) do
+                addLegacyEntry(spreadCard, entry)
             end
         end
         local function refresh()
@@ -12985,25 +13027,40 @@ do
         end
         local cards = {}
         local pairedOrders = {}
+        local whitelistPairs = {}
         for index, entry in ipairs(legacy.Controls) do
             if not pairedOrders[entry.Order] and entry.Tab == tabName and entry.Kind ~= "section" and not (tabName == "Rage" and isHitboxEntry(entry)) then
                 local pairedEntry
+                local playerPair = false
                 if tabName == "Whitelist" and entry.Kind == "button" then
                     local nextEntry = legacy.Controls[index + 1]
                     if nextEntry and nextEntry.Kind == "dropdown" and nextEntry.Label == "Tag" and nextEntry.Order == entry.Order + 1 then
                         pairedEntry = nextEntry
                         pairedOrders[nextEntry.Order] = true
+                        if entry.Player then
+                            table.insert(whitelistPairs, { entry = entry, pairedEntry = nextEntry })
+                            playerPair = true
+                        end
                     end
                 end
-                local key = tostring(entry.Panel) .. "|" .. tostring(entry.Section) .. "|" .. tostring(entry.Column)
-                local card = cards[key]
-                if not card then
-                    local title = entry.Section or "Options"
-                    if title == "Options" and entry.Panel and entry.Panel.Name == "_panelR" then title = "Extra" end
-                    card = novaTab:AddCard(title, entry.Column)
-                    cards[key] = card
+                if not playerPair then
+                    local key = tostring(entry.Panel) .. "|" .. tostring(entry.Section) .. "|" .. tostring(entry.Column)
+                    local card = cards[key]
+                    if not card then
+                        local title = entry.Section or "Options"
+                        if title == "Options" and entry.Panel and entry.Panel.Name == "_panelR" then title = "Extra" end
+                        card = novaTab:AddCard(title, entry.Column)
+                        cards[key] = card
+                    end
+                    addLegacyEntry(card, entry, pairedEntry)
                 end
-                addLegacyEntry(card, entry, pairedEntry)
+            end
+        end
+        if #whitelistPairs > 0 then
+            local playersCard = novaTab:AddCard("PLAYERS", "full")
+            local playerList = playersCard:AddScrollingList(180)
+            for _, pair in ipairs(whitelistPairs) do
+                addLegacyEntry(playersCard, pair.entry, pair.pairedEntry, playerList)
             end
         end
     end
@@ -13078,7 +13135,6 @@ do
     local modulesCard = home:AddCard("MODULES", 1)
     dashboard.Modules = modulesCard:AddInfoRow("Active modules", "0")
     local actionsCard = home:AddCard("QUICK ACTIONS", "full")
-    actionsCard:AddButton("Play test sound", "Primary", function() window:PlayTestSound() end)
     actionsCard:AddButton("Show notification", "Secondary", function() window:Toast("VAVILON is ready", window.Accent) end)
     actionsCard:AddButton("Reset all settings", "Danger", function()
         pcall(function() if _resetToDefaults then _resetToDefaults() end end)
