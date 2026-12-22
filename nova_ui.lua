@@ -756,6 +756,15 @@ function Window:Destroy()
 		return
 	end
 	self._closed = true
+	for _, tab in ipairs(self.Tabs) do
+		for _, card in ipairs(tab.Cards) do
+			for _, keybind in ipairs(card._keybinds or {}) do
+				pcall(function()
+					keybind:StopListening()
+				end)
+			end
+		end
+	end
 	for _, connection in ipairs(self._connections) do
 		pcall(function()
 			connection:Disconnect()
@@ -1279,6 +1288,11 @@ end
 
 function Tab:ClearCards()
 	for _, card in ipairs(self.Cards) do
+		for _, keybind in ipairs(card._keybinds or {}) do
+			pcall(function()
+				keybind:StopListening()
+			end)
+		end
 		if card.Frame then
 			card.Frame:Destroy()
 		end
@@ -2186,10 +2200,15 @@ function Card:AddKeybind(label, initialKey, callback)
 		self.Listening = true
 		self:_render(true)
 		self._inputConnection = self.Window:_own(UserInputService.InputBegan:Connect(function(input)
-			if input.UserInputType ~= Enum.UserInputType.Keyboard then
+			local inputType = input.UserInputType
+			local key
+			if inputType == Enum.UserInputType.Keyboard then
+				key = input.KeyCode
+			elseif type(inputType.Name) == "string" and inputType.Name:match("^MouseButton") then
+				key = inputType
+			else
 				return
 			end
-			local key = input.KeyCode
 			if key == Enum.KeyCode.Escape then
 				self:StopListening()
 			elseif key == Enum.KeyCode.Backspace or key == Enum.KeyCode.Delete then
@@ -2221,6 +2240,8 @@ function Card:AddKeybind(label, initialKey, callback)
 		keybind:StopListening()
 		keybind:SetKey(keybind.DefaultKey)
 	end)
+	self._keybinds = self._keybinds or {}
+	table.insert(self._keybinds, keybind)
 	return keybind
 end
 
