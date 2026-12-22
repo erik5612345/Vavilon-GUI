@@ -1606,6 +1606,7 @@ end
 
 local function makeChannelSlider(parent, window, label, x, y, width, minimum, maximum, value, onChange)
 	local container = makeFrame(parent, "Channel", UDim2.fromOffset(width, 24), UDim2.fromOffset(x, y), C.white, 1)
+	container.Active = true
 	makeLabel(container, "Label", label, UDim2.fromOffset(34, 24), UDim2.fromOffset(0, 0), 11, C.dim)
 	local valueLabel = makeLabel(container, "Value", "", UDim2.fromOffset(36, 24), UDim2.fromOffset(width - 36, 0), 11, C.text)
 	valueLabel.TextXAlignment = Enum.TextXAlignment.Right
@@ -2918,8 +2919,8 @@ function Nova:CreateModeSelector(options)
 	local logo = makeFrame(panel, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(18, 16), accent, 0)
 	addCircleCorner(logo)
 	makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
-	makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(180, 24), UDim2.fromOffset(64, 17), 20, C.text, FONT_BOLD)
-	makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(400, 18), UDim2.fromOffset(64, 45), 12, C.dim)
+	makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(math.max(80, panelWidth - 80), 24), UDim2.fromOffset(64, 17), 20, C.text, FONT_BOLD)
+	makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(math.max(80, panelWidth - 80), 18), UDim2.fromOffset(64, 45), 12, C.dim)
 
 	local selector = {
 		Frame = root,
@@ -2963,7 +2964,7 @@ function Nova:CreateModeSelector(options)
 			Title = tostring(source.Title or source.Name or ("Mode " .. index)),
 			Subtitle = tostring(source.Subtitle or ""),
 			Icon = source.Icon,
-			Copy = not not source.Copy,
+			Copy = not not (source.Copy or source.copy),
 			Highlighted = not not source.Highlighted,
 		}
 		local button = makeTextButton(panel, "ModeCard" .. index, UDim2.fromOffset(216, 148), UDim2.fromOffset(26 + (index - 1) * 236, 86), "")
@@ -3017,10 +3018,11 @@ function Nova:CreateKeybindHUD(options)
 	local hud = makeFrame(parent, "_vavilonHud", UDim2.fromOffset(0, 0), UDim2.new(0, 8, 1, -95), C.card, 0.25, 10, C.border, 1)
 	hud.AutomaticSize = Enum.AutomaticSize.XY
 	hud.AnchorPoint = Vector2.new(0, 1)
+	hud.Active = true
 	hud.ZIndex = 40
 	local scale = Instance.new("UIScale")
 	scale.Name = "Scale"
-	scale.Scale = 0.85
+	scale.Scale = options.Scale or 0.85
 	scale.Parent = hud
 	local stroke = hud:FindFirstChildOfClass("UIStroke")
 	local list = Instance.new("UIListLayout")
@@ -3060,8 +3062,11 @@ function Nova:CreateKeybindHUD(options)
 		local entry = { Frame = row, Label = label, Bind = bindFn, Active = activeFn, Always = always }
 		table.insert(self.Rows, entry)
 		local update = function()
-			local okBind, bindText = pcall(bindFn)
-			if not okBind then
+			local okBind, bindText = false, nil
+			if type(bindFn) == "function" then
+				okBind, bindText = pcall(bindFn)
+			end
+			if not okBind and type(bindFn) == "function" then
 				bindText = "?"
 			end
 			local active = false
