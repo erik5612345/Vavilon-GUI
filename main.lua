@@ -223,6 +223,19 @@ local state = {
     AccT = setmetatable({}, { __mode = "k" }),
 }
 
+state._hbDestroyVisual = function(c)
+    if not c then return end
+    if c.part then
+        pcall(function() c.part:Destroy() end)
+        c.part = nil
+    end
+    if c.ol and c.ol ~= true then
+        pcall(function() c.ol:Destroy() end)
+        c.ol = nil
+    end
+    c.size = nil
+end
+
 -- v225: C stack overflow storm guard for UI/event callbacks. The v205/v206
 -- storm gate covered the game-loop features only - the raw "C stack overflow"
 -- v484 (LuaProtect): getgenv() is a slow C call there - the storm env table
@@ -2690,7 +2703,8 @@ __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
     for root, c in pairs(state.HitboxCache) do
         if c and root.Parent then
             local off = pos - root.Position
-            local bx, by, bz = root.Size.X * 0.5 + 0.5, root.Size.Y * 0.5 + 0.5, root.Size.Z * 0.5 + 0.5
+            local hbSize = c.size or root.Size.X
+            local bx, by, bz = hbSize * 0.5 + 0.5, hbSize * 0.5 + 0.5, hbSize * 0.5 + 0.5
             if math.abs(off.X) <= bx and math.abs(off.Y) <= by and math.abs(off.Z) <= bz then
                 local char = root.Parent
                 local best, bestD = nil, nil
@@ -3639,12 +3653,7 @@ local function _killAll()
         pcall(function() state._releaseGrabs() end)
         local _hbRestored, _hbSkipped, _hbDeferred = 0, 0, 0
         local function _ejRestore(root2, c2)
-            root2.Size = c2.ors or Vector3.new(2, 2, 1)
-            root2.Transparency = 1
-            root2.Material = Enum.Material.Plastic
-            root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
-            root2.Massless = c2.oml == true
-            root2.CanQuery = true
+            state._hbDestroyVisual(c2)
             local ol = root2:FindFirstChild("_vavilonOutline")
             if ol then ol:Destroy() end
         end
@@ -3660,6 +3669,7 @@ local function _killAll()
                             pcall(function() _ejRestore(root, c) end)
                         else
                             _hbDeferred = _hbDeferred + 1
+                            state._hbDestroyVisual(c)
                             pcall(function()
                                 local ol = root:FindFirstChild("_vavilonOutline")
                                 if ol then ol:Destroy() end
@@ -3767,6 +3777,9 @@ local function _killAll()
             for _, _dw in pairs(_reg) do pcall(function() _collectDeep(_dw, 0) end) end
         end
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
+    end
+    for _, _hbCache in pairs(state.HitboxCache) do
+        state._hbDestroyVisual(_hbCache)
     end
     state.HitboxCache = setmetatable({}, { __mode = "k" })
     if _customSky then pcall(function() _customSky:Destroy() end) end
@@ -9204,99 +9217,6 @@ end
  yOff = yOff + 26
             end
 
-        elseif tabName == "Session" then
-            local uptime = panel:AddInfoRow("Session uptime", "--")
-            local fps = panel:AddInfoRow("FPS", "--")
-            local ping = panel:AddInfoRow("Ping", "--")
-            local stomps = panel:AddInfoRow("Stomps fired", tostring(state._stompFires or 0))
-            local shop = panel:AddInfoRow("Shop teleports", tostring(state._shopTps or 0))
-            local storm = panel:AddInfoRow("Storm breaker hits", "0")
-            local drawings = panel:AddInfoRow("Drawings hidden", tostring(state._lastHiddenDrawings or 0))
-            local players = panel:AddInfoRow("Players in server", tostring(#services.Players:GetPlayers()))
-            state._sessionCards = {
-                uptime = uptime,
-                fps = fps,
-                ping = ping,
-                stomps = stomps,
-                shop = shop,
-                storm = storm,
-                drawings = drawings,
-                players = players,
-            }
-            do
-    (function()
-    local value = tostring("━━━ Session log ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
-
-            yOff = yOff + 34
-            local logEntries = state._toastLog or {}
-            if #logEntries == 0 then
-                do
-    (function()
-    local value = tostring("No events yet - toasts will appear here")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
-
-            else
-                local startIndex = math.max(1, #logEntries - 7)
-                for index = #logEntries, startIndex, -1 do
-                    local entry = logEntries[index]
-                    local elapsed = math.max(0, (entry.t or 0) - (state._bootClock or 0))
-                    do
-    (function()
-    local value = tostring(string.format("[%d:%02d]  %s", math.floor(elapsed / 60), math.floor(elapsed % 60), tostring(entry.text)))
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
-
-                    yOff = yOff + 24
-                end
-            end
-            if not state._sessionConn or not state._sessionConn.Connected then
-                local frames, last = 0, os.clock()
-                state._sessionConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-                    pcall(function()
-                        if state._novaWindow and not state._novaWindow:IsVisible() then return end
-                        local cards = state._sessionCards
-                        if not cards then return end
-                        frames = frames + 1
-                        local now = os.clock()
-                        local elapsed = now - (state._bootClock or now)
-                        cards.uptime:SetValue(string.format("%d:%02d", math.floor(elapsed / 60), math.floor(elapsed % 60)))
-                        if now - last >= 0.5 then
-                            local currentFps = math.floor(frames / (now - last) + 0.5)
-                            frames = 0
-                            last = now
-                            cards.fps:SetValue(tostring(currentFps))
-                            local pingText = "--"
-                            pcall(function() pingText = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5)) .. "ms" end)
-                            cards.ping:SetValue(pingText)
-                            cards.stomps:SetValue(tostring(state._stompFires or 0))
-                            cards.shop:SetValue(tostring(state._shopTps or 0))
-                            local stormCount = 0
-                            pcall(function()
-                                local environment = getgenv and getgenv().VAVILON_STORM
-                                if environment then stormCount = environment.n or 0 end
-                            end)
-                            cards.storm:SetValue(tostring(stormCount))
-                            cards.drawings:SetValue(tostring(state._lastHiddenDrawings or 0))
-                            cards.players:SetValue(tostring(#services.Players:GetPlayers()))
-                        end
-                    end)
-                end))
-            end
         elseif tabName == "Theme" then
             local accentCard = page:AddCard("ACCENT COLOR", 0)
             accentCard:AddAccentPresets(function(name)
@@ -10470,7 +10390,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 local _tabList = {
     "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
     "Skin Changer", "Animations",
-    "Theme", "Settings", "Configs", "Session"
+    "Theme", "Settings", "Configs"
 }
 -- v326: Hood Customs has no Da Hood shops or resolvers - those tabs
 -- disappear from the menu when the HC profile is active
@@ -10511,7 +10431,6 @@ local _tabDescriptions = {
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
-    Session = "Live stats, protections and event log",
     Animations = "Dance emotes and your own animation IDs",
 }
 
@@ -10655,25 +10574,15 @@ do
     window.OnAccentChanged = function(accent) state._novaAccentOverride = accent end
 
     local function buildHome(tab)
-        local sessionCard = tab:AddCard("SESSION", "full")
-        local sessionRow = sessionCard:AddInfoRow("Session time", "00:00")
-        window:_registerSessionCallback(function(value) sessionRow:SetValue(value) end)
         local performanceCard = tab:AddCard("PERFORMANCE", 0)
         local graph = performanceCard:AddFPSGraph()
         local averageRow = performanceCard:AddInfoRow("Average frame", "--")
         local peakRow = performanceCard:AddInfoRow("Peak frame", "--")
         graph:SetInfoRows(averageRow, peakRow)
-        local modulesCard = tab:AddCard("MODULES", 1)
-        local modulesRow = modulesCard:AddInfoRow("Active modules", "0")
-        window:_registerModuleCallback(function(count) modulesRow:SetValue(tostring(count)) end)
         local actionsCard = tab:AddCard("QUICK ACTIONS", "full")
-        actionsCard:AddButton("Show notification", "Secondary", function() window:Toast("VAVILON is ready", window.Accent) end)
         actionsCard:AddButton("Reset all settings", "Danger", function()
             if _resetToDefaults then _resetToDefaults() end
             window:Toast("Settings reset to defaults", window.Accent)
-        end)
-        actionsCard:AddButton("Eject", "Danger", function()
-            if _killAll then _killAll() end
         end)
     end
 
@@ -10722,7 +10631,7 @@ do
         if not state._novaBuilt[currentTab.Name] then buildTab(currentTab.Name) end
     end)
 
-    state._novaTabs.Home = window:AddTab("Home", "Live session overview", "Dashboard")
+    state._novaTabs.Home = window:AddTab("Home", "Overview and quick actions", "Dashboard")
     for _, tabName in ipairs(_tabList) do
         state._novaTabs[tabName] = window:AddTab(tabName, _tabDescriptions[tabName] or "", tabName)
     end
@@ -11685,15 +11594,7 @@ local _hbFrame = 0
 -- v173: kept on state (not a local) - the main function was already at the 200-local limit
 state._hbRestore = function(root, c, name)
     state.HitboxCache[root] = nil
-    pcall(function()
-        root.Size = c.ors or Vector3.new(2, 2, 1)
-        root.Transparency = 1
-        root.Material = Enum.Material.Plastic
-        root.CanCollide = (c.occ ~= nil) and c.occ or true
-        root.Massless = c.oml == true
-        root.CanQuery = true
-    end)
-    if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+    state._hbDestroyVisual(c)
     if name and os.clock() - (state._hbLastLog or 0) >= 5 then
         state._hbLastLog = os.clock()
         VAVILON_LOG("[Vavilon] Hitbox: restored " .. name)
@@ -11773,26 +11674,39 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     local hko = hbe and (hbe:FindFirstChild("K.O") or hbe:FindFirstChild("KO"))
                     if hum and hum.Health > 0 and not (hko and hko.Value) then
                         if not c then
-                            c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil }
+                            c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil, part = nil, size = nil }
                             state.HitboxCache[root] = c
                         end
-                        if c.ors == nil then c.ors = root.Size end
-                        if c.occ == nil then c.occ = root.CanCollide end
-                        if c.oml == nil then c.oml = root.Massless end
                         local big = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
-                        if root.Size.X ~= big then
-                            root.Size = Vector3.new(big, big, big)
+                        local hbTransparency = math.clamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
+                        local hbColor = settings.Hitbox.Color or root.Color
+                        if not c.part or not c.part.Parent or c.size ~= big then
+                            state._hbDestroyVisual(c)
+                            local hbPart = Instance.new("Part")
+                            hbPart.Name = "_vavilonHitbox"
+                            hbPart.Size = Vector3.new(big, big, big)
+                            hbPart.CFrame = root.CFrame
+                            hbPart.Anchored = true
+                            hbPart.CanCollide = false
+                            hbPart.CanQuery = false
+                            hbPart.CanTouch = false
+                            hbPart.Massless = true
+                            hbPart.Transparency = hbTransparency
+                            hbPart.Color = hbColor
+                            hbPart.Material = Enum.Material.Neon
+                            hbPart.Parent = root.Parent or root
+                            c.part = hbPart
+                            c.size = big
                         end
-                        if root.CanCollide then root.CanCollide = false end
-                        if not root.Massless then root.Massless = true end
-                        if not root.CanQuery then root.CanQuery = true end
-                        if root.Transparency ~= settings.Hitbox.Transparency then
-                            root.Transparency = settings.Hitbox.Transparency
+                        local hbPart = c.part
+                        hbPart.CFrame = root.CFrame
+                        if hbPart.Transparency ~= hbTransparency then
+                            hbPart.Transparency = hbTransparency
                         end
-                        if c.color ~= settings.Hitbox.Color or root.Color ~= settings.Hitbox.Color then
-                            c.color = settings.Hitbox.Color
-                            root.Color = settings.Hitbox.Color
-                            root.Material = Enum.Material.Neon
+                        if c.color ~= hbColor or hbPart.Color ~= hbColor then
+                            c.color = hbColor
+                            hbPart.Color = hbColor
+                            hbPart.Material = Enum.Material.Neon
                         end
                         c.ol = true
                     else
@@ -11808,11 +11722,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         if c then state._hbRestore(root, c, v.Name) end
                     end
                 elseif c then
-                    if grabbed then
-                        -- v173: carried player - keep the cache, restore on release
-                    else
-                        state._hbRestore(root, c, v.Name)
-                    end
+                    state._hbRestore(root, c, v.Name)
                 end
             end
         end
@@ -14943,12 +14853,7 @@ if type(getgenv) == "function" then
             -- (knocked bodies are skipped - the v173 loop already restored them).
             local _unRestored, _unDeferred = 0, 0
             local function _unRestore(root2, c2)
-                root2.Size = c2.ors or Vector3.new(2, 2, 1)
-                root2.Transparency = 1
-                root2.Material = Enum.Material.Plastic
-                root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
-                root2.Massless = c2.oml == true
-                root2.CanQuery = true
+                state._hbDestroyVisual(c2)
                 local ol = root2:FindFirstChild("_vavilonOutline")
                 if ol then ol:Destroy() end
             end
@@ -14964,6 +14869,7 @@ if type(getgenv) == "function" then
                                 pcall(function() _unRestore(_rt, _c) end)
                             else
                                 _unDeferred = _unDeferred + 1
+                                state._hbDestroyVisual(_c)
                                 pcall(function()
                                     local _ol = _rt:FindFirstChild("_vavilonOutline")
                                     if _ol then _ol:Destroy() end
@@ -14991,6 +14897,9 @@ if type(getgenv) == "function" then
             end
             VAVILON_LOG("[Vavilon] Unload: hitbox restored " .. _unRestored .. ", deferred " .. _unDeferred)
             pcall(function() state._diagProbe("unload") end)
+            for _, _hbCache in pairs(state.HitboxCache) do
+                state._hbDestroyVisual(_hbCache)
+            end
             state.HitboxCache = setmetatable({}, { __mode = "k" })
         end
         pcall(function() if state._sc2Restore then state._sc2Restore() end end)

@@ -1639,19 +1639,21 @@ function Nova:CreateWindow(options)
 	self.Sidebar.ClipsDescendants = true
 	makeFrame(self.Frame, "SidebarBorder", UDim2.fromOffset(1, DESIGN_HEIGHT), UDim2.fromOffset(SIDEBAR_WIDTH, 0), C.border, 0).ZIndex = 2
 
-	local logoGlow = makeFrame(self.Sidebar, "LogoGlow", UDim2.fromOffset(54, 54), UDim2.fromOffset(13, 13), initialAccent, 0.9)
-	logoGlow.ZIndex = 3
-	addCircleCorner(logoGlow)
-	local logo = makeFrame(self.Sidebar, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(23, 23), initialAccent, 0)
-	logo.ZIndex = 4
-	addCircleCorner(logo)
-	addStroke(logo, C.white, 1, 0.7)
-	local logoLetter = makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, contrastText(initialAccent, C.white), FONT_BOLD, Enum.TextXAlignment.Center)
-	logoLetter.ZIndex = 5
+	self.Logo = makeLabel(
+		self.Frame,
+		"Logo",
+		"VAVILON",
+		UDim2.fromOffset(170, 30),
+		UDim2.fromOffset(13, 18),
+		18,
+		initialAccent,
+		FONT_BOLD,
+		Enum.TextXAlignment.Left
+	)
+	self.Logo.ZIndex = 5
+	self.Logo.TextTransparency = 0
 	self:_registerAccent(function(accent)
-		logoGlow.BackgroundColor3 = accent
-		logo.BackgroundColor3 = accent
-		logoLetter.TextColor3 = contrastText(accent, C.white)
+		self.Logo.TextColor3 = accent
 	end)
 
 	self.TabScroll = Instance.new("ScrollingFrame")
@@ -3889,21 +3891,11 @@ function Nova:CreateDemo()
 	welcome:AddLabel("Welcome to VAVILON", 20, C.text)
 	welcome:AddLabel("Pick a module on the left, or tweak the look in Theme.", 12, C.dim)
 	local _, statTiles = welcome:AddStatRow({
-		{ Value = "1 / 4", Label = "Active modules", Icon = "bolt" },
-		{ Value = "00:00", Label = "Session time", Icon = "info" },
 		{ Value = "60 FPS", Label = "Frame rate", Icon = "sliders" },
 	})
-	local activeModulesTile = statTiles[1]
-	local sessionTile = statTiles[2]
-	local frameRateTile = statTiles[3]
-	window:_registerSessionCallback(function(value)
-		sessionTile:SetValue(value)
-	end)
+	local frameRateTile = statTiles[1]
 	window:_registerFPSCallback(function(fps)
 		frameRateTile:SetValue(string.format("%d FPS", math.floor(fps + 0.5)))
-	end)
-	window:_registerModuleCallback(function(count)
-		activeModulesTile:SetValue(tostring(count) .. " / 4")
 	end)
 	local performance = home:AddCard("PERFORMANCE", 0)
 	local fpsGraph = performance:AddFPSGraph()
@@ -3911,9 +3903,6 @@ function Nova:CreateDemo()
 	local peakRow = performance:AddInfoRow("Peak frame", "0.0 ms")
 	fpsGraph:SetInfoRows(averageRow, peakRow)
 	local quickActions = home:AddCard("QUICK ACTIONS", 1)
-	quickActions:AddButton("Show notification", "Secondary", function()
-		window:Toast("Hello from VAVILON", window.Accent)
-	end)
 	quickActions:AddButton("Reset all settings", "Danger", function()
 		window:ResetSettings()
 		window:Toast("Settings reset to defaults", C.green)
@@ -4103,16 +4092,10 @@ function Nova:CreateModeSelector(options)
 	local panel = makeFrame(root, "SelectorPanel", UDim2.fromOffset(panelWidth, 262), UDim2.fromScale(0.5, 0.5), panelColor, 0, 12, panelBorder, 1)
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.ZIndex = 201
-	local logo = makeFrame(panel, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(18, 16), accent, 0)
-	addCircleCorner(logo)
-	logo.ZIndex = 202
-	local logoLetter = makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
-	logoLetter.ZIndex = 204
-	logoLetter.TextTransparency = 0
-	local selectorTitle = makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(math.max(80, panelWidth - 80), 24), UDim2.fromOffset(64, 17), 20, C.text, FONT_BOLD)
+	local selectorTitle = makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(math.max(80, panelWidth - 36), 24), UDim2.fromOffset(18, 17), 20, C.text, FONT_BOLD)
 	selectorTitle.ZIndex = 203
 	selectorTitle.TextTransparency = 0
-	local selectorSubtitle = makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(math.max(80, panelWidth - 80), 18), UDim2.fromOffset(64, 45), 12, C.dim)
+	local selectorSubtitle = makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(math.max(80, panelWidth - 36), 18), UDim2.fromOffset(18, 45), 12, C.dim)
 	selectorSubtitle.ZIndex = 203
 	selectorSubtitle.TextTransparency = 0
 
