@@ -209,11 +209,11 @@ local function keyName(key)
 	if type(key) == "string" then
 		return key
 	end
-	if key == Enum.KeyCode.LeftMouseButton then
+	if key == Enum.KeyCode.MouseLeftButton then
 		return "Mouse 1"
-	elseif key == Enum.KeyCode.RightMouseButton then
+	elseif key == Enum.KeyCode.MouseRightButton then
 		return "Mouse 2"
-	elseif key == Enum.KeyCode.MiddleMouseButton then
+	elseif key == Enum.KeyCode.MouseMiddleButton then
 		return "Mouse 3"
 	end
 	local name = key.Name or tostring(key)
@@ -401,10 +401,7 @@ function Nova:CreateWindow(options)
 
 	self.Root = makeFrame(self.ScreenGui, "Root", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.white, 1)
 	self.UIScale = Instance.new("UIScale")
-	self.UIScale.RefSize = Vector2.new(DESIGN_WIDTH, DESIGN_HEIGHT)
-	self.UIScale.ScaleType = Enum.ScaleType.Fit
-	self.UIScale.ReferenceCorner = Enum.ReferenceCorner.TopLeft
-	self.UIScale.Parent = self.Root
+	self.UIScale.Scale = 1
 
 	self.Frame = makeFrame(
 		self.Root,
@@ -418,6 +415,7 @@ function Nova:CreateWindow(options)
 		1
 	)
 	self.Frame.Active = true
+	self.UIScale.Parent = self.Frame
 
 	self._accentDriver = makeFrame(
 		self.Frame,
@@ -566,13 +564,9 @@ function Nova:CreateWindow(options)
 		if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
 			return
 		end
-		local scale = self.Frame.AbsoluteSize.X / DESIGN_WIDTH
-		if scale <= 0 then
-			scale = self._scale or 1
-		end
 		local delta = input.Position - self._lastDragPosition
 		local position = self.Frame.Position
-		self.Frame.Position = UDim2.fromOffset(position.X.Offset + delta.X / scale, position.Y.Offset + delta.Y / scale)
+		self.Frame.Position = UDim2.fromOffset(position.X.Offset + delta.X, position.Y.Offset + delta.Y)
 		self._lastDragPosition = input.Position
 	end))
 	self:_own(UserInputService.InputEnded:Connect(function(input)
@@ -658,7 +652,8 @@ function Nova:CreateWindow(options)
 		scale = 1
 	end
 	self._scale = scale
-	self.Frame.Position = UDim2.fromOffset((viewport.X / scale - DESIGN_WIDTH) / 2, (viewport.Y / scale - DESIGN_HEIGHT) / 2)
+	self.UIScale.Scale = scale
+	self.Frame.Position = UDim2.fromOffset((viewport.X - DESIGN_WIDTH * scale) / 2, (viewport.Y - DESIGN_HEIGHT * scale) / 2)
 
 	local fps = 60
 	self:_own(RunService.Heartbeat:Connect(function(deltaTime)
@@ -676,9 +671,10 @@ function Nova:CreateWindow(options)
 				nextScale = 1
 			end
 			self._scale = nextScale
+			self.UIScale.Scale = nextScale
 			self.Frame.Position = UDim2.fromOffset(
-				(currentViewport.X / nextScale - DESIGN_WIDTH) / 2,
-				(currentViewport.Y / nextScale - DESIGN_HEIGHT) / 2
+				(currentViewport.X - DESIGN_WIDTH * nextScale) / 2,
+				(currentViewport.Y - DESIGN_HEIGHT * nextScale) / 2
 			)
 		end
 	end))
@@ -1587,7 +1583,7 @@ function Nova:CreateDemo()
 	end, "Master switch for this module")
 	aim:SetModuleEnabled(true)
 	camlock:AddDropdown("Activation", { "Hold", "Toggle", "Always on" }, 1)
-	camlock:AddKeybind("Key", Enum.KeyCode.RightMouseButton)
+	camlock:AddKeybind("Key", Enum.KeyCode.MouseRightButton)
 	camlock:AddDropdown("Target", { "Head", "Torso", "Closest" }, 3)
 	camlock:AddSlider("Smoothness", 1, 100, 35, nil, "%.0f%%")
 	local fieldOfView = aim:AddCard("FIELD OF VIEW", 1)
