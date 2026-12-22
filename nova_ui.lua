@@ -21,6 +21,10 @@ local PAGE_HEIGHT = 512
 local CONTENT_WIDTH = 580
 local COLUMN_WIDTH = 283
 local COLUMN_GAP = 14
+local CARD_PADDING_X = 18
+local CARD_PADDING_Y = 16
+local CARD_SPACING = 10
+local CARD_TITLE_HEIGHT = 17
 
 local C = {
 	bg = Color3.fromRGB(12, 13, 18),
@@ -143,6 +147,7 @@ local function makeLabel(parent, name, text, size, position, textSize, color, fo
 	object.BackgroundTransparency = 1
 	object.BorderSizePixel = 0
 	object.TextColor3 = color or C.text
+	object.TextTransparency = 0
 	object.TextSize = textSize or 16
 	object.Font = font or FONT_REGULAR
 	object.TextXAlignment = xAlignment or Enum.TextXAlignment.Left
@@ -163,6 +168,7 @@ local function makeTextButton(parent, name, size, position, text)
 	object.BackgroundTransparency = 1
 	object.BorderSizePixel = 0
 	object.TextColor3 = C.text
+	object.TextTransparency = 0
 	object.TextSize = 16
 	object.Font = FONT_REGULAR
 	object.TextXAlignment = Enum.TextXAlignment.Center
@@ -209,15 +215,16 @@ local function keyName(key)
 	if type(key) == "string" then
 		return key
 	end
-	if key == Enum.KeyCode.MouseLeftButton then
+	local name = tostring(key)
+	local shortName = name:match("([^.]+)$") or name
+	if shortName == "MouseLeftButton" or shortName == "LeftMouseButton" then
 		return "Mouse 1"
-	elseif key == Enum.KeyCode.MouseRightButton then
+	elseif shortName == "MouseRightButton" or shortName == "RightMouseButton" then
 		return "Mouse 2"
-	elseif key == Enum.KeyCode.MouseMiddleButton then
+	elseif shortName == "MouseMiddleButton" or shortName == "MiddleMouseButton" then
 		return "Mouse 3"
 	end
-	local name = key.Name or tostring(key)
-	return name
+	return shortName
 end
 
 local function buildStatTile(parent, window, x, width, value, label, icon)
@@ -407,7 +414,7 @@ function Nova:CreateWindow(options)
 		self.Root,
 		"Window",
 		UDim2.fromOffset(DESIGN_WIDTH, DESIGN_HEIGHT),
-		UDim2.fromOffset(0, 0),
+		UDim2.fromScale(0.5, 0.5),
 		C.bg,
 		0,
 		16,
@@ -415,6 +422,7 @@ function Nova:CreateWindow(options)
 		1
 	)
 	self.Frame.Active = true
+	self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	self.UIScale.Parent = self.Frame
 
 	self._accentDriver = makeFrame(
@@ -552,6 +560,10 @@ function Nova:CreateWindow(options)
 	dragArea.ZIndex = 2
 	dragArea.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local absolutePosition = self.Frame.AbsolutePosition
+			local rootPosition = self.Root.AbsolutePosition
+			self.Frame.AnchorPoint = Vector2.new(0, 0)
+			self.Frame.Position = UDim2.fromOffset(absolutePosition.X - rootPosition.X, absolutePosition.Y - rootPosition.Y)
 			self._dragging = true
 			self._dragInput = input
 			self._lastDragPosition = input.Position
@@ -647,13 +659,14 @@ function Nova:CreateWindow(options)
 
 	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(DESIGN_WIDTH, DESIGN_HEIGHT)
 	self._viewport = viewport
-	local scale = math.min(viewport.X / DESIGN_WIDTH, viewport.Y / DESIGN_HEIGHT)
+	local scale = math.min(1, viewport.X / DESIGN_WIDTH, viewport.Y / DESIGN_HEIGHT)
 	if scale <= 0 then
 		scale = 1
 	end
 	self._scale = scale
 	self.UIScale.Scale = scale
-	self.Frame.Position = UDim2.fromOffset((viewport.X - DESIGN_WIDTH * scale) / 2, (viewport.Y - DESIGN_HEIGHT * scale) / 2)
+	self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	self.Frame.Position = UDim2.fromScale(0.5, 0.5)
 
 	local fps = 60
 	self:_own(RunService.Heartbeat:Connect(function(deltaTime)
@@ -666,16 +679,14 @@ function Nova:CreateWindow(options)
 		local currentViewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
 		if currentViewport and currentViewport ~= self._viewport and not self._dragging then
 			self._viewport = currentViewport
-			local nextScale = math.min(currentViewport.X / DESIGN_WIDTH, currentViewport.Y / DESIGN_HEIGHT)
+			local nextScale = math.min(1, currentViewport.X / DESIGN_WIDTH, currentViewport.Y / DESIGN_HEIGHT)
 			if nextScale <= 0 then
 				nextScale = 1
 			end
 			self._scale = nextScale
 			self.UIScale.Scale = nextScale
-			self.Frame.Position = UDim2.fromOffset(
-				(currentViewport.X - DESIGN_WIDTH * nextScale) / 2,
-				(currentViewport.Y - DESIGN_HEIGHT * nextScale) / 2
-			)
+			self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+			self.Frame.Position = UDim2.fromScale(0.5, 0.5)
 		end
 	end))
 
@@ -697,11 +708,14 @@ function Window:AddTab(name, subtitle, title)
 	}, Tab)
 	local y = 96 + (index - 1) * 46
 	tab.Button = makeTextButton(self.Sidebar, "Tab" .. index, UDim2.fromOffset(172, 40), UDim2.fromOffset(12, y), "")
+	tab.Button.Visible = true
 	tab.Button.ZIndex = 4
 	local icons = { "⌂", "◎", "ϟ", "□", "↔", "●", "⚙" }
 	tab.Icon = makeLabel(tab.Button, "Icon", icons[index] or "•", UDim2.fromOffset(24, 40), UDim2.fromOffset(14, 0), 16, C.dim, FONT_BOLD, Enum.TextXAlignment.Center)
+	tab.Icon.Visible = true
 	tab.Icon.ZIndex = 5
 	tab.Label = makeLabel(tab.Button, "Label", tab.Name, UDim2.fromOffset(110, 40), UDim2.fromOffset(48, 0), 16, C.dim)
+	tab.Label.Visible = true
 	tab.Label.ZIndex = 5
 	local indicator = makeFrame(tab.Button, "ModuleIndicator", UDim2.fromOffset(12, 12), UDim2.fromOffset(150, 14), C.green, 0.88)
 	addCircleCorner(indicator)
@@ -822,29 +836,29 @@ function Tab:AddCard(title, column)
 	card.Frame.ZIndex = 3
 	table.insert(self.Cards, card)
 	if title and title ~= "" then
-		local dot = makeFrame(card.Frame, "TitleDot", UDim2.fromOffset(6, 6), UDim2.fromOffset(21, 21), self.Window.Accent, 0)
+		local dot = makeFrame(card.Frame, "TitleDot", UDim2.fromOffset(6, 6), UDim2.fromOffset(CARD_PADDING_X + 3, CARD_PADDING_Y + 5), self.Window.Accent, 0)
 		addCircleCorner(dot)
-		makeLabel(card.Frame, "Title", tostring(title), UDim2.fromOffset(math.max(1, width - 50), 17), UDim2.fromOffset(32, 16), 13, C.dim)
+		makeLabel(card.Frame, "Title", tostring(title), UDim2.fromOffset(math.max(1, width - 50), CARD_TITLE_HEIGHT), UDim2.fromOffset(CARD_PADDING_X + 14, CARD_PADDING_Y), 13, C.dim)
 		self.Window:_registerAccent(function(accent)
 			dot.BackgroundColor3 = accent
 		end)
-		card._contentBottom = 33
-		card._contentY = 43
+		card._contentBottom = CARD_PADDING_Y + CARD_TITLE_HEIGHT
+		card._contentY = card._contentBottom + CARD_SPACING
 	end
 	card:_refreshHeight()
 	return card
 end
 
 function Card:_refreshHeight()
-	self.Height = math.max(32, self._contentBottom + 16)
+	self.Height = math.max(32, self._contentBottom + CARD_PADDING_Y)
 	self.Tab:_reflow()
 end
 
 function Card:_addControl(control, height)
-	control.Position = UDim2.fromOffset(18, self._contentY)
-	control.Size = UDim2.fromOffset(math.max(1, self.Width - 36), height)
+	control.Position = UDim2.fromOffset(CARD_PADDING_X, self._contentY)
+	control.Size = UDim2.fromOffset(math.max(1, self.Width - CARD_PADDING_X * 2), height)
 	self._contentBottom = self._contentY + height
-	self._contentY = self._contentBottom + 10
+	self._contentY = self._contentBottom + CARD_SPACING
 	self:_refreshHeight()
 	return control
 end
@@ -855,7 +869,7 @@ function Card:AddLabel(text, textSize, color)
 		self.Frame,
 		"Label",
 		 tostring(text or ""),
-		UDim2.fromOffset(math.max(1, self.Width - 36), textSize + 8),
+		UDim2.fromOffset(math.max(1, self.Width - CARD_PADDING_X * 2), textSize + 8),
 		UDim2.fromOffset(0, 0),
 		textSize,
 		color or C.text,
@@ -866,7 +880,7 @@ function Card:AddLabel(text, textSize, color)
 end
 
 function Card:AddInfoRow(key, value)
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "InfoRow", UDim2.fromOffset(width, 28), UDim2.fromOffset(0, 0), C.white, 1)
 	makeLabel(container, "Key", tostring(key or ""), UDim2.fromOffset(math.floor(width / 2), 20), UDim2.fromOffset(0, 0), 16, C.dim)
 	local valueLabel = makeLabel(container, "Value", tostring(value or ""), UDim2.fromOffset(math.floor(width / 2), 20), UDim2.fromOffset(math.floor(width / 2), 0), 16, C.text, FONT_REGULAR, Enum.TextXAlignment.Right)
@@ -882,7 +896,7 @@ function Card:AddInfoRow(key, value)
 end
 
 function Card:AddStatTile(value, label, icon)
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "StatTileContainer", UDim2.fromOffset(width, 56), UDim2.fromOffset(0, 0), C.white, 1)
 	local tile = buildStatTile(container, self.Window, 0, width, value, label, icon)
 	self:_addControl(container, 56)
@@ -892,7 +906,7 @@ end
 function Card:AddStatRow(tiles)
 	tiles = tiles or {}
 	local count = math.max(1, #tiles)
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local gap = 10
 	local tileWidth = math.floor((width - gap * (count - 1)) / count)
 	local container = makeFrame(self.Frame, "StatRow", UDim2.fromOffset(width, 56), UDim2.fromOffset(0, 0), C.white, 1)
@@ -918,45 +932,48 @@ function Card:AddButton(text, style, callback)
 		style = "Secondary"
 	end
 	style = string.lower(tostring(style or "Secondary"))
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local button = makeTextButton(self.Frame, "Button", UDim2.fromOffset(width, 38), UDim2.fromOffset(0, 0), tostring(text or ""))
+	self:_addControl(button, 38)
 	addCorner(button, 10)
 	local stroke = addStroke(button, C.border, 1, 0)
-	button._hovered = false
-	button._style = style
+	local buttonState = {
+		Hovered = false,
+		Style = style,
+	}
 
 	local function apply(animated)
 		local fill = C.frame
 		local border = C.border
 		local textColor = C.text
 		local borderTransparency = 0
-		if style == "primary" then
-			fill = button._hovered and self.Window.Accent:Lerp(C.white, 0.1) or self.Window.Accent
+		if buttonState.Style == "primary" then
+			fill = buttonState.Hovered and self.Window.Accent:Lerp(C.white, 0.1) or self.Window.Accent
 			border = C.white
 			borderTransparency = 0.9
 			textColor = C.white
-		elseif style == "danger" or style == "dangersolid" then
-			if style == "danger" then
-				fill = button._hovered and C.dangerFillHover or C.dangerFill
-				border = button._hovered and C.dangerBorder:Lerp(C.red, 0.7) or C.dangerBorder
-				textColor = button._hovered and C.dangerTextHover or C.dangerText
+		elseif buttonState.Style == "danger" or buttonState.Style == "dangersolid" then
+			if buttonState.Style == "danger" then
+				fill = buttonState.Hovered and C.dangerFillHover or C.dangerFill
+				border = buttonState.Hovered and C.dangerBorder:Lerp(C.red, 0.7) or C.dangerBorder
+				textColor = buttonState.Hovered and C.dangerTextHover or C.dangerText
 			else
-				fill = button._hovered and C.red:Lerp(C.white, 0.08) or C.red
+				fill = buttonState.Hovered and C.red:Lerp(C.white, 0.08) or C.red
 				border = C.white
 				borderTransparency = 0.9
 				textColor = C.white
 			end
 		else
-			fill = button._hovered and C.buttonHover or C.frame
-			border = button._hovered and C.border:Lerp(self.Window.Accent, 0.55) or C.border
+			fill = buttonState.Hovered and C.buttonHover or C.frame
+			border = buttonState.Hovered and C.border:Lerp(self.Window.Accent, 0.55) or C.border
 		end
 		if animated then
-			cancelTween(button._fillTween)
-			cancelTween(button._strokeTween)
-			button._fillTween = tweenTo(button, { BackgroundColor3 = fill, TextColor3 = textColor }, 0.16)
-			button._strokeTween = tweenTo(stroke, { Color = border, Transparency = borderTransparency }, 0.16)
-			button._fillTween:Play()
-			button._strokeTween:Play()
+			cancelTween(buttonState.FillTween)
+			cancelTween(buttonState.StrokeTween)
+			buttonState.FillTween = tweenTo(button, { BackgroundColor3 = fill, TextColor3 = textColor }, 0.16)
+			buttonState.StrokeTween = tweenTo(stroke, { Color = border, Transparency = borderTransparency }, 0.16)
+			buttonState.FillTween:Play()
+			buttonState.StrokeTween:Play()
 		else
 			button.BackgroundColor3 = fill
 			button.TextColor3 = textColor
@@ -964,13 +981,12 @@ function Card:AddButton(text, style, callback)
 			stroke.Transparency = borderTransparency
 		end
 	end
-	button._apply = apply
 	button.MouseEnter:Connect(function()
-		button._hovered = true
+		buttonState.Hovered = true
 		apply(true)
 	end)
 	button.MouseLeave:Connect(function()
-		button._hovered = false
+		buttonState.Hovered = false
 		apply(true)
 	end)
 	button.Activated:Connect(function()
@@ -982,7 +998,6 @@ function Card:AddButton(text, style, callback)
 		apply(false)
 	end)
 	apply(false)
-	self:_addControl(button, 38)
 	return button
 end
 
@@ -997,7 +1012,7 @@ function Card:AddToggle(label, initialValue, callback, description)
 		callback = description
 		description = oldDescription
 	end
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local height = description and 44 or 32
 	local container = makeTextButton(self.Frame, "Toggle", UDim2.fromOffset(width, height), UDim2.fromOffset(0, 0), "")
 	local hoverBackground = makeFrame(container, "Hover", UDim2.fromOffset(width + 16, height + 4), UDim2.fromOffset(-8, -2), C.white, 1, 8)
@@ -1085,7 +1100,7 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 	if maximum == minimum then
 		maximum = minimum + 1
 	end
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Slider", UDim2.fromOffset(width, 44), UDim2.fromOffset(0, 0), C.white, 1)
 	container.Active = true
 	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 20), UDim2.fromOffset(0, 1), 16, C.text)
@@ -1218,7 +1233,7 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 	for _, item in ipairs(items or {}) do
 		table.insert(list, tostring(item))
 	end
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Dropdown", UDim2.fromOffset(width, 58), UDim2.fromOffset(0, 0), C.white, 1)
 	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 16), UDim2.fromOffset(0, 0), 16, C.text)
 	local button = makeTextButton(container, "Button", UDim2.fromOffset(width, 34), UDim2.fromOffset(0, 22), "")
@@ -1308,7 +1323,7 @@ function Card:AddKeybind(label, initialKey, callback)
 		callback = initialKey
 		initialKey = nil
 	end
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Keybind", UDim2.fromOffset(width, 34), UDim2.fromOffset(0, 0), C.white, 1)
 	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 140), 34), UDim2.fromOffset(0, 0), 16, C.text)
 	local button = makeTextButton(container, "Button", UDim2.fromOffset(128, 28), UDim2.fromOffset(width - 128, 3), "")
@@ -1412,7 +1427,7 @@ function Card:AddKeybind(label, initialKey, callback)
 end
 
 function Card:AddTextBox(label, initialText, callback)
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "TextBoxContainer", UDim2.fromOffset(width, 58), UDim2.fromOffset(0, 0), C.white, 1)
 	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 16), UDim2.fromOffset(0, 0), 16, C.text)
 	local box = Instance.new("TextBox")
@@ -1425,6 +1440,7 @@ function Card:AddTextBox(label, initialText, callback)
 	box.BackgroundTransparency = 0
 	box.BorderSizePixel = 0
 	box.TextColor3 = C.text
+	box.TextTransparency = 0
 	box.TextSize = 16
 	box.Font = FONT_REGULAR
 	box.TextXAlignment = Enum.TextXAlignment.Left
@@ -1452,7 +1468,7 @@ function Card:AddTextBox(label, initialText, callback)
 end
 
 function Card:AddFovPreview(radius, circleVisible)
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local height = 116
 	local container = makeFrame(self.Frame, "FovPreview", UDim2.fromOffset(width, height), UDim2.fromOffset(0, 0), C.frame, 0.3, 10, C.border, 1)
 	for x = 20, width - 1, 20 do
@@ -1518,7 +1534,7 @@ function Card:AddFovPreview(radius, circleVisible)
 end
 
 function Card:AddAccentPresets()
-	local width = self.Width - 36
+	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "AccentPresets", UDim2.fromOffset(width, 124), UDim2.fromOffset(0, 0), C.white, 1)
 	local swatches = {}
 	for index, name in ipairs(ACCENT_ORDER) do
@@ -1548,8 +1564,14 @@ end
 
 function Nova:CreateDemo()
 	local window = self:CreateWindow()
-
 	local home = window:AddTab("Home", "Overview and quick actions", "Dashboard")
+	local aim = window:AddTab("Aim", "Camera assist and field of view")
+	local trigger = window:AddTab("Trigger", "Activation timing and filters")
+	local hitbox = window:AddTab("Hitbox", "Bounding box size and live preview")
+	local movement = window:AddTab("Movement", "Speed and jump tuning")
+	local theme = window:AddTab("Theme", "Accent color and animation")
+	local settings = window:AddTab("Settings", "Sound, window and configuration")
+
 	local welcome = home:AddCard(nil, "full")
 	welcome:AddLabel("Welcome back", 30, C.text)
 	welcome:AddLabel("Pick a module on the left, or tweak the look in Theme.", 16, C.dim)
@@ -1576,14 +1598,13 @@ function Nova:CreateDemo()
 	activity:AddInfoRow("NOVA started", "Ready")
 	activity:AddInfoRow("Interface", "Roblox Instance.new")
 
-	local aim = window:AddTab("Aim", "Camera assist and field of view")
 	local camlock = aim:AddCard("CAMLOCK", 0)
 	camlock:AddToggle("Enabled", true, function(value)
 		aim:SetModuleEnabled(value)
 	end, "Master switch for this module")
 	aim:SetModuleEnabled(true)
 	camlock:AddDropdown("Activation", { "Hold", "Toggle", "Always on" }, 1)
-	camlock:AddKeybind("Key", Enum.KeyCode.MouseRightButton)
+	camlock:AddKeybind("Key", "Mouse 2")
 	camlock:AddDropdown("Target", { "Head", "Torso", "Closest" }, 3)
 	camlock:AddSlider("Smoothness", 1, 100, 35, nil, "%.0f%%")
 	local fieldOfView = aim:AddCard("FIELD OF VIEW", 1)
@@ -1603,7 +1624,6 @@ function Nova:CreateDemo()
 	prediction:AddToggle("Enabled", false)
 	prediction:AddSlider("Amount", 0, 1, 0.12, nil, "%.2f")
 
-	local trigger = window:AddTab("Trigger", "Activation timing and filters")
 	local triggerCard = trigger:AddCard("TRIGGER", 0)
 	triggerCard:AddToggle("Enabled", false, function(value)
 		trigger:SetModuleEnabled(value)
@@ -1620,7 +1640,6 @@ function Nova:CreateDemo()
 	filters:AddToggle("Ignore downed", true)
 	filters:AddToggle("Visibility check", true)
 
-	local hitbox = window:AddTab("Hitbox", "Bounding box size and live preview")
 	local hitboxPreview = hitbox:AddCard("PREVIEW", 0)
 	hitboxPreview:AddLabel("3D hitbox preview", 16, C.dim)
 	hitboxPreview:AddInfoRow("Size", "5 x 5 x 5")
@@ -1636,7 +1655,6 @@ function Nova:CreateDemo()
 	dimensions:AddToggle("Show box", true)
 	dimensions:AddSlider("Box opacity", 0, 100, 45, nil, "%.0f%%")
 
-	local movement = window:AddTab("Movement", "Speed and jump tuning")
 	local speed = movement:AddCard("SPEED", 0)
 	speed:AddToggle("Enabled", false, function(value)
 		movement:SetModuleEnabled(value)
@@ -1647,7 +1665,6 @@ function Nova:CreateDemo()
 	jump:AddToggle("Enabled", false)
 	jump:AddSlider("Power", 50, 200, 50, nil, "%.0f")
 
-	local theme = window:AddTab("Theme", "Accent color and animation")
 	local accentCard = theme:AddCard("ACCENT COLOR", 0)
 	accentCard:AddAccentPresets()
 	accentCard:AddButton("Custom color...", "Secondary", function()
@@ -1673,7 +1690,6 @@ function Nova:CreateDemo()
 		window:Toast("Hello from NOVA", window.Accent)
 	end)
 
-	local settings = window:AddTab("Settings", "Sound, window and configuration")
 	local sound = settings:AddCard("SOUND", 0)
 	sound:AddToggle("Interface sounds", true)
 	sound:AddToggle("Hover ticks", true)
