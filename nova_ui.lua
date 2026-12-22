@@ -1124,6 +1124,85 @@ function Window:SetTheme(palette)
 	return self
 end
 
+function Window:SetBackground(name, customPath)
+	if not self.Root or not self.Frame then
+		return self
+	end
+	if not self._backgroundFrame then
+		self._backgroundFrame = makeFrame(self.Root, "Background", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.bg, 0)
+		self._backgroundFrame.ZIndex = 0
+		self._backgroundImage = Instance.new("ImageLabel")
+		self._backgroundImage.Name = "BackgroundImage"
+		self._backgroundImage.Size = UDim2.fromScale(1, 1)
+		self._backgroundImage.BackgroundTransparency = 1
+		self._backgroundImage.ScaleType = Enum.ScaleType.Crop
+		self._backgroundImage.Parent = self._backgroundFrame
+		self._backgroundGradient = Instance.new("UIGradient")
+		self._backgroundGradient.Parent = self._backgroundFrame
+	end
+	cancelTween(self._backgroundTween)
+	self._backgroundTween = nil
+	self._backgroundFrame.Visible = false
+	self._backgroundImage.Visible = false
+	if not name or name == "None" then
+		self.Frame.BackgroundTransparency = 0
+		if self.Sidebar then self.Sidebar.BackgroundTransparency = 0 end
+		return self
+	end
+	local presets = {
+		Galaxy = { colors = { Color3.fromRGB(8, 6, 24), Color3.fromRGB(48, 24, 96), Color3.fromRGB(14, 10, 40) }, spin = true },
+		Nebula = { colors = { Color3.fromRGB(30, 8, 48), Color3.fromRGB(96, 24, 120), Color3.fromRGB(16, 10, 32) }, spin = true },
+		Aurora = { colors = { Color3.fromRGB(6, 26, 30), Color3.fromRGB(20, 96, 84), Color3.fromRGB(10, 20, 46) }, spin = true },
+		Sunset = { colors = { Color3.fromRGB(40, 16, 60), Color3.fromRGB(200, 80, 60), Color3.fromRGB(255, 150, 90) }, spin = false },
+		Samurai = { colors = { Color3.fromRGB(16, 8, 8), Color3.fromRGB(96, 16, 16), Color3.fromRGB(40, 10, 10) }, spin = false },
+		Candy = { colors = { Color3.fromRGB(60, 16, 56), Color3.fromRGB(220, 90, 170), Color3.fromRGB(120, 70, 200) }, spin = true },
+	}
+	local image
+	if name == "Custom" then
+		local text = tostring(customPath or "")
+		local id = text:match("rbxassetid://(%d+)") or text:match("^%s*(%d+)%s*$")
+		if id then
+			image = "rbxassetid://" .. id
+		else
+			local getAsset = getcustomasset or getsynasset
+			if getAsset and text ~= "" then
+				local ok, content = pcall(getAsset, text)
+				if (not ok or type(content) ~= "string" or content == "") and not text:find("/", 1, true) then
+					ok, content = pcall(getAsset, "vavilon_bg/" .. text)
+				end
+				if ok and type(content) == "string" and content ~= "" then image = content end
+			end
+		end
+	else
+		local preset = presets[name]
+		if not preset then return self end
+		local keys = {}
+		for index, color in ipairs(preset.colors) do
+			table.insert(keys, ColorSequenceKeypoint.new((index - 1) / math.max(#preset.colors - 1, 1), color))
+		end
+		self._backgroundGradient.Color = ColorSequence.new(keys)
+		self._backgroundGradient.Rotation = 90
+		self._backgroundFrame.Visible = true
+		if preset.spin then
+			self._backgroundTween = TweenService:Create(self._backgroundGradient, TweenInfo.new(26, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 0), { Rotation = 360 })
+			self._backgroundTween:Play()
+			if not self:IsVisible() then
+				pcall(function() self._backgroundTween:Pause() end)
+			end
+		end
+	end
+	if image then
+		self._backgroundImage.Image = image
+		self._backgroundImage.Visible = true
+		self._backgroundFrame.Visible = true
+	end
+	if self._backgroundFrame.Visible then
+		self.Frame.BackgroundTransparency = 0.25
+		if self.Sidebar then self.Sidebar.BackgroundTransparency = 0.45 end
+	end
+	return self
+end
+
 function Window:GetAccent()
 	return self.Accent
 end
@@ -1204,6 +1283,11 @@ function Window:SetVisible(visible)
 		self._fpsFrames = 0
 		self._fpsElapsed = 0
 		cancelAllTweens()
+		if self._backgroundTween then
+			pcall(function() self._backgroundTween:Pause() end)
+		end
+	elseif self._backgroundTween then
+		pcall(function() self._backgroundTween:Play() end)
 	end
 	self:_notifyVisibilityChanged()
 end
@@ -1362,6 +1446,8 @@ function Window:Destroy()
 	self._closed = true
 	self:_stopVisualLoops()
 	cancelAllTweens()
+	cancelTween(self._backgroundTween)
+	self._backgroundTween = nil
 	for _, tab in ipairs(self.Tabs) do
 		for _, card in ipairs(tab.Cards) do
 			for _, keybind in ipairs(card._keybinds or {}) do
@@ -1931,10 +2017,10 @@ function Card:_addControl(control, height)
 	return control
 end
 
-function Card:AddLabel(text, textSize, color)
+function Card:AddLabel(text, textSize, color, parent)
 	textSize = textSize or 14
 	local label = makeLabel(
-		self.Frame,
+		parent or self.Frame,
 		"Label",
 		 tostring(text or ""),
 		UDim2.fromOffset(math.max(1, self.Width - CARD_PADDING_X * 2), textSize + 8),
@@ -1943,7 +2029,9 @@ function Card:AddLabel(text, textSize, color)
 		color or C.text,
 		textSize >= 20 and FONT_BOLD or FONT_REGULAR
 	)
-	self:_addControl(label, textSize + 8)
+	if not parent then
+		self:_addControl(label, textSize + 8)
+	end
 	return label
 end
 
@@ -2185,15 +2273,17 @@ function Card:AddStatRow(tiles)
 	return container, tileObjects
 end
 
-function Card:AddButton(text, style, callback)
+function Card:AddButton(text, style, callback, parent)
 	if type(style) == "function" then
 		callback = style
 		style = "Secondary"
 	end
 	style = string.lower(tostring(style or "Secondary"))
 	local width = self.Width - CARD_PADDING_X * 2
-	local button = makeTextButton(self.Frame, "Button", UDim2.fromOffset(width, 36), UDim2.fromOffset(0, 0), tostring(text or ""))
-	self:_addControl(button, 36)
+	local button = makeTextButton(parent or self.Frame, "Button", UDim2.fromOffset(width, 36), UDim2.fromOffset(0, 0), tostring(text or ""))
+	if not parent then
+		self:_addControl(button, 36)
+	end
 	button.BackgroundColor3 = C.frame
 	button.BackgroundTransparency = 0
 	button.TextTransparency = 0
@@ -2513,7 +2603,7 @@ function Card:AddToggle(label, initialValue, callback, description, modes, initi
 	return toggle
 end
 
-function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
+function Card:AddSlider(label, minimum, maximum, initialValue, callback, format, step)
 	if type(callback) == "string" and format == nil then
 		format = callback
 		callback = nil
@@ -2522,6 +2612,16 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 	maximum = tonumber(maximum) or 100
 	if maximum == minimum then
 		maximum = minimum + 1
+	end
+	step = tonumber(step) or nil
+	if step and step <= 0 then step = nil end
+	local function normalize(value)
+		value = clamp(tonumber(value) or minimum, minimum, maximum)
+		if step then
+			value = minimum + math.round((value - minimum) / step) * step
+			value = tonumber(string.format("%.10f", clamp(value, minimum, maximum)))
+		end
+		return value
 	end
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Slider", UDim2.fromOffset(width, 44), UDim2.fromOffset(0, 0), C.white, 1)
@@ -2544,9 +2644,10 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 		Window = self.Window,
 		Min = minimum,
 		Max = maximum,
-		Value = clamp(tonumber(initialValue) or minimum, minimum, maximum),
+		Value = normalize(initialValue),
 		Callback = callback,
 		Format = format,
+		Step = step,
 		Width = width,
 		_hovered = false,
 		_dragging = false,
@@ -2582,7 +2683,13 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 			inner.Position = innerPosition
 		end
 		fill.Visible = fillWidth > 0
-		valueLabel.Text = formatValue(self.Value, self.Format or "%.2f")
+		local valueFormat = self.Format
+		if not valueFormat and self.Step then
+			local stepText = string.format("%.10f", self.Step):gsub("0+$", ""):gsub("%.$", "")
+			local decimalPart = stepText:match("%.(%d+)")
+			valueFormat = "%." .. (decimalPart and #decimalPart or 0) .. "f"
+		end
+		valueLabel.Text = formatValue(self.Value, valueFormat or "%.2f")
 		valueLabel.TextColor3 = C.dim:Lerp(self.Window.Accent, self._hovered and 1 or 0)
 		fill.BackgroundColor3 = self.Window.Accent
 		inner.BackgroundColor3 = self.Window.Accent
@@ -2590,8 +2697,7 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 	end
 
 	function slider:SetValue(value, silent, instant)
-		local numeric = tonumber(value) or self.Value
-		self.Value = clamp(numeric, self.Min, self.Max)
+		self.Value = normalize(value)
 		self:_render(not instant)
 		if not silent and type(self.Callback) == "function" then
 			self.Callback(self.Value)
@@ -2925,6 +3031,41 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 		self:_addControl(container, rowHeight)
 	end
 	return row
+end
+
+function Card:AddPriorityPicker(getTag, setTag)
+	local list = self:AddScrollingList(180)
+	local rebuild
+	local search = self:AddTextBox("Search players", "", nil)
+	search:GetPropertyChangedSignal("Text"):Connect(function()
+		if rebuild then rebuild() end
+	end)
+	rebuild = function()
+		if not list.Parent then return end
+		for _, child in ipairs(list:GetChildren()) do child:Destroy() end
+		local filter = string.lower(search.Text or "")
+		local players = {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= Players.LocalPlayer and (filter == "" or string.find(string.lower(player.Name), filter, 1, true) or string.find(string.lower(player.DisplayName), filter, 1, true)) then
+				table.insert(players, player)
+			end
+		end
+		table.sort(players, function(a, b) return a.Name:lower() < b.Name:lower() end)
+		for index, player in ipairs(players) do
+			local current = getTag and getTag(player) or nil
+			local row = self:AddPlayerRow(player.Name, { "None", "Priority" }, current == "priority" and 2 or 1, function()
+				if setTag then setTag(player, current == "priority" and nil or "priority") end
+				rebuild()
+			end, function(_, mode)
+				if setTag then setTag(player, mode == "Priority" and "priority" or nil) end
+				rebuild()
+			end, player, list)
+			row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
+			list.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
+		end
+	end
+	rebuild()
+	return list
 end
 
 function Card:AddKeybind(label, initialKey, callback)

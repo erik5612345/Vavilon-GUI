@@ -165,7 +165,7 @@ do
     if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
     pcall(function()
         for _, _ch in ipairs(game:GetService("CoreGui"):GetChildren()) do
-            if _ch.Name == "_ui" or _ch.Name == "VavilonUI" or _ch.Name == "_vavilon_load_error" then
+            if _ch.Name == "_ui" or _ch.Name == "VavilonHUD" or _ch.Name == "VavilonUI" or _ch.Name == "_vavilon_load_error" then
                 pcall(function() _ch:Destroy() end)
             end
         end
@@ -212,10 +212,6 @@ local DAHOOD_DEFAULT_FOG = {
 local state = {
     Current = "Dark Purple",
     Values = {},
-    Elements = {},
-    Pages = {},
-    Buttons = {},
-    ThemeButtons = {},
     Connections = {},
     CurrentTab = nil,
     KillBtn = nil,
@@ -386,37 +382,6 @@ local themes = {
 -- v379: shared neutral-gray highlight (selected tab + toggle ON track)
 local _tabSelectColor = Color3.fromRGB(72, 72, 80)
 
-local function _darken(color, amount)
-    return Color3.new(
-        math.clamp(color.R * (1 - amount), 0, 1),
-        math.clamp(color.G * (1 - amount), 0, 1),
-        math.clamp(color.B * (1 - amount), 0, 1)
-    )
-end
-
-local function _inputColor()
-    local t = themes[state.Current]
-    return _darken(t.Panel, 0.12)
-end
-
-local function _makeStroke(parent)
-    return nil
-end
-
-local function _addInputPadding(box)
-    if not box then return nil end
-    local existing = box:FindFirstChildOfClass("UIPadding")
-    if existing then
-        existing.PaddingLeft = UDim.new(0, 12)
-        return existing
-    end
-    local padding = Instance.new("UIPadding")
-    padding.PaddingLeft = UDim.new(0, 12)
-    padding.PaddingRight = UDim.new(0, 8)
-    padding.Parent = box
-    return padding
-end
-
 local _UI_CLICK_SOUNDS = {
     ["Default"] = "rbxassetid://113397864512278",
     ["Roblox Click"] = "rbxasset://sounds/clickfast.wav",
@@ -487,11 +452,9 @@ local function _playClick()
     end)
 end
 
-local oldGui = services.CoreGui:FindFirstChild("_ui")
-if oldGui then oldGui:Destroy() end
-
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "_ui"
+ScreenGui.Name = "VavilonHUD"
+ScreenGui.DisplayOrder = 1999
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
 
@@ -3173,120 +3136,34 @@ local function _applyContrast(value)
     end
 end
 
-local _main = Instance.new("Frame")
-_main.Name = "_main"
-_main.Size = UDim2.fromOffset(980, 640)
-_main.Position = UDim2.fromScale(0.5, 0.5)
-_main.AnchorPoint = Vector2.new(0.5, 0.5)
-_main.BackgroundColor3 = themes[state.Current].Main
-_main.BorderSizePixel = 0
-_main.Parent = ScreenGui
-Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 10)
-local _uiScale = Instance.new("UIScale")
-_uiScale.Scale = settings.UIScale
-_uiScale.Parent = _main
-
-
--- v562: Terminal theme font walker - swaps the Gotham family for the
--- monospace Code font on light themes and restores the exact original font
--- per instance when switching back (weak-key map, no leaks)
+local _showPageFn = nil
+local _keybindCapture = false
+local _mouseBtnMap = {}
 do
-    local fontMap = {
-        [Enum.Font.Gotham] = Enum.Font.Code,
-        [Enum.Font.GothamBold] = Enum.Font.Code,
-        [Enum.Font.GothamMedium] = Enum.Font.Code,
-        [Enum.Font.GothamBlack] = Enum.Font.Code,
-        [Enum.Font.GothamSemibold] = Enum.Font.Code,
-    }
-    state._fontOrig = setmetatable({}, { __mode = "k" })
-    state._applyThemeFont = function(root)
-        root = root or ScreenGui
-        local want = state.Current == "Terminal"
-        local function walk(o)
-            if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
-                if want then
-                    local m = fontMap[o.Font]
-                    if m then
-                        if state._fontOrig[o] == nil then state._fontOrig[o] = o.Font end
-                        o.Font = m
-                    end
-                else
-                    local orig = state._fontOrig[o]
-                    if orig then
-                        o.Font = orig
-                        state._fontOrig[o] = nil
-                    end
-                end
+    local _okItems, _items = pcall(function() return Enum.UserInputType:GetEnumItems() end)
+    if _okItems and type(_items) == "table" then
+        for _, _it in ipairs(_items) do
+            local _num = tostring(_it):match("MouseButton(%d+)")
+            if _num and tonumber(_num) >= 3 then
+                _mouseBtnMap["MouseButton" .. _num] = _it
             end
-            for _, c in ipairs(o:GetChildren()) do walk(c) end
         end
-        walk(root)
     end
 end
-
--- =====================================================================
--- v201 UI FX LAYER - toasts, ripples, window polish, open animation
--- Additive only: helper signatures, config keys, state.Elements and the
--- _replaceThemeColors contract are untouched. New instances use theme
--- colors from the map so automatic retheming keeps working.
--- =====================================================================
-
--- v208: the soft black drop shadow frame was removed by request (the crisp
--- theme stroke below still gives the window its outline)
-do
--- crisp outer stroke (UIStroke color = theme Stroke -> auto-retheme)
-local _mainStroke = Instance.new("UIStroke")
-_mainStroke.Color = themes[state.Current].Stroke
-_mainStroke.Thickness = 1
-_mainStroke.Transparency = 0.35
-_mainStroke.Parent = _main
-
--- thin breathing accent strip along the top edge
-local _accentBar = Instance.new("Frame")
-_accentBar.Name = "_vavilonAccentBar"
-_accentBar.Size = UDim2.new(1, -24, 0, 2)
-_accentBar.Position = UDim2.new(0, 12, 0, 0)
-_accentBar.BackgroundColor3 = themes[state.Current].Accent
-_accentBar.BackgroundTransparency = 0.25
-_accentBar.BorderSizePixel = 0
-_accentBar.ZIndex = 6
-_accentBar.Parent = _main
-Instance.new("UICorner", _accentBar).CornerRadius = UDim.new(1, 0)
-do
-    local _accentGrad = Instance.new("UIGradient")
-    _accentGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, themes[state.Current].Accent),
-        ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
-        ColorSequenceKeypoint.new(1, themes[state.Current].Accent),
-    })
-    _accentGrad.Parent = _accentBar
+local _mouseBtnNameOf = function(uin)
+    if not uin or not uin.Name then return nil end
+    if _mouseBtnMap[uin.Name] then return uin.Name end
+    return nil
 end
-pcall(function()
-    services.TweenService:Create(_accentBar, TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.6 }):Play()
-end)
+state._toast = function(text, accent)
+    state._toastSeq = (state._toastSeq or 0) + 1
+    state._toastLog = state._toastLog or {}
+    table.insert(state._toastLog, { t = os.clock(), text = tostring(text) })
+    if #state._toastLog > 40 then table.remove(state._toastLog, 1) end
+    if state._novaWindow then
+        pcall(function() state._novaWindow:Toast(tostring(text), accent or themes[state.Current].Accent) end)
+    end
 end
-
--- bottom-right toast stack (toggle feedback, status notes)
--- (kept on state so the main chunk stays under the 200-local limit)
-do
-    local _toastHolder = Instance.new("Frame")
-    _toastHolder.Name = "_vavilonToasts"
-    _toastHolder.AnchorPoint = Vector2.new(1, 1)
-    _toastHolder.Position = UDim2.new(1, -14, 1, -16)
-    _toastHolder.Size = UDim2.new(0, 250, 0, 420)
-    _toastHolder.BackgroundTransparency = 1
-    _toastHolder.ZIndex = 90
-    _toastHolder.Parent = _main
-    local tl = Instance.new("UIListLayout")
-    tl.FillDirection = Enum.FillDirection.Vertical
-    tl.HorizontalAlignment = Enum.HorizontalAlignment.Right
-    tl.VerticalAlignment = Enum.VerticalAlignment.Bottom
-    tl.Padding = UDim.new(0, 6)
-    tl.SortOrder = Enum.SortOrder.LayoutOrder
-    tl.Parent = _toastHolder
-    state._toastHolderRef = _toastHolder
-end
-
 state._modSeen = state._modSeen or {}
 task.spawn(function()
     while not state._killed do
@@ -3329,1546 +3206,16 @@ task.spawn(function()
         task.wait(10)
     end
 end)
-state._toast = function(text, accent)
-    pcall(function()
-        state._toastSeq = (state._toastSeq or 0) + 1
-        -- v202: keep a history for the notification center
-        state._toastLog = state._toastLog or {}
-        table.insert(state._toastLog, { t = os.clock(), text = tostring(text) })
-        if #state._toastLog > 40 then table.remove(state._toastLog, 1) end
-        accent = accent or themes[state.Current].Accent
-        local holder = state._toastHolderRef
-        if not holder or not holder.Parent then return end
-        local t = Instance.new("Frame")
-        t.Name = "_toast" .. tostring(state._toastSeq)
-        t.LayoutOrder = state._toastSeq
-        t.Size = UDim2.new(1, 0, 0, 30)
-        t.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
-        t.BackgroundTransparency = 1
-        t.BorderSizePixel = 0
-        t.ZIndex = 91
-        t.Parent = holder
-        Instance.new("UICorner", t).CornerRadius = UDim.new(0, 8)
-        local st = Instance.new("UIStroke")
-        st.Color = accent
-        st.Thickness = 1
-        st.Transparency = 1
-        st.ZIndex = 92
-        st.Parent = t
-        local bar = Instance.new("Frame")
-        bar.Size = UDim2.new(0, 3, 1, -8)
-        bar.Position = UDim2.new(0, 6, 0.5, -4)
-        bar.BackgroundColor3 = accent
-        bar.BackgroundTransparency = 1
-        bar.BorderSizePixel = 0
-        bar.ZIndex = 92
-        bar.Parent = t
-        Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-        local lbl = Instance.new("TextLabel")
-        lbl.Size = UDim2.new(1, -26, 1, 0)
-        lbl.Position = UDim2.new(0, 16, 0, 0)
-        lbl.BackgroundTransparency = 1
-        lbl.Text = tostring(text)
-        lbl.TextColor3 = themes[state.Current].Text
-        lbl.TextTransparency = 1
-        lbl.TextSize = 12
-        lbl.Font = Enum.Font.GothamBold
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.TextTruncate = Enum.TextTruncate.AtEnd
-        lbl.ZIndex = 92
-        lbl.Parent = t
-        -- keep the stack short: drop the oldest toast past 4
-        local n = 0
-        for _, c in ipairs(holder:GetChildren()) do
-            if c:IsA("Frame") then n = n + 1 end
-        end
-        if n > 4 then
-            for _, c in ipairs(holder:GetChildren()) do
-                if c:IsA("Frame") and c ~= t then c:Destroy() break end
-            end
-        end
-        services.TweenService:Create(t, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.12 }):Play()
-        services.TweenService:Create(st, TweenInfo.new(0.2), { Transparency = 0.45 }):Play()
-        services.TweenService:Create(bar, TweenInfo.new(0.2), { BackgroundTransparency = 0.1 }):Play()
-        services.TweenService:Create(lbl, TweenInfo.new(0.2), { TextTransparency = 0 }):Play()
-        task.delay(2.2, function()
-            pcall(function()
-                services.TweenService:Create(t, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
-                services.TweenService:Create(st, TweenInfo.new(0.25), { Transparency = 1 }):Play()
-                services.TweenService:Create(bar, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
-                services.TweenService:Create(lbl, TweenInfo.new(0.25), { TextTransparency = 1 }):Play()
-            end)
-            task.delay(0.3, function() pcall(function() t:Destroy() end) end)
-        end)
-    end)
-end
-
--- expanding click ripple (clipped inside the button)
-state._ripple = function(btn)
-    pcall(function()
-        if not btn or not btn.Parent then return end
-        btn.ClipsDescendants = true
-        local sz = btn.AbsoluteSize
-        local m = services.UIS:GetMouseLocation()
-        local bp = btn.AbsolutePosition
-        local r = Instance.new("Frame")
-        r.AnchorPoint = Vector2.new(0.5, 0.5)
-        r.BackgroundColor3 = Color3.new(1, 1, 1)
-        r.BackgroundTransparency = 0.82
-        r.BorderSizePixel = 0
-        r.Size = UDim2.new(0, 6, 0, 6)
-        r.Position = UDim2.new(0, m.X - bp.X, 0, m.Y - bp.Y)
-        r.ZIndex = (btn.ZIndex or 1) + 2
-        r.Parent = btn
-        Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
-        local dd = math.max(sz.X, sz.Y) * 2.4
-        services.TweenService:Create(r, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, dd, 0, dd), BackgroundTransparency = 1 }):Play()
-        task.delay(0.45, function() pcall(function() r:Destroy() end) end)
-    end)
-end
-
--- window pop animation (open / menu-key show)
-state._uiPop = function()
-    pcall(function()
-        _uiScale.Scale = settings.UIScale * 0.9
-        services.TweenService:Create(_uiScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = settings.UIScale }):Play()
-    end)
-end
-task.delay(0.1, function() state._uiPop() end)
-
-local _BG_PRESETS = {
-    None = nil,
-    Galaxy = { colors = { Color3.fromRGB(8, 6, 24), Color3.fromRGB(48, 24, 96), Color3.fromRGB(14, 10, 40) }, spin = true },
-    Nebula = { colors = { Color3.fromRGB(30, 8, 48), Color3.fromRGB(96, 24, 120), Color3.fromRGB(16, 10, 32) }, spin = true },
-    Aurora = { colors = { Color3.fromRGB(6, 26, 30), Color3.fromRGB(20, 96, 84), Color3.fromRGB(10, 20, 46) }, spin = true },
-    Sunset = { colors = { Color3.fromRGB(40, 16, 60), Color3.fromRGB(200, 80, 60), Color3.fromRGB(255, 150, 90) }, spin = false },
-    Samurai = { colors = { Color3.fromRGB(16, 8, 8), Color3.fromRGB(96, 16, 16), Color3.fromRGB(40, 10, 10) }, spin = false },
-    Candy = { colors = { Color3.fromRGB(60, 16, 56), Color3.fromRGB(220, 90, 170), Color3.fromRGB(120, 70, 200) }, spin = true },
-}
-
-local _bgFrame = Instance.new("Frame")
-_bgFrame.Name = "_bgFrame"
-_bgFrame.Size = UDim2.new(1, 0, 1, 0)
-_bgFrame.BackgroundColor3 = Color3.new(1, 1, 1)
-_bgFrame.BorderSizePixel = 0
-_bgFrame.ZIndex = 0
-_bgFrame.Visible = false
-_bgFrame.Parent = _main
-Instance.new("UICorner", _bgFrame).CornerRadius = UDim.new(0, 14)
-local _bgGrad = Instance.new("UIGradient")
-_bgGrad.Rotation = 90
-_bgGrad.Parent = _bgFrame
-local _bgImage = Instance.new("ImageLabel")
-_bgImage.Name = "_bgImage"
-_bgImage.Size = UDim2.new(1, 0, 1, 0)
-_bgImage.BackgroundTransparency = 1
-_bgImage.Image = ""
-_bgImage.ImageTransparency = 0
-_bgImage.ScaleType = Enum.ScaleType.Crop
-_bgImage.ZIndex = 1
-_bgImage.Visible = false
-_bgImage.Parent = _main
-Instance.new("UICorner", _bgImage).CornerRadius = UDim.new(0, 12)
-
-local _gripCorner = Instance.new("Frame")
-_gripCorner.Size = UDim2.new(0, 18, 0, 18)
-_gripCorner.Position = UDim2.new(1, -14, 1, -14)
-_gripCorner.BackgroundColor3 = Color3.new(1, 1, 1)
-_gripCorner.BackgroundTransparency = 0.75
-_gripCorner.Active = true
-_gripCorner.ZIndex = 30
-_gripCorner.Parent = _main
-Instance.new("UICorner", _gripCorner).CornerRadius = UDim.new(0, 4)
-local _gripR = Instance.new("Frame")
-_gripR.Size = UDim2.new(0, 6, 1, -40)
-_gripR.Position = UDim2.new(1, -3, 0, 20)
-_gripR.BackgroundColor3 = Color3.new(1, 1, 1)
-_gripR.BackgroundTransparency = 0.82
-_gripR.Active = true
-_gripR.ZIndex = 30
-_gripR.Parent = _main
-Instance.new("UICorner", _gripR).CornerRadius = UDim.new(1, 0)
-local _gripB = Instance.new("Frame")
-_gripB.Size = UDim2.new(1, -40, 0, 6)
-_gripB.Position = UDim2.new(0, 20, 1, -3)
-_gripB.BackgroundColor3 = Color3.new(1, 1, 1)
-_gripB.BackgroundTransparency = 0.82
-_gripB.Active = true
-_gripB.ZIndex = 30
-_gripB.Parent = _main
-Instance.new("UICorner", _gripB).CornerRadius = UDim.new(1, 0)
-
-local _resizeMode = nil
-local _resizeStart = nil
-local _startSize = nil
-local function _beginResize(mode, input)
-    _resizeMode = mode
-    _resizeStart = input.Position
-    _startSize = _main.Size
-end
-_gripCorner.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then _beginResize("both", input) end
-end)
-_gripR.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then _beginResize("w", input) end
-end)
-_gripB.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then _beginResize("h", input) end
-end)
-table.insert(state.Connections, services.UIS.InputChanged:Connect(function(input)
-    if not _resizeMode then return end
-    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
-    local dx = input.Position.X - _resizeStart.X
-    local dy = input.Position.Y - _resizeStart.Y
-    -- v458: the window cannot be squashed below this - smaller sizes
-    -- collapsed rows and hid icons
-    local w = math.clamp(_startSize.X.Offset + dx, 760, 1600)
-    local h = math.clamp(_startSize.Y.Offset + dy, 500, 900)
-    if _resizeMode == "both" then
-        _main.Size = UDim2.fromOffset(w, h)
-    elseif _resizeMode == "w" then
-        _main.Size = UDim2.new(0, w, _startSize.Y.Scale, _startSize.Y.Offset)
-    else
-        _main.Size = UDim2.new(_startSize.X.Scale, _startSize.X.Offset, 0, h)
-    end
-end))
-table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        _resizeMode = nil
-    end
-end)))
-
-local _dragBar = Instance.new("Frame")
-_dragBar.Size = UDim2.new(1, 0, 0, 46)
-_dragBar.BackgroundTransparency = 1
-_dragBar.ZIndex = 100
-_dragBar.Parent = _main
-
-local _dragging, _dragStart, _startPos, _dragConn
-table.insert(state.Connections, _dragBar.InputBegan:Connect(state._sfy(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        _dragging = true
-        _dragStart = input.Position
-        _startPos = _main.Position
-        if _dragConn then _dragConn:Disconnect() end
-        _dragConn = services.UIS.InputChanged:Connect(state._sfy(function(move)
-            if not _dragging then return end
-            if move.UserInputType ~= Enum.UserInputType.MouseMovement and move.UserInputType ~= Enum.UserInputType.Touch then return end
-            local delta = move.Position - _dragStart
-            _main.Position = UDim2.new(_startPos.X.Scale, _startPos.X.Offset + delta.X, _startPos.Y.Scale, _startPos.Y.Offset + delta.Y)
-        end))
-    end
-end)))
-table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        _dragging = false
-        if _dragConn then _dragConn:Disconnect() _dragConn = nil end
-    end
-end)))
-
--- =====================================================================
--- v307: EXTERNAL-STYLE TOP BAR - accent logo mark, wordmark, version tag
--- and a hide button. The sidebar underneath becomes a pure tab list.
--- =====================================================================
-do
-    local tb = Instance.new("Frame")
-    tb.Name = "_topbar"
-    tb.Size = UDim2.new(1, 0, 0, 42)
-    tb.BackgroundColor3 = themes[state.Current].Panel
-    tb.BorderSizePixel = 0
-    tb.ZIndex = 8
-    tb.Parent = _main
-    table.insert(state.Elements, { type = "panelbg", label = tb })
-    Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 10)
-    do
-        local sq = Instance.new("Frame")
-        sq.Name = "_topbarFill"
-        sq.Size = UDim2.new(1, 0, 0, 16)
-        sq.Position = UDim2.new(0, 0, 1, -16)
-        sq.BackgroundColor3 = themes[state.Current].Panel
-        sq.BorderSizePixel = 0
-        sq.ZIndex = 8
-        sq.Parent = tb
-        table.insert(state.Elements, { type = "panelbg", label = sq })
-    end
-    local tsep = Instance.new("Frame")
-    tsep.Name = "_topbarSep"
-    tsep.Size = UDim2.new(1, -24, 0, 1)
-    tsep.Position = UDim2.new(0, 12, 1, -1)
-    tsep.BackgroundColor3 = themes[state.Current].Outline
-    tsep.BackgroundTransparency = 0.6
-    tsep.BorderSizePixel = 0
-    tsep.ZIndex = 9
-    tsep.Parent = tb
-    table.insert(state.Elements, { type = "line", label = tsep })
-    local mark = Instance.new("Frame")
-    mark.Name = "_novaLogoMark"
-    mark.Size = UDim2.fromOffset(24, 24)
-    mark.Position = UDim2.new(0, 12, 0.5, -12)
-    mark.BackgroundColor3 = themes[state.Current].Accent
-    mark.BorderSizePixel = 0
-    mark.ZIndex = 9
-    mark.Parent = tb
-    Instance.new("UICorner", mark).CornerRadius = UDim.new(0, 7)
-    table.insert(state.Elements, { type = "accentline", label = mark })
-    local markTxt = Instance.new("TextLabel")
-    markTxt.Size = UDim2.new(1, 0, 1, 0)
-    markTxt.BackgroundTransparency = 1
-    markTxt.Text = "V"
-    markTxt.TextColor3 = Color3.fromRGB(15, 15, 18)
-    markTxt.Font = Enum.Font.GothamBold
-    markTxt.TextSize = 15
-    markTxt.ZIndex = 10
-    markTxt.Parent = mark
-    local verTag = Instance.new("TextLabel")
-    verTag.Size = UDim2.new(0, 120, 0, 16)
-    verTag.Position = UDim2.new(0, 44, 0, 26)
-    verTag.BackgroundTransparency = 1
-    verTag.Text = tostring(state.Version or "")
-    verTag.TextColor3 = themes[state.Current].Text
-    verTag.TextTransparency = 0.45
-    verTag.Font = Enum.Font.Gotham
-    verTag.TextSize = 10
-    verTag.TextXAlignment = Enum.TextXAlignment.Left
-    verTag.ZIndex = 10
-    -- v316: the version stays in the F9 banner only, not on screen
-    verTag.Visible = false
-    verTag.Parent = tb
-    table.insert(state.Elements, { type = "text", label = verTag })
-    local hideBtn = Instance.new("TextButton")
-    hideBtn.Name = "_hideBtn"
-    hideBtn.Size = UDim2.fromOffset(26, 26)
-    hideBtn.Position = UDim2.new(1, -66, 0.5, -13)
-    hideBtn.BackgroundTransparency = 1
-    hideBtn.Text = "–"
-    hideBtn.TextColor3 = themes[state.Current].Text
-    hideBtn.TextSize = 18
-    hideBtn.Font = Enum.Font.GothamBold
-    hideBtn.ZIndex = 10
-    hideBtn.Parent = tb
-    table.insert(state.Elements, { type = "text", label = hideBtn })
-    hideBtn.MouseEnter:Connect(function()
-        _playHover()
-        pcall(function() services.TweenService:Create(hideBtn, TweenInfo.new(0.12), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play() end)
-    end)
-    hideBtn.MouseLeave:Connect(function()
-        pcall(function() services.TweenService:Create(hideBtn, TweenInfo.new(0.12), { TextColor3 = themes[state.Current].Text }):Play() end)
-    end)
-    hideBtn.MouseButton1Click:Connect(function()
-        _playClick()
-        pcall(function() _main.Visible = false end)
-    end)
-    state._topbar = tb
-end
-
-local _sidebar = Instance.new("Frame")
-_sidebar.Name = "_sidebar"
-_sidebar.Size = UDim2.new(0, 205, 1, 0)
-_sidebar.BackgroundColor3 = themes[state.Current].Sidebar
-_sidebar.BorderSizePixel = 0
-_sidebar.Parent = _main
-Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 12)
-do
-    local _sbStroke = Instance.new("UIStroke")
-    _sbStroke.Color = themes[state.Current].Outline
-    _sbStroke.Thickness = 1
-    _sbStroke.Transparency = 0.5
-    _sbStroke.Parent = _sidebar
-    table.insert(state.Elements, { type = "stroke", label = _sbStroke })
-end
-
-local _logoGlow = Instance.new("Frame")
-_logoGlow.Size = UDim2.new(0, 210, 0, 210)
-_logoGlow.Position = UDim2.new(1, -230, 0, 10)
-_logoGlow.BackgroundColor3 = themes[state.Current].Accent
-_logoGlow.BackgroundTransparency = 0.94
-_logoGlow.BorderSizePixel = 0
-_logoGlow.ZIndex = 2
-_logoGlow.Parent = _main
-Instance.new("UICorner", _logoGlow).CornerRadius = UDim.new(1, 0)
-
-local _logoGlow2 = Instance.new("Frame")
-_logoGlow2.Size = UDim2.new(0, 170, 0, 170)
-_logoGlow2.Position = UDim2.new(0, 40, 1, -200)
-_logoGlow2.BackgroundColor3 = themes[state.Current].Accent
-_logoGlow2.BackgroundTransparency = 0.95
-_logoGlow2.BorderSizePixel = 0
-_logoGlow2.ZIndex = 2
-_logoGlow2.Parent = _main
-Instance.new("UICorner", _logoGlow2).CornerRadius = UDim.new(1, 0)
-
-local _logoGlow3 = Instance.new("Frame")
-_logoGlow3.Size = UDim2.new(0, 120, 0, 120)
-_logoGlow3.Position = UDim2.new(0.55, 0, 0.45, 0)
-_logoGlow3.BackgroundColor3 = themes[state.Current].Accent
-_logoGlow3.BackgroundTransparency = 0.965
-_logoGlow3.BorderSizePixel = 0
-_logoGlow3.ZIndex = 2
-_logoGlow3.Parent = _main
-Instance.new("UICorner", _logoGlow3).CornerRadius = UDim.new(1, 0)
-table.insert(state.Elements, { type = "glow", btn = _logoGlow, btn2 = _logoGlow2, btn3 = _logoGlow3 })
-_logoGlow.Visible = false
-_logoGlow2.Visible = false
-_logoGlow3.Visible = false
-
--- v201: slow breathing pulse on the logo glows (staggered periods)
-pcall(function()
-    services.TweenService:Create(_logoGlow, TweenInfo.new(2.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.9 }):Play()
-    services.TweenService:Create(_logoGlow2, TweenInfo.new(3.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.9 }):Play()
-    services.TweenService:Create(_logoGlow3, TweenInfo.new(4.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.94 }):Play()
-end)
-
-local _title = Instance.new("TextLabel")
-_title.Size = UDim2.new(0, 240, 1, 0)
-_title.Position = UDim2.new(0, 44, 0, 0)
-_title.BackgroundTransparency = 1
-_title.Text = "Vavilon"
-_title.TextColor3 = themes[state.Current].Text
-_title.TextXAlignment = Enum.TextXAlignment.Left
-_title.TextYAlignment = Enum.TextYAlignment.Center
-_title.Font = Enum.Font.GothamBold
-_title.TextSize = 18
-_title.ZIndex = 10
-_title.Parent = state._topbar or _sidebar
-
-task.spawn(function()
-    -- v239: this cosmetic loop is not CTN-wrapped, so while the C stack was
-    -- saturated it died loudly with "loadstring:4221: C stack overflow" in F9.
-    -- It was only the messenger, not the cause - pcall keeps it silent and
-    -- stops it from adding an error line to every storm report.
-    pcall(function()
-    local info = TweenInfo.new(3.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-    while _logoGlow.Parent do
-        services.TweenService:Create(_logoGlow, info, { Size = UDim2.new(0, 240, 0, 240), Position = UDim2.new(1, -240, 0, 20), BackgroundTransparency = 0.96 }):Play()
-        services.TweenService:Create(_logoGlow2, info, { Size = UDim2.new(0, 190, 0, 190), Position = UDim2.new(0, 50, 1, -190), BackgroundTransparency = 0.97 }):Play()
-        services.TweenService:Create(_logoGlow3, info, { Size = UDim2.new(0, 140, 0, 140), Position = UDim2.new(0.52, 0, 0.5, 0), BackgroundTransparency = 0.975 }):Play()
-        task.wait(3.2)
-        if not _logoGlow.Parent then break end
-        services.TweenService:Create(_logoGlow, info, { Size = UDim2.new(0, 210, 0, 210), Position = UDim2.new(1, -230, 0, 10), BackgroundTransparency = 0.94 }):Play()
-        services.TweenService:Create(_logoGlow2, info, { Size = UDim2.new(0, 170, 0, 170), Position = UDim2.new(0, 40, 1, -200), BackgroundTransparency = 0.95 }):Play()
-        services.TweenService:Create(_logoGlow3, info, { Size = UDim2.new(0, 120, 0, 120), Position = UDim2.new(0.55, 0, 0.45, 0), BackgroundTransparency = 0.965 }):Play()
-        task.wait(3.2)
-    end
-    end)
-end)
-local _brandTag = Instance.new("TextLabel")
-_brandTag.Size = UDim2.new(0, 180, 1, 0)
-_brandTag.Position = UDim2.new(0, 128, 0, 0)
-_brandTag.TextYAlignment = Enum.TextYAlignment.Center
-_brandTag.BackgroundTransparency = 1
-_brandTag.Text = "MadeByVibeRonix"
-_brandTag.TextColor3 = themes[state.Current].Text
-_brandTag.TextTransparency = 0.35
-_brandTag.Font = Enum.Font.Gotham
-_brandTag.TextSize = 10
-_brandTag.TextXAlignment = Enum.TextXAlignment.Left
-_brandTag.ZIndex = 10
-_brandTag.Parent = state._topbar or _sidebar
-
-local _sidebarLine = Instance.new("Frame")
-_sidebarLine.Size = UDim2.new(1, -24, 0, 1)
-_sidebarLine.Position = UDim2.new(0, 12, 0, 70)
-_sidebarLine.BackgroundColor3 = themes[state.Current].Outline
-_sidebarLine.BackgroundTransparency = 0.7
-_sidebarLine.BorderSizePixel = 0
-_sidebarLine.ZIndex = 5
-_sidebarLine.Parent = _sidebar
-
-local _tabRow = Instance.new("ScrollingFrame")
-_tabRow.Size = UDim2.new(1, -16, 1, -148)
-_tabRow.Position = UDim2.new(0, 8, 0, 78)
-_tabRow.BackgroundTransparency = 1
-_tabRow.BorderSizePixel = 0
-_tabRow.ScrollBarThickness = 2
-_tabRow.ScrollBarImageColor3 = themes[state.Current].Accent
-_tabRow.ScrollBarImageTransparency = 0.4
-_tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
-_tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
-_tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
-_tabRow.ClipsDescendants = true
-_tabRow.ZIndex = 5
-_tabRow.Parent = _sidebar
-local _tabRowPad = Instance.new("UIPadding")
-_tabRowPad.PaddingBottom = UDim.new(0, 6)
-_tabRowPad.Parent = _tabRow
-
-local _tabLayout = Instance.new("UIListLayout")
-_tabLayout.Padding = UDim.new(0, 4)
-_tabLayout.FillDirection = Enum.FillDirection.Vertical
-_tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-_tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-_tabLayout.Parent = _tabRow
-
-local _content = Instance.new("Frame")
-_content.Size = UDim2.new(1, -229, 1, -60)
-_content.Position = UDim2.new(0, 217, 0, 12)
-_content.BackgroundColor3 = themes[state.Current].Content
-_content.BorderSizePixel = 0
-_content.Parent = _main
-Instance.new("UICorner", _content).CornerRadius = UDim.new(0, 10)
-
-local _pageHolder = Instance.new("Frame")
--- v403: was y=56 with nothing living above the title - a dead band in
--- EVERY tab (the empty area over WHITELIST / COMBAT / etc)
-_pageHolder.Size = UDim2.new(1, -30, 1, -24)
-_pageHolder.Position = UDim2.new(0, 15, 0, 12)
-_pageHolder.BackgroundTransparency = 1
-_pageHolder.Parent = _content
-
-local _toggleAvatarPopup, _refreshAvatarFiles
-local _avatarPopup
-
-local _footerAvatar = Instance.new("ImageButton")
-_footerAvatar.Size = UDim2.fromOffset(44, 44)
-_footerAvatar.Position = UDim2.new(0, 12, 1, -58)
-_footerAvatar.BackgroundTransparency = 1
-_footerAvatar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-_footerAvatar.AutoButtonColor = false
-_footerAvatar.ZIndex = 5
-_footerAvatar.Parent = _main
-Instance.new("UICorner", _footerAvatar).CornerRadius = UDim.new(1, 0)
-
-local _footerName = Instance.new("TextLabel")
-_footerName.Size = UDim2.new(1, -92, 0, 44)
-_footerName.Position = UDim2.new(0, 64, 1, -58)
-_footerName.BackgroundTransparency = 1
-_footerName.Text = LocalPlayer.DisplayName
-_footerName.TextColor3 = themes[state.Current].Text
-_footerName.Font = Enum.Font.GothamBold
-_footerName.TextSize = 12
-_footerName.TextXAlignment = Enum.TextXAlignment.Left
-_footerName.TextYAlignment = Enum.TextYAlignment.Center
-_footerName.TextTruncate = Enum.TextTruncate.AtEnd
-_footerName.ZIndex = 5
-_footerName.Parent = _main
-
--- v201: live session stats (FPS + ping) under the player name
-do
-local _statsLine = Instance.new("TextLabel")
-_statsLine.Name = "_vavilonStats"
-_statsLine.Size = UDim2.new(0, 220, 0, 12)
-_statsLine.Position = UDim2.new(0, 64, 1, -16)
-_statsLine.BackgroundTransparency = 1
-_statsLine.Text = "FPS --   PING --"
-_statsLine.TextColor3 = Color3.fromRGB(140, 140, 150)
-_statsLine.TextSize = 10
-_statsLine.Font = Enum.Font.Gotham
-_statsLine.TextXAlignment = Enum.TextXAlignment.Left
-_statsLine.ZIndex = 5
-_statsLine.Visible = false
-_statsLine.Parent = _main
-table.insert(state.Elements, { type = "text", label = _statsLine })
-state._statsLineRef = _statsLine
-do
-    local _stFrames, _stLast = 0, os.clock()
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if state._novaWindow and not state._novaWindow:IsVisible() then return end
-        _stFrames = _stFrames + 1
-        local nowS = os.clock()
-        if nowS - _stLast >= 0.5 then
-            local fps = math.floor(_stFrames / (nowS - _stLast) + 0.5)
-            _stFrames = 0
-            _stLast = nowS
-            local pingTxt = "--"
-            pcall(function()
-                local ms = LocalPlayer:GetNetworkPing() * 1000
-                pingTxt = tostring(math.floor(ms + 0.5)) .. "ms"
-            end)
-            -- v278: values now shown in the Keybinds HUD; the footer line stays hidden
-            state._fpsVal = tostring(fps)
-            state._pingVal = pingTxt
-            pcall(function() _statsLine.Text = "FPS " .. tostring(fps) .. "   PING " .. pingTxt end)
-        end
-    end)))
-end
-end
-
-local function _footerHeadshot()
-    pcall(function()
-        _footerAvatar.Image = services.Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
-    end)
-end
-local function _applyFooterAvatar()
-    do
-        -- v205: skip while a C stack overflow storm is active
-        local _stE = __ctnEnv.CTN_STORM_GET()
-        if _stE and os.clock() < (_stE.t or 0) then return false end
-    end
-    if state._avatarBusy then return false end
-    state._avatarBusy = true
-    local okAV, resAV = pcall(function()
-    local ca = settings.CustomAvatar
-    local v = (ca and ca.Enabled and type(ca.Image) == "string") and ca.Image or ""
-    local applied = false
-    if v:sub(1, 5) == "file:" and getcustomasset then
-        local path = v:sub(6)
-        local okSet, asset = pcall(getcustomasset, path)
-        if okSet and asset then
-            applied = pcall(function() _footerAvatar.Image = asset end)
-        end
-        if not applied then
-            local ok, content = pcall(readfile, path)
-            if ok and type(content) == "string" and #content > 0 then
-                local ext = path:lower():match("%.(%w+)$") or "png"
-                local fname = "vavilon_avatar_custom." .. ext
-                if pcall(writefile, fname, content) then
-                    local ok2, asset2 = pcall(getcustomasset, fname)
-                    if ok2 and asset2 then
-                        applied = pcall(function() _footerAvatar.Image = asset2 end)
-                    end
-                end
-            end
-        end
-    end
-    if not applied then _footerHeadshot() end
-    _footerName.Text = (ca and type(ca.Name) == "string" and ca.Name ~= "") and ca.Name or LocalPlayer.DisplayName
-    return applied
-    end)
-    state._avatarBusy = false
-    if okAV then return resAV end
-    return false
-end
-
-task.spawn(_applyFooterAvatar)
-
-_footerAvatar.MouseEnter:Connect(function()
-    _footerAvatar.BackgroundTransparency = 0.8
-end)
-_footerAvatar.MouseLeave:Connect(function()
-    _footerAvatar.BackgroundTransparency = 1
-end)
-_footerAvatar.MouseButton1Click:Connect(function()
-    if _toggleAvatarPopup then _toggleAvatarPopup() end
-end)
-
-local _hint = Instance.new("TextLabel")
-_hint.Size = UDim2.new(0, 260, 0, 26)
-_hint.Position = UDim2.new(1, -12, 1, -32)
-_hint.AnchorPoint = Vector2.new(1, 0)
-_hint.BackgroundTransparency = 1
-_hint.Text = "F6 to toggle"
-_hint.TextColor3 = Color3.fromRGB(130, 130, 140)
-_hint.TextSize = 11
-_hint.Font = Enum.Font.Gotham
-_hint.TextXAlignment = Enum.TextXAlignment.Right
-_hint.TextYAlignment = Enum.TextYAlignment.Center
-_hint.ZIndex = 5
-_hint.Parent = _main
-
-local _showPageFn = nil
-local _makeModeMenu = nil
-
-state._novaLegacy = { Controls = {}, Sections = {}, Ready = false, Building = false }
-
-do
-    local function _novaPageOf(parent)
-        local current = parent
-        while current do
-            if current.Name and current.Name:match("_page$") then return current end
-            current = current.Parent
-        end
-        return nil
-    end
-
-    local function _novaPanelOf(parent)
-        local current = parent
-        while current do
-            if current.Name == "_panel" or current.Name == "_panelR" then return current end
-            current = current.Parent
-        end
-        return nil
-    end
-
-    local function _novaRegister(kind, parent, data)
-        local page = _novaPageOf(parent)
-        local tabName = page and page.Name:match("^(.-)_page$") or nil
-        if not tabName then return nil end
-        local panel = _novaPanelOf(parent)
-        local column = "full"
-        if page and page:FindFirstChild("_panelR", true) then
-            column = panel and panel.Name == "_panelR" and 1 or 0
-        end
-        local entry = {
-            Kind = kind,
-            Tab = tabName,
-            Page = page,
-            Panel = panel,
-            Section = panel and state._novaLegacy.Sections[panel] or "Options",
-            Column = column,
-            Order = #state._novaLegacy.Controls + 1,
-        }
-        for key, value in pairs(data or {}) do entry[key] = value end
-        table.insert(state._novaLegacy.Controls, entry)
-        return entry
-    end
-
-    local function _novaSetSection(parent, title)
-        local panel = _novaPanelOf(parent)
-        if panel then state._novaLegacy.Sections[panel] = title end
-        state._novaRegister("section", parent, { Title = title })
-    end
-    state._novaRegister = _novaRegister
-    state._novaSetSection = _novaSetSection
-end
-
--- =====================================================================
--- v302 UI REDESIGN: hover layer. Control descriptions no longer sit
--- permanently under every function - they live in a tooltip that only
--- appears while the cursor is over the control, together with a soft
--- row highlight. Everything hangs off state (no new chunk locals).
--- =====================================================================
-state.Tips = {
-    ["Wall Check"] = "Skips targets behind walls - locks only through visible surfaces.",
-    ["Live Check"] = "Skips downed and dead bodies - silent only aims at living players.",
-    ["Knock Check"] = "Never locks onto knocked (downed) players.",
-    ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
-
-    ["Show FOV Circle"] = "Draws the working radius as an on-screen circle.",
-    ["Auto Prediction (ping)"] = "Predicts lead from your live ping instead of a fixed value.",
-    ["Lead Scale (HC)"] = "Multiplies the lead offset. Bullets land behind a moving target - raise it; land in front of them - lower it.",
-    ["Auto Lead (adapts to target speed)"] = "Leads moving targets by their real velocity.",
-    ["Void Targeting (adaptive - hidden targets)"] = "Keeps working on targets below the map or in the void.",
-    ["Silent Prediction"] = "Manual prediction offset applied to every shot.",
-    ["Bullet Spread"] = "Random deviation around the locked part. 0 = laser.",
-    ["Aim Part"] = "Body part the bullets snap to.",
-    ["Only Priority Targets"] = "Locks only on whitelisted / priority players.",
-    ["Trigger Bot"] = "Fires automatically when the crosshair is over a target. Right-click the row for Always / Toggle / Hold.",
-    ["Trigger FOV"] = "Activation radius of the trigger bot.",
-    ["Trigger Delay"] = "Reaction delay before the shot fires.",
-    ["Rapid Fire"] = "Removes the fire-rate cap on guns.",
-    ["Fire Rate Floor (s)"] = "Minimum delay between shots. Lower = faster.",
-    ["Camlock FOV Radius"] = "Camera lock activation radius in studs.",
-    ["Max Distance"] = "Targets farther than this are ignored. 0 = unlimited.",
-    ["Smoothness"] = "Camera easing. 0 = instant snap, higher = smoother follow.",
-    ["Prediction"] = "Enables camlock prediction offsets.",
-    ["Prediction Value"] = "Prediction strength of the camlock.",
-    ["Sticky Aim"] = "Camlock keeps its target until it dies, even outside the FOV.",
-    ["Orbit"] = "Flies your character around the selected target. Right-click the row for Always / Toggle / Hold.",
-    ["Orbit Select Distance"] = "Maximum distance to grab an orbit target.",
-    ["Orbit Radius"] = "Circle radius around the target.",
-    ["Orbit Speed"] = "Orbiting speed in studs per second.",
-    ["Orbit Height"] = "Height of the orbit above the target.",
-    ["Resolver"] = "Corrects desynced (fake-lag) targets before aiming. Works vs desyncers and runners.",
-    ["Forgiveness"] = "How far a target may teleport before it counts as desync.",
-    ["Refresh Time (s)"] = "How often the position history re-samples. Minimum 0.1.",
-    ["Auto Target"] = "Attacks and stomps whitelisted players automatically.",
-    ["Auto Armor"] = "Buys armor automatically when it breaks or is missing.",
-    ["ESP"] = "Draws boxes, names, health and tracers through walls.",
-    ["No Clip"] = "Walk through walls. Use the bind to toggle while moving.",
-    ["Anti Stomp"] = "Force-resets you the moment you are knocked so nobody can stomp you.",
-    ["Hit Sounds"] = "Plays a sound on every hit you land.",
-    ["Hit Effect"] = "Flash effect and color on hit.",
-    ["Custom Cursor"] = "Clean arrow cursor plus a drawn pointer while the menu is open.",
-    ["HUD Layout"] = "Row = one horizontal line, Tab = vertical list.",
-    ["Menu Toggle"] = "Key that shows and hides the menu. Ctrl+F opens the settings search while the menu is open.",
-}
-
-state._tipHide = function()
-    pcall(function()
-        local tip = state._tipRef
-        if tip and tip.Visible then tip.Visible = false end
-    end)
-end
-
-state._tipShow = function(anchor, title, body)
-    pcall(function()
-        if not (anchor and anchor.Parent and body and body ~= "") then return end
-        local tip = state._tipRef
-        if not tip or not tip.Parent then
-            tip = Instance.new("Frame")
-            tip.Name = "_vavilonTip"
-            tip.BorderSizePixel = 0
-            tip.Visible = false
-            tip.ZIndex = 95
-            tip.Parent = _main
-            Instance.new("UICorner", tip).CornerRadius = UDim.new(0, 8)
-            local tst = Instance.new("UIStroke")
-            tst.Name = "_tst"
-            tst.Thickness = 1
-            tst.Transparency = 0.65
-            tst.ZIndex = 95
-            tst.Parent = tip
-            local ttl = Instance.new("TextLabel")
-            ttl.Name = "_ttl"
-            ttl.Size = UDim2.new(1, -16, 0, 15)
-            ttl.Position = UDim2.new(0, 8, 0, 5)
-            ttl.BackgroundTransparency = 1
-            ttl.Font = Enum.Font.GothamBold
-            ttl.TextSize = 12
-            ttl.TextXAlignment = Enum.TextXAlignment.Left
-            ttl.TextTruncate = Enum.TextTruncate.AtEnd
-            ttl.ZIndex = 96
-            ttl.Parent = tip
-            local tbody = Instance.new("TextLabel")
-            tbody.Name = "_tbody"
-            tbody.Size = UDim2.new(1, -16, 1, -22)
-            tbody.Position = UDim2.new(0, 8, 0, 20)
-            tbody.BackgroundTransparency = 1
-            tbody.Font = Enum.Font.Gotham
-            tbody.TextSize = 11
-            tbody.TextXAlignment = Enum.TextXAlignment.Left
-            tbody.TextYAlignment = Enum.TextYAlignment.Top
-            tbody.TextWrapped = true
-            tbody.ZIndex = 96
-            tbody.Parent = tip
-            state._tipRef = tip
-        end
-        local th = themes[state.Current]
-        tip.BackgroundColor3 = th.Panel
-        tip.BackgroundTransparency = 0.05
-        local tst2 = tip:FindFirstChild("_tst")
-        if tst2 then tst2.Color = th.Accent end
-        local ttl = tip:FindFirstChild("_ttl")
-        local tbody = tip:FindFirstChild("_tbody")
-        if not (ttl and tbody) then return end
-        ttl.TextColor3 = th.Accent
-        tbody.TextColor3 = th.Text
-        ttl.Text = tostring(title or "")
-        tbody.Text = tostring(body)
-        local mw = _main.AbsoluteSize.X
-        local mh = _main.AbsoluteSize.Y
-        local h = math.clamp(26 + math.ceil(#tostring(body) / 34) * 14, 44, 96)
-        tip.Size = UDim2.new(0, 236, 0, h)
-        local ax = anchor.AbsolutePosition.X - _main.AbsolutePosition.X
-        local ay = anchor.AbsolutePosition.Y - _main.AbsolutePosition.Y
-        local px = math.clamp(ax + 6, 4, math.max(4, mw - 242))
-        local py = ay + anchor.AbsoluteSize.Y + 4
-        if py + h > mh - 4 then py = math.max(4, ay - h - 4) end
-        tip.Position = UDim2.fromOffset(px, py)
-        if not tip.Visible then
-            tip.Visible = true
-            tip.BackgroundTransparency = 0.35
-            services.TweenService:Create(tip, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.05 }):Play()
-        end
-    end)
-end
-
-state._rowFx = function(row, title, body)
-    pcall(function()
-        if not row then return end
-        -- v308: no card behind controls - rows are transparent and only get
-        -- a soft highlight while hovered (v305's dark card read as a black
-        -- box around every function inside the groupbox panels)
-        row.BackgroundColor3 = themes[state.Current].Main
-        row.BackgroundTransparency = 1
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
-        -- v466: inset the row content so labels keep a small gap from the
-        -- hover outline instead of touching it
-        local _hpad = Instance.new("UIPadding")
-        _hpad.PaddingLeft = UDim.new(0, 8)
-        _hpad.PaddingRight = UDim.new(0, 4)
-        _hpad.Parent = row
-        -- v457: cysense-style hover - an accent outline fades in around the
-        -- row and the fill brightens, so the button "gains volume"
-        local _hst = Instance.new("UIStroke")
-        _hst.Color = themes[state.Current].Accent
-        _hst.Thickness = 1
-        _hst.Transparency = 1
-        _hst.Parent = row
-        table.insert(state.Elements, { type = "stroke", label = _hst })
-        row.MouseEnter:Connect(function()
-            _playHover()
-            pcall(function()
-                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.68 }):Play()
-                services.TweenService:Create(_hst, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 0.25 }):Play()
-            end)
-            if body then state._tipShow(row, title, body) end
-        end)
-        row.MouseLeave:Connect(function()
-            pcall(function()
-                services.TweenService:Create(row, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                services.TweenService:Create(_hst, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
-            end)
-            state._tipHide()
-        end)
-    end)
-end
-
-local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, onMode)
-    state.Values[key] = val
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -20, 0, 34)
-    row.Position = UDim2.new(0, 10, 0, y)
-    row.BackgroundTransparency = 1
-    row.Parent = parent
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0.55, 0, 1, 0)
-    label.Text = text
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.TextColor3 = themes[state.Current].Text
-    label.TextSize = 13
-    label.Font = Enum.Font.GothamBold
-    label.BackgroundTransparency = 1
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = row
-
-    local container = Instance.new("Frame")
-    container.Size = UDim2.new(0, 44, 0, 24)
-    container.Position = UDim2.new(1, -52, 0.5, -12)
-        container.BackgroundColor3 = val and themes[state.Current].Accent or Color3.fromRGB(42, 45, 66)
-    container.BackgroundTransparency = val and 0 or 0.35
-    container.BorderSizePixel = 0
-    container.Parent = row
-    Instance.new("UICorner", container).CornerRadius = UDim.new(1, 0)
-    -- v201: accent ring around the switch (bright when ON, faint when OFF)
-    local cstroke = Instance.new("UIStroke")
-    cstroke.Color = themes[state.Current].Accent
-    cstroke.Thickness = 1
-    cstroke.Transparency = val and 0.2 or 0.8
-    cstroke.Parent = container
-
-    local thumb = Instance.new("Frame")
-    thumb.Size = UDim2.new(0, 18, 0, 18)
-    thumb.Position = val and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
-    thumb.BackgroundColor3 = val and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(18, 18, 22)
-    thumb.BorderSizePixel = 0
-    thumb.Parent = container
-    Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
-
-    local element = { type = "toggle", container = container, label = label, thumb = thumb, isOn = val, key = key }
-    table.insert(state.Elements, element)
-
-    local function anim(t)
-        services.TweenService:Create(container, TweenInfo.new(0.2), {
-            BackgroundColor3 = t and themes[state.Current].Accent or Color3.fromRGB(42, 45, 66),
-            BackgroundTransparency = t and 0 or 0.35
-        }):Play()
-        services.TweenService:Create(thumb, TweenInfo.new(0.2), {
-            Position = t and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9),
-            BackgroundColor3 = t and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(18, 18, 22)
-        }):Play()
-        pcall(function() services.TweenService:Create(cstroke, TweenInfo.new(0.2), { Transparency = t and 0.2 or 0.8 }):Play() end)
-    end
-
-    local function toggle()
-        val = not val
-        element.isOn = val
-        state.Values[key] = val
-        _playClick()
-        anim(val)
-        -- v201: thumb pop + toast feedback
-        pcall(function()
-            services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 21, 0, 21) }):Play()
-            task.delay(0.08, function()
-                pcall(function()
-                    services.TweenService:Create(thumb, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 18, 0, 18) }):Play()
-                end)
-            end)
-        end)
-        pcall(function()
-            if state._toast then
-                state._toast(text .. ":  " .. (val and "ON" or "OFF"), val and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162))
-            end
-        end)
-        if cb then cb(val) end
-        if refresh and _showPageFn and state.CurrentTab then
-            task.defer(function() _showPageFn(state.CurrentTab) end)
-        end
-    end
-
-    container.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then toggle() end
-    end)
-
-    if modes then
-        element.mode = mode
-        row.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton2 then
-                _playClick()
-                _makeModeMenu(row, element.mode or mode, function(m)
-                    element.mode = m
-                    if onMode then onMode(m) end
-                    task.defer(function() if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end end)
-                end, modes)
-            end
-        end)
-    end
-    state._rowFx(row, text, state.Tips[text])
-    state._novaRegister("toggle", parent, {
-        Label = text,
-        Key = key,
-        GetValue = function() return val end,
-        SetValue = function(value)
-            local nextValue = not not value
-            if val ~= nextValue then toggle() end
-        end,
-        GetMode = function() return element.mode or mode end,
-        SetMode = function(value)
-            element.mode = value
-            if onMode then onMode(value) end
-        end,
-        Modes = modes,
-        DefaultValue = val,
-    })
-    return row
-end
-
-local _modePopup = nil
-local _modePopupAnchor = nil
-local function _closeModePopup()
-    if _modePopup then _modePopup:Destroy() _modePopup = nil end
-    _modePopupAnchor = nil
-end
-
-_makeModeMenu = function(anchorBtn, current, onPick, options)
-    if _modePopup and _modePopupAnchor == anchorBtn then
-        _closeModePopup()
-        return
-    end
-    _closeModePopup()
-    _modePopupAnchor = anchorBtn
-    local opts = options or { "Always", "Toggle", "Hold" }
-    local pop = Instance.new("Frame")
-    pop.Size = UDim2.new(0, 110, 0, 8 + #opts * 30)
-    -- v456: the menu opens UNDER the check circle (left-aligned with it), not off to the side
-    pop.Position = UDim2.new(0, anchorBtn.AbsolutePosition.X - _main.AbsolutePosition.X + 4, 0, anchorBtn.AbsolutePosition.Y - _main.AbsolutePosition.Y + anchorBtn.AbsoluteSize.Y + 4)
-    pop.BackgroundColor3 = themes[state.Current].Panel
-    pop.BorderSizePixel = 0
-    pop.ZIndex = 60
-    pop.Parent = _main
-    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
-    _modePopup = pop
-    for i, m in ipairs(opts) do
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(1, -8, 0, 28)
-        b.Position = UDim2.new(0, 4, 0, 4 + (i - 1) * 30)
-        b.BackgroundColor3 = themes[state.Current].Panel
-        b.BackgroundTransparency = m == current and 0 or 0.4
-        b.Text = m
-        b.TextColor3 = m == current and themes[state.Current].Accent or themes[state.Current].Text
-        b.TextSize = 12
-        b.Font = Enum.Font.Gotham
-        b.ZIndex = 61
-        b.Parent = pop
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-        b.MouseButton1Click:Connect(state._sfy(function()
-            _playClick()
-            onPick(m)
-            _closeModePopup()
-            task.defer(function()
-                if _showPageFn and state.CurrentTab then _showPageFn(state.CurrentTab) end
-            end)
-        end))
-    end
-    -- v201: menu fades in with a staggered item reveal
-    -- v206: skipped while a C-stack storm is active (tweens = C calls)
-    local _stMm = __ctnEnv.CTN_STORM_GET()
-    if not (_stMm and os.clock() < (_stMm.t or 0)) then
-        local lbls = {}
-        for _, c in ipairs(pop:GetChildren()) do
-            if c:IsA("TextButton") then table.insert(lbls, c) end
-        end
-        -- v456: the whole popup fades in and slides up smoothly; items
-        -- fade their text AND background with the same stagger
-        local _popY = pop.Position
-        pop.BackgroundTransparency = 1
-        pop.Position = UDim2.new(_popY.X.Scale, _popY.X.Offset, _popY.Y.Scale, _popY.Y.Offset + 8)
-        services.TweenService:Create(pop, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0, Position = _popY }):Play()
-        for i, b in ipairs(lbls) do
-            local _bgT = b.BackgroundTransparency
-            b.TextTransparency = 1
-            b.BackgroundTransparency = 1
-            services.TweenService:Create(b, TweenInfo.new(0.14 + i * 0.02, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0, BackgroundTransparency = _bgT }):Play()
-        end
+state._dmgFeedRows = {}
+state._dmgFeedAdd = function(text)
+    table.insert(state._dmgFeedRows, 1, { text = tostring(text), at = os.clock() })
+    if #state._dmgFeedRows > 6 then table.remove(state._dmgFeedRows) end
+    if state._toast then
+        local plain = tostring(text):gsub("<[^>]+>", "")
+        state._toast(plain, Color3.fromRGB(255, 120, 120))
     end
 end
 
-
--- =====================================================================
--- v202 UI: notification center + settings search (sidebar top buttons)
--- Both are self-contained popups parented to _main; they close on page
--- switches via state._closeTopPopups and never touch config contracts.
--- Everything lives in one do-block so the main chunk stays under the
--- 200-local compiler limit.
--- =====================================================================
-do
--- v208: notification center removed by request (toasts stay as toggle
--- feedback; the Session tab keeps its live event log)
-local function _closeSearchPanel()
-    if state._searchPanel then pcall(function() state._searchPanel:Destroy() end) state._searchPanel = nil end
-end
-state._closeTopPopups = function()
-    _closeSearchPanel()
-    state._tipHide()
-end
-
-local function _fmtSessionTime()
-    local dt = math.max(0, os.clock() - (state._bootClock or os.clock()))
-    return string.format("%d:%02d", math.floor(dt / 60), math.floor(dt % 60))
-end
-
--- v208: notification center panel removed by request
-
--- ---------------------------- settings search
-local _SEARCH_INDEX = {
-    { label = "Silent Aim", tab = "Silent Aim", words = "silent aim fov spread prediction knock wall aimbot aim lock" },
-    { label = "Camlock", tab = "Combat", words = "camlock camera smooth pull prediction hitpart" },
-    { label = "TriggerBot", tab = "Combat", words = "trigger bot auto shoot delay" },
-    { label = "Hitbox", tab = "Rage", words = "hitbox head size transparency color" },
-    { label = "Orbit / Strafe", tab = "Rage", words = "orbit strafe radius height speed random" },
-    { label = "Auto Target", tab = "Rage", words = "auto target stomp kill range" },
-    { label = "Rapid Fire", tab = "Rage", words = "rapid fire fire rate" },
-    { label = "Resolver", tab = "Rage", words = "resolver forgiveness desync" },
-    { label = "Auto Armor", tab = "Shop", words = "auto armor buy shop" },
-    { label = "Auto Buy (after death)", tab = "Shop", words = "auto buy guns ammo shop after death" },
-    { label = "ESP", tab = "ESP", words = "esp box name health armor distance tracer drawing wallhack chams" },
-    { label = "Damage Indicator", tab = "ESP", words = "damage indicator numbers feed hit marker cysense" },
-    { label = "Speed / Jump / Spider", tab = "Misc", words = "speed jump spider walkspeed jumppower speedhack hack" },
-    { label = "No Clip", tab = "Misc", words = "noclip no clip through walls noclipping" },
-    { label = "Anti Stomp", tab = "Misc", words = "anti stomp protect reset" },
-    { label = "Hit Sounds", tab = "Visuals", words = "hit sound bubble volume" },
-    { label = "Hit Effect", tab = "Visuals", words = "hit effect color time" },
-    { label = "World Visuals", tab = "Visuals", words = "fullbright no shadows ambient saturation" },
-    { label = "Sky / Fog", tab = "SkyBox", words = "sky fog contrast atmosphere" },
-    { label = "Whitelist / Priority", tab = "Whitelist", words = "whitelist priority players ignore" },
-    { label = "Headless / Korblox (Avatar)", tab = "Skin Changer", words = "headless korblox avatar leg accessories" },
-    { label = "Skin Changer", tab = "Skin Changer", words = "skin changer texture weapon skins galaxy inferno matrix reddeath goldglory" },
-    { label = "Theme", tab = "Theme", words = "theme accent color interface background" },
-    { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
-    { label = "Configs", tab = "Configs", words = "config save load delete setup" },
-    { label = "Session Dashboard", tab = "Session", words = "session stats fps ping uptime stomps log" },
-    { label = "Click TP", tab = "Misc", words = "click tp teleport point" },
-    { label = "Infinite Jump", tab = "Misc", words = "inf jump infinite jump fly" },
-    { label = "Save Character (Reset)", tab = "Misc", words = "save reset character respawn" },
-    { label = "Fog", tab = "SkyBox", words = "fog color intensity distance remove" },
-    { label = "Hitbox Expander", tab = "Rage", words = "hitbox head expand size rage" },
-    { label = "Auto Stomp", tab = "Rage", words = "auto stomp spam stomp knock" },
-    { label = "Keybinds HUD", tab = "Settings", words = "keybinds hud overlay binds list" },
-    { label = "UI Scale", tab = "Settings", words = "ui scale size interface zoom" },
-    { label = "UI Sounds", tab = "Settings", words = "ui sound click hover volume preset" },
-    { label = "Background", tab = "Theme", words = "background galaxy nebula aurora gradient" },
-}
-
-local function _openSearchPanel()
-    if state._searchPanel then _closeSearchPanel() return end
-    local sb = state._searchBtn
-    if not sb or not sb.Parent then return end
-    local pop = Instance.new("Frame")
-    pop.Name = "_searchPanel"
-    pop.Size = UDim2.new(0, 250, 0, 330)
-    -- v208: bell is gone - anchor to the search button, open to its left
-    pop.Position = UDim2.new(0, sb.AbsolutePosition.X - _main.AbsolutePosition.X - 260, 0, sb.AbsolutePosition.Y - _main.AbsolutePosition.Y + sb.AbsoluteSize.Y + 6)
-    pop.BackgroundColor3 = themes[state.Current].Panel
-    pop.BorderSizePixel = 0
-    pop.ZIndex = 60
-    pop.Parent = _main
-    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 10)
-    local pst = Instance.new("UIStroke")
-    pst.Color = themes[state.Current].Stroke
-    pst.Transparency = 0.5
-    pst.ZIndex = 61
-    pst.Parent = pop
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -20, 0, 28)
-    box.Position = UDim2.new(0, 10, 0, 8)
-    box.BackgroundColor3 = themes[state.Current].Main
-    box.BackgroundTransparency = 0.3
-    box.Text = ""
-    box.PlaceholderText = "Search settings..."
-    box.PlaceholderColor3 = Color3.fromRGB(120, 120, 132)
-    box.TextColor3 = themes[state.Current].Text
-    box.TextSize = 12
-    box.Font = Enum.Font.Gotham
-    box.ClearTextOnFocus = false
-    box.ZIndex = 61
-    -- v489: text sits centered with a left inset like every other input
-    box.TextYAlignment = Enum.TextYAlignment.Center
-    box.Parent = pop
-    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
-    do
-        local _padS = Instance.new("UIPadding")
-        _padS.PaddingLeft = UDim.new(0, 8)
-        _padS.Parent = box
-        _addInputPadding(box)
-    end
-    local sf = Instance.new("ScrollingFrame")
-    sf.Size = UDim2.new(1, -12, 1, -48)
-    sf.Position = UDim2.new(0, 6, 0, 42)
-    sf.BackgroundTransparency = 1
-    sf.BorderSizePixel = 0
-    sf.ScrollBarThickness = 2
-    sf.ScrollBarImageColor3 = themes[state.Current].Accent
-    sf.ZIndex = 61
-    sf.Parent = pop
-    local function _render(q)
-        -- v206: rebuilding result rows during a C-stack storm just feeds the
-        -- saturated hook chain - skip until the pause window is over
-        local _stR = __ctnEnv.CTN_STORM_GET()
-        if _stR and os.clock() < (_stR.t or 0) then return end
-        for _, c in ipairs(sf:GetChildren()) do
-            if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
-        end
-        q = string.lower(tostring(q or ""))
-        -- v302: scored matching - exact prefix of the label first, then
-        -- substring, then keywords, then a fuzzy subsequence pass so even
-        -- "slent" finds "Silent Aim". Enter opens the first (best) result.
-        local hits = {}
-        if q ~= "" then
-            for _, e in ipairs(_SEARCH_INDEX) do
-                local hay = string.lower(e.label .. " " .. e.tab .. " " .. (e.words or ""))
-                local score
-                local lpos = string.find(string.lower(e.label), q, 1, true)
-                if lpos == 1 then score = 0
-                elseif lpos then score = 1
-                elseif string.find(hay, q, 1, true) then score = 2
-                else
-                    local pi, okF = 1, true
-                    for ci = 1, #q do
-                        local fp = string.find(hay, q:sub(ci, ci), pi, true)
-                        if not fp then okF = false break end
-                        pi = fp + 1
-                    end
-                    if okF then score = 3 end
-                end
-                if score then table.insert(hits, { e = e, s = score }) end
-            end
-            table.sort(hits, function(a, b)
-                if a.s ~= b.s then return a.s < b.s end
-                return a.e.label < b.e.label
-            end)
-        else
-            for _, e in ipairs(_SEARCH_INDEX) do table.insert(hits, { e = e, s = 0 }) end
-        end
-        local n = 0
-        state._searchFirst = nil
-        for _, h in ipairs(hits) do
-            local e = h.e
-            -- v326: entries for tabs hidden by the game profile are skipped
-            if state.Pages[e.tab] then
-            local b = Instance.new("TextButton")
-            b.Size = UDim2.new(1, -6, 0, 30)
-            b.Position = UDim2.new(0, 3, 0, n * 32)
-            b.BackgroundColor3 = themes[state.Current].Main
-            b.BackgroundTransparency = 0.4
-            b.Text = "  " .. e.label .. "   ->  " .. e.tab
-            b.TextColor3 = themes[state.Current].Text
-            b.TextSize = 11
-            b.Font = Enum.Font.Gotham
-            b.TextXAlignment = Enum.TextXAlignment.Left
-            b.ZIndex = 62
-            b.Parent = sf
-            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-            b.MouseEnter:Connect(function() _playHover() end)
-            b.MouseButton1Click:Connect(function()
-                _playClick()
-                _closeSearchPanel()
-                if _showPageFn then pcall(_showPageFn, e.tab) end
-                pcall(function() if state._toast then state._toast("Opened: " .. e.label, themes[state.Current].Accent) end end)
-            end)
-            if not state._searchFirst then state._searchFirst = e end
-            n = n + 1
-            if n >= 30 then break end
-            end
-        end
-        if n == 0 then
-            local nf = Instance.new("TextLabel")
-            nf.Size = UDim2.new(1, -12, 0, 30)
-            nf.Position = UDim2.new(0, 6, 0, 6)
-            nf.BackgroundTransparency = 1
-            nf.Text = "Nothing found"
-            nf.TextColor3 = Color3.fromRGB(140, 140, 150)
-            nf.TextSize = 12
-            nf.Font = Enum.Font.Gotham
-            nf.ZIndex = 62
-            nf.Parent = sf
-            n = 1
-        end
-        sf.CanvasSize = UDim2.new(0, 0, 0, n * 32 + 6)
-    end
-    box:GetPropertyChangedSignal("Text"):Connect(function() pcall(_render, box.Text) end)
-    box.FocusLost:Connect(function(enter)
-        if enter and state._searchFirst then
-            _playClick()
-            _closeSearchPanel()
-            if _showPageFn then pcall(_showPageFn, state._searchFirst.tab) end
-        end
-    end)
-    state._searchPanel = pop
-    pcall(_render, "")
-    pcall(function() box:CaptureFocus() end)
-    -- v201-style fade-in
-    pcall(function()
-        pop.BackgroundTransparency = 1
-        services.TweenService:Create(pop, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0 }):Play()
-        services.TweenService:Create(pst, TweenInfo.new(0.16), { Transparency = 0.5 }):Play()
-    end)
-end
-state._openSearch = _openSearchPanel
-
--- ---------------------------- sidebar top buttons
-do
-    local sb = Instance.new("ImageButton")
-    sb.Name = "_searchBtn"
-    sb.Size = UDim2.new(0, 26, 0, 26)
-    sb.Position = UDim2.new(1, -34, 0, 8)
-    sb.BackgroundTransparency = 1
-    sb.Image = "rbxassetid://7734052925"
-    sb.ImageColor3 = themes[state.Current].Text
-    sb.AutoButtonColor = true
-    sb.ZIndex = 10
-    sb.Parent = state._topbar or _sidebar
-    state._searchBtn = sb
-    sb.MouseEnter:Connect(function() _playHover() end)
-    sb.MouseButton1Click:Connect(function() _playClick() pcall(_openSearchPanel) end)
-    -- v208: bell button removed together with the notification center
-end
-end
-
-
--- =====================================================================
--- v203 UI: keybinds HUD (compact overlay, works while menu is hidden)
--- plus a sidebar quick-bar with 4 instant feature chips.
--- All in one do-block (200-local limit); toggle in Misc tab.
--- =====================================================================
-do
-    -- ---------------- keybinds HUD
-    if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/104416fa52e6164c05847b6b02632819f6808fbe/nova_ui.lua"))(), "VAVILON UI module failed to load")
-    end
-    local _hudController = state.NovaUI:CreateKeybindHUD({
-        Parent = ScreenGui,
-        Connections = state.Connections,
-        InputService = services.UIS,
-        Wrap = state._sfy,
-        Accent = themes[state.Current].Accent,
-        OnlyActive = function() return settings.Misc.KeybindsHUDActive end,
-        GetAccent = function()
-            if state._novaWindow then return state._novaWindow.Accent end
-            return state._novaAccentOverride or themes[state.Current].Accent
-        end,
-    })
-    local hud = _hudController.Frame
-    local _hudSeen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
-    local _hudStorm = __ctnEnv.CTN_STORM_GET()
-    if _hudSeen ~= true and not (_hudStorm and os.clock() < (_hudStorm.t or 0)) then
-        state._gameSelectOpen = true
-        hud.Visible = false
-    end
-    state._kbHud = hud
-    state._kbHudController = _hudController
-    local hudScale = _hudController.Scale
-    local hudSt = _hudController.Stroke
-    local hudList = _hudController.List
-    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
-
-    local hudRows = {}
-    local function _hudRow(order, label, bindFn, activeFn, always)
-        table.insert(hudRows, _hudController:AddRow(order, label, bindFn, activeFn, always))
-    end
-    _hudRow(1, "Silent", function() return settings.Silent.Bind end, function() return settings.Silent.Enabled end)
-    _hudRow(2, "Speed", function() return settings.Speed.Bind end, function() return settings.Speed.Enabled and settings.Speed.Active end)
-    _hudRow(3, "Jump", function() return settings.Jump.Bind end, function() return settings.Jump.Enabled and settings.Jump.Active end)
-    _hudRow(4, "Spider", function() return settings.Spider.Bind end, function() return settings.Spider.Enabled and settings.Spider.Active end)
-    _hudRow(5, "NoClip", function() return settings.Misc.NoClipBind end, function() return settings.Misc.NoClip and settings.Misc.NoClipActive end)
-    -- v279: every selected bind is shown now, not just the first five
-    _hudRow(6, "ClickTP", function() return settings.Misc.ClickTPBind end, function() return settings.Misc.ClickTP end)
-    _hudRow(7, "TriggerBot", function() return settings.TriggerBot.Bind end, function() return settings.TriggerBot.Enabled and (settings.TriggerBot.Mode == "Always" or settings.TriggerBot.Active) end)
-    _hudRow(8, "Strafe", function() return settings.Strafe.Bind end, function() return settings.Strafe.Enabled end)
-    _hudRow(9, "ESP", function() return settings.ESP.Bind end, function() return settings.ESP.Enabled and settings.ESP.Active end)
-    _hudRow(10, "Menu", function() return settings.MenuKey end, nil, true)
-    -- v279: PC clock (HH:MM), FPS and ping live in the HUD now
-    _hudRow(11, "TIME", function() return os.date("%H:%M") end, nil, true)
-    _hudRow(12, "FPS", function() return state._fpsVal or "--" end, nil, true)
-    _hudRow(13, "PING", function() return state._pingVal or "--" end, nil, true)
-    _hudRow(14, "Fly", function() return settings.Fly.Bind end, function() return settings.Fly.Enabled and settings.Fly.Active end)
-
-    -- v205: sidebar quick-bar chips removed by request (toggle via tabs / keybinds only)
-
-    -- shared 4Hz refresher for HUD rows + visibility
-    local _hudNext = 0
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if state._novaWindow and not state._novaWindow:IsVisible() then return end
-        local nowH = os.clock()
-        if nowH < _hudNext then return end
-        _hudNext = nowH + 0.25
-        pcall(function()
-            hud.Visible = settings.Misc.KeybindsHUD ~= false and not state._gameSelectOpen
-            if hud.Visible then
-                -- v207: configurable panel opacity (0 = solid, 0.9 = almost invisible)
-                local _tr = tonumber(settings.Misc.KeybindsHUDTransparency)
-                if _tr then
-                    _tr = math.clamp(_tr, 0, 0.9)
-                    hud.BackgroundTransparency = _tr
-                    pcall(function() hudSt.Transparency = math.clamp(0.5 + _tr, 0, 1) end)
-                end
-                -- v281: live HUD size
-                local _hsc = tonumber(settings.Misc.KeybindsHUDScale)
-                if _hsc then hudScale.Scale = math.clamp(_hsc, 0.7, 2) end
-                -- v300: HUD layout - "Row" = one horizontal line, "Tab" = vertical list
-                if settings.Misc.KeybindsHUDLayout == "Tab" then
-                    hudList.FillDirection = Enum.FillDirection.Vertical
-                    hudList.HorizontalAlignment = Enum.HorizontalAlignment.Left
-                    hudList.VerticalAlignment = Enum.VerticalAlignment.Top
-                else
-                    hudList.FillDirection = Enum.FillDirection.Horizontal
-                    hudList.VerticalAlignment = Enum.VerticalAlignment.Center
-                end
-                for _, fn in ipairs(hudRows) do pcall(fn) end
-            end
-        end)
-    end)))
-end
-
--- =====================================================================
--- v419: damage feed HUD - the one-shot toast was too easy to miss, the
--- feed is a persistent panel sitting right ABOVE the keybinds HUD
--- (same bottom-left anchor, same style). Every entry is a
--- "u got damaged from <Name>" line that fades out over ~6 seconds,
--- newest on top. Toggle: Misc > Damage Feed (existing).
--- =====================================================================
-do
-    local _dfGui = Instance.new("ScreenGui")
-    _dfGui.Name = "_vavilonDmgFeed"
-    _dfGui.IgnoreGuiInset = true
-    _dfGui.ResetOnSpawn = false
-    _dfGui.DisplayOrder = 995
-    _dfGui.Parent = (function()
-        if type(gethui) == "function" then
-            local okH, hui = pcall(gethui)
-            if okH and hui then return hui end
-        end
-        return services.CoreGui
-    end)()
-    state._dmgFeedGui = _dfGui
-    local _dfFrame = Instance.new("Frame")
-    _dfFrame.Name = "_dmgFeed"
-    _dfFrame.AutomaticSize = Enum.AutomaticSize.XY
-    _dfFrame.Size = UDim2.new(0, 0, 0, 0)
-    _dfFrame.AnchorPoint = Vector2.new(0, 1)
-    -- v463: same panel style as the keybinds HUD - neutral dark + the
-    -- theme stroke, only the DAMAGE title stays red
-    _dfFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-    _dfFrame.BackgroundTransparency = 0.25
-    _dfFrame.BorderSizePixel = 0
-    _dfFrame.ZIndex = 40
-    _dfFrame.Visible = false
-    _dfFrame.Parent = _dfGui
-    Instance.new("UICorner", _dfFrame).CornerRadius = UDim.new(0, 10)
-    local _dfSt = Instance.new("UIStroke")
-    _dfSt.Color = themes[state.Current].Stroke
-    _dfSt.Transparency = 0.5
-    _dfSt.Parent = _dfFrame
-    -- v464: the panel lives in the theme system now - switching the theme
-    -- recolors it exactly like every other panel
-    table.insert(state.Elements, { type = "panelbg", label = _dfFrame })
-    table.insert(state.Elements, { type = "stroke", label = _dfSt })
-    local _dfList = Instance.new("UIListLayout")
-    _dfList.Padding = UDim.new(0, 2)
-    _dfList.SortOrder = Enum.SortOrder.LayoutOrder
-    _dfList.Parent = _dfFrame
-    local _dfPad = Instance.new("UIPadding")
-    _dfPad.PaddingTop = UDim.new(0, 5)
-    _dfPad.PaddingBottom = UDim.new(0, 6)
-    _dfPad.PaddingLeft = UDim.new(0, 8)
-    _dfPad.PaddingRight = UDim.new(0, 8)
-    _dfPad.Parent = _dfFrame
-    local _dfTitle = Instance.new("TextLabel")
-    _dfTitle.AutomaticSize = Enum.AutomaticSize.X
-    _dfTitle.Size = UDim2.new(0, 0, 0, 13)
-    _dfTitle.BackgroundTransparency = 1
-    _dfTitle.Text = "DAMAGE"
-    _dfTitle.TextColor3 = Color3.fromRGB(255, 120, 120)
-    _dfTitle.TextSize = 10
-    _dfTitle.Font = Enum.Font.GothamBold
-    _dfTitle.TextXAlignment = Enum.TextXAlignment.Left
-    _dfTitle.ZIndex = 41
-    _dfTitle.LayoutOrder = 0
-    _dfTitle.Parent = _dfFrame
-    state._dmgFeedRows = {}
-    -- newest first, max 6 entries, each lives 6s
-    state._dmgFeedAdd = function(text)
-        table.insert(state._dmgFeedRows, 1, { text = tostring(text), at = os.clock() })
-        if #state._dmgFeedRows > 6 then table.remove(state._dmgFeedRows) end
-    end
-    local _dfLabels = {}
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if state._novaWindow and not state._novaWindow:IsVisible() then return end
-        local nowF = os.clock()
-        while #state._dmgFeedRows > 0 and (nowF - state._dmgFeedRows[#state._dmgFeedRows].at) > 6 do
-            table.remove(state._dmgFeedRows)
-        end
-        local _want = settings.Misc.DamageFeed ~= false and #state._dmgFeedRows > 0
-        _dfFrame.Visible = _want
-        if not _want then return end
-        -- sit directly above the keybinds HUD (which may be resized/scaled live)
-        local kbH = state._kbHud and state._kbHud.AbsoluteSize.Y or 0
-        _dfFrame.Position = UDim2.new(0, 8, 1, -95 - kbH - 6)
-        for i = 1, 6 do
-            local row = state._dmgFeedRows[i]
-            local lb = _dfLabels[i]
-            if not lb then
-                lb = Instance.new("TextLabel")
-                lb.AutomaticSize = Enum.AutomaticSize.X
-                lb.Size = UDim2.new(0, 0, 0, 14)
-                lb.BackgroundTransparency = 1
-                lb.RichText = true
-                lb.TextSize = 12
-                lb.Font = Enum.Font.GothamBold
-                lb.TextXAlignment = Enum.TextXAlignment.Left
-                lb.ZIndex = 41
-                lb.LayoutOrder = i
-                lb.Parent = _dfFrame
-                _dfLabels[i] = lb
-            end
-            if row then
-                local age = nowF - row.at
-                lb.Text = row.text
-                -- v464: fresh entry glows red, then fades to the exact
-                -- gray of inactive keybind rows
-                lb.TextColor3 = (age < 1.5) and Color3.fromRGB(255, 120, 120) or Color3.fromRGB(158, 158, 168)
-                lb.TextTransparency = math.clamp(age / 6, 0, 0.85)
-                lb.Visible = true
-            else
-                lb.Visible = false
-            end
-        end
-    end)))
-end
-
--- =====================================================================
--- v500: the custom menu cursor is gone for good - it was buggy and
--- outlived the eject (on some executors the arrow gui and the game
--- cursor guis it hid stayed behind after kill). The Roblox cursor is
--- never hidden or replaced anymore. This cleanup removes what older
--- versions left behind: the arrow gui, the forced MouseIcon and the
--- game cursor guis they hid.
--- =====================================================================
-do
-    pcall(function() services.UIS.MouseIcon = "" end)
-    pcall(function() mouse.Icon = "" end)
-    local _roots = {}
-    pcall(function() _roots[#_roots + 1] = services.CoreGui end)
-    pcall(function()
-        local _pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-        if _pg then _roots[#_roots + 1] = _pg end
-    end)
-    pcall(function()
-        if type(gethui) == "function" then
-            local _h = gethui()
-            if _h then _roots[#_roots + 1] = _h end
-        end
-    end)
-    for _, _root in ipairs(_roots) do
-        pcall(function()
-            for _, _sg in ipairs(_root:GetChildren()) do
-                if _sg:IsA("ScreenGui") and _sg.Name ~= "_vavilonCursor" then
-                    local _nm = string.lower(_sg.Name)
-                    if _nm:find("cursor", 1, true) or _nm:find("crosshair", 1, true) or _nm:find("reticle", 1, true) then
-                        for _, _d in ipairs(_sg:GetDescendants()) do
-                            if _d:IsA("ImageLabel") or _d:IsA("ImageButton") then _d.Visible = true end
-                        end
-                    end
-                end
-            end
-        end)
-        pcall(function()
-            for _, _d in ipairs(_root:GetDescendants()) do
-                if _d.Name == "_vavilonCursor" then _d:Destroy() end
-            end
-        end)
-    end
-end
 
 local _spectate = { player = nil, conn = nil, apply = nil }
 
@@ -4924,1503 +3271,51 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(state._sfy
     if _spectate.apply then _spectate.apply() end
 end)))
 
-local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
-    state.Values[key] = val
-    local row = Instance.new("TextButton")
-    row.Size = UDim2.new(1, -20, 0, 34)
-    row.Position = UDim2.new(0, 10, 0, y)
-    row.BackgroundTransparency = 1
-    row.Text = ""
-    row.Parent = parent
-
-    local box = Instance.new("Frame")
-    box.Size = UDim2.new(0, 18, 0, 18)
-    box.Position = UDim2.new(0, 2, 0.5, -9)
-    box.BackgroundColor3 = val and themes[state.Current].Accent or themes[state.Current].Panel
-    box.BackgroundTransparency = 0.2
-    box.BorderSizePixel = 0
-    box.ZIndex = 3
-    box.Parent = row
-    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 10)
-    local boxStroke = Instance.new("UIStroke")
-    boxStroke.Color = themes[state.Current].Outline
-    boxStroke.Thickness = 1
-    boxStroke.Parent = box
-
-    local mark = Instance.new("Frame")
-    mark.Size = UDim2.new(1, 0, 1, 0)
-    mark.BackgroundTransparency = 1
-    mark.Visible = val
-    mark.ZIndex = 4
-    mark.Parent = box
-    -- v456: the checkmark is built from two rotated frames - crisp at any
-    -- size/theme, the old glyph could render thin and off-center
-    local _mkA = Instance.new("Frame")
-    _mkA.Size = UDim2.new(0, 2, 0, 5)
-    _mkA.AnchorPoint = Vector2.new(0.5, 0.5)
-    _mkA.Position = UDim2.new(0, 6.5, 0, 10.5)
-    _mkA.Rotation = -45
-    _mkA.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
-    _mkA.BorderSizePixel = 0
-    _mkA.ZIndex = 4
-    _mkA.Parent = mark
-    local _mkB = Instance.new("Frame")
-    _mkB.Size = UDim2.new(0, 2, 0, 9)
-    _mkB.AnchorPoint = Vector2.new(0.5, 0.5)
-    _mkB.Position = UDim2.new(0, 11, 0, 9)
-    _mkB.Rotation = 45
-    _mkB.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
-    _mkB.BorderSizePixel = 0
-    _mkB.ZIndex = 4
-    _mkB.Parent = mark
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -30, 1, 0)
-    label.Position = UDim2.new(0, 26, 0, 0)
-    label.Text = text
-    label.TextColor3 = themes[state.Current].Text
-    label.TextSize = 13
-    label.Font = Enum.Font.GothamBold
-    label.BackgroundTransparency = 1
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = row
-
-    local element = { type = "check", label = label, box = box, mark = mark, isOn = val, mode = mode, key = key }
-    table.insert(state.Elements, element)
-
-    local function sync()
-        box.BackgroundColor3 = element.isOn and themes[state.Current].Accent or themes[state.Current].Panel
-        mark.Visible = element.isOn
-    end
-
-    row.MouseButton1Click:Connect(state._sfy(function()
-        _playClick()
-        element.isOn = not element.isOn
-        state.Values[key] = element.isOn
-        sync()
-        pcall(function()
-            services.TweenService:Create(box, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 21, 0, 21) }):Play()
-            task.delay(0.08, function()
-                pcall(function() services.TweenService:Create(box, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 18, 0, 18) }):Play() end)
-            end)
-        end)
-        if cb then cb(element.isOn, nil) end
-        if refresh and _showPageFn and state.CurrentTab then
-            task.defer(function() _showPageFn(state.CurrentTab) end)
-        end
-    end))
-    row.MouseButton2Click:Connect(state._sfy(function()
-        _playClick()
-        _makeModeMenu(row, element.mode or "Always", function(m)
-            element.mode = m
-            if cb then cb(element.isOn, m) end
-        end)
-    end))
-    state._novaRegister("check", parent, {
-        Label = text,
-        Key = key,
-        Modes = { "Always", "Toggle", "Hold" },
-        GetValue = function() return element.isOn end,
-        SetValue = function(value)
-            local nextValue = not not value
-            if element.isOn ~= nextValue then
-                element.isOn = nextValue
-                state.Values[key] = nextValue
-                sync()
-                if cb then cb(nextValue, nil) end
-            end
-        end,
-        GetMode = function() return element.mode or "Always" end,
-        SetMode = function(value)
-            element.mode = value
-            if cb then cb(element.isOn, value) end
-        end,
-        DefaultValue = val,
-    })
-    return row
+local function _novaRequestRefresh()
+    if state._novaRequestRefresh then state._novaRequestRefresh() end
+end
+local function _novaPreviewChanged()
+    if state._novaLivePreviewRefresh then pcall(state._novaLivePreviewRefresh) end
 end
 
-local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
-    step = step or 0.001
-    local function roundToStep(value)
-        value = math.clamp(tonumber(value) or min, min, max)
-        local steps = math.round((value - min) / step)
-        local rounded = min + (steps * step)
-        local stepText = string.format("%.10f", step):gsub("0+$", ""):gsub("%.$", "")
-        local decimals = 0
-        local decimalPart = stepText:match("%.(%d+)")
-        if decimalPart then decimals = #decimalPart end
-        if decimals > 0 then
-            rounded = tonumber(string.format("%." .. decimals .. "f", rounded))
-        else
-            rounded = math.round(rounded)
-        end
-        return math.clamp(rounded, min, max)
-    end
-    local function formatValue(value)
-        value = roundToStep(value)
-        local stepText = string.format("%.10f", step):gsub("0+$", ""):gsub("%.$", "")
-        local decimalPart = stepText:match("%.(%d+)")
-        local decimals = decimalPart and #decimalPart or 0
-        if decimals <= 0 then return tostring(math.round(value)) end
-        local formatted = string.format("%." .. decimals .. "f", value)
-        formatted = formatted:gsub("(%..-)0+$", "%1"):gsub("%.$", "")
-        return formatted
-    end
-
-    val = roundToStep(val)
-    state.Values[key] = val
-
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -20, 0, 34)
-    row.Position = UDim2.new(0, 10, 0, y)
-    row.BackgroundTransparency = 1
-    row.Parent = parent
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0.30, 0, 1, 0)
-    label.Text = text
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.TextColor3 = themes[state.Current].Text
-    label.TextSize = 13
-    label.Font = Enum.Font.GothamBold
-    label.BackgroundTransparency = 1
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = row
-
-    local valBox = Instance.new("TextBox")
-    valBox.Size = UDim2.new(0.14, 0, 0, 28)
-    valBox.Position = UDim2.new(0.84, 0, 0.5, -14)
-    valBox.Text = formatValue(val)
-    valBox.TextColor3 = themes[state.Current].Accent
-    valBox.TextSize = 13
-    valBox.Font = Enum.Font.GothamBold
-    valBox.BackgroundColor3 = _inputColor()
-    valBox.BackgroundTransparency = 0.35
-    valBox.BorderSizePixel = 0
-    valBox.ClearTextOnFocus = false
-    valBox.TextXAlignment = Enum.TextXAlignment.Center
-    valBox.Parent = row
-    _addInputPadding(valBox)
-    Instance.new("UICorner", valBox).CornerRadius = UDim.new(0, 6)
-
-    local trackC = Instance.new("Frame")
-    trackC.Size = UDim2.new(0.48, 0, 1, 0)
-    trackC.Position = UDim2.new(0.34, 0, 0, 0)
-    trackC.BackgroundTransparency = 1
-    trackC.Parent = row
-
-    local track = Instance.new("Frame")
-    track.Size = UDim2.new(1, 0, 0, 4)
-    track.Position = UDim2.new(0, 0, 0.5, -2)
-    track.BackgroundColor3 = Color3.fromRGB(42, 45, 66)
-    track.BackgroundTransparency = 0.65
-    track.BorderSizePixel = 0
-    track.Active = true
-    track.Parent = trackC
-    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-    local p = math.clamp((val - min) / (max - min), 0, 1)
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new(p, 0, 1, 0)
-    fill.BackgroundColor3 = themes[state.Current].Accent
-    fill.BackgroundTransparency = 0
-    fill.BorderSizePixel = 0
-    fill.Parent = track
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-    local thumb = Instance.new("Frame")
-    thumb.Size = UDim2.new(0, 12, 0, 12)
-    thumb.Position = UDim2.new(p, -6, 0.5, -6)
-    -- v201: accent knob with a dark ring
-    thumb.BackgroundColor3 = themes[state.Current].Accent
-    thumb.BorderSizePixel = 0
-    thumb.Parent = trackC
-    Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
-    do
-        local tst = Instance.new("UIStroke")
-        tst.Color = Color3.fromRGB(18, 18, 22)
-        tst.Thickness = 2
-        tst.Parent = thumb
-    end
-
-    table.insert(state.Elements, {
-        type = "slider", label = label, valLabel = valBox, valBox = valBox,
-        fill = fill, thumb = thumb, track = track, key = key
-    })
-
-    local conn
-    local dragging = false
-
-    local function setValue(value)
-        value = roundToStep(value)
-        local np
-        if max == min then np = 0 else np = math.clamp((value - min) / (max - min), 0, 1) end
-        -- v201: smooth fill/knob slide instead of instant snap
-        pcall(function()
-            services.TweenService:Create(fill, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(np, 0, 1, 0) }):Play()
-            services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.new(np, -6, 0.5, -6) }):Play()
-        end)
-        valBox.Text = formatValue(value)
-        state.Values[key] = value
-        if cb then cb(value) end
-    end
-
-    local function update(input)
-        local tPos = track.AbsolutePosition
-        local tSize = track.AbsoluteSize
-        if tSize.X <= 0 then return end
-        local perc = math.clamp((input.Position.X - tPos.X) / tSize.X, 0, 1)
-        local value = min + (perc * (max - min))
-        setValue(value)
-    end
-
-    local function startDragging(input)
-        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        _playClick()
-        dragging = true
-        -- v201: knob grows while dragging
-        pcall(function()
-            services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 14, 0, 14) }):Play()
-        end)
-        update(input)
-        if conn then conn:Disconnect() end
-        conn = services.UIS.InputChanged:Connect(state._sfy(function(move)
-            if not dragging then return end
-            if move.UserInputType == Enum.UserInputType.MouseMovement or move.UserInputType == Enum.UserInputType.Touch then
-                update(move)
-            end
-        end))
-    end
-
-    track.InputBegan:Connect(state._sfy(startDragging))
-    services.UIS.InputEnded:Connect(state._sfy(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-            -- v201: knob settles back
-            pcall(function()
-                services.TweenService:Create(thumb, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 12, 0, 12) }):Play()
-            end)
-            if conn then conn:Disconnect() conn = nil end
-        end
-    end))
-
-    valBox.FocusLost:Connect(state._sfy(function()
-        local typed = valBox.Text
-        local negative = typed:sub(1, 1) == "-"
-        local cleaned = typed:gsub("[^%d%.]", "")
-        local firstDot = cleaned:find("%.")
-        if firstDot then
-            cleaned = cleaned:sub(1, firstDot) .. cleaned:sub(firstDot + 1):gsub("%.", "")
-        end
-        if negative then cleaned = "-" .. cleaned end
-        local entered = tonumber(cleaned)
-        if entered ~= nil then setValue(entered) else valBox.Text = formatValue(state.Values[key]) end
-    end))
-    state._rowFx(row, text, state.Tips[text])
-    state._novaRegister("slider", parent, {
-        Label = text,
-        Key = key,
-        Min = min,
-        Max = max,
-        Step = step,
-        GetValue = function() return state.Values[key] end,
-        SetValue = setValue,
-        Format = formatValue,
-        DefaultValue = val,
-    })
-    return row
-end
-
-local function _makeDropdown(parent, y, text, items, def, cb)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -20, 0, 34)
-    row.Position = UDim2.new(0, 10, 0, y)
-    row.BackgroundTransparency = 1
-    row.Parent = parent
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0.3, 0, 1, 0)
-    label.Text = text
-    label.TextColor3 = themes[state.Current].Text
-    label.TextSize = 13
-    label.Font = Enum.Font.GothamBold
-    label.BackgroundTransparency = 1
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = row
-
-    local main = Instance.new("TextButton")
-    main.Size = UDim2.new(0, 160, 0, 30)
-    main.Position = UDim2.new(1, -170, 0.5, -15)
-    main.BackgroundColor3 = _inputColor()
-    main.BackgroundTransparency = 0.4
-    main.Text = items[def or 1]
-    main.TextColor3 = themes[state.Current].Text
-    main.Font = Enum.Font.Gotham
-    main.TextSize = 12
-    main.ZIndex = 5
-    main.Parent = row
-    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
-    -- v311: chevron on the dropdown value chip
-    local chev = Instance.new("TextLabel")
-    chev.Size = UDim2.new(0, 14, 1, 0)
-    chev.Position = UDim2.new(1, -18, 0, 0)
-    chev.BackgroundTransparency = 1
-    chev.Text = ">"
-    chev.TextColor3 = themes[state.Current].Text
-    chev.TextTransparency = 0.4
-    chev.Font = Enum.Font.GothamBold
-    chev.TextSize = 12
-    chev.Rotation = 90
-    chev.ZIndex = 6
-    chev.Parent = main
-
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(0, 160, 0, math.min(#items * 28, 120))
-    scroll.Position = UDim2.new(1, -170, 0, 34)
-    scroll.BackgroundColor3 = themes[state.Current].Panel
-    scroll.BackgroundTransparency = 0.1
-    scroll.BorderSizePixel = 0
-    scroll.Visible = false
-    scroll.ZIndex = 6
-    scroll.CanvasSize = UDim2.new(0, 0, 0, #items * 28)
-    scroll.ScrollBarThickness = 2
-    scroll.ScrollBarImageColor3 = themes[state.Current].Accent
-    scroll.Parent = row
-    Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 6)
-
-    local scrollItems = {}
-    for i, item in ipairs(items) do
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.new(1, 0, 0, 26)
-        btn.Position = UDim2.new(0, 0, 0, (i - 1) * 28)
-        btn.BackgroundColor3 = themes[state.Current].Panel
-        btn.BackgroundTransparency = 0.2
-        btn.Text = "  " .. item
-        btn.TextColor3 = themes[state.Current].Text
-        btn.Font = Enum.Font.Gotham
-        btn.TextSize = 12
-        btn.ZIndex = 7
-        btn.Parent = scroll
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
-        table.insert(scrollItems, btn)
-        btn.MouseButton1Click:Connect(function()
-            _playClick()
-            main.Text = item
-            scroll.Visible = false
-            if cb then cb(i, item) end
-        end)
-    end
-
-    table.insert(state.Elements, { type = "dropdown", label = label, main = main, scroll = scroll, items = scrollItems })
-    main.MouseButton1Click:Connect(function()
-        _playClick()
-        state._ripple(main)
-        scroll.Visible = not scroll.Visible
-        -- v503: the list always opened downward and was clipped by the
-        -- panel window when the row sat near the menu bottom (the knife
-        -- skin list showed 1-2 rows and the panel would not stretch).
-        -- Open upward when there is more room above and size the list to
-        -- whatever space the panel actually has.
-        if scroll.Visible and row.Parent and row.Parent.AbsoluteSize.Y > 0 then
-            pcall(function()
-                local _want = math.min(#items * 28, 240)
-                local _par = row.Parent
-                local _rowY = row.AbsolutePosition.Y - _par.AbsolutePosition.Y
-                local _below = _par.AbsoluteSize.Y - (_rowY + 34)
-                local _above = _rowY
-                local _h
-                if _below < _want and _above > _below then
-                    _h = math.max(math.min(_want, _above), 60)
-                    scroll.Position = UDim2.new(1, -170, 0, -(_h + 4))
-                else
-                    _h = math.max(math.min(_want, _below), 60)
-                    scroll.Position = UDim2.new(1, -170, 0, 34)
-                end
-                scroll.Size = UDim2.new(0, 160, 0, _h)
-            end)
-        end
-        -- v201: staggered fade-in of dropdown items
-        if scroll.Visible then
-            pcall(function()
-                for i, b in ipairs(scrollItems) do
-                    b.TextTransparency = 1
-                    services.TweenService:Create(b, TweenInfo.new(0.16 + i * 0.02, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
-                end
-            end)
-        end
-    end)
-    state._rowFx(row, text, state.Tips[text])
-    state._novaRegister("dropdown", parent, {
-        Label = text,
-        Items = items,
-        DefaultIndex = def or 1,
-        GetIndex = function()
-            for index, item in ipairs(items) do
-                if main.Text == item then return index end
-            end
-            return def or 1
-        end,
-        SetIndex = function(index)
-            local item = items[index]
-            if not item then return end
-            main.Text = item
-            scroll.Visible = false
-            if cb then cb(index, item) end
-        end,
-    })
-    return row
-end
-
-local _keybindCapture = false
-
--- v442: mouse-button input types resolved SAFELY. Roblox does NOT have
--- MouseButton4/5 in Enum.UserInputType (only MouseButton1/2/3) - direct
--- indexing threw "MouseButton4 is not a valid member of Enum.UserInputType"
--- and killed the whole bind handler on the first click. Enum items are
--- enumerated once; only members that actually exist are ever touched.
-local _mouseBtnMap = {}
-do
-    local _okItems, _items = pcall(function() return Enum.UserInputType:GetEnumItems() end)
-    if _okItems and type(_items) == "table" then
-        for _, _it in ipairs(_items) do
-            local _num = tostring(_it):match("MouseButton(%d+)")
-            if _num and tonumber(_num) >= 3 then
-                _mouseBtnMap["MouseButton" .. _num] = _it
-            end
-        end
-    end
-end
-local _mouseBtnNameOf = function(uin)
-    if not uin or not uin.Name then return nil end
-    if _mouseBtnMap[uin.Name] then return uin.Name end
-    return nil
-end
-
-local function _makeKeybind(parent, y, text, def, cb)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -20, 0, 34)
-    row.Position = UDim2.new(0, 10, 0, y)
-    row.BackgroundTransparency = 1
-    row.Parent = parent
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0.4, 0, 1, 0)
-    label.Text = text
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.TextColor3 = themes[state.Current].Text
-    label.TextSize = 13
-    label.Font = Enum.Font.GothamBold
-    label.BackgroundTransparency = 1
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = row
-
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 90, 0, 30)
-    btn.Position = UDim2.new(1, -100, 0.5, -15)
-    btn.BackgroundColor3 = _inputColor()
-    btn.BackgroundTransparency = 0.4
-    btn.Text = def
-    btn.TextColor3 = themes[state.Current].Text
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 13
-    btn.Parent = row
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-    do
-        local kst = Instance.new("UIStroke")
-        kst.Color = themes[state.Current].Outline
-        kst.Thickness = 1
-        kst.Transparency = 0.5
-        kst.Parent = btn
-    end
-
-    table.insert(state.Elements, { type = "keybind", label = label, btn = btn })
-
-    local binding = false
-    local function _stopBinding()
-        binding = false
-        _keybindCapture = false
-        btn.BackgroundColor3 = _inputColor()
-        btn.BackgroundTransparency = 0.4
-    end
-    btn.MouseButton1Click:Connect(function()
-        binding = true
-        _keybindCapture = true
-        btn.BackgroundColor3 = themes[state.Current].Accent
-        btn.BackgroundTransparency = 0.2
-        btn.Text = "..."
-    end)
-    services.UIS.InputBegan:Connect(function(input, gpe)
-        if not binding then return end
-        -- v441: side mouse buttons are bindable too (Mouse3/4/5)
-        -- v442: resolved through the safe enum map - no direct MouseButton4/5
-        local _isKey = input.UserInputType == Enum.UserInputType.Keyboard
-        local _isMouse = _mouseBtnNameOf(input.UserInputType) ~= nil
-        if not _isKey and not _isMouse then return end
-        if _isKey and input.KeyCode == Enum.KeyCode.Escape then
-            _stopBinding()
-            btn.Text = def
-        elseif not gpe then
-            btn.Text = _isKey and input.KeyCode.Name or input.UserInputType.Name
-            _stopBinding()
-            if cb then cb(btn.Text) end
-        end
-    end)
-    state._rowFx(row, text, state.Tips[text])
-    state._novaRegister("keybind", parent, {
-        Label = text,
-        DefaultValue = def,
-        GetValue = function() return btn.Text end,
-        SetValue = function(value)
-            local textValue = value == nil and "None" or (type(value) == "table" and value.Name or tostring(value))
-            btn.Text = textValue
-            if cb then cb(textValue) end
-        end,
-    })
-    return row
-end
-
-local function _makeText(parent, y, text, height)
-    if text:find("━━━", 1, true) == 1 then
-        local clean = text:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", "")
-        local bar = Instance.new("Frame")
-        bar.Name = "_vSecBar"
-        bar.Size = UDim2.new(0, 3, 0, 16)
-        bar.Position = UDim2.new(0, 10, 0, y + 2)
-        bar.BackgroundColor3 = themes[state.Current].Accent
-        bar.BackgroundTransparency = 0.15
-        bar.BorderSizePixel = 0
-        bar.Parent = parent
-        Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-        table.insert(state.Elements, { type = "accentline", label = bar })
-        local hdr = Instance.new("TextLabel")
-        hdr.Name = "_vSecHdr"
-        hdr.Size = UDim2.new(1, -40, 0, 20)
-        hdr.Position = UDim2.new(0, 20, 0, y)
-        hdr.BackgroundTransparency = 1
-        hdr.Text = string.upper(clean)
-        hdr.TextColor3 = themes[state.Current].Text
-        hdr.TextSize = 13
-        hdr.Font = Enum.Font.GothamBold
-        hdr.TextXAlignment = Enum.TextXAlignment.Left
-        hdr.Parent = parent
-        table.insert(state.Elements, { type = "text", label = hdr })
-        local line = Instance.new("Frame")
-        line.Name = "_vSecLine"
-        line.Size = UDim2.new(1, -40, 0, 1)
-        line.Position = UDim2.new(0, 20, 0, y + 24)
-        line.BackgroundColor3 = themes[state.Current].Outline
-        line.BackgroundTransparency = 0.45
-        line.BorderSizePixel = 0
-        line.Parent = parent
-        table.insert(state.Elements, { type = "line", label = line })
-        state._novaSetSection(parent, clean)
-        return hdr
-    end
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -20, 0, height or 30)
-    lbl.Position = UDim2.new(0, 10, 0, y)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = text
-    lbl.TextColor3 = themes[state.Current].Text
-    lbl.TextSize = 13
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextWrapped = true
-    lbl.TextXAlignment = Enum.TextXAlignment.Center
-    lbl.Parent = parent
-    table.insert(state.Elements, { type = "text", label = lbl })
-    state._novaRegister("label", parent, { Text = text, Height = height })
-    return lbl
-end
-
-local function _makeHexInput(parent, y, placeholder, defaultValue, cb, applyOnBlur)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -20, 0, 34)
-    row.Position = UDim2.new(0, 10, 0, y)
-    row.BackgroundTransparency = 1
-    row.Parent = parent
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0.30, 0, 1, 0)
-    label.Text = placeholder
-    label.TextColor3 = themes[state.Current].Text
-    label.TextSize = 13
-    label.Font = Enum.Font.GothamBold
-    label.BackgroundTransparency = 1
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = row
-
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(0.5, 0, 0, 30)
-    box.Position = UDim2.new(0.5, 0, 0.5, -15)
-    box.BackgroundColor3 = _inputColor()
-    box.BackgroundTransparency = 0.35
-    box.BorderSizePixel = 0
-    box.Text = defaultValue or "#C2C2C2"
-    box.TextColor3 = themes[state.Current].Text
-    box.Font = Enum.Font.Gotham
-    box.TextSize = 12
-    box.ClearTextOnFocus = false
-    box.TextXAlignment = Enum.TextXAlignment.Center
-    box.Parent = row
-    _addInputPadding(box)
-    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
-
-    table.insert(state.Elements, { type = "textbox", label = label, box = box })
-
-    box.FocusLost:Connect(function(enterPressed)
-        if not enterPressed and not applyOnBlur then return end
-        local hex = box.Text:gsub("#", "")
-        if #hex == 6 and hex:match("^[%x]+$") then
-            local r = tonumber(hex:sub(1, 2), 16)
-            local g = tonumber(hex:sub(3, 4), 16)
-            local b = tonumber(hex:sub(5, 6), 16)
-            local color = Color3.fromRGB(r, g, b)
-            if cb then cb(color, "#" .. hex:upper()) end
-        end
-    end)
-
-    state._novaRegister("textbox", parent, {
-        Label = placeholder,
-        DefaultValue = defaultValue or "",
-        GetValue = function() return box.Text end,
-        SetValue = function(value)
-            box.Text = tostring(value or "")
-            if cb then cb(box.Text) end
-        end,
-    })
-    return row, box
-end
-
-local _colorWheelPopup = nil
-
-local function _makeColorPicker(parent, y, label, defaultColor, cb)
-    local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, -20, 0, 34)
-    row.Position = UDim2.new(0, 10, 0, y)
-    row.BackgroundTransparency = 1
-    row.Parent = parent
-
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(0.30, 0, 1, 0)
-    lbl.Text = label
-    lbl.TextColor3 = themes[state.Current].Text
-    lbl.TextSize = 13
-    lbl.Font = Enum.Font.GothamBold
-    lbl.BackgroundTransparency = 1
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = row
-    table.insert(state.Elements, { type = "text", label = lbl })
-
-    local current = defaultColor or Color3.fromRGB(145, 100, 220)
-
-    local swatch = Instance.new("TextButton")
-    swatch.Size = UDim2.new(0.5, 0, 0, 30)
-    swatch.Position = UDim2.new(0.5, 0, 0.5, -15)
-    swatch.BackgroundColor3 = current
-    swatch.BorderSizePixel = 0
-    swatch.Text = ""
-    swatch.AutoButtonColor = false
-    swatch.Parent = row
-    Instance.new("UICorner", swatch).CornerRadius = UDim.new(0, 6)
-
-    swatch.MouseButton1Click:Connect(function()
-        _playClick()
-        if _colorWheelPopup then
-            _colorWheelPopup:Destroy()
-            _colorWheelPopup = nil
-            return
-        end
-
-        local h0, s0, v0 = swatch.BackgroundColor3:ToHSV()
-        local hue, sat, val = h0, s0, v0
-
-        local pop = Instance.new("Frame")
-        pop.Size = UDim2.new(0, 240, 0, 324)
-        pop.Position = UDim2.new(0.5, -120, 0.5, -162)
-        pop.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-        pop.BorderSizePixel = 0
-        pop.ZIndex = 50
-        pop.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
-        Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 10)
-        local popStroke = Instance.new("UIStroke")
-        popStroke.Color = Color3.fromRGB(70, 70, 80)
-        popStroke.Thickness = 1
-        popStroke.Parent = pop
-        _colorWheelPopup = pop
-
-        local title = Instance.new("TextLabel")
-        title.Size = UDim2.new(1, -44, 0, 26)
-        title.Position = UDim2.new(0, 12, 0, 4)
-        title.BackgroundTransparency = 1
-        title.Text = label
-        title.TextColor3 = Color3.fromRGB(235, 235, 240)
-        title.TextSize = 13
-        title.Font = Enum.Font.GothamBold
-        title.TextXAlignment = Enum.TextXAlignment.Left
-        title.ZIndex = 51
-        title.Parent = pop
-
-        local closeBtn = Instance.new("TextButton")
-        closeBtn.Size = UDim2.new(0, 24, 0, 24)
-        closeBtn.Position = UDim2.new(1, -30, 0, 5)
-        closeBtn.BackgroundTransparency = 1
-        closeBtn.Text = "X"
-        closeBtn.TextColor3 = Color3.fromRGB(235, 235, 240)
-        closeBtn.TextSize = 14
-        closeBtn.Font = Enum.Font.GothamBold
-        closeBtn.ZIndex = 51
-        closeBtn.Parent = pop
-        closeBtn.MouseButton1Click:Connect(function()
-            _playClick()
-            if _colorWheelPopup == pop then _colorWheelPopup = nil end
-            pop:Destroy()
-        end)
-
-        local wheel = Instance.new("Frame")
-        wheel.Size = UDim2.new(0, 200, 0, 200)
-        wheel.Position = UDim2.new(0.5, -100, 0, 38)
-        wheel.BackgroundTransparency = 1
-        wheel.ZIndex = 51
-        wheel.Parent = pop
-
-        local SEG = 72
-        for i = 1, SEG do
-            local h = (i - 1) / SEG
-            local spoke = Instance.new("Frame")
-            spoke.Size = UDim2.new(0, 9, 0, 100)
-            spoke.AnchorPoint = Vector2.new(0.5, 1)
-            spoke.Position = UDim2.new(0.5, 0, 0.5, 0)
-            spoke.Rotation = 360 * h
-            spoke.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-            spoke.BorderSizePixel = 0
-            spoke.ZIndex = 51
-            spoke.Parent = wheel
-            local grad = Instance.new("UIGradient")
-            grad.Rotation = 90
-            grad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHSV(h, 1, 1))
-            grad.Parent = spoke
-        end
-
-        local cursor = Instance.new("Frame")
-        cursor.Size = UDim2.new(0, 14, 0, 14)
-        cursor.AnchorPoint = Vector2.new(0.5, 0.5)
-        cursor.BackgroundColor3 = Color3.new(1, 1, 1)
-        cursor.BorderSizePixel = 0
-        cursor.ZIndex = 53
-        cursor.Parent = wheel
-        Instance.new("UICorner", cursor).CornerRadius = UDim.new(1, 0)
-        local cursorStroke = Instance.new("UIStroke")
-        cursorStroke.Color = Color3.new(0, 0, 0)
-        cursorStroke.Thickness = 2
-        cursorStroke.Parent = cursor
-
-        local hexLbl = Instance.new("TextLabel")
-        hexLbl.Size = UDim2.new(1, 0, 0, 22)
-        hexLbl.Position = UDim2.new(0, 0, 0, 296)
-        hexLbl.BackgroundTransparency = 1
-        hexLbl.Text = ""
-        hexLbl.TextColor3 = Color3.fromRGB(235, 235, 240)
-        hexLbl.TextSize = 13
-        hexLbl.Font = Enum.Font.Gotham
-        hexLbl.ZIndex = 51
-        hexLbl.Parent = pop
-
-        local bar = Instance.new("Frame")
-        bar.Size = UDim2.new(0, 200, 0, 16)
-        bar.Position = UDim2.new(0.5, -100, 0, 268)
-        bar.BorderSizePixel = 0
-        bar.ZIndex = 51
-        bar.Parent = pop
-        Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 8)
-        local barg = Instance.new("UIGradient")
-        barg.Parent = bar
-
-        local barDot = Instance.new("Frame")
-        barDot.Size = UDim2.new(0, 10, 0, 22)
-        barDot.AnchorPoint = Vector2.new(0.5, 0.5)
-        barDot.Position = UDim2.new(val, 0, 0.5, 0)
-        barDot.BackgroundColor3 = Color3.new(1, 1, 1)
-        barDot.BorderSizePixel = 0
-        barDot.ZIndex = 53
-        barDot.Parent = bar
-        Instance.new("UICorner", barDot).CornerRadius = UDim.new(1, 0)
-        local barDotStroke = Instance.new("UIStroke")
-        barDotStroke.Color = Color3.new(0, 0, 0)
-        barDotStroke.Thickness = 2
-        barDotStroke.Parent = barDot
-
-        local function refresh()
-            local col = Color3.fromHSV(hue, sat, val)
-            current = col
-            swatch.BackgroundColor3 = col
-            barg.Color = ColorSequence.new(Color3.new(0, 0, 0), Color3.fromHSV(hue, sat, 1))
-            hexLbl.Text = string.format("#%02X%02X%02X", math.round(col.R * 255), math.round(col.G * 255), math.round(col.B * 255))
-            if cb then pcall(cb, col) end
-        end
-
-        local function syncCursor()
-            local dist = sat * 100
-            local rad = math.rad(hue * 360)
-            cursor.Position = UDim2.new(0.5, math.sin(rad) * dist, 0.5, -math.cos(rad) * dist)
-            barDot.Position = UDim2.new(val, 0, 0.5, 0)
-        end
-
-        local function pickWheel(input)
-            if not pop.Parent then return end
-            local ap, as = wheel.AbsolutePosition, wheel.AbsoluteSize
-            local dx = input.Position.X - (ap.X + as.X / 2)
-            local dy = input.Position.Y - (ap.Y + as.Y / 2)
-            local half = math.max(as.X / 2, 1)
-            sat = math.clamp(math.sqrt(dx * dx + dy * dy) / half, 0, 1)
-            local ang = math.deg(math.atan2(dx, -dy))
-            if ang < 0 then ang = ang + 360 end
-            hue = (ang % 360) / 360
-            syncCursor()
-            refresh()
-        end
-
-        local function pickBar(input)
-            if not pop.Parent then return end
-            local ap, as = bar.AbsolutePosition, bar.AbsoluteSize
-            val = math.clamp((input.Position.X - ap.X) / math.max(as.X, 1), 0, 1)
-            syncCursor()
-            refresh()
-        end
-
-        local draggingWheel, draggingBar = false, false
-        wheel.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                draggingWheel = true
-                pickWheel(input)
-            end
-        end)
-        bar.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                draggingBar = true
-                pickBar(input)
-            end
-        end)
-        local moveConn = services.UIS.InputChanged:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-                if draggingWheel then pickWheel(input) end
-                if draggingBar then pickBar(input) end
-            end
-        end)
-        local endConn = services.UIS.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                draggingWheel = false
-                draggingBar = false
-            end
-        end)
-        pop.Destroying:Connect(function()
-            pcall(function() moveConn:Disconnect() endConn:Disconnect() end)
-        end)
-
-        syncCursor()
-        refresh()
-    end)
-
-    state._novaRegister("color", parent, {
-        Label = label,
-        DefaultColor = defaultColor,
-        GetColor = function() return current end,
-        SetColor = function(value)
-            current = value
-            swatch.BackgroundColor3 = value
-            if cb then cb(value) end
-        end,
-    })
-    return row, swatch
-end
-local function _makePriorityPicker(parent, y)
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -20, 0, 30)
-    box.Position = UDim2.new(0, 10, 0, y)
-    box.BackgroundColor3 = _inputColor()
-    box.BackgroundTransparency = 0.35
-    box.BorderSizePixel = 0
-    box.PlaceholderText = "Search player..."
-    box.Text = ""
-    box.TextColor3 = themes[state.Current].Text
-    box.PlaceholderColor3 = themes[state.Current].Text
-    box.TextTransparency = 0.15
-    box.Font = Enum.Font.Gotham
-    box.TextSize = 13
-    box.ClearTextOnFocus = false
-    box.TextYAlignment = Enum.TextYAlignment.Center
-    box.Parent = parent
-    table.insert(state.Elements, { type = "text", label = box })
-    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
-    do
-        local _padP = Instance.new("UIPadding")
-        _padP.PaddingLeft = UDim.new(0, 8)
-        _padP.Parent = box
-        _addInputPadding(box)
-    end
-    local list = Instance.new("Frame")
-    list.Size = UDim2.new(1, -20, 0, 0)
-    list.Position = UDim2.new(0, 10, 0, y + 34)
-    list.BackgroundTransparency = 1
-    list.BorderSizePixel = 0
-    list.Parent = parent
-    local ll = Instance.new("UIListLayout")
-    ll.Padding = UDim.new(0, 4)
-    ll.SortOrder = Enum.SortOrder.LayoutOrder
-    ll.Parent = list
-    local function rebuild()
-        for _, ch in ipairs(list:GetChildren()) do
-            if ch:IsA("TextButton") then ch:Destroy() end
-        end
-        local q = string.lower(box.Text)
-        local matches = {}
-        for _, v in ipairs(services.Players:GetPlayers()) do
-            if v ~= LocalPlayer then
-                local nm = string.lower(v.Name)
-                local dn = string.lower(v.DisplayName)
-                if q == "" or nm:find(q, 1, true) or dn:find(q, 1, true) then table.insert(matches, v) end
-            end
-        end
-        local count = 0
-        for _, v in ipairs(matches) do
-            if count >= 5 then break end
-            count = count + 1
-            local isPri = (state.PlayerTags[v.UserId] == "priority")
-            local b = Instance.new("TextButton")
-            b.Size = UDim2.new(1, 0, 0, 26)
-            b.BackgroundColor3 = _inputColor()
-            b.BackgroundTransparency = isPri and 0.05 or 0.55
-            b.BorderSizePixel = 0
-            b.Text = (isPri and "\226\152\133 " or "") .. v.DisplayName .. " (@" .. v.Name .. ")"
-            b.TextColor3 = isPri and Color3.fromRGB(255, 200, 90) or themes[state.Current].Text
-            b.Font = Enum.Font.Gotham
-            b.TextSize = 12
-            b.Parent = list
-            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-            b.MouseButton1Click:Connect(function()
-                _playClick()
-                if state.PlayerTags[v.UserId] == "priority" then
-                    state.PlayerTags[v.UserId] = nil
-                else
-                    state.PlayerTags[v.UserId] = "priority"
-                end
-                rebuild()
-            end)
-        end
-        list.Size = UDim2.new(1, -20, 0, count > 0 and count * 30 - 4 or 0)
-    end
-    box:GetPropertyChangedSignal("Text"):Connect(rebuild)
-    rebuild()
-    state._novaRegister("priority", parent, { Rebuild = rebuild, Box = box })
-    return 34 + 146 + 20
-end
-
-local function _makeButton(parent, y, text, cb)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -20, 0, 34)
-    btn.Position = UDim2.new(0, 10, 0, y)
-    btn.BackgroundColor3 = _inputColor()
-    btn.BackgroundTransparency = 0.35
-    btn.Text = text
-    btn.TextColor3 = themes[state.Current].Text
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 13
-    btn.Parent = parent
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    do
-        local bst = Instance.new("UIStroke")
-        bst.Color = themes[state.Current].Outline
-        bst.Thickness = 1
-        bst.Transparency = 0.55
-        bst.Parent = btn
-    end
-    table.insert(state.Elements, { type = "button", btn = btn })
-    btn.MouseButton1Click:Connect(function()
-        _playClick()
-        if cb then cb() end
-    end)
-    btn.MouseEnter:Connect(function()
-        _playHover()
-        pcall(function()
-            services.TweenService:Create(btn, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.1 }):Play()
-        end)
-        if state.Tips[text] then state._tipShow(btn, text, state.Tips[text]) end
-    end)
-    btn.MouseLeave:Connect(function()
-        pcall(function()
-            services.TweenService:Create(btn, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.35 }):Play()
-        end)
-        state._tipHide()
-    end)
-    state._novaRegister("button", parent, { Label = text, Callback = cb })
-    return btn
-end
-
-do
-    local pop = Instance.new("Frame")
-    pop.Name = "AvatarPopup"
-    pop.Size = UDim2.fromOffset(240, 292)
-    pop.Position = UDim2.new(0, 8, 1, -70)
-    pop.AnchorPoint = Vector2.new(0, 1)
-    pop.BackgroundColor3 = themes[state.Current].Panel
-    pop.BorderSizePixel = 0
-    pop.Visible = false
-    pop.ZIndex = 30
-    pop.Parent = _main
-    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
-    _avatarPopup = pop
-
-    local function _close()
-        pop.Visible = false
-    end
-
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -76, 0, 22)
-    title.Position = UDim2.new(0, 10, 0, 4)
-    title.BackgroundTransparency = 1
-    title.Text = "Change Avatar"
-    title.TextColor3 = themes[state.Current].Text
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 13
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.ZIndex = 31
-    title.Parent = pop
-    table.insert(state.Elements, { type = "text", label = title })
-
-    local resetBtn = Instance.new("TextButton")
-    resetBtn.Size = UDim2.fromOffset(42, 20)
-    resetBtn.Position = UDim2.new(1, -68, 0, 5)
-    resetBtn.BackgroundTransparency = 1
-    resetBtn.Text = "Reset"
-    resetBtn.TextColor3 = themes[state.Current].Text
-    resetBtn.Font = Enum.Font.GothamBold
-    resetBtn.TextSize = 11
-    resetBtn.ZIndex = 31
-    resetBtn.Parent = pop
-    table.insert(state.Elements, { type = "button", btn = resetBtn })
-    resetBtn.MouseButton1Click:Connect(function()
-        settings.CustomAvatar.Enabled = false
-        settings.CustomAvatar.Image = ""
-        _applyFooterAvatar()
-        _close()
-    end)
-
-    local closeBtn = Instance.new("TextButton")
-    closeBtn.Size = UDim2.fromOffset(20, 20)
-    closeBtn.Position = UDim2.new(1, -26, 0, 5)
-    closeBtn.BackgroundTransparency = 1
-    closeBtn.Text = "X"
-    closeBtn.TextColor3 = themes[state.Current].Text
-    closeBtn.Font = Enum.Font.GothamBold
-    closeBtn.TextSize = 13
-    closeBtn.ZIndex = 31
-    closeBtn.Parent = pop
-    table.insert(state.Elements, { type = "button", btn = closeBtn })
-    closeBtn.MouseButton1Click:Connect(_close)
-
-    local chooseBtn = Instance.new("TextButton")
-    chooseBtn.Size = UDim2.new(1, -20, 0, 26)
-    chooseBtn.Position = UDim2.new(0, 10, 0, 28)
-    chooseBtn.BackgroundColor3 = _inputColor()
-    chooseBtn.BackgroundTransparency = 0.35
-    chooseBtn.BorderSizePixel = 0
-    chooseBtn.Text = "Choose custom avatar"
-    chooseBtn.TextColor3 = themes[state.Current].Text
-    chooseBtn.Font = Enum.Font.GothamBold
-    chooseBtn.TextSize = 12
-    chooseBtn.ZIndex = 31
-    chooseBtn.Parent = pop
-    Instance.new("UICorner", chooseBtn).CornerRadius = UDim.new(0, 6)
-    table.insert(state.Elements, { type = "button", btn = chooseBtn })
-
-    local nameBox = Instance.new("TextBox")
-    nameBox.Size = UDim2.new(1, -20, 0, 24)
-    nameBox.Position = UDim2.new(0, 10, 0, 58)
-    nameBox.BackgroundColor3 = _inputColor()
-    nameBox.BackgroundTransparency = 0.35
-    nameBox.BorderSizePixel = 0
-    nameBox.PlaceholderText = "name (empty = default)"
-    nameBox.PlaceholderColor3 = themes[state.Current].Text
-    nameBox.Text = settings.CustomAvatar.Name or ""
-    nameBox.TextColor3 = themes[state.Current].Text
-    nameBox.Font = Enum.Font.Gotham
-    nameBox.TextSize = 12
-    nameBox.ClearTextOnFocus = false
-    nameBox.TextXAlignment = Enum.TextXAlignment.Left
-    nameBox.TextYAlignment = Enum.TextYAlignment.Center
-    nameBox.ZIndex = 31
-    nameBox.Parent = pop
-    Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
-    do
-        local _padNa = Instance.new("UIPadding")
-        _padNa.PaddingLeft = UDim.new(0, 8)
-        _padNa.Parent = nameBox
-        _addInputPadding(nameBox)
-    end
-    table.insert(state.Elements, { type = "textbox", label = title, box = nameBox })
-
-    local applyBtn = Instance.new("TextButton")
-    applyBtn.Size = UDim2.new(1, -20, 0, 24)
-    applyBtn.Position = UDim2.new(0, 10, 0, 86)
-    applyBtn.BackgroundColor3 = _inputColor()
-    applyBtn.BackgroundTransparency = 0.35
-    applyBtn.BorderSizePixel = 0
-    applyBtn.Text = "Apply"
-    applyBtn.TextColor3 = themes[state.Current].Text
-    applyBtn.Font = Enum.Font.GothamBold
-    applyBtn.TextSize = 12
-    applyBtn.ZIndex = 31
-    applyBtn.Parent = pop
-    Instance.new("UICorner", applyBtn).CornerRadius = UDim.new(0, 6)
-    table.insert(state.Elements, { type = "button", btn = applyBtn })
-
-    local statusLbl = Instance.new("TextLabel")
-    statusLbl.Size = UDim2.new(1, -20, 0, 14)
-    statusLbl.Position = UDim2.new(0, 10, 0, 114)
-    statusLbl.BackgroundTransparency = 1
-    statusLbl.Text = ""
-    statusLbl.TextColor3 = themes[state.Current].Text
-    statusLbl.TextTransparency = 0.35
-    statusLbl.Font = Enum.Font.Gotham
-    statusLbl.TextSize = 10
-    statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-    statusLbl.ZIndex = 31
-    statusLbl.Parent = pop
-    table.insert(state.Elements, { type = "text", label = statusLbl })
-
-    local manualBox = Instance.new("TextBox")
-    manualBox.Size = UDim2.new(1, -20, 0, 24)
-    manualBox.Position = UDim2.new(0, 10, 0, 130)
-    manualBox.BackgroundColor3 = _inputColor()
-    manualBox.BackgroundTransparency = 0.35
-    manualBox.BorderSizePixel = 0
-    manualBox.PlaceholderText = "or file name in executor workspace"
-    manualBox.PlaceholderColor3 = themes[state.Current].Text
-    manualBox.Text = ""
-    manualBox.TextColor3 = themes[state.Current].Text
-    manualBox.Font = Enum.Font.Gotham
-    manualBox.TextSize = 12
-    manualBox.ClearTextOnFocus = false
-    manualBox.TextXAlignment = Enum.TextXAlignment.Left
-    manualBox.TextYAlignment = Enum.TextYAlignment.Center
-    manualBox.ZIndex = 31
-    manualBox.Parent = pop
-    Instance.new("UICorner", manualBox).CornerRadius = UDim.new(0, 6)
-    do
-        local _padMa = Instance.new("UIPadding")
-        _padMa.PaddingLeft = UDim.new(0, 8)
-        _padMa.Parent = manualBox
-        _addInputPadding(manualBox)
-    end
-    table.insert(state.Elements, { type = "textbox", label = title, box = manualBox })
-
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -20, 1, -164)
-    scroll.Position = UDim2.new(0, 10, 0, 158)
-    scroll.BackgroundTransparency = 1
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 2
-    scroll.ScrollBarImageColor3 = themes[state.Current].Accent
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    scroll.ClipsDescendants = true
-    scroll.ZIndex = 31
-    scroll.Parent = pop
-
-    local list = Instance.new("UIListLayout")
-    list.Padding = UDim.new(0, 3)
-    list.SortOrder = Enum.SortOrder.LayoutOrder
-    list.Parent = scroll
-
-    local pendingFile, pendingRow = nil, nil
-    local function _isImg(p)
-        if type(p) ~= "string" then return false end
-        local ext = p:lower():match("%.(%w+)$")
-        return ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "gif" or ext == "webp"
-    end
-
-    local _scan
-    _scan = function()
-        for _, c in ipairs(scroll:GetChildren()) do
-            if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
-        end
-        pendingFile, pendingRow = nil, nil
-        if type(listfiles) ~= "function" then
-            statusLbl.Text = "listfiles: not supported by executor"
-            return
-        end
-        local files = {}
-        local function _tryList(p)
-            local ok, res = pcall(listfiles, p)
-            if ok and type(res) == "table" then return res end
-            return nil
-        end
-        statusLbl.Text = "scan: workspace..."
-        local dirs = {}
-        for _, base in ipairs({ "", "./", "workspace", "./workspace" }) do
-            local res = _tryList(base)
-            if res then
-                for _, p in ipairs(res) do
-                    if _isImg(p) then table.insert(files, p) end
-                    local nm = p:match("[/\\]([^/\\]+)$") or p
-                    if not nm:find("%.") then table.insert(dirs, p) end
-                end
-            end
-            if #files > 0 then break end
-        end
-        -- v215: the same folder is often listed under several path spellings
-        -- ("workspace", "./workspace", ...) - dedupe by folder name so files
-        -- are not scanned (and listed) twice
-        do
-            local seenDir, dirs2 = {}, {}
-            for _, dpath in ipairs(dirs) do
-                local dbase = (dpath:match("[/\\]([^/\\]+)$") or dpath):lower()
-                if not seenDir[dbase] then
-                    seenDir[dbase] = true
-                    table.insert(dirs2, dpath)
-                end
-            end
-            dirs = dirs2
-        end
-        statusLbl.Text = "scan: workspace folders..."
-        for _, d in ipairs(dirs) do
-            if #files >= 300 then break end
-            task.wait()
-            local fl = _tryList(d)
-            if fl then
-                for _, p in ipairs(fl) do
-                    if _isImg(p) and #files < 300 then table.insert(files, p) end
-                end
-            end
-        end
-        statusLbl.Text = "scan: user folders..."
-        local wUsers = _tryList("C:\\Users")
-        if wUsers then
-            for _, u in ipairs(wUsers) do
-                if type(u) == "string" then
-                    for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
-                        task.wait()
-                        local fl = _tryList(u .. "\\" .. sub)
-                        if fl then
-                            for _, p in ipairs(fl) do
-                                if _isImg(p) and #files < 300 then table.insert(files, p) end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        local mUsers = _tryList("/Users")
-        if mUsers then
-            for _, u in ipairs(mUsers) do
-                if type(u) == "string" then
-                    for _, sub in ipairs({ "Downloads", "Desktop", "Pictures", "Documents" }) do
-                        task.wait()
-                        local fl = _tryList(u .. "/" .. sub)
-                        if fl then
-                            for _, p in ipairs(fl) do
-                                if _isImg(p) and #files < 300 then table.insert(files, p) end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        if #files == 0 then
-            statusLbl.Text = "no images found — type file name below"
-            local hint = Instance.new("TextLabel")
-            hint.Size = UDim2.new(1, -8, 0, 44)
-            hint.BackgroundTransparency = 1
-            hint.Text = "Executor may block folder listing. Put a png/jpg into its workspace folder and type the file name in the field below, then Apply."
-            hint.TextColor3 = themes[state.Current].Text
-            hint.TextTransparency = 0.35
-            hint.Font = Enum.Font.Gotham
-            hint.TextSize = 10
-            hint.TextWrapped = true
-            hint.ZIndex = 31
-            hint.Parent = scroll
-            return
-        end
-        -- v215: dedupe by file name - the same image can be reached through
-        -- duplicate base paths, which used to show every file twice
-        do
-            local seenBase, files2 = {}, {}
-            for _, fpath in ipairs(files) do
-                local fbase = (fpath:match("[/\\]([^/\\]+)$") or fpath):lower()
-                if not seenBase[fbase] then
-                    seenBase[fbase] = true
-                    table.insert(files2, fpath)
-                end
-            end
-            files = files2
-        end
-        statusLbl.Text = "found: " .. #files .. " — click file, then Apply"
-        for i, p in ipairs(files) do
-            local row = Instance.new("TextButton")
-            row.Size = UDim2.new(1, -4, 0, 22)
-            row.BackgroundColor3 = _inputColor()
-            row.BackgroundTransparency = 0.35
-            row.BorderSizePixel = 0
-            row.Text = p:match("[/\\]([^/\\]+)$") or p
-            row.TextColor3 = themes[state.Current].Text
-            row.Font = Enum.Font.Gotham
-            row.TextSize = 11
-            row.TextTruncate = Enum.TextTruncate.AtEnd
-            row.ZIndex = 31
-            row.Parent = scroll
-            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-            row.MouseButton1Click:Connect(function()
-                if pendingRow and pendingRow ~= row then
-                    pendingRow.BackgroundTransparency = 0.35
-                end
-                pendingRow = row
-                pendingFile = p
-                row.BackgroundTransparency = 0
-                statusLbl.Text = "selected: " .. (p:match("[/\\]([^/\\]+)$") or p)
-            end)
-        end
-    end
-
-    local function _runScan()
-        statusLbl.Text = "scanning..."
-        task.delay(0.1, function()
-            local okS, errS = pcall(_scan)
-            if not okS then
-                statusLbl.Text = "error: " .. tostring(errS):sub(1, 70)
-            end
-        end)
-    end
-    chooseBtn.MouseButton1Click:Connect(_runScan)
-    _refreshAvatarFiles = _runScan
-
-    applyBtn.MouseButton1Click:Connect(function()
-        settings.CustomAvatar.Name = nameBox.Text:match("^%s*(.-)%s*$") or ""
-        local nm = manualBox.Text:match("^%s*(.-)%s*$") or ""
-        local applied = false
-        if pendingFile then
-            settings.CustomAvatar.Image = "file:" .. pendingFile
-            settings.CustomAvatar.Enabled = true
-            applied = _applyFooterAvatar()
-        elseif nm ~= "" then
-            settings.CustomAvatar.Image = "file:" .. nm
-            settings.CustomAvatar.Enabled = true
-            applied = _applyFooterAvatar()
-        else
-            _applyFooterAvatar()
-            applied = true
-        end
-        if applied then
-            statusLbl.Text = "applied"
-        else
-            statusLbl.Text = "failed: file not readable — move it to executor workspace"
-        end
-    end)
-end
-
-_toggleAvatarPopup = function()
-    if not _avatarPopup then return end
-    _avatarPopup.Visible = not _avatarPopup.Visible
-    if _avatarPopup.Visible and _refreshAvatarFiles then
-        _refreshAvatarFiles()
-    end
-end
-
-local function _updateUITheme()
-    local t = themes[state.Current]
-    local inputCol = _inputColor()
-    for _, e in pairs(state.Elements) do
-        if e.type == "toggle" then
-            e.label.TextColor3 = t.Text
-            local ltT = t.Light == true
-            e.container.BackgroundColor3 = e.isOn and t.Accent or (ltT and Color3.fromRGB(172, 170, 146) or Color3.fromRGB(42, 45, 66))
-            e.container.BackgroundTransparency = e.isOn and 0 or (ltT and 0 or 0.35)
-        elseif e.type == "check" then
-            e.label.TextColor3 = t.Text
-            e.box.BackgroundColor3 = e.isOn and t.Accent or t.Panel
-        elseif e.type == "slider" then
-            e.label.TextColor3 = t.Text
-            e.valLabel.TextColor3 = t.Accent
-            e.valLabel.BackgroundColor3 = inputCol
-            e.fill.BackgroundColor3 = t.Accent
-        elseif e.type == "dropdown" then
-            e.label.TextColor3 = t.Text
-            e.main.BackgroundColor3 = inputCol
-            e.main.TextColor3 = t.Text
-            if e.scroll then
-                e.scroll.BackgroundColor3 = t.Panel
-                e.scroll.ScrollBarImageColor3 = t.Accent
-            end
-            if e.items then
-                for _, item in pairs(e.items) do
-                    if type(item) == "table" and item.btn then item = item.btn end
-                    if typeof(item) == "Instance" then
-                        item.BackgroundColor3 = t.Panel
-                        item.TextColor3 = t.Text
-                    end
-                end
-            end
-        elseif e.type == "keybind" then
-            e.label.TextColor3 = t.Text
-            e.btn.BackgroundColor3 = inputCol
-            e.btn.TextColor3 = t.Text
-        elseif e.type == "text" then
-            e.label.TextColor3 = t.Text
-        elseif e.type == "line" then
-            e.label.BackgroundColor3 = t.Outline
-        elseif e.type == "accentline" then
-            e.label.BackgroundColor3 = t.Accent
-        elseif e.type == "panelbg" then
-            e.label.BackgroundColor3 = t.Panel
-        elseif e.type == "stroke" then
-            pcall(function() e.label.Color = t.Outline end)
-        elseif e.type == "textbox" then
-            e.label.TextColor3 = t.Text
-            e.box.BackgroundColor3 = inputCol
-            e.box.TextColor3 = t.Text
-        elseif e.type == "button" then
-            e.btn.BackgroundColor3 = inputCol
-            e.btn.TextColor3 = t.Text
-        elseif e.type == "glow" then
-            e.btn.BackgroundColor3 = t.Accent
-            e.btn2.BackgroundColor3 = t.Accent
-            if e.btn3 then e.btn3.BackgroundColor3 = t.Accent end
-        end
-    end
-end
-
-local function _replaceThemeColors(root, oldT, newT)
-    local map = {
-        [oldT.Main] = newT.Main, [oldT.Sidebar] = newT.Sidebar,
-        [oldT.Content] = newT.Content, [oldT.Panel] = newT.Panel,
-        [oldT.Accent] = newT.Accent, [oldT.AccentLight] = newT.AccentLight,
-        [oldT.Text] = newT.Text, [oldT.Stroke] = newT.Stroke,
-        [oldT.Outline] = newT.Outline,
-    }
-    local function rc(v)
-        for o, n in pairs(map) do
-            if v == o then return n end
-        end
-        return v
-    end
-    local function apply(obj)
-        for _, tb in pairs(state.ThemeButtons) do
-            if obj == tb or obj:IsDescendantOf(tb) then return end
-        end
-        if obj:IsA("GuiObject") then
-            obj.BackgroundColor3 = rc(obj.BackgroundColor3)
-            obj.BorderColor3 = rc(obj.BorderColor3)
-            if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-                obj.TextColor3 = rc(obj.TextColor3)
-            end
-            if obj:IsA("ScrollingFrame") then obj.ScrollBarImageColor3 = rc(obj.ScrollBarImageColor3) end
-        elseif obj:IsA("UIStroke") then
-            obj.Color = rc(obj.Color)
-        end
-        for _, c in ipairs(obj:GetChildren()) do apply(c) end
-    end
-    apply(root)
-end
+local _SEARCH_INDEX = {
+    { label = "Silent Aim", tab = "Silent Aim", words = "silent aim fov spread prediction knock wall aimbot aim lock" },
+    { label = "Camlock", tab = "Combat", words = "camlock camera smooth pull prediction hitpart" },
+    { label = "TriggerBot", tab = "Combat", words = "trigger bot auto shoot delay" },
+    { label = "Hitbox", tab = "Rage", words = "hitbox head size transparency color" },
+    { label = "Orbit / Strafe", tab = "Rage", words = "orbit strafe radius height speed random" },
+    { label = "Auto Target", tab = "Rage", words = "auto target stomp kill range" },
+    { label = "Rapid Fire", tab = "Rage", words = "rapid fire fire rate" },
+    { label = "Resolver", tab = "Rage", words = "resolver forgiveness desync" },
+    { label = "Auto Armor", tab = "Shop", words = "auto armor buy shop" },
+    { label = "Auto Buy (after death)", tab = "Shop", words = "auto buy guns ammo shop after death" },
+    { label = "ESP", tab = "ESP", words = "esp box name health armor distance tracer drawing wallhack chams" },
+    { label = "Damage Indicator", tab = "ESP", words = "damage indicator numbers feed hit marker cysense" },
+    { label = "Speed / Jump / Spider", tab = "Misc", words = "speed jump spider walkspeed jumppower speedhack hack" },
+    { label = "No Clip", tab = "Misc", words = "noclip no clip through walls noclipping" },
+    { label = "Anti Stomp", tab = "Misc", words = "anti stomp protect reset" },
+    { label = "Hit Sounds", tab = "Visuals", words = "hit sound bubble volume" },
+    { label = "Hit Effect", tab = "Visuals", words = "hit effect color time" },
+    { label = "World Visuals", tab = "Visuals", words = "fullbright no shadows ambient saturation" },
+    { label = "Sky / Fog", tab = "SkyBox", words = "sky fog contrast atmosphere" },
+    { label = "Whitelist / Priority", tab = "Whitelist", words = "whitelist priority players ignore" },
+    { label = "Headless / Korblox (Avatar)", tab = "Skin Changer", words = "headless korblox avatar leg accessories" },
+    { label = "Skin Changer", tab = "Skin Changer", words = "skin changer texture weapon skins galaxy inferno matrix reddeath goldglory" },
+    { label = "Theme", tab = "Theme", words = "theme accent color interface background" },
+    { label = "Menu Keybind", tab = "Settings", words = "menu keybind key ui sound" },
+    { label = "Configs", tab = "Configs", words = "config save load delete setup" },
+    { label = "Session Dashboard", tab = "Session", words = "session stats fps ping uptime stomps log" },
+    { label = "Click TP", tab = "Misc", words = "click tp teleport point" },
+    { label = "Infinite Jump", tab = "Misc", words = "inf jump infinite jump fly" },
+    { label = "Save Character (Reset)", tab = "Misc", words = "save reset character respawn" },
+    { label = "Fog", tab = "SkyBox", words = "fog color intensity distance remove" },
+    { label = "Hitbox Expander", tab = "Rage", words = "hitbox head expand size rage" },
+    { label = "Auto Stomp", tab = "Rage", words = "auto stomp spam stomp knock" },
+    { label = "Keybinds HUD", tab = "Settings", words = "keybinds hud overlay binds list" },
+    { label = "UI Scale", tab = "Settings", words = "ui scale size interface zoom" },
+    { label = "UI Sounds", tab = "Settings", words = "ui sound click hover volume preset" },
+    { label = "Background", tab = "Theme", words = "background galaxy nebula aurora gradient" },
+}
 
 local function _makeNovaTheme(t, accent)
     local accentColor = accent or t.Accent
@@ -6447,7 +3342,7 @@ local function _makeNovaTheme(t, accent)
     }
 end
 
-local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween, _vis
+local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _vis
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
 
 local function _makeFrameCircle()
@@ -6630,7 +3525,7 @@ state._coreGuiSweep = function(tag)
     local _n = 0
     for _, _ch in ipairs(_cg:GetChildren()) do
         local _nm = tostring(_ch.Name)
-        if _nm == "_ui" or _nm == "_vavilon_load_error" or _nm:sub(1, 8) == "_vavilon" then
+        if _nm == "_ui" or _nm == "VavilonHUD" or _nm == "_vavilon_load_error" or _nm:sub(1, 8) == "_vavilon" then
             pcall(function() _ch:Destroy() end)
             _n = _n + 1
         end
@@ -6641,7 +3536,6 @@ local function _killAll()
     state._killed = true
     state._gameSelectOpen = false
     _keybindCapture = false
-    if state._novaLegacy then state._novaLegacy.Ready = false end
     if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
     for _, connection in ipairs(state.Connections) do
         pcall(function() connection:Disconnect() end)
@@ -6737,7 +3631,6 @@ local function _killAll()
         pcall(function() _spectateStop() end)
         pcall(function() if state._godStop then state._godStop() end end)
         state._dmgFeedRows = {}
-        pcall(function() if state._dmgFeedGui then state._dmgFeedGui:Destroy() end end)
         if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
         settings.Silent.ShowCircle = false
         if _fovCircle then pcall(function() _fovCircle.Visible = false end) _fovCircle = nil end
@@ -6947,7 +3840,7 @@ local function _killAll()
     pcall(function()
         local playerGui = LocalPlayer:WaitForChild("PlayerGui")
         for _, child in ipairs(playerGui:GetChildren()) do
-            if child:IsA("ScreenGui") and (child.Name == "VavilonUI" or child.Name == "_ui" or tostring(child.Name):sub(1, 8) == "_vavilon") then
+            if child:IsA("ScreenGui") and (child.Name == "VavilonUI" or child.Name == "VavilonHUD" or child.Name == "_ui" or tostring(child.Name):sub(1, 8) == "_vavilon") then
                 pcall(function() child:Destroy() end)
             end
         end
@@ -7261,15 +4154,7 @@ function _vis.cleanupAll()
     if _vis.cc then pcall(function() _vis.cc:Destroy() end) _vis.cc = nil end
 end
 
--- =====================================================================
--- v204 UI: collapsible sections. After a page is built, every section
--- header (created by _makeText from a header-prefixed title) becomes
--- clickable: a click folds/unfolds everything below it up to the next
--- header. Chevron icon + canvas size recalc included. Stored on state
--- (200-local limit safe).
--- =====================================================================
--- v278: collapsible sections removed by request - every section stays
--- expanded, no chevrons, no click-to-fold anywhere in the UI
+-- Sections remain expanded; Nova cards own their layout.
 state._applyCollapse = function(panel) end
 
 -- v276: Skin Changer ported from the proven changer script (SkinModules/SkinAssets based,
@@ -8776,99 +5661,93 @@ do
 end
 
 -- v307: external-style groupbox - a titled strip above each content panel
-local function _groupbox(parent, title, pos, size)
-    local box = Instance.new("Frame")
-    box.Name = "_groupbox"
-    box.Position = pos
-    box.Size = size
-    box.BackgroundTransparency = 1
-    box.BorderSizePixel = 0
-    box.Parent = parent
-    return box
-end
-
 local function _buildPageContent(page, tabName)
-        -- v309: sweep stale empty groupbox wrappers left by earlier builds
-        pcall(function()
-            for _, c in ipairs(page:GetChildren()) do
-                if c.Name == "_groupbox" and not c:FindFirstChild("_panel") and not c:FindFirstChild("_panelR")
-                    and not c:FindFirstChild("_panelOld") and not c:FindFirstChild("_panelROld") then
-                    c:Destroy()
-                end
-            end
-        end)
-        local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
-        local _gbL = _groupbox(page, twoCol and "Main" or "Options", UDim2.new(0, 0, 0, 54), twoCol and UDim2.new(0.5, -8, 1, -58) or UDim2.new(1, 0, 1, -58))
-        local panel = Instance.new("ScrollingFrame")
-        panel.Name = "_panel"
-        panel.Size = UDim2.new(1, 0, 1, -8)
-        panel.Position = UDim2.new(0, 0, 0, 4)
-        panel.BackgroundColor3 = themes[state.Current].Panel
-        panel.BorderSizePixel = 0
-        panel.ScrollBarThickness = 3
-        panel.ScrollBarImageColor3 = themes[state.Current].Accent
-        panel.CanvasSize = UDim2.new(0, 0, 0, 0)
-        panel.ScrollingDirection = Enum.ScrollingDirection.Y
-        panel.Parent = _gbL
-        Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 8)
-        do
-            local pst = Instance.new("UIStroke")
-            pst.Color = themes[state.Current].Outline
-            pst.Thickness = 1
-            pst.Transparency = 0.8
-            pst.Parent = panel
-            table.insert(state.Elements, { type = "stroke", label = pst })
-        end
-
-        local panelR = nil
-        if twoCol then
-            local _gbR = _groupbox(page, "Extra", UDim2.new(0.5, 8, 0, 54), UDim2.new(0.5, -8, 1, -58))
-            panelR = Instance.new("ScrollingFrame")
-            panelR.Name = "_panelR"
-            panelR.Size = UDim2.new(1, 0, 1, -8)
-            panelR.Position = UDim2.new(0, 0, 0, 4)
-            panelR.BackgroundColor3 = themes[state.Current].Panel
-            panelR.BorderSizePixel = 0
-            panelR.ScrollBarThickness = 3
-            panelR.ScrollBarImageColor3 = themes[state.Current].Accent
-            panelR.CanvasSize = UDim2.new(0, 0, 0, 0)
-            panelR.ScrollingDirection = Enum.ScrollingDirection.Y
-            panelR.Parent = _gbR
-            Instance.new("UICorner", panelR).CornerRadius = UDim.new(0, 8)
-            do
-                local pstR = Instance.new("UIStroke")
-                pstR.Color = themes[state.Current].Outline
-                pstR.Thickness = 1
-                pstR.Transparency = 0.8
-                pstR.Parent = panelR
-                table.insert(state.Elements, { type = "stroke", label = pstR })
-            end
-            local paddingR = Instance.new("UIPadding")
-            paddingR.PaddingTop = UDim.new(0, 6)
-            paddingR.PaddingBottom = UDim.new(0, 10)
-            paddingR.PaddingLeft = UDim.new(0, 5)
-            paddingR.PaddingRight = UDim.new(0, 5)
-            paddingR.Parent = panelR
-        end
-
-        local padding = Instance.new("UIPadding")
-        padding.PaddingTop = UDim.new(0, 6)
-        padding.PaddingBottom = UDim.new(0, 10)
-        padding.PaddingLeft = UDim.new(0, 5)
-        padding.PaddingRight = UDim.new(0, 5)
-        padding.Parent = panel
-
-        local leftPanel = panel
-        local leftYOff = 0
-        local yOff = 0
+    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
+    local panel = page:AddCard("Options", twoCol and 0 or "full")
+    local panelR = twoCol and page:AddCard("Extra", 1) or nil
+    local leftPanel = panel
+    local leftYOff = 0
+    local yOff = 0
+    state._novaSilentPreview = nil
+    state._novaHitboxPreview = nil
+    if tabName == "Silent Aim" then
+        local previewCard = page:AddCard("FOV PREVIEW", 0)
+        local fov = previewCard:AddFovPreview(settings.Silent.FOV or 150, settings.Silent.ShowCircle == true)
+        local targetRow = previewCard:AddInfoRow("Target Part", settings.Silent.AimPart or "Head")
+        local chanceRow = previewCard:AddInfoRow("Hit Chance", "100%")
+        local statusRow = previewCard:AddInfoRow("Status", settings.Silent.Enabled and "Enabled" or "Disabled")
+        state._novaSilentPreview = { Refresh = function()
+            if not fov then return end
+            local radius = tonumber(settings.Silent.FOV) or 150
+            if math.abs((fov.Radius or 0) - radius) > 0.001 then fov:SetRadius(radius) end
+            local showCircle = settings.Silent.ShowCircle == true
+            if fov.CircleVisible ~= showCircle then fov:SetCircleVisible(showCircle) end
+            if not fov.UseAccent then fov:SetAccent() end
+            targetRow:SetValue(settings.Silent.AimPart or "Head")
+            local spread = tonumber(settings.Silent.Spread) or 0
+            local chance = tonumber(settings.Silent.HitChance) or math.clamp(100 - spread * 0.5, 0, 100)
+            chanceRow:SetValue(string.format("%.0f%%", chance))
+            statusRow:SetValue(settings.Silent.Enabled and "Enabled" or "Disabled")
+        end }
+        state._novaSilentPreview.Refresh()
+    elseif tabName == "Rage" then
+        local previewCard = page:AddCard("PREVIEW", 0)
+        local view = previewCard:AddHitboxPreview()
+        local sizeRow = previewCard:AddInfoRow("Size", "5.00 x 5.00 x 5.00")
+        local volumeRow = previewCard:AddInfoRow("Volume", "125.0")
+        local statusRow = previewCard:AddInfoRow("Status", settings.Hitbox.Enabled and "Enabled" or "Disabled")
+        state._novaHitboxPreview = { Refresh = function()
+            if not view then return end
+            local enabled = settings.Hitbox.Enabled == true
+            local size = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
+            local transparency = math.clamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
+            view:SetDimensions(size, size, size, (1 - transparency) * 100, enabled)
+            view:SetEnabled(enabled)
+            view:SetColor(settings.Hitbox.Color or state._novaWindow.Accent)
+            sizeRow:SetValue(string.format("%.2f x %.2f x %.2f", size, size, size))
+            volumeRow:SetValue(string.format("%.1f", size * size * size))
+            statusRow:SetValue(enabled and "Enabled" or "Disabled")
+        end }
+        state._novaHitboxPreview.Refresh()
+    end
 
         if tabName == "Silent Aim" then
-            _makeText(panel, yOff, "━━━ Silent Aim ━━━", 24) yOff = yOff + 27
+            do
+    (function()
+    local value = tostring("━━━ Silent Aim ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
             if state._isCopy and state._siUnsupported then
-                _makeText(panel, yOff, "Silent: Unsupported in this game", 20) yOff = yOff + 24
-                _makeText(panel, yOff, "Bullets read from the camera here - use Camlock", 18) yOff = yOff + 22
+                do
+    (function()
+    local value = tostring("Silent: Unsupported in this game")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 24
+                do
+    (function()
+    local value = tostring("Bullets read from the camera here - use Camlock")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 22
             else
-            _makeCheck(panel, yOff, "Silent Aim", "silent_enabled", settings.Silent.Enabled, settings.Silent.Mode, function(v, m)
+            do
+    (function()
+    local control
+    local callback = function(v, m)
                 if m then
                     settings.Silent.Mode = m
                     settings.Silent.Active = false
@@ -8877,82 +5756,419 @@ local function _buildPageContent(page, tabName)
                     settings.Silent.Enabled = v
                     if _updateFovCircle then _updateFovCircle() end
                 end
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Silent Aim", settings.Silent.Enabled, function(nextValue)
+        state.Values["silent_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, { "Always", "Toggle", "Hold" }, settings.Silent.Mode, function(value)
+        if callback then callback(control.Value, value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             end
             if settings.Silent.Enabled and not (state._isCopy and state._siUnsupported) then
             if settings.Silent.Mode ~= "Always" then
-                _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
+                do
+    (function()
+    local callback = function(v) settings.Silent.Bind = v end
+    local control = (panel):AddKeybind("Silent Keybind", settings.Silent.Bind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
             end
-            _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Silent.Wall = v end
+    local onMode = nil
+    control = (panel):AddToggle("Wall Check", settings.Silent.Wall, function(nextValue)
+        state.Values["silent_wall"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             -- v558: visible Live Check toggle - the downed/dead filter was
             -- unconditional since v489, now it can be seen and turned off
-            _makeToggle(panel, yOff, "Live Check", "silent_live", settings.Silent.Live, function(v) settings.Silent.Live = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Silent.Live = v end
+    local onMode = nil
+    control = (panel):AddToggle("Live Check", settings.Silent.Live, function(nextValue)
+        state.Values["silent_live"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Silent.FOV = v end
+    return (panel):AddSlider("Silent FOV Radius", 0, 1000, settings.Silent.FOV, function(value)
+        state.Values["silent_fov"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
             -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
-            _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
-            end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 38
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Show FOV Circle", settings.Silent.ShowCircle, function(nextValue)
+        state.Values["silent_showcircle"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Silent.AutoPrediction = v end
+    local onMode = nil
+    control = (panel):AddToggle("Auto Prediction (ping)", settings.Silent.AutoPrediction, function(nextValue)
+        state.Values["silent_autopred"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Silent.FastLead = v end
+    local onMode = nil
+    control = (panel):AddToggle("Auto Lead (adapts to target speed)", settings.Silent.FastLead, function(nextValue)
+        state.Values["silent_fastlead"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Silent.VoidTarget = v end
+    local onMode = nil
+    control = (panel):AddToggle("Void Targeting (adaptive - hidden targets)", settings.Silent.VoidTarget, function(nextValue)
+        state.Values["silent_void"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Silent.Prediction = v end
+    return (panel):AddSlider("Silent Prediction", 0, 0.3, settings.Silent.Prediction, function(value)
+        state.Values["silent_pred"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.001)
+end)()
+end
+ yOff = yOff + 38
             -- v386: no Spread module exists in Hood Customs - the hook never
             -- found one, so the slider is Da Hood only
             if state.GameProfile ~= "HoodCustoms" then
-            _makeSlider(panel, yOff, "Bullet Spread", "silent_spread", settings.Silent.Spread, 0, 100, 1, function(v) settings.Silent.Spread = v end) yOff = yOff + 37
             end
-            _makeSlider(panel, yOff, "Lead Scale (HC)", "silent_leadscale", settings.Silent.LeadScale or 1, 0, 2, 0.05, function(v) settings.Silent.LeadScale = v end) yOff = yOff + 38
+            do
+    (function()
+    local callback = function(v) settings.Silent.LeadScale = v end
+    return (panel):AddSlider("Lead Scale (HC)", 0, 2, settings.Silent.LeadScale or 1, function(value)
+        state.Values["silent_leadscale"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.05)
+end)()
+end
+ yOff = yOff + 38
             do
                 local _apOpts = { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }
-                _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 42
+                do
+    (function()
+    local callback = function(i, v) settings.Silent.AimPart = v end
+    return (panel):AddDropdown("Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 42
             end
             end
             if not (state._isCopy and state._siUnsupported) then
-            _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end, true) yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Silent.PriorityOnly = v end
+    local onMode = nil
+    control = (panel):AddToggle("Only Priority Targets", settings.Silent.PriorityOnly, function(nextValue)
+        state.Values["silent_prionly"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.Silent.PriorityOnly then
-                _makeText(panel, yOff, "Priority: silent aims ONLY at these players", 18) yOff = yOff + 22
-                yOff = yOff + _makePriorityPicker(panel, yOff)
+                do
+    (function()
+    local value = tostring("Priority: silent aims ONLY at these players")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 22
+                panel:AddPriorityPicker(function(player) return state.PlayerTags[player.UserId] end, function(player, tag) state.PlayerTags[player.UserId] = tag end)
             end
             end
             leftYOff = yOff
             panel = panelR
             yOff = 0
         elseif tabName == "Combat" then
-            _makeText(panel, yOff, "━━━ Trigger Bot ━━━", 24) yOff = yOff + 27
+            do
+    (function()
+    local value = tostring("━━━ Trigger Bot ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
             -- v456: same check-circle + Always/Toggle/Hold control as Silent Aim and Camlock
-            _makeCheck(panel, yOff, "Trigger Bot", "trigger_enabled", settings.TriggerBot.Enabled, settings.TriggerBot.Mode, function(v, m)
+            do
+    (function()
+    local control
+    local callback = function(v, m)
                 if m then
                     settings.TriggerBot.Mode = m
                     settings.TriggerBot.Active = false
                 else
                     settings.TriggerBot.Enabled = v
                 end
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Trigger Bot", settings.TriggerBot.Enabled, function(nextValue)
+        state.Values["trigger_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, { "Always", "Toggle", "Hold" }, settings.TriggerBot.Mode, function(value)
+        if callback then callback(control.Value, value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.TriggerBot.Enabled then
             if settings.TriggerBot.Mode ~= "Always" then
-            _makeKeybind(panel, yOff, "Trigger Keybind", settings.TriggerBot.Bind, function(v) settings.TriggerBot.Bind = v end) yOff = yOff + 37
+            do
+    (function()
+    local callback = function(v) settings.TriggerBot.Bind = v end
+    local control = (panel):AddKeybind("Trigger Keybind", settings.TriggerBot.Bind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
             end
-            _makeSlider(panel, yOff, "Trigger FOV", "trigger_fov", settings.TriggerBot.FOV, 10, 500, 1, function(v) settings.TriggerBot.FOV = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Trigger Delay", "trigger_delay", settings.TriggerBot.Delay, 0.05, 1, 0.05, function(v) settings.TriggerBot.Delay = v end) yOff = yOff + 38
+            do
+    (function()
+    local callback = function(v) settings.TriggerBot.FOV = v end
+    return (panel):AddSlider("Trigger FOV", 10, 500, settings.TriggerBot.FOV, function(value)
+        state.Values["trigger_fov"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.TriggerBot.Delay = v end
+    return (panel):AddSlider("Trigger Delay", 0.05, 1, settings.TriggerBot.Delay, function(value)
+        state.Values["trigger_delay"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.05)
+end)()
+end
+ yOff = yOff + 38
             end
 
-            _makeText(panel, yOff, "━━━ Rapid Fire ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Rapid Fire", "rapid_enabled", settings.RapidFire.Enabled, function(v)
+            do
+    (function()
+    local value = tostring("━━━ Rapid Fire ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.RapidFire.Enabled = v
                 if _rfRearm then _rfRearm(v) end
-            end, true) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Fire Rate Floor (s)", "rapid_floor", settings.RapidFire.Floor, 0, 0.2, 0.01, function(v)
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Rapid Fire", settings.RapidFire.Enabled, function(nextValue)
+        state.Values["rapid_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v)
                 settings.RapidFire.Floor = v
-            end) yOff = yOff + 38
+            end
+    return (panel):AddSlider("Fire Rate Floor (s)", 0, 0.2, settings.RapidFire.Floor, function(value)
+        state.Values["rapid_floor"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.01)
+end)()
+end
+ yOff = yOff + 38
 
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Camlock ━━━", 24) yOff = yOff + 27
-            _makeCheck(panel, yOff, "Camlock", "cam_enabled", settings.Camlock.Enabled, settings.Camlock.Mode, function(v, m)
+            do
+    (function()
+    local value = tostring("━━━ Camlock ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v, m)
                 if m then
                     settings.Camlock.Mode = m
                     if m == "Always" then _camDisable() end
@@ -8960,98 +6176,540 @@ local function _buildPageContent(page, tabName)
                     settings.Camlock.Enabled = v
                     if not v then _camDisable() end
                 end
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Camlock", settings.Camlock.Enabled, function(nextValue)
+        state.Values["cam_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(value)
+        if callback then callback(control.Value, value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.Camlock.Enabled then
             if settings.Camlock.Mode ~= "Always" then
-                _makeKeybind(panel, yOff, "Camlock Keybind", settings.Camlock.ToggleKey, function(v) settings.Camlock.ToggleKey = v end) yOff = yOff + 37
+                do
+    (function()
+    local callback = function(v) settings.Camlock.ToggleKey = v end
+    local control = (panel):AddKeybind("Camlock Keybind", settings.Camlock.ToggleKey, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
             end
-            _makeDropdown(panel, yOff, "Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(i, v) settings.Camlock.HitPart = v end) yOff = yOff + 37
-            _makeSlider(panel, yOff, "Camlock FOV Radius", "cam_fov", settings.Camlock.FOVRadius, 0, 1000, 1, function(v) settings.Camlock.FOVRadius = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Show FOV Circle", "cam_showcircle", settings.Camlock.ShowCircle, function(v)
+            do
+    (function()
+    local callback = function(i, v) settings.Camlock.HitPart = v end
+    return (panel):AddDropdown("Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 37
+            do
+    (function()
+    local callback = function(v) settings.Camlock.FOVRadius = v end
+    return (panel):AddSlider("Camlock FOV Radius", 0, 1000, settings.Camlock.FOVRadius, function(value)
+        state.Values["cam_fov"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Camlock.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
-            end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance, 0, 100000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Smoothness", "cam_smooth", settings.Camlock.Smooth, 0, 1, 0.001, function(v) settings.Camlock.Smooth = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Prediction Value", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v)
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Show FOV Circle", settings.Camlock.ShowCircle, function(nextValue)
+        state.Values["cam_showcircle"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Camlock.MaxDistance = v end
+    return (panel):AddSlider("Max Distance", 0, 100000, settings.Camlock.MaxDistance, function(value)
+        state.Values["cam_max_dist"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Camlock.Smooth = v end
+    return (panel):AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
+        state.Values["cam_smooth"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.001)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Camlock.PredictionEnabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Prediction", settings.Camlock.PredictionEnabled, function(nextValue)
+        state.Values["cam_pred_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v)
                 settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
-            end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Knock Check", "cam_knock", settings.Camlock.Conditions.Knocked, function(v) settings.Camlock.Conditions.Knocked = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Sticky Aim", "sticky_enabled", settings.Sticky.Enabled, function(v) settings.Sticky.Enabled = v end, true) yOff = yOff + 35
+            end
+    return (panel):AddSlider("Prediction Value", 0.001, 0.1, settings.Camlock.PredictionX, function(value)
+        state.Values["cam_pred_x"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.001)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Camlock.Conditions.Knocked = v end
+    local onMode = nil
+    control = (panel):AddToggle("Knock Check", settings.Camlock.Conditions.Knocked, function(nextValue)
+        state.Values["cam_knock"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Sticky.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Sticky Aim", settings.Sticky.Enabled, function(nextValue)
+        state.Values["sticky_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             end
 
         elseif tabName == "Rage" then
             do
-                local bl = Instance.new("TextLabel")
-                bl.Size = UDim2.new(1, -20, 0, 22)
-                bl.Position = UDim2.new(0, 10, 0, yOff)
-                bl.BackgroundTransparency = 1
-                bl.Text = "Bannable"
-                bl.TextColor3 = Color3.fromRGB(255, 70, 70)
-                bl.TextSize = 15
-                bl.Font = Enum.Font.GothamBold
-                bl.TextXAlignment = Enum.TextXAlignment.Center
-                bl.ZIndex = 5
-                bl.Parent = panel
-                table.insert(state.Elements, { type = "text", label = bl })
-            end
+    (function()
+    local value = tostring("Bannable")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
             yOff = yOff + 28
-            _makeText(panel, yOff, "━━━ Orbit ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Orbit", "strafe_enabled", settings.Strafe.Enabled, function(v)
+            do
+    (function()
+    local value = tostring("━━━ Orbit ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Strafe.Enabled = v
                 if not v then _strafeTarget = nil end
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Orbit", settings.Strafe.Enabled, function(nextValue)
+        state.Values["strafe_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             -- v132: sections collapse when their toggle is off
             if settings.Strafe.Enabled then
-                _makeKeybind(panel, yOff, "Orbit Select Bind", settings.Strafe.Bind, function(v) settings.Strafe.Bind = v end) yOff = yOff + 37
-                _makeSlider(panel, yOff, "Orbit Select Distance", "strafe_select", settings.Strafe.SelectRadius, 50, 5000, 1, function(v) settings.Strafe.SelectRadius = v end) yOff = yOff + 35
-                _makeSlider(panel, yOff, "Orbit Radius", "strafe_radius", settings.Strafe.Radius, 5, 100, 1, function(v) settings.Strafe.Radius = v end) yOff = yOff + 35
-                _makeSlider(panel, yOff, "Orbit Speed", "strafe_speed", settings.Strafe.Speed, 1, 500, 1, function(v) settings.Strafe.Speed = v end) yOff = yOff + 35
-                _makeSlider(panel, yOff, "Orbit Height", "strafe_height", settings.Strafe.Height, 0, 200, 1, function(v) settings.Strafe.Height = v end) yOff = yOff + 38
+                do
+    (function()
+    local callback = function(v) settings.Strafe.Bind = v end
+    local control = (panel):AddKeybind("Orbit Select Bind", settings.Strafe.Bind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
+                do
+    (function()
+    local callback = function(v) settings.Strafe.SelectRadius = v end
+    return (panel):AddSlider("Orbit Select Distance", 50, 5000, settings.Strafe.SelectRadius, function(value)
+        state.Values["strafe_select"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+                do
+    (function()
+    local callback = function(v) settings.Strafe.Radius = v end
+    return (panel):AddSlider("Orbit Radius", 5, 100, settings.Strafe.Radius, function(value)
+        state.Values["strafe_radius"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+                do
+    (function()
+    local callback = function(v) settings.Strafe.Speed = v end
+    return (panel):AddSlider("Orbit Speed", 1, 500, settings.Strafe.Speed, function(value)
+        state.Values["strafe_speed"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+                do
+    (function()
+    local callback = function(v) settings.Strafe.Height = v end
+    return (panel):AddSlider("Orbit Height", 0, 200, settings.Strafe.Height, function(value)
+        state.Values["strafe_height"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 38
             end
-            _makeText(panel, yOff, "━━━ Resolver ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Resolver", "resolver_enabled", settings.Resolver.Enabled, function(v) settings.Resolver.Enabled = v end, true) yOff = yOff + 35
+            do
+    (function()
+    local value = tostring("━━━ Resolver ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Resolver.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Resolver", settings.Resolver.Enabled, function(nextValue)
+        state.Values["resolver_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.Resolver.Enabled then
-            _makeSlider(panel, yOff, "Forgiveness", "resolver_forg", settings.Resolver.Forgiveness, 0, 20, 0.1, function(v) settings.Resolver.Forgiveness = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Refresh Time (s)", "resolver_refr", settings.Resolver.Refresh, 0.1, 10, 0.1, function(v) settings.Resolver.Refresh = v end) yOff = yOff + 38
+            do
+    (function()
+    local callback = function(v) settings.Resolver.Forgiveness = v end
+    return (panel):AddSlider("Forgiveness", 0, 20, settings.Resolver.Forgiveness, function(value)
+        state.Values["resolver_forg"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Resolver.Refresh = v end
+    return (panel):AddSlider("Refresh Time (s)", 0.1, 10, settings.Resolver.Refresh, function(value)
+        state.Values["resolver_refr"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.1)
+end)()
+end
+ yOff = yOff + 38
             end
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 35
+            do
+    (function()
+    local value = tostring("━━━ Hitbox Expander ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Hitbox.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Hitbox Expander", settings.Hitbox.Enabled, function(nextValue)
+        state.Values["hitbox_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.Hitbox.Enabled then
-            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 1, 30, 0.1, function(v) settings.Hitbox.HeadSize = math.clamp(v, 1, 30) end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 42
-            _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
+            do
+    (function()
+    local callback = function(v) settings.Hitbox.HeadSize = math.clamp(v, 1, 30) end
+    return (panel):AddSlider("Hitbox Size", 1, 30, settings.Hitbox.HeadSize, function(value)
+        state.Values["hitbox_size"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Hitbox.Transparency = v end
+    return (panel):AddSlider("Transparency", 0, 1, settings.Hitbox.Transparency, function(value)
+        state.Values["hitbox_trans"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.01)
+end)()
+end
+ yOff = yOff + 42
+            do
+    (function()
+    local callback = function(color)
                 settings.Hitbox.Color = color
-            end) yOff = yOff + 44
-            _makeHexInput(panel, yOff, "Only these players (empty = all)", settings.Hitbox.Targets or "", function(text)
+            end
+    local control = (panel):AddColorPicker("Hitbox Color", settings.Hitbox.Color, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
+end
+ yOff = yOff + 44
+            do
+    (function()
+    local callback = function(text)
                 settings.Hitbox.Targets = text
-            end, true) yOff = yOff + 35
+            end
+    local control = (panel):AddTextBox("Only these players (empty = all)", settings.Hitbox.Targets or "", function(text, enterPressed)
+        if callback then callback(text, enterPressed) end
+        _novaPreviewChanged()
+    end)
+    return control, control
+end)()
+end
+ yOff = yOff + 35
             end
 
             if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.armor) then
-            _makeText(panel, yOff, "━━━ Auto Armor ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Auto Armor", "autoarmor_enabled", settings.AutoArmor.Enabled, function(v)
+            do
+    (function()
+    local value = tostring("━━━ Auto Armor ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.AutoArmor.Enabled = v
-            end, true) yOff = yOff + 35
-            if settings.AutoArmor.Enabled then
-            _makeText(panel, yOff, "Buys armor when it drops to 20%", 40) yOff = yOff + 42
             end
-            _makeText(panel, yOff, "━━━ Death ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Return After Death", "returndeath", settings.Misc.ReturnDeath, function(v)
+    local onMode = nil
+    control = (panel):AddToggle("Auto Armor", settings.AutoArmor.Enabled, function(nextValue)
+        state.Values["autoarmor_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            if settings.AutoArmor.Enabled then
+            do
+    (function()
+    local value = tostring("Buys armor when it drops to 20%")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 42
+            end
+            do
+    (function()
+    local value = tostring("━━━ Death ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Misc.ReturnDeath = v
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Return After Death", settings.Misc.ReturnDeath, function(nextValue)
+        state.Values["returndeath"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             end
         elseif tabName == "Skin Changer" then
             -- v314: the Avatar tab merged in - avatar toggles sit in the left
             -- column so they are visible immediately, skins stay on the right
-            _makeText(panel, yOff, "━━━ Avatar ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
+            do
+    (function()
+    local value = tostring("━━━ Avatar ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Avatar.Headless = v
                 if LocalPlayer.Character then
                     local head = LocalPlayer.Character:FindFirstChild("Head")
@@ -9059,15 +6717,69 @@ local function _buildPageContent(page, tabName)
                     if head then head.Transparency = v and 1 or 0 end
                     if face then face.Transparency = v and 1 or 0 end
                 end
-            end) yOff = yOff + 37
-            _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Headless", settings.Avatar.Headless, function(nextValue)
+        state.Values["avatar_headless"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 37
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Avatar.NoAccessories = v
                 -- v152: reversible hide (transparency), Eject can fully restore it
                 if LocalPlayer.Character then
                     state._accSetHidden(LocalPlayer.Character, v)
                 end
-            end) yOff = yOff + 37
-            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 37
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Hide Accessories", settings.Avatar.NoAccessories, function(nextValue)
+        state.Values["avatar_noacc"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 37
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Avatar.Korblox = v end
+    local onMode = nil
+    control = (panel):AddToggle("Korblox (Right Leg)", settings.Avatar.Korblox, function(nextValue)
+        state.Values["avatar_korblox"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 37
             -- v394: the gun-skin loader hooks Da Hood skin modules that
             -- do not exist in Hood Customs - the whole skins column is
             -- Da Hood only; HC gets just the Avatar toggles above
@@ -9076,12 +6788,40 @@ local function _buildPageContent(page, tabName)
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
             panel = panelR
             yOff = 0
-            _makeToggle(panel, yOff, "Enable Skin Changer", "skin_enabled", _scTab and _scTab.Enabled or false, function(v)
+            do
+    (function()
+    local control
+    local callback = function(v)
                 if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
                     shared.Saved.GunModifiers.SkinChanger.Enabled = v
                 end
-            end, true) yOff = yOff + 35
-            _makeText(panel, yOff, "Pick a skin for each weapon - changes apply live.", 24) yOff = yOff + 27
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Enable Skin Changer", _scTab and _scTab.Enabled or false, function(nextValue)
+        state.Values["skin_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local value = tostring("Pick a skin for each weapon - changes apply live.")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
             local _wcfg = state.SkinWeaponConfigs or {}
             local function _normSkin(s)
                 return tostring(s or ""):lower():gsub(" ", ""):gsub("-", ""):gsub("_", ""):gsub("%[", ""):gsub("%]", "")
@@ -9093,7 +6833,16 @@ local function _buildPageContent(page, tabName)
                 { "Knife", { "[Knife]" } },
             }
             for _, _scg in ipairs(_scGroups) do
-                _makeText(panel, yOff, "━━━ " .. _scg[1] .. " ━━━", 24) yOff = yOff + 27
+                do
+    (function()
+    local value = tostring("━━━ " .. _scg[1] .. " ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
                 for _, _wkey in ipairs(_scg[2]) do
                     local _wdef = _wcfg[_wkey]
                     if _wdef then
@@ -9102,22 +6851,53 @@ local function _buildPageContent(page, tabName)
                         for _i, _n in ipairs(_wdef.skins) do
                             if _normSkin(_n) == _normSkin(_cur) then _curIdx = _i break end
                         end
-                        _makeDropdown(panel, yOff, _wdef.name, _wdef.skins, _curIdx, function(i, v)
+                        do
+    (function()
+    local callback = function(i, v)
                             if _scTab then _scTab.Skins[_wkey] = v end
-                        end) yOff = yOff + 42
+                        end
+    return (panel):AddDropdown(_wdef.name, _wdef.skins, _curIdx, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 42
                     end
                 end
             end
-            _makeButton(panel, yOff, "Reset All Skins", function()
+            do
+    (function()
+    local callback = function()
                 if _scTab and _scTab.Skins then
                     for _wkey in pairs(_scTab.Skins) do _scTab.Skins[_wkey] = "Default" end
                 end
-            end) yOff = yOff + 37
+            end
+    return (panel):AddButton("Reset All Skins", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 37
             end
         elseif tabName == "Shop" then
-            _makeText(panel, yOff, "━━━ Buy Now ━━━", 24) yOff = yOff + 27
+            do
+    (function()
+    local value = tostring("━━━ Buy Now ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
             for _, gun in ipairs(state.ShopGuns) do
-                _makeButton(panel, yOff, "Buy [" .. gun .. "]", function()
+                do
+    (function()
+    local callback = function()
                     task.spawn(function()
                         if state._shopBuy and state._shopBuy(gun) then
                             VAVILON_LOG("[Vavilon] Shop: purchased [" .. gun .. "]")
@@ -9125,10 +6905,20 @@ local function _buildPageContent(page, tabName)
                             VAVILON_LOG("[Vavilon] Shop: [" .. gun .. "] not found in Ignored.Shop")
                         end
                     end)
-                end) yOff = yOff + 37
+                end
+    return (panel):AddButton("Buy [" .. gun .. "]", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 37
             end
             do
-                _makeButton(panel, yOff, "Buy [Ammo] x " .. tostring(settings.Shop.AmmoCount or 2), function()
+                do
+    (function()
+    local callback = function()
                     task.spawn(function()
                         if state._shopBuyAmmo and state._shopBuyAmmo(settings.Shop.AmmoCount) then
                             VAVILON_LOG("[Vavilon] Shop: ammo bought x" .. tostring(settings.Shop.AmmoCount or 2))
@@ -9136,107 +6926,386 @@ local function _buildPageContent(page, tabName)
                             VAVILON_LOG("[Vavilon] Shop: no ammo stands found for owned guns")
                         end
                     end)
-                end) yOff = yOff + 37
+                end
+    return (panel):AddButton("Buy [Ammo] x " .. tostring(settings.Shop.AmmoCount or 2), "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 37
             end
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Auto Buy (restocks after death) ━━━", 24) yOff = yOff + 27
-            _makeSlider(panel, yOff, "Ammo Buy Count (0 = off)", "shop_ammo_count", settings.Shop.AmmoCount, 0, 10, 1, function(v)
+            do
+    (function()
+    local value = tostring("━━━ Auto Buy (restocks after death) ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local callback = function(v)
                 settings.Shop.AmmoCount = v
-            end) yOff = yOff + 35
+            end
+    return (panel):AddSlider("Ammo Buy Count (0 = off)", 0, 10, settings.Shop.AmmoCount, function(value)
+        state.Values["shop_ammo_count"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
             for _, gun in ipairs(state.ShopGuns) do
-                _makeToggle(panel, yOff, gun, "shopauto_" .. gun, settings.Shop.Auto[gun] or false, function(v)
+                do
+    (function()
+    local control
+    local callback = function(v)
                     if v then
                         settings.Shop.Auto[gun] = true
                     else
                         settings.Shop.Auto[gun] = nil
                     end
-                end, true) yOff = yOff + 35
+                end
+    local onMode = nil
+    control = (panel):AddToggle(gun, settings.Shop.Auto[gun] or false, function(nextValue)
+        state.Values["shopauto_" .. gun] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             end
             yOff = yOff + 4
         elseif tabName == "Visuals" then
-            _makeText(panel, yOff, "━━━ Hit Sounds ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Hit Sounds", "hitsounds_enabled", settings.HitSounds.Enabled, function(v) settings.HitSounds.Enabled = v end, true) yOff = yOff + 35
+            do
+    (function()
+    local value = tostring("━━━ Hit Sounds ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.HitSounds.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Hit Sounds", settings.HitSounds.Enabled, function(nextValue)
+        state.Values["hitsounds_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             do
                 local _defIdx = 1
                 for i, n in ipairs(_hitSoundNames) do
                     if n == settings.HitSounds.Sound then _defIdx = i end
                 end
-                _makeDropdown(panel, yOff, "Hit Sound", _hitSoundNames, _defIdx, function(i, v)
+                do
+    (function()
+    local callback = function(i, v)
                     settings.HitSounds.Sound = v
-                end) yOff = yOff + 42
+                end
+    return (panel):AddDropdown("Hit Sound", _hitSoundNames, _defIdx, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 42
             end
-            _makeSlider(panel, yOff, "Hit Sound Volume", "hitsounds_volume", settings.HitSounds.Volume, 0, 10, 0.1, function(v) settings.HitSounds.Volume = v end) yOff = yOff + 38
+            do
+    (function()
+    local callback = function(v) settings.HitSounds.Volume = v end
+    return (panel):AddSlider("Hit Sound Volume", 0, 10, settings.HitSounds.Volume, function(value)
+        state.Values["hitsounds_volume"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.1)
+end)()
+end
+ yOff = yOff + 38
 
-            _makeText(panel, yOff, "━━━ Hit Effect ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Hit Effect (highlight)", "hiteffect_enabled", settings.HitEffect.Enabled, function(v) settings.HitEffect.Enabled = v end, true) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Hit Effect Time", "hiteffect_time", settings.HitEffect.Time, 0.1, 2, 0.1, function(v) settings.HitEffect.Time = v end) yOff = yOff + 44
-            _makeColorPicker(panel, yOff, "Hit Effect Color", settings.HitEffect.Color, function(color)
+            do
+    (function()
+    local value = tostring("━━━ Hit Effect ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.HitEffect.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Hit Effect (highlight)", settings.HitEffect.Enabled, function(nextValue)
+        state.Values["hiteffect_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.HitEffect.Time = v end
+    return (panel):AddSlider("Hit Effect Time", 0.1, 2, settings.HitEffect.Time, function(value)
+        state.Values["hiteffect_time"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.1)
+end)()
+end
+ yOff = yOff + 44
+            do
+    (function()
+    local callback = function(color)
                 settings.HitEffect.Color = color
-            end) yOff = yOff + 44
+            end
+    local control = (panel):AddColorPicker("Hit Effect Color", settings.HitEffect.Color, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
+end
+ yOff = yOff + 44
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ World Visuals ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Fullbright", "world_fb", settings.WorldVisuals.Fullbright, function(v)
+            do
+    (function()
+    local value = tostring("━━━ World Visuals ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.WorldVisuals.Fullbright = v
                 _vis.applyWorldVisuals()
-            end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Disable Shadows (FPS+)", "world_noshadows", settings.WorldVisuals.NoShadows, function(v)
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Fullbright", settings.WorldVisuals.Fullbright, function(nextValue)
+        state.Values["world_fb"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.WorldVisuals.NoShadows = v
                 _vis.applyWorldVisuals()
-            end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Custom Ambient", "world_amb_on", settings.WorldVisuals.AmbientEnabled, function(v)
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Disable Shadows (FPS+)", settings.WorldVisuals.NoShadows, function(nextValue)
+        state.Values["world_noshadows"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.WorldVisuals.AmbientEnabled = v
                 _vis.applyWorldVisuals()
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Custom Ambient", settings.WorldVisuals.AmbientEnabled, function(nextValue)
+        state.Values["world_amb_on"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.WorldVisuals.AmbientEnabled then
-                _makeColorPicker(panel, yOff, "Ambient Color", settings.WorldVisuals.AmbientColor, function(color)
+                do
+    (function()
+    local callback = function(color)
                     settings.WorldVisuals.AmbientColor = color
                     _vis.applyWorldVisuals()
-                end) yOff = yOff + 44
+                end
+    local control = (panel):AddColorPicker("Ambient Color", settings.WorldVisuals.AmbientColor, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
+end
+ yOff = yOff + 44
             end
-            _makeSlider(panel, yOff, "Saturation", "world_sat", settings.WorldVisuals.Saturation, -1, 2, 0.05, function(v)
+            do
+    (function()
+    local callback = function(v)
                 settings.WorldVisuals.Saturation = v
                 _vis.applyWorldVisuals()
-            end) yOff = yOff + 38
+            end
+    return (panel):AddSlider("Saturation", -1, 2, settings.WorldVisuals.Saturation, function(value)
+        state.Values["world_sat"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.05)
+end)()
+end
+ yOff = yOff + 38
 
         elseif tabName == "SkyBox" then
-            _makeText(panel, yOff, "━━━ Fog ━━━", 24) yOff = yOff + 27
-            _makeDropdown(panel, yOff, "Fog Color", { "Pink", "Purple", "Yellow", "Green", "Blue", "Orange" }, 1, function(i, n)
+            do
+    (function()
+    local value = tostring("━━━ Fog ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local callback = function(i, n)
                 local map = { Pink = Color3.fromRGB(255, 200, 220), Purple = Color3.fromRGB(200, 180, 240), Yellow = Color3.fromRGB(255, 240, 180), Green = Color3.fromRGB(180, 240, 200), Blue = Color3.fromRGB(180, 220, 255), Orange = Color3.fromRGB(255, 210, 180) }
                 settings.Fog.Color = map[n] or DAHOOD_DEFAULT_FOG.FogColor
                 services.Lighting.FogColor = settings.Fog.Color
                 if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = settings.Fog.Color end
-            end)
+            end
+    return (panel):AddDropdown("Fog Color", { "Pink", "Purple", "Yellow", "Green", "Blue", "Orange" }, 1, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+
             yOff = yOff + 37
 
-            local _, fogSw = _makeColorPicker(panel, yOff, "Fog Color", settings.Fog.Color, function(color)
+            local _, fogSw = (function()
+    local callback = function(color)
                 settings.Fog.Color = color
                 services.Lighting.FogColor = color
                 if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = color end
-            end)
+            end
+    local control = (panel):AddColorPicker("Fog Color", settings.Fog.Color, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
             yOff = yOff + 44
 
-            _makeSlider(panel, yOff, "Fog Intensity", "fog_intensity", settings.Fog.Intensity, 0, 2000, 1, function(v)
+            do
+    (function()
+    local callback = function(v)
                 settings.Fog.Intensity = v
                 services.Lighting.FogEnd = v
                 services.Lighting.FogStart = 0
-            end)
+            end
+    return (panel):AddSlider("Fog Intensity", 0, 2000, settings.Fog.Intensity, function(value)
+        state.Values["fog_intensity"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+
             yOff = yOff + 37
 
-            _makeSlider(panel, yOff, "Contrast", "fog_contrast", settings.Fog.Contrast, -20, 10, 1, function(v)
+            do
+    (function()
+    local callback = function(v)
                 settings.Fog.Contrast = v
                 _applyContrast(v)
-            end)
+            end
+    return (panel):AddSlider("Contrast", -20, 10, settings.Fog.Contrast, function(value)
+        state.Values["fog_contrast"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+
             yOff = yOff + 37
 
-            _makeButton(panel, yOff, "Reset Fog (Da Hood Default)", function()
+            do
+    (function()
+    local callback = function()
                 settings.Fog.Color = DAHOOD_DEFAULT_FOG.FogColor
                 settings.Fog.Intensity = DAHOOD_DEFAULT_FOG.FogEnd
                 settings.Fog.Contrast = 0
@@ -9257,105 +7326,298 @@ local function _buildPageContent(page, tabName)
                 services.Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
                 services.Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
                 if fogSw then fogSw.BackgroundColor3 = DAHOOD_DEFAULT_FOG.FogColor end
-            end)
+            end
+    return (panel):AddButton("Reset Fog (Da Hood Default)", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+
             yOff = yOff + 42
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Custom Sky ━━━", 24) yOff = yOff + 27
-            _makeDropdown(panel, yOff, "Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, settings.Sky.Preset) or 1, function(i, v)
+            do
+    (function()
+    local value = tostring("━━━ Custom Sky ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local callback = function(i, v)
                 settings.Sky.Preset = v
                 _applySky(v, settings.Sky.Custom)
-                if _hint and _hint.Parent then
-                    _hint.Text = "Sky: " .. v
-                    task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
-                end
-            end) yOff = yOff + 42
+                if state._toast then state._toast("Sky: " .. v, themes[state.Current].Accent) end
+            end
+    return (panel):AddDropdown("Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, settings.Sky.Preset) or 1, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 42
 
-            local _skyLbl = Instance.new("TextLabel")
-            _skyLbl.Size = UDim2.new(0.35, 0, 0, 30)
-            _skyLbl.Position = UDim2.new(0, 10, 0, yOff)
-            _skyLbl.BackgroundTransparency = 1
-            _skyLbl.Text = "Sky ID"
-            _skyLbl.TextColor3 = themes[state.Current].Text
-            _skyLbl.TextSize = 13
-            _skyLbl.Font = Enum.Font.GothamBold
-            _skyLbl.TextXAlignment = Enum.TextXAlignment.Left
-            _skyLbl.Parent = panel
-            table.insert(state.Elements, { type = "text", label = _skyLbl })
-
-            local _skyBox = Instance.new("TextBox")
-            _skyBox.Size = UDim2.new(0.45, 0, 0, 30)
-            _skyBox.Position = UDim2.new(0.5, 0, 0, yOff)
-            _skyBox.BackgroundColor3 = _inputColor()
-            _skyBox.BackgroundTransparency = 0.35
-            _skyBox.BorderSizePixel = 0
-            _skyBox.PlaceholderText = "asset id"
-            _skyBox.PlaceholderColor3 = themes[state.Current].Text
-            _skyBox.Text = settings.Sky.Custom or ""
-            _skyBox.TextColor3 = themes[state.Current].Text
-            _skyBox.Font = Enum.Font.Gotham
-            _skyBox.TextSize = 12
-            _skyBox.ClearTextOnFocus = false
-            _skyBox.TextXAlignment = Enum.TextXAlignment.Center
-            _skyBox.Parent = panel
-            _addInputPadding(_skyBox)
-            Instance.new("UICorner", _skyBox).CornerRadius = UDim.new(0, 6)
-            table.insert(state.Elements, { type = "textbox", label = _skyLbl, box = _skyBox })
-            _skyBox.FocusLost:Connect(function(enterPressed)
+            local skyId = panel:AddTextBox("Sky ID", settings.Sky.Custom or "", function(text, enterPressed)
                 if not enterPressed then return end
-                settings.Sky.Custom = _skyBox.Text
+                settings.Sky.Custom = text
                 settings.Sky.Preset = "Custom"
-                _applySky("Custom", _skyBox.Text)
+                _applySky("Custom", text)
             end)
-            state._novaRegister("textbox", _skyBox, {
-                Label = "Sky ID",
-                GetValue = function() return _skyBox.Text end,
-                SetValue = function(value)
-                    _skyBox.Text = tostring(value or "")
-                    settings.Sky.Custom = _skyBox.Text
-                    settings.Sky.Preset = "Custom"
-                    _applySky("Custom", _skyBox.Text)
-                end,
-            })
             yOff = yOff + 37
 
         elseif tabName == "Misc" then
-            _makeText(panel, yOff, "━━━ Movement ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Speed Hack", "speed_enabled", settings.Speed.Enabled, function(v)
+            do
+    (function()
+    local value = tostring("━━━ Movement ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Speed.Enabled = v
                 if not v then settings.Speed.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.WalkSpeed = 16 end end
                 end
-            end, true) yOff = yOff + 35
-            if settings.Speed.Enabled then
-            _makeSlider(panel, yOff, "Speed Value", "speed_value", settings.Speed.Value, 16, 500, 1, function(v) settings.Speed.Value = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "Speed Keybind", settings.Speed.Bind, function(v) settings.Speed.Bind = v end) yOff = yOff + 37
             end
-            _makeToggle(panel, yOff, "Jump Boost", "jump_enabled", settings.Jump.Enabled, function(v)
+    local onMode = nil
+    control = (panel):AddToggle("Speed Hack", settings.Speed.Enabled, function(nextValue)
+        state.Values["speed_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            if settings.Speed.Enabled then
+            do
+    (function()
+    local callback = function(v) settings.Speed.Value = v end
+    return (panel):AddSlider("Speed Value", 16, 500, settings.Speed.Value, function(value)
+        state.Values["speed_value"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Speed.Bind = v end
+    local control = (panel):AddKeybind("Speed Keybind", settings.Speed.Bind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
+            end
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Jump.Enabled = v
                 if not v then settings.Jump.Active = false
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.JumpPower = 50 end end
                 end
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Jump Boost", settings.Jump.Enabled, function(nextValue)
+        state.Values["jump_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.Jump.Enabled then
-            _makeSlider(panel, yOff, "Jump Value", "jump_value", settings.Jump.Value, 30, 500, 1, function(v) settings.Jump.Value = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "Jump Keybind", settings.Jump.Bind, function(v) settings.Jump.Bind = v end) yOff = yOff + 37
+            do
+    (function()
+    local callback = function(v) settings.Jump.Value = v end
+    return (panel):AddSlider("Jump Value", 30, 500, settings.Jump.Value, function(value)
+        state.Values["jump_value"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Jump.Bind = v end
+    local control = (panel):AddKeybind("Jump Keybind", settings.Jump.Bind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
             end
-            _makeToggle(panel, yOff, "Spider Jump", "spider_enabled", settings.Spider.Enabled, function(v) settings.Spider.Enabled = v end, true) yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Spider.Enabled = v end
+    local onMode = nil
+    control = (panel):AddToggle("Spider Jump", settings.Spider.Enabled, function(nextValue)
+        state.Values["spider_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.Spider.Enabled then
-            _makeSlider(panel, yOff, "Spider Power", "spider_power", settings.Spider.Value, 30, 150, 1, function(v) settings.Spider.Value = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "Spider Bind", settings.Spider.Bind, function(v) settings.Spider.Bind = v end) yOff = yOff + 42
+            do
+    (function()
+    local callback = function(v) settings.Spider.Value = v end
+    return (panel):AddSlider("Spider Power", 30, 150, settings.Spider.Value, function(value)
+        state.Values["spider_power"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Spider.Bind = v end
+    local control = (panel):AddKeybind("Spider Bind", settings.Spider.Bind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 42
             end
-            _makeToggle(panel, yOff, "Fly", "fly_enabled", settings.Fly.Enabled, function(v)
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Fly.Enabled = v
                 if not v then settings.Fly.Active = false end
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Fly", settings.Fly.Enabled, function(nextValue)
+        state.Values["fly_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.Fly.Enabled then
-            _makeSlider(panel, yOff, "Fly Speed", "fly_speed", settings.Fly.Speed, 10, 300, 1, function(v) settings.Fly.Speed = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "Fly Keybind", settings.Fly.Bind, function(v) settings.Fly.Bind = v end) yOff = yOff + 42
+            do
+    (function()
+    local callback = function(v) settings.Fly.Speed = v end
+    return (panel):AddSlider("Fly Speed", 10, 300, settings.Fly.Speed, function(value)
+        state.Values["fly_speed"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Fly.Bind = v end
+    local control = (panel):AddKeybind("Fly Keybind", settings.Fly.Bind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 42
             end
 
             leftYOff = yOff
@@ -9365,465 +7627,726 @@ local function _buildPageContent(page, tabName)
             -- v495: Anti Stomp is hidden in HC - HC ignores the reset
             -- packets, it only works in Da Hood
             if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.stomp) then
-            _makeText(panel, yOff, "━━━ Anti Stomp ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Anti Stomp", "antistomp_enabled", settings.AntiStomp.Enabled, function(v)
+            do
+    (function()
+    local value = tostring("━━━ Anti Stomp ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.AntiStomp.Enabled = v
-            end) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Anti Stomp", settings.AntiStomp.Enabled, function(nextValue)
+        state.Values["antistomp_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             end
 
-            _makeText(panel, yOff, "━━━ Extra ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Infinite Jump", "misc_infjump", settings.Misc.InfJump, function(v) settings.Misc.InfJump = v end) yOff = yOff + 35
+            do
+    (function()
+    local value = tostring("━━━ Extra ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Misc.InfJump = v end
+    local onMode = nil
+    control = (panel):AddToggle("Infinite Jump", settings.Misc.InfJump, function(nextValue)
+        state.Values["misc_infjump"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
 
-            _makeText(panel, yOff, "━━━ Utilities ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Click TP (teleport to aim point)", "misc_clicktp", settings.Misc.ClickTP, function(v) settings.Misc.ClickTP = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "Click TP Keybind", settings.Misc.ClickTPBind, function(v) settings.Misc.ClickTPBind = v end) yOff = yOff + 37
-            _makeToggle(panel, yOff, "No Clip", "misc_noclip", settings.Misc.NoClip, function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end) yOff = yOff + 35
-            _makeKeybind(panel, yOff, "No Clip Keybind", settings.Misc.NoClipBind, function(v) settings.Misc.NoClipBind = v end) yOff = yOff + 37
+            do
+    (function()
+    local value = tostring("━━━ Utilities ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Misc.ClickTP = v end
+    local onMode = nil
+    control = (panel):AddToggle("Click TP (teleport to aim point)", settings.Misc.ClickTP, function(nextValue)
+        state.Values["misc_clicktp"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Misc.ClickTPBind = v end
+    local control = (panel):AddKeybind("Click TP Keybind", settings.Misc.ClickTPBind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Misc.NoClip = v settings.Misc.NoClipActive = v end
+    local onMode = nil
+    control = (panel):AddToggle("No Clip", settings.Misc.NoClip, function(nextValue)
+        state.Values["misc_noclip"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Misc.NoClipBind = v end
+    local control = (panel):AddKeybind("No Clip Keybind", settings.Misc.NoClipBind, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 37
             -- v203: keybinds HUD (compact overlay while the menu is hidden)
-            _makeToggle(panel, yOff, "Keybinds HUD", "misc_keybindshud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Misc.KeybindsHUD = v end
+    local onMode = nil
+    control = (panel):AddToggle("Keybinds HUD", settings.Misc.KeybindsHUD ~= false, function(nextValue)
+        state.Values["misc_keybindshud"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
 
         elseif tabName == "ESP" then
             -- v458: the whole on-screen visual-aid pack lives here now -
             -- ESP (moved out of Misc) + the damage indicator system
-            _makeText(panel, yOff, "━━━ ESP ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "ESP", "esp_enabled", settings.ESP.Enabled, function(v)
+            do
+    (function()
+    local value = tostring("━━━ ESP ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.ESP.Enabled = v
                 settings.ESP.Active = v
-            end, true) yOff = yOff + 35
+            end
+    local onMode = nil
+    control = (panel):AddToggle("ESP", settings.ESP.Enabled, function(nextValue)
+        state.Values["esp_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
             if settings.ESP.Enabled then
-            _makeToggle(panel, yOff, "ESP Boxes", "esp_box", settings.ESP.Box, function(v) settings.ESP.Box = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "ESP Names", "esp_name", settings.ESP.Name, function(v) settings.ESP.Name = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "ESP Health", "esp_health", settings.ESP.Health, function(v) settings.ESP.Health = v end) yOff = yOff + 35
-            if state.GameProfile ~= "HoodCustoms" then _makeToggle(panel, yOff, "ESP Armor", "esp_armor", settings.ESP.Armor, function(v) settings.ESP.Armor = v end) yOff = yOff + 35 end
-            _makeToggle(panel, yOff, "ESP Distance", "esp_distance", settings.ESP.Distance, function(v) settings.ESP.Distance = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "ESP Tracers", "esp_tracer", settings.ESP.Tracer, function(v) settings.ESP.Tracer = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "ESP Look Line", "esp_look", settings.ESP.Look, function(v) settings.ESP.Look = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "ESP Skeleton (stickman)", "esp_skeleton", settings.ESP.Skeleton, function(v) settings.ESP.Skeleton = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "ESP Head Dot", "esp_headdot", settings.ESP.HeadDot, function(v) settings.ESP.HeadDot = v end) yOff = yOff + 38
-            _makeToggle(panel, yOff, "Force Frame ESP (use if nothing renders)", "esp_forceframes", settings.ESP.ForceFrames, function(v)
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Box = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Boxes", settings.ESP.Box, function(nextValue)
+        state.Values["esp_box"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Name = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Names", settings.ESP.Name, function(nextValue)
+        state.Values["esp_name"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Health = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Health", settings.ESP.Health, function(nextValue)
+        state.Values["esp_health"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            if state.GameProfile ~= "HoodCustoms" then do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Armor = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Armor", settings.ESP.Armor, function(nextValue)
+        state.Values["esp_armor"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35 end
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Distance = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Distance", settings.ESP.Distance, function(nextValue)
+        state.Values["esp_distance"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Tracer = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Tracers", settings.ESP.Tracer, function(nextValue)
+        state.Values["esp_tracer"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Look = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Look Line", settings.ESP.Look, function(nextValue)
+        state.Values["esp_look"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.Skeleton = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Skeleton (stickman)", settings.ESP.Skeleton, function(nextValue)
+        state.Values["esp_skeleton"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.HeadDot = v end
+    local onMode = nil
+    control = (panel):AddToggle("ESP Head Dot", settings.ESP.HeadDot, function(nextValue)
+        state.Values["esp_headdot"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 38
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.ESP.ForceFrames = v
                 state.ESPDrawApi = nil
                 state.EspForceRebuild = true
-            end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "ESP Render Distance", "esp_rendist", settings.ESP.RenderDist, 25, 100000, 5, function(v)
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Force Frame ESP (use if nothing renders)", settings.ESP.ForceFrames, function(nextValue)
+        state.Values["esp_forceframes"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 38
+            do
+    (function()
+    local callback = function(v)
                 settings.ESP.RenderDist = v
-            end) yOff = yOff + 42
-            _makeColorPicker(panel, yOff, "ESP Color", settings.ESP.Color, function(color)
+            end
+    return (panel):AddSlider("ESP Render Distance", 25, 100000, settings.ESP.RenderDist, function(value)
+        state.Values["esp_rendist"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 5)
+end)()
+end
+ yOff = yOff + 42
+            do
+    (function()
+    local callback = function(color)
                 settings.ESP.Color = color
-            end) yOff = yOff + 44
-            _makeColorPicker(panel, yOff, "Mod ESP Color", settings.ESP.ModColor, function(color)
+            end
+    local control = (panel):AddColorPicker("ESP Color", settings.ESP.Color, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
+end
+ yOff = yOff + 44
+            do
+    (function()
+    local callback = function(color)
                 settings.ESP.ModColor = color
-            end) yOff = yOff + 44
+            end
+    local control = (panel):AddColorPicker("Mod ESP Color", settings.ESP.ModColor, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
+end
+ yOff = yOff + 44
             end
 
             leftYOff = yOff
             panel = panelR
             yOff = 0
 
-            _makeText(panel, yOff, "━━━ Damage Indicator ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Damage Numbers (on enemies)", "esp_dmgnum", settings.ESP.DmgNumbers, function(v) settings.ESP.DmgNumbers = v end, true) yOff = yOff + 35
-            _makeColorPicker(panel, yOff, "Damage Number Color", settings.ESP.DmgColor, function(color)
+            do
+    (function()
+    local value = tostring("━━━ Damage Indicator ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.ESP.DmgNumbers = v end
+    local onMode = nil
+    control = (panel):AddToggle("Damage Numbers (on enemies)", settings.ESP.DmgNumbers, function(nextValue)
+        state.Values["esp_dmgnum"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(color)
                 settings.ESP.DmgColor = color
-            end) yOff = yOff + 44
-            _makeText(panel, yOff, "Incoming damage feed (damage taken by you):", 18) yOff = yOff + 22
-            _makeToggle(panel, yOff, "Damage Indicator", "misc_damagefeed", settings.Misc.DamageFeed ~= false, function(v) settings.Misc.DamageFeed = v end) yOff = yOff + 35
+            end
+    local control = (panel):AddColorPicker("Damage Number Color", settings.ESP.DmgColor, function(color)
+        _playClick()
+        if callback then callback(color) end
+        _novaPreviewChanged()
+    end)
+    return control, control.Swatch
+end)()
+end
+ yOff = yOff + 44
+            do
+    (function()
+    local value = tostring("Incoming damage feed (damage taken by you):")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 22
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Misc.DamageFeed = v end
+    local onMode = nil
+    control = (panel):AddToggle("Damage Indicator", settings.Misc.DamageFeed ~= false, function(nextValue)
+        state.Values["misc_damagefeed"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
 
         elseif tabName == "Whitelist" then
-            -- v149: shrink the list panel so the action dock can sit pinned BELOW it
-            -- v400: -104 instead of -156 - the dock is 84px tall pinned at -94,
-            -- the old 62px extra gap ate a whole row of the player list
-            panel.Size = UDim2.new(1, 0, 1, -104)
-            -- v210: the gray English guide is now the page header itself -
-            -- it sits at the very top, above everything else
-            pcall(function()
-                local pd = page:FindFirstChild("_pageDesc")
-                if pd then
-                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate button below the list"
-                    pd.TextSize = 11
-                end
-            end)
-            local tagColors = {
-                None = Color3.fromRGB(160, 160, 170),
-                Whitelist = Color3.fromRGB(90, 220, 130),
-                Priority = Color3.fromRGB(255, 200, 90),
-                ["Auto Target"] = Color3.fromRGB(255, 210, 60),
-            }
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
                 return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or cur == "autotarget" and "Auto Target" or "None"
             end
-            local tgtSearch = Instance.new("TextBox")
-            tgtSearch.Size = UDim2.new(1, -20, 0, 40)
-            tgtSearch.Position = UDim2.new(0, 10, 0, yOff)
-            tgtSearch.BackgroundColor3 = _inputColor()
-            tgtSearch.BackgroundTransparency = 0.4
-            tgtSearch.PlaceholderText = "Search players..."
-            tgtSearch.PlaceholderColor3 = themes[state.Current].Text
-            tgtSearch.Text = ""
-            tgtSearch.TextColor3 = themes[state.Current].Text
-            tgtSearch.TextSize = 15
-            tgtSearch.Font = Enum.Font.Gotham
-            tgtSearch.TextXAlignment = Enum.TextXAlignment.Left
-            tgtSearch.TextYAlignment = Enum.TextYAlignment.Center
-            tgtSearch.ClearTextOnFocus = false
-            tgtSearch.ZIndex = 5
-            tgtSearch.Parent = panel
-            Instance.new("UICorner", tgtSearch).CornerRadius = UDim.new(0, 6)
-            do
-                local _padT = Instance.new("UIPadding")
-                _padT.PaddingLeft = UDim.new(0, 10)
-                _padT.Parent = tgtSearch
-                _addInputPadding(tgtSearch)
-            end
-            table.insert(state.Elements, { type = "button", btn = tgtSearch })
-            state._novaRegister("textbox", tgtSearch, {
-                Label = "Search players",
-                GetValue = function() return tgtSearch.Text end,
-                SetValue = function(value) tgtSearch.Text = tostring(value or "") end,
-            })
-            yOff = yOff + 48
-            -- v281: the list is its own fixed-height ScrollingFrame below the search -
-            -- rows can never overlap the toggles under it (the old absolute-position
-            -- holder grew with the player count and slid under the panel content)
-            local tgtHolder = Instance.new("ScrollingFrame")
-            -- v400: the list FILLS the space between the search box and the
-            -- dock (scale-based height) - the fixed 240px only showed ~1 row
-            -- on short windows and the rest was unreachable without resizing
-            -- the whole menu
-            tgtHolder.Size = UDim2.new(1, -20, 1, -58)
-            tgtHolder.Position = UDim2.new(0, 10, 0, yOff)
-            tgtHolder.BackgroundTransparency = 1
-            tgtHolder.BorderSizePixel = 0
-            tgtHolder.ScrollBarThickness = 4
-            tgtHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
-            tgtHolder.ZIndex = 5
-            tgtHolder.Parent = panel
-            local function tgtRebuild()
-                for _, ch in ipairs(tgtHolder:GetChildren()) do ch:Destroy() end
-                local filter = string.lower(tgtSearch.Text)
-                local list = {}
-                for _, v in ipairs(services.Players:GetPlayers()) do
-                    if v ~= LocalPlayer and (filter == "" or string.find(string.lower(v.Name), filter, 1, true) or string.find(string.lower(v.DisplayName), filter, 1, true)) then
-                        table.insert(list, v)
+            local tgtRebuild
+            local tgtSearch = panel:AddTextBox("Search players", "", nil)
+            local tgtHolder = panel:AddScrollingList(240)
+            tgtRebuild = function()
+                if not tgtHolder.Parent then return end
+                for _, child in ipairs(tgtHolder:GetChildren()) do child:Destroy() end
+                local filter = string.lower(tgtSearch.Text or "")
+                local players = {}
+                for _, player in ipairs(services.Players:GetPlayers()) do
+                    if player ~= LocalPlayer and (filter == "" or string.find(string.lower(player.Name), filter, 1, true) or string.find(string.lower(player.DisplayName), filter, 1, true)) then
+                        table.insert(players, player)
                     end
                 end
-                table.sort(list, function(a, b) return a.Name:lower() < b.Name:lower() end)
-                local ry = 0
-                if #list == 0 then
-                    local empty = Instance.new("TextLabel")
-                    empty.Size = UDim2.new(1, -20, 0, 22)
-                    empty.Position = UDim2.new(0, 10, 0, ry)
-                    empty.BackgroundTransparency = 1
-                    empty.Text = filter ~= "" and "No players match the search." or "No other players in the server."
-                    empty.TextColor3 = themes[state.Current].Text
-                    empty.TextSize = 12
-                    empty.Font = Enum.Font.Gotham
-                    empty.ZIndex = 5
-                    empty.Parent = tgtHolder
-                    ry = ry + 28
+                table.sort(players, function(a, b) return a.Name:lower() < b.Name:lower() end)
+                if #players == 0 then
+                    panel:AddLabel(filter ~= "" and "No players match the search." or "No other players in the server.", 12, nil, tgtHolder)
                 end
-                for _, v in ipairs(list) do
-                    local tagName = tgtTagName(v)
-                    local row = Instance.new("TextButton")
-                    row.Size = UDim2.new(1, -20, 0, 44)
-                    row.Position = UDim2.new(0, 10, 0, ry)
-                    row.BackgroundColor3 = _inputColor()
-                    row.BackgroundTransparency = 0.4
-                    row.Text = ""
-                    row.AutoButtonColor = true
-                    row.ZIndex = 5
-                    row.Parent = tgtHolder
-                    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-                    local av = Instance.new("ImageLabel")
-                    av.Size = UDim2.new(0, 38, 0, 38)
-                    av.Position = UDim2.new(0, 3, 0.5, -19)
-                    av.BackgroundTransparency = 1
-                    av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(v.UserId) .. "&w=150&h=150"
-                    av.ZIndex = 6
-                    av.Parent = row
-                    local nm = Instance.new("TextLabel")
-                    nm.Size = UDim2.new(0.6, -36, 1, 0)
-                    nm.Position = UDim2.new(0, 46, 0, 0)
-                    nm.BackgroundTransparency = 1
-                    nm.Text = v.Name
-                    nm.TextColor3 = themes[state.Current].Text
-                    nm.TextSize = 13
-                    nm.Font = Enum.Font.GothamBold
-                    nm.TextXAlignment = Enum.TextXAlignment.Left
-                    nm.TextTruncate = Enum.TextTruncate.AtEnd
-                    nm.ZIndex = 6
-                    nm.Parent = row
-                    local st = Instance.new("TextLabel")
-                    st.Size = UDim2.new(0.4, -8, 1, 0)
-                    st.Position = UDim2.new(0.6, 0, 0, 0)
-                    st.BackgroundTransparency = 1
-                    st.Text = tagName
-                    st.TextColor3 = tagColors[tagName]
-                    st.TextSize = 12
-                    st.Font = Enum.Font.Gotham
-                    st.TextXAlignment = Enum.TextXAlignment.Right
-                    st.ZIndex = 6
-                    st.Parent = row
-                    -- v158: Auto Target = yellow row + demonic icon instead of a text tag
-                    if tagName == "Auto Target" then
-                        row.BackgroundColor3 = Color3.fromRGB(52, 44, 12)
-                        local stroke = Instance.new("UIStroke")
-                        stroke.Color = Color3.fromRGB(255, 210, 60)
-                        stroke.Thickness = 1.5
-                        stroke.ZIndex = 6
-                        stroke.Parent = row
-                        st.Text = ""
-                        local demon = Instance.new("ImageLabel")
-                        demon.Size = UDim2.new(0, 22, 0, 22)
-                        demon.Position = UDim2.new(1, -30, 0.5, -11)
-                        demon.BackgroundTransparency = 1
-                        demon.Image = "rbxassetid://10723396107"
-                        demon.ImageColor3 = Color3.fromRGB(255, 210, 60)
-                        demon.ZIndex = 7
-                        demon.Parent = row
-                    end
-                    if state._tgtSel and state._tgtSel[v.UserId] then
-                        local sel = Instance.new("UIStroke")
-                        sel.Color = Color3.fromRGB(120, 170, 255)
-                        sel.Thickness = 1.5
-                        sel.ZIndex = 7
-                        sel.Parent = row
-                    end
-                    table.insert(state.Elements, { type = "button", btn = row })
-                    row.MouseEnter:Connect(function() _playHover() end)
-                    -- v158: LMB toggles Auto Target DIRECTLY on this player (no apply
-                    -- step, no dock needed for targeting) - second click removes it
-                    state._novaRawCallback = function()
+                for index, player in ipairs(players) do
+                    local tagName = tgtTagName(player)
+                    local selected = tagName == "Priority" and 1 or tagName == "Whitelist" and 3 or 2
+                    local row = panel:AddPlayerRow(player.Name, { "Priority", "None", "Whitelist" }, selected, function()
                         _playClick()
-                        -- v209: track the picked player so the Spectate dock
-                        -- button actually has someone to watch
-                        state._tgtSel = { [v.UserId] = true }
-                        if state.PlayerTags[v.UserId] == "autotarget" then
-                            state.PlayerTags[v.UserId] = nil
-                            if state._atTagAt then state._atTagAt[v.UserId] = nil end
-                            -- v423: untagging is instant - the dock selection and
-                            -- any retaliation mark die with the tag, so nothing
-                            -- can resurrect this player as a target
-                            if state._tgtSel then state._tgtSel[v.UserId] = nil end
-                            if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
+                        state._tgtSel = { [player.UserId] = true }
+                        if state.PlayerTags[player.UserId] == "autotarget" then
+                            state.PlayerTags[player.UserId] = nil
+                            if state._atTagAt then state._atTagAt[player.UserId] = nil end
+                            if state._tgtSel then state._tgtSel[player.UserId] = nil end
+                            if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
                         else
-                            state.PlayerTags[v.UserId] = "autotarget"
-                            -- v301: remember WHEN it was tagged - newest selection attacks first
+                            state.PlayerTags[player.UserId] = "autotarget"
                             state._atTagAt = state._atTagAt or {}
-                            state._atTagAt[v.UserId] = os.clock()
+                            state._atTagAt[player.UserId] = os.clock()
                         end
                         tgtRebuild()
+                    end, function(_, mode)
+                        if mode == "Whitelist" then
+                            state.PlayerTags[player.UserId] = "whitelist"
+                        elseif mode == "Priority" then
+                            state.PlayerTags[player.UserId] = "priority"
+                        else
+                            state.PlayerTags[player.UserId] = nil
+                        end
+                        if state.PlayerTags[player.UserId] ~= "autotarget" then
+                            if state._tgtSel then state._tgtSel[player.UserId] = nil end
+                            if state._atTagAt then state._atTagAt[player.UserId] = nil end
+                            if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
+                        end
+                        tgtRebuild()
+                    end, player, tgtHolder)
+                    row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
+                    if tagName == "Auto Target" then
+                        row.Frame.BackgroundColor3 = Color3.fromRGB(52, 44, 12)
                     end
-                    row.MouseButton1Click:Connect(state._novaRawCallback)
-                    state._novaRegister("button", row, { Label = v.Name, Callback = state._novaRawCallback, Player = v })
-                    row.MouseButton2Click:Connect(function()
-                        _playClick()
-                        -- v150: Spectate removed from the popup - it lives in the dock below the list
-                        _makeModeMenu(row, tgtTagName(v), function(m)
-                            if m == "Whitelist" then
-                                state.PlayerTags[v.UserId] = "whitelist"
-                            elseif m == "Priority" then
-                                state.PlayerTags[v.UserId] = "priority"
-                            else
-                                state.PlayerTags[v.UserId] = nil
-                            end
-                            -- v423: whitelist edits apply in REAL TIME - dropping a
-                            -- tag (or switching it) also drops the dock selection,
-                            -- the "newest first" stamp and any retaliation mark, so
-                            -- re-arming Auto Target cannot re-select a removed player
-                            if state.PlayerTags[v.UserId] ~= "autotarget" then
-                                if state._tgtSel then state._tgtSel[v.UserId] = nil end
-                                if state._atTagAt then state._atTagAt[v.UserId] = nil end
-                                if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
-                            end
-                            tgtRebuild()
-                        end, { "Priority", "None", "Whitelist" })
-                    end)
-                    state._novaRegister("dropdown", row, {
-                        Label = "Tag",
-                        Items = { "Priority", "None", "Whitelist" },
-                        GetIndex = function()
-                            local tag = tgtTagName(v)
-                            if tag == "Priority" then return 1 end
-                            if tag == "Whitelist" then return 3 end
-                            return 2
-                        end,
-                        SetIndex = function(_, mode)
-                            if mode == "Whitelist" then
-                                state.PlayerTags[v.UserId] = "whitelist"
-                            elseif mode == "Priority" then
-                                state.PlayerTags[v.UserId] = "priority"
-                            else
-                                state.PlayerTags[v.UserId] = nil
-                            end
-                            if state.PlayerTags[v.UserId] ~= "autotarget" then
-                                if state._tgtSel then state._tgtSel[v.UserId] = nil end
-                                if state._atTagAt then state._atTagAt[v.UserId] = nil end
-                                if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
-                            end
-                            tgtRebuild()
-                        end,
-                    })
-                    ry = ry + 50
-                end
-                -- v281: keep the canvas exactly as tall as the rendered rows
-                tgtHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
-                if state._novaRequestRefresh and state._novaLegacy.Ready and not state._novaLegacy.Building then
-                    state._novaRequestRefresh()
+                    tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
                 end
             end
+            tgtSearch:GetPropertyChangedSignal("Text"):Connect(function()
+                if tgtRebuild then tgtRebuild() end
+            end)
             tgtRebuild()
-            tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
-            -- v415: live refresh - players joining/leaving update the list
-            -- without reopening the tab
             if state._tgtListConns then
-                for _, cn in ipairs(state._tgtListConns) do pcall(function() cn:Disconnect() end) end
+                for _, connection in ipairs(state._tgtListConns) do pcall(function() connection:Disconnect() end) end
+            end
+            local function refreshPlayers()
+                if tgtHolder.Parent then tgtRebuild() end
             end
             state._tgtListConns = {
-                services.Players.PlayerAdded:Connect(function() task.defer(tgtRebuild) end),
-                services.Players.PlayerRemoving:Connect(function() task.defer(tgtRebuild) end),
+                services.Players.PlayerAdded:Connect(function() task.defer(refreshPlayers) end),
+                services.Players.PlayerRemoving:Connect(function() task.defer(refreshPlayers) end),
             }
-            yOff = yOff + 240 + 10
-            -- v146: small action dock at the list boundary - Spectate / Stop / Auto Target
-            do
-                -- v149: dock is fully separate - pinned under the list panel, same color as list rows
-                local dock = Instance.new("Frame")
-                -- v288: 2-row dock - AT toggles live right here next to Auto Target
-                dock.Size = UDim2.new(1, 0, 0, 84)
-                dock.Position = UDim2.new(0, 0, 1, -94)
-                dock.BackgroundColor3 = _inputColor()
-                dock.BackgroundTransparency = 0.4
-                dock.BorderSizePixel = 0
-                dock.ZIndex = 4
-                dock.Parent = page
-                Instance.new("UICorner", dock).CornerRadius = UDim.new(0, 8)
-                local function dockBtn(x, w, txt, cb)
-                    local b = Instance.new("TextButton")
-                    b.Size = UDim2.new(0, w, 0, 32)
-                    b.Position = UDim2.new(0, x, 0, 6)
-                    b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-                    b.Text = txt
-                    b.TextColor3 = Color3.fromRGB(235, 235, 245)
-                    b.TextSize = 12
-                    b.Font = Enum.Font.GothamBold
-                    b.ZIndex = 5
-                    b.Parent = dock
-                    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-                    b.MouseButton1Click:Connect(function()
-                        _playClick()
-                        cb()
-                        -- v288: keep the AT toggle dock buttons' texts in sync
-                        if state._atDockBtns then
-                            for _, e in ipairs(state._atDockBtns) do
-                                if e.btn.Parent and e.getTxt then e.btn.Text = e.getTxt() end
-                            end
-                        end
-                    end)
-                    state._novaRegister("button", b, { Label = txt, Callback = cb })
-                    return b
-                end
-                local function selList()
-                    local out = {}
-                    for _, pl in ipairs(services.Players:GetPlayers()) do
-                        if state._tgtSel and state._tgtSel[pl.UserId] then out[#out + 1] = pl end
-                    end
-                    return out
-                end
-                -- v151: Spectate stops on a second press, the Stop button is gone
-                local spb = dockBtn(6, 84, "Spectate", function()
-                    if _spectate.player then
-                        _spectateStop()
-                    else
-                        local sel = selList()
-                        if #sel > 0 then
-                            _spectateStart(sel[1])
-                        end
-                    end
-                end)
-                -- v209: text is kept in sync by _spectateStart/_spectateStop
-                state._spectateBtn = spb
-                -- v288: fresh button list on every dock rebuild
-                state._atDockBtns = {}
 
-                local atb = dockBtn(96, 160, "Auto Target", function()
-                    settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
-                    if settings.AutoTarget.Enabled then
-                        for _, pl in ipairs(selList()) do
-                            -- v423: whitelist / priority tags are protected - re-arming
-                            -- Auto Target can never overwrite them with "autotarget"
-                            local _curTag = _tagOf(pl)
-                            if _curTag ~= "whitelist" and _curTag ~= "priority" then
-                                state.PlayerTags[pl.UserId] = "autotarget"
-                                state._atTagAt = state._atTagAt or {}
-                                state._atTagAt[pl.UserId] = os.clock()
-                            end
-                        end
-                    else
-                        -- v153: OFF = stop everything immediately, no jumping to another player
-                        _strafeTarget = nil
-                        state._atStomp = false
-                        state._atAimOn = false
-                        -- v277: clear retaliation marks, the orbit hold too
-                        state._atRetaliate = nil
-                        state._atHoldFor = nil
-                        state._atHoldUntil = nil
-                    end
-                    tgtRebuild()
-                end)
-                -- v288: AT toggles as compact dock buttons (were buried under the list)
-                local function atBtn(x, w, getTxt, cb)
-                    local b = dockBtn(x, w, getTxt(), cb)
-                    -- v290: row 2 sits below row 1 (dockBtn pins y=6)
-                    b.Position = UDim2.new(0, x, 0, 46)
-                    b.TextSize = 11
-                    table.insert(state._atDockBtns, { btn = b, getTxt = getTxt })
-                    return b
+            local dockCard = page:AddCard("AUTO TARGET", "full")
+            local function syncDock()
+                if not state._atDockBtns then return end
+                for _, entry in ipairs(state._atDockBtns) do
+                    if entry.btn and entry.btn.Parent and entry.getTxt then entry.btn.Text = entry.getTxt() end
                 end
-                atBtn(6, 126, function()
-                    return "Kill Shooters: " .. (settings.AutoTarget.Retaliate ~= false and "ON" or "OFF")
-                end, function()
-                    settings.AutoTarget.Retaliate = not (settings.AutoTarget.Retaliate ~= false)
-                end)
-                atBtn(138, 126, function()
-                    return "Wait Respawn: " .. (settings.AutoTarget.VoidHold ~= false and "ON" or "OFF")
-                end, function()
-                    settings.AutoTarget.VoidHold = not (settings.AutoTarget.VoidHold ~= false)
-                end)
-                -- v288: gun picker - click cycles All -> your guns -> All
-                local _gunList = { "All" }
-                local function _gunListRebuild()
-                    -- v406: rescan on every click - the old list was built once
-                    -- when the page was drawn, guns bought after that never
-                    -- entered it and the button cycled All -> All forever
-                    _gunList = { "All" }
-                    local _seenG = { All = true }
-                    local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
-                    local _chG = LocalPlayer.Character
-                    local function _addGun(t)
-                        if t:IsA("Tool") and not _seenG[t.Name] and state._isGunTool(t) then
-                            _seenG[t.Name] = true
-                            _gunList[#_gunList + 1] = t.Name
-                        end
-                    end
-                    if _bpG then for _, t in ipairs(_bpG:GetChildren()) do _addGun(t) end end
-                    if _chG then for _, t in ipairs(_chG:GetChildren()) do _addGun(t) end end
+            end
+            local function selectedPlayers()
+                local result = {}
+                for _, player in ipairs(services.Players:GetPlayers()) do
+                    if state._tgtSel and state._tgtSel[player.UserId] then table.insert(result, player) end
                 end
-                _gunListRebuild()
-                atBtn(270, 126, function()
-                    return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
-                end, function()
-                    _gunListRebuild()
-                    local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
-                    local nxt = _gunList[(cur % #_gunList) + 1]
-                    settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
-                end)
-                -- v400: auto reload during Auto Target - toggleable
-                atBtn(402, 126, function()
-                    return "Auto Reload: " .. (settings.AutoTarget.AutoReload ~= false and "ON" or "OFF")
-                end, function()
-                    settings.AutoTarget.AutoReload = not (settings.AutoTarget.AutoReload ~= false)
+                return result
+            end
+            local function dockButton(text, callback)
+                return dockCard:AddButton(text, "Secondary", function()
+                    _playClick()
+                    callback()
+                    syncDock()
                 end)
             end
+            local spectateButton = dockButton("Spectate", function()
+                if _spectate.player then
+                    _spectateStop()
+                else
+                    local selected = selectedPlayers()
+                    if #selected > 0 then _spectateStart(selected[1]) end
+                end
+            end)
+            state._spectateBtn = spectateButton
+            state._atDockBtns = {}
+            local autoTargetButton = dockButton("Auto Target", function()
+                settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
+                if settings.AutoTarget.Enabled then
+                    for _, player in ipairs(selectedPlayers()) do
+                        local current = _tagOf(player)
+                        if current ~= "whitelist" and current ~= "priority" then
+                            state.PlayerTags[player.UserId] = "autotarget"
+                            state._atTagAt = state._atTagAt or {}
+                            state._atTagAt[player.UserId] = os.clock()
+                        end
+                    end
+                else
+                    _strafeTarget = nil
+                    state._atStomp = false
+                    state._atAimOn = false
+                    state._atRetaliate = nil
+                    state._atHoldFor = nil
+                    state._atHoldUntil = nil
+                end
+                tgtRebuild()
+            end)
+            table.insert(state._atDockBtns, {
+                btn = autoTargetButton,
+                getTxt = function() return "Auto Target: " .. (settings.AutoTarget.Enabled and "ON" or "OFF") end,
+            })
+            local function atButton(getText, callback)
+                local button = dockButton(getText(), callback)
+                table.insert(state._atDockBtns, { btn = button, getTxt = getText })
+                return button
+            end
+            atButton(function()
+                return "Kill Shooters: " .. (settings.AutoTarget.Retaliate ~= false and "ON" or "OFF")
+            end, function()
+                settings.AutoTarget.Retaliate = not (settings.AutoTarget.Retaliate ~= false)
+            end)
+            atButton(function()
+                return "Wait Respawn: " .. (settings.AutoTarget.VoidHold ~= false and "ON" or "OFF")
+            end, function()
+                settings.AutoTarget.VoidHold = not (settings.AutoTarget.VoidHold ~= false)
+            end)
+            local gunList = { "All" }
+            local function rebuildGuns()
+                gunList = { "All" }
+                local seen = { All = true }
+                local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+                local character = LocalPlayer.Character
+                local function addGun(tool)
+                    if tool:IsA("Tool") and not seen[tool.Name] and state._isGunTool(tool) then
+                        seen[tool.Name] = true
+                        table.insert(gunList, tool.Name)
+                    end
+                end
+                if backpack then for _, tool in ipairs(backpack:GetChildren()) do addGun(tool) end end
+                if character then for _, tool in ipairs(character:GetChildren()) do addGun(tool) end end
+            end
+            rebuildGuns()
+            atButton(function()
+                return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
+            end, function()
+                rebuildGuns()
+                local current = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(gunList, settings.AutoTarget.Gun) or 1)
+                local nextGun = gunList[(current % #gunList) + 1]
+                settings.AutoTarget.Gun = nextGun == "All" and "" or nextGun
+            end)
+            atButton(function()
+                return "Auto Reload: " .. (settings.AutoTarget.AutoReload ~= false and "ON" or "OFF")
+            end, function()
+                settings.AutoTarget.AutoReload = not (settings.AutoTarget.AutoReload ~= false)
+            end)
         elseif tabName == "Animations" then
             -- v400: CySense-style dance tab - preset emote animations plus
             -- custom ones added BY ID. Each animation plays on the own
@@ -10140,107 +8663,94 @@ local function _buildPageContent(page, tabName)
                 end
                 return out
             end
-            _makeText(panel, yOff, "━━━ Dance ━━━", 24) yOff = yOff + 27
             do
-                local lbl = Instance.new("TextLabel")
-                lbl.Size = UDim2.new(1, -20, 0, 32)
-                lbl.Position = UDim2.new(0, 10, 0, yOff)
-                lbl.BackgroundTransparency = 1
-                lbl.Text = ""
-                lbl.TextColor3 = themes[state.Current].Accent
-                lbl.TextSize = 12
-                lbl.Font = Enum.Font.Gotham
-                lbl.TextWrapped = true
-                lbl.TextXAlignment = Enum.TextXAlignment.Left
-                lbl.ZIndex = 5
-                lbl.Parent = panel
-                table.insert(state.Elements, { type = "text", label = lbl })
-                _anStatus = lbl
-            end
+    (function()
+    local value = tostring("━━━ Dance ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            _anStatus = panel:AddLabel("", 12)
             yOff = yOff + 36
             -- v451: cysense layout - ONE Play checkbox, no Play button: with
             -- Play ON a click on any dance in the list plays / switches it
             -- instantly, unchecking stops the dance. Stop stays as a button
-            _makeToggle(panel, yOff, "Play", "anims_instant", (settings.Animations and settings.Animations.InstantPlay) or false, function(v)
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.Animations = settings.Animations or {}
                 settings.Animations.InstantPlay = v
                 if not v then _anStop() end
-            end) yOff = yOff + 35
-            do
-                local sbt = Instance.new("TextButton")
-                sbt.Size = UDim2.new(1, -20, 0, 32)
-                sbt.Position = UDim2.new(0, 10, 0, yOff)
-                sbt.BackgroundColor3 = _inputColor()
-                sbt.BackgroundTransparency = 0.35
-                sbt.Text = "Stop"
-                sbt.TextColor3 = themes[state.Current].Text
-                sbt.Font = Enum.Font.GothamBold
-                sbt.TextSize = 13
-                sbt.Parent = panel
-                Instance.new("UICorner", sbt).CornerRadius = UDim.new(0, 8)
-                table.insert(state.Elements, { type = "button", btn = sbt })
-                state._novaRawCallback = function()
-                    _playClick()
-                    _anStop()
-                end
-                sbt.MouseButton1Click:Connect(state._novaRawCallback)
-                state._novaRegister("button", sbt, { Label = "Stop", Callback = state._novaRawCallback })
             end
+    local onMode = nil
+    control = (panel):AddToggle("Play", (settings.Animations and settings.Animations.InstantPlay) or false, function(nextValue)
+        state.Values["anims_instant"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function() _anStop() end
+    return (panel):AddButton("Stop", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+
             yOff = yOff + 36
             -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
-            _makeSlider(panel, yOff, "Dance Speed", "anims_speed", (settings.Animations and settings.Animations.Speed) or 1, 0.25, 2, 0.05, function(v)
+            do
+    (function()
+    local callback = function(v)
                 settings.Animations = settings.Animations or {}
                 settings.Animations.Speed = v
                 if state._animTrack then
                     pcall(function() state._animTrack:AdjustSpeed(v) end)
                     pcall(function() state._animTrack.PlaybackSpeed = v end)
-                end            end) yOff = yOff + 38
-            _makeText(panel, yOff, "━━━ Dances ━━━", 24) yOff = yOff + 27
+                end            end
+    return (panel):AddSlider("Dance Speed", 0.25, 2, (settings.Animations and settings.Animations.Speed) or 1, function(value)
+        state.Values["anims_speed"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.05)
+end)()
+end
+ yOff = yOff + 38
+            do
+    (function()
+    local value = tostring("━━━ Dances ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
             -- v410: search box + fixed-height scrollable list - the old
             -- absolute rows grew the page by 40px per dance
-            local _anSearch = Instance.new("TextBox")
-            _anSearch.Size = UDim2.new(1, -20, 0, 32)
-            _anSearch.Position = UDim2.new(0, 10, 0, yOff)
-            _anSearch.BackgroundColor3 = _inputColor()
-            _anSearch.BackgroundTransparency = 0.4
-            _anSearch.PlaceholderText = "Search dances..."
-            _anSearch.PlaceholderColor3 = themes[state.Current].Text
-            _anSearch.Text = ""
-            _anSearch.TextColor3 = themes[state.Current].Text
-            _anSearch.TextSize = 13
-            _anSearch.Font = Enum.Font.Gotham
-            _anSearch.TextXAlignment = Enum.TextXAlignment.Left
-            _anSearch.TextYAlignment = Enum.TextYAlignment.Center
-            _anSearch.ClearTextOnFocus = false
-            _anSearch.ZIndex = 5
-            _anSearch.Parent = panel
-            Instance.new("UICorner", _anSearch).CornerRadius = UDim.new(0, 6)
-            do
-                local _padA = Instance.new("UIPadding")
-                _padA.PaddingLeft = UDim.new(0, 10)
-                _padA.Parent = _anSearch
-                _addInputPadding(_anSearch)
-            end
-            table.insert(state.Elements, { type = "button", btn = _anSearch })
-            state._novaRegister("textbox", _anSearch, {
-                Label = "Search dances",
-                GetValue = function() return _anSearch.Text end,
-                SetValue = function(value) _anSearch.Text = tostring(value or "") end,
-            })
+            local _anRebuild
+            local _anSearch = panel:AddTextBox("Search dances", "", nil)
+            _anSearch:GetPropertyChangedSignal("Text"):Connect(function()
+                if _anRebuild then _anRebuild() end
+            end)
             yOff = yOff + 37
-            local _anHolder = Instance.new("ScrollingFrame")
-            _anHolder.Size = UDim2.new(1, -20, 0, 260)
-            _anHolder.Position = UDim2.new(0, 10, 0, yOff)
-            _anHolder.BackgroundColor3 = themes[state.Current].Content
-            _anHolder.BackgroundTransparency = 0.5
-            _anHolder.BorderSizePixel = 0
-            _anHolder.ScrollBarThickness = 4
-            _anHolder.ScrollBarImageColor3 = themes[state.Current].Accent
-            _anHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
-            _anHolder.ScrollingDirection = Enum.ScrollingDirection.Y
-            _anHolder.ZIndex = 5
-            _anHolder.Parent = panel
-            Instance.new("UICorner", _anHolder).CornerRadius = UDim.new(0, 8)
+            local _anHolder = panel:AddScrollingList(260)
             yOff = yOff + 268
             -- v410: names+ids come straight from the Roblox catalog at
             -- runtime (Keyword=dance/emote search) - real names, real ids.
@@ -10324,7 +8834,6 @@ local function _buildPageContent(page, tabName)
                     end)
                 end
             end
-            local _anRebuild
             _anRebuild = function()
                 for _, ch in ipairs(_anHolder:GetChildren()) do
                     if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
@@ -10339,39 +8848,7 @@ local function _buildPageContent(page, tabName)
                     -- ONLY in the game they belong to
                     if not state._anDeadIds[tostring(d[2])] and not _anIsJunkName(d[1]) and (d[3] == nil or d[3] == (state.GameProfile or "Universal")) then
                     if filter == "" or string.find(string.lower(d[1]), filter, 1, true) then
-                        local rb = Instance.new("TextButton")
-                        rb.Size = UDim2.new(1, -12, 0, 30)
-                        rb.Position = UDim2.new(0, 6, 0, ry)
-                        rb.BackgroundColor3 = _inputColor()
-                        rb.BackgroundTransparency = 0.35
-                        rb.Text = "▶  " .. d[1]
-                        rb.TextColor3 = themes[state.Current].Text
-                        rb.Font = Enum.Font.GothamBold
-                        rb.TextSize = 13
-                        rb.TextXAlignment = Enum.TextXAlignment.Left
-                        rb.ZIndex = 6
-                        rb.Parent = _anHolder
-                        Instance.new("UICorner", rb).CornerRadius = UDim.new(0, 8)
-                        -- v457: cysense-style hover glow on dance rows too
-                        do
-                            local _rst = Instance.new("UIStroke")
-                            _rst.Color = themes[state.Current].Accent
-                            _rst.Thickness = 1
-                            _rst.Transparency = 1
-                            _rst.Parent = rb
-                            rb.MouseEnter:Connect(function()
-                                pcall(function()
-                                    services.TweenService:Create(rb, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15 }):Play()
-                                    services.TweenService:Create(_rst, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 0.25 }):Play()
-                                end)
-                            end)
-                            rb.MouseLeave:Connect(function()
-                                pcall(function()
-                                    services.TweenService:Create(rb, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.35 }):Play()
-                                    services.TweenService:Create(_rst, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
-                                end)
-                            end)
-                        end
+                        local rb
                         state._novaRawCallback = function()
                             _playClick()
                             -- v452: Delete mode - a click removes the entry
@@ -10400,31 +8877,19 @@ local function _buildPageContent(page, tabName)
                                 if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
                             end
                         end
-                        rb.MouseButton1Click:Connect(state._novaRawCallback)
-                        state._novaRegister("button", rb, { Label = d[1], Callback = state._novaRawCallback })
+                        rb = panel:AddButton((state._animSelId == d[2] and "●  " or "▶  ") .. d[1], "Secondary", state._novaRawCallback, _anHolder)
+                        rb.Size = UDim2.new(1, -12, 0, 30)
+                        rb.Position = UDim2.new(0, 6, 0, ry)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
                         ry = ry + 33
                     end
                     end
                 end
                 if #_anRows == 0 then
-                    local empty = Instance.new("TextLabel")
-                    empty.Size = UDim2.new(1, -12, 0, 26)
-                    empty.Position = UDim2.new(0, 6, 0, ry)
-                    empty.BackgroundTransparency = 1
-                    empty.Text = (_anList and #_anList == 0) and "Catalog failed to load - save your own ID below." or "No dances match the search."
-                    empty.TextColor3 = themes[state.Current].Text
-                    empty.TextSize = 12
-                    empty.Font = Enum.Font.Gotham
-                    empty.TextXAlignment = Enum.TextXAlignment.Left
-                    empty.ZIndex = 6
-                    empty.Parent = _anHolder
+                    panel:AddLabel((_anList and #_anList == 0) and "Catalog failed to load - save your own ID below." or "No dances match the search.", 12, nil, _anHolder)
                     ry = ry + 30
                 end
                 _anHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
-                if state._novaRequestRefresh and state._novaLegacy.Ready and not state._novaLegacy.Building then
-                    state._novaRequestRefresh()
-                end
             end
             _anSearch:GetPropertyChangedSignal("Text"):Connect(_anRebuild)
             _anRebuild()
@@ -10693,68 +9158,20 @@ local function _buildPageContent(page, tabName)
                 state._anMoveOverride = nil
             end
             table.insert(state.Connections, state._danceReconn)
-            _makeText(panel, yOff, "━━━ My Dances (folder " .. _anDir .. ") ━━━", 24) yOff = yOff + 27
+            do
+    (function()
+    local value = tostring("━━━ My Dances (folder " .. _anDir .. ") ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
             if writefile and readfile and makefolder and isfolder then
                 -- v451: compact add window - Name and ID share one row
-                local nmBox = Instance.new("TextBox")
-                nmBox.Size = UDim2.new(0.5, -14, 0, 34)
-                nmBox.Position = UDim2.new(0, 10, 0, yOff)
-                nmBox.BackgroundColor3 = _inputColor()
-                nmBox.BackgroundTransparency = 0.4
-                nmBox.PlaceholderText = "Dance name"
-                nmBox.PlaceholderColor3 = themes[state.Current].Text
-                nmBox.Text = ""
-                nmBox.TextColor3 = themes[state.Current].Text
-                nmBox.TextSize = 13
-                nmBox.Font = Enum.Font.Gotham
-                nmBox.TextXAlignment = Enum.TextXAlignment.Left
-                -- v488: placeholder/text sat on the top edge of the box
-                nmBox.TextYAlignment = Enum.TextYAlignment.Center
-                nmBox.ClearTextOnFocus = false
-                nmBox.ZIndex = 5
-                nmBox.Parent = panel
-                Instance.new("UICorner", nmBox).CornerRadius = UDim.new(0, 6)
-                do
-                    local _padN = Instance.new("UIPadding")
-                    _padN.PaddingLeft = UDim.new(0, 10)
-                    _padN.Parent = nmBox
-                    _addInputPadding(nmBox)
-                end
-                table.insert(state.Elements, { type = "button", btn = nmBox })
-                state._novaRegister("textbox", nmBox, {
-                    Label = "Dance name",
-                    GetValue = function() return nmBox.Text end,
-                    SetValue = function(value) nmBox.Text = tostring(value or "") end,
-                })
-                local idBox = Instance.new("TextBox")
-                idBox.Size = UDim2.new(0.5, -14, 0, 34)
-                idBox.Position = UDim2.new(0.5, 4, 0, yOff)
-                idBox.BackgroundColor3 = _inputColor()
-                idBox.BackgroundTransparency = 0.4
-                idBox.PlaceholderText = "Animation ID"
-                idBox.PlaceholderColor3 = themes[state.Current].Text
-                idBox.Text = ""
-                idBox.TextColor3 = themes[state.Current].Text
-                idBox.TextSize = 13
-                idBox.Font = Enum.Font.Gotham
-                idBox.TextXAlignment = Enum.TextXAlignment.Left
-                idBox.TextYAlignment = Enum.TextYAlignment.Center
-                idBox.ClearTextOnFocus = false
-                idBox.ZIndex = 5
-                idBox.Parent = panel
-                Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 6)
-                do
-                    local _padI = Instance.new("UIPadding")
-                    _padI.PaddingLeft = UDim.new(0, 10)
-                    _padI.Parent = idBox
-                    _addInputPadding(idBox)
-                end
-                table.insert(state.Elements, { type = "button", btn = idBox })
-                state._novaRegister("textbox", idBox, {
-                    Label = "Animation ID",
-                    GetValue = function() return idBox.Text end,
-                    SetValue = function(value) idBox.Text = tostring(value or "") end,
-                })
+                local nmBox = panel:AddTextBox("Dance name", "", nil)
+                local idBox = panel:AddTextBox("Animation ID", "", nil)
                 yOff = yOff + 37
                 do
                     -- v451: Play ID removed (the Play checkbox covers it);
@@ -10762,18 +9179,7 @@ local function _buildPageContent(page, tabName)
                     -- the old per-row x buttons deleted the WRONG path (root
                     -- folder instead of the game subfolder saves go to), so
                     -- saved names never disappeared
-                    local sbid = Instance.new("TextButton")
-                    sbid.Size = UDim2.new(0.5, -14, 0, 34)
-                    sbid.Position = UDim2.new(0, 10, 0, yOff)
-                    sbid.BackgroundColor3 = _inputColor()
-                    sbid.BackgroundTransparency = 0.35
-                    sbid.Text = "Add"
-                    sbid.TextColor3 = themes[state.Current].Text
-                    sbid.Font = Enum.Font.GothamBold
-                    sbid.TextSize = 13
-                    sbid.Parent = panel
-                    Instance.new("UICorner", sbid).CornerRadius = UDim.new(0, 8)
-                    table.insert(state.Elements, { type = "button", btn = sbid })
+                    local sbid
                     state._novaRawCallback = function()
                         _playClick()
                         local aid = string.match(idBox.Text or "", "%d+")
@@ -10813,22 +9219,10 @@ local function _buildPageContent(page, tabName)
                             VAVILON_LOG("[Vavilon] dance save failed: " .. tostring(errW))
                         end
                     end
-                    sbid.MouseButton1Click:Connect(state._novaRawCallback)
-                    state._novaRegister("button", sbid, { Label = "Add", Callback = state._novaRawCallback })
+                    sbid = panel:AddButton("Add", "Secondary", state._novaRawCallback)
                     -- v452: Delete MODE instead of clear-all - press Delete,
                     -- then click dances in the list to remove them one by one
-                    local dbid = Instance.new("TextButton")
-                    dbid.Size = UDim2.new(0.5, -14, 0, 34)
-                    dbid.Position = UDim2.new(0.5, 4, 0, yOff)
-                    dbid.BackgroundColor3 = _inputColor()
-                    dbid.BackgroundTransparency = 0.35
-                    dbid.Text = "Delete"
-                    dbid.TextColor3 = state._anDelMode and Color3.fromRGB(255, 120, 120) or themes[state.Current].Text
-                    dbid.Font = Enum.Font.GothamBold
-                    dbid.TextSize = 13
-                    dbid.Parent = panel
-                    Instance.new("UICorner", dbid).CornerRadius = UDim.new(0, 8)
-                    table.insert(state.Elements, { type = "button", btn = dbid })
+                    local dbid
                     state._novaRawCallback = function()
                         _playClick()
                         state._anDelMode = not state._anDelMode
@@ -10838,347 +9232,344 @@ local function _buildPageContent(page, tabName)
                             _anStatus.Text = state._anDelMode and "Delete mode ON - click dances in the list to remove them" or "Delete mode off"
                         end
                     end
-                    dbid.MouseButton1Click:Connect(state._novaRawCallback)
-                    state._novaRegister("button", dbid, { Label = "Delete", Callback = state._novaRawCallback })
+                    dbid = panel:AddButton("Delete", "Secondary", state._novaRawCallback)
                 end yOff = yOff + 37
             else
-                _makeText(panel, yOff, "Custom dances need writefile/readfile support in the executor.", 20) yOff = yOff + 26
+                do
+    (function()
+    local value = tostring("Custom dances need writefile/readfile support in the executor.")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 26
             end
 
         elseif tabName == "Session" then
-            -- v202: live session dashboard (stats cards + event log)
-            state._sessionCards = {}
-            local function _card(y, title, height)
-                local card = Instance.new("Frame")
-                card.Size = UDim2.new(1, -10, 0, height or 56)
-                card.Position = UDim2.new(0, 5, 0, y)
-                card.BackgroundColor3 = themes[state.Current].Panel
-                card.BackgroundTransparency = 0.35
-                card.BorderSizePixel = 0
-                card.Parent = panel
-                Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
-                local cst = Instance.new("UIStroke")
-                cst.Color = themes[state.Current].Stroke
-                cst.Transparency = 0.6
-                cst.Parent = card
-                local ttl = Instance.new("TextLabel")
-                ttl.Size = UDim2.new(1, -20, 0, 12)
-                ttl.Position = UDim2.new(0, 10, 0, 6)
-                ttl.BackgroundTransparency = 1
-                ttl.Text = string.upper(title)
-                ttl.TextColor3 = Color3.fromRGB(140, 140, 150)
-                ttl.TextSize = 10
-                ttl.Font = Enum.Font.GothamBold
-                ttl.TextXAlignment = Enum.TextXAlignment.Left
-                ttl.Parent = card
-                local val = Instance.new("TextLabel")
-                val.Size = UDim2.new(1, -20, 0, 22)
-                val.Position = UDim2.new(0, 10, 0, 18)
-                val.BackgroundTransparency = 1
-                val.Text = "--"
-                val.TextColor3 = themes[state.Current].Text
-                val.TextSize = 18
-                val.Font = Enum.Font.GothamBold
-                val.TextXAlignment = Enum.TextXAlignment.Left
-                val.Parent = card
-                return { card = card, val = val, ttl = ttl, bar = nil }
-            end
-            local function _bar(c, ratioFn)
-                local tr = Instance.new("Frame")
-                tr.Size = UDim2.new(1, -20, 0, 4)
-                tr.Position = UDim2.new(0, 10, 1, -10)
-                tr.BackgroundColor3 = Color3.fromRGB(82, 82, 94)
-                tr.BackgroundTransparency = 0.5
-                tr.BorderSizePixel = 0
-                tr.Parent = c.card
-                Instance.new("UICorner", tr).CornerRadius = UDim.new(1, 0)
-                local fl = Instance.new("Frame")
-                fl.Size = UDim2.new(0, 0, 1, 0)
-                fl.BackgroundColor3 = themes[state.Current].Accent
-                fl.BorderSizePixel = 0
-                fl.Parent = tr
-                Instance.new("UICorner", fl).CornerRadius = UDim.new(1, 0)
-                c.bar = fl
-                c.ratio = ratioFn
-                return fl
-            end
-
-            local upT = _card(0, "Session uptime", 50)
-            local fpsC = _card(58, "FPS", 50)
-            _bar(fpsC, function(fps) return math.clamp((fps or 0) / 120, 0, 1) end)
-            local pingC = _card(116, "Ping", 50)
-            local stmC = _card(174, "Stomps fired", 50)
-            _bar(stmC, function(n) return math.clamp((n or 0) / 60, 0, 1) end)
-            local shpC = _card(232, "Shop teleports", 50)
-            _bar(shpC, function(n) return math.clamp((n or 0) / 20, 0, 1) end)
-            local stwC = _card(290, "Storm breaker hits", 50)
-            local drwC = _card(348, "Drawings hidden (last eject)", 50)
-            local plyC = _card(406, "Players in server", 50)
-
+            local uptime = panel:AddInfoRow("Session uptime", "--")
+            local fps = panel:AddInfoRow("FPS", "--")
+            local ping = panel:AddInfoRow("Ping", "--")
+            local stomps = panel:AddInfoRow("Stomps fired", tostring(state._stompFires or 0))
+            local shop = panel:AddInfoRow("Shop teleports", tostring(state._shopTps or 0))
+            local storm = panel:AddInfoRow("Storm breaker hits", "0")
+            local drawings = panel:AddInfoRow("Drawings hidden", tostring(state._lastHiddenDrawings or 0))
+            local players = panel:AddInfoRow("Players in server", tostring(#services.Players:GetPlayers()))
             state._sessionCards = {
-                uptime = upT, fps = fpsC, ping = pingC, stomps = stmC,
-                shop = shpC, storm = stwC, drawings = drwC, players = plyC,
+                uptime = uptime,
+                fps = fps,
+                ping = ping,
+                stomps = stomps,
+                shop = shop,
+                storm = storm,
+                drawings = drawings,
+                players = players,
             }
+            do
+    (function()
+    local value = tostring("━━━ Session log ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
 
-            -- session log: last toast events (refresh by reopening the tab)
-            yOff = 464
-            _makeText(panel, yOff, "\u{2501}\u{2501}\u{2501} Session log \u{2501}\u{2501}\u{2501}", 30) yOff = yOff + 34
-            local logE = state._toastLog or {}
-            if #logE == 0 then
-                _makeText(panel, yOff, "No events yet - toasts will appear here", 30) yOff = yOff + 26
+            yOff = yOff + 34
+            local logEntries = state._toastLog or {}
+            if #logEntries == 0 then
+                do
+    (function()
+    local value = tostring("No events yet - toasts will appear here")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
             else
-                local startI = math.max(1, #logE - 7)
-                for i = #logE, startI, -1 do
-                    local e = logE[i]
-                    local dt = math.max(0, (e.t or 0) - (state._bootClock or 0))
-                    _makeText(panel, yOff, string.format("[%d:%02d]  %s", math.floor(dt / 60), math.floor(dt % 60), tostring(e.text)), 30)
+                local startIndex = math.max(1, #logEntries - 7)
+                for index = #logEntries, startIndex, -1 do
+                    local entry = logEntries[index]
+                    local elapsed = math.max(0, (entry.t or 0) - (state._bootClock or 0))
+                    do
+    (function()
+    local value = tostring(string.format("[%d:%02d]  %s", math.floor(elapsed / 60), math.floor(elapsed % 60), tostring(entry.text)))
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
                     yOff = yOff + 24
                 end
             end
-
-            -- single live updater (created once, survives page rebuilds)
             if not state._sessionConn or not state._sessionConn.Connected then
-                local _sfFrames, _sfLast = 0, os.clock()
+                local frames, last = 0, os.clock()
                 state._sessionConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
                     pcall(function()
                         if state._novaWindow and not state._novaWindow:IsVisible() then return end
-                        local sc = state._sessionCards
-                        if not sc then return end
-                        _sfFrames = _sfFrames + 1
-                        local nowS = os.clock()
-                        local dtU = nowS - (state._bootClock or nowS)
-                        if sc.uptime and sc.uptime.val.Parent then
-                            sc.uptime.val.Text = string.format("%d:%02d", math.floor(dtU / 60), math.floor(dtU % 60))
-                        end
-                        if nowS - _sfLast >= 0.5 then
-                            local fps = math.floor(_sfFrames / (nowS - _sfLast) + 0.5)
-                            _sfFrames = 0
-                            _sfLast = nowS
-                            local pingTxt = "--"
+                        local cards = state._sessionCards
+                        if not cards then return end
+                        frames = frames + 1
+                        local now = os.clock()
+                        local elapsed = now - (state._bootClock or now)
+                        cards.uptime:SetValue(string.format("%d:%02d", math.floor(elapsed / 60), math.floor(elapsed % 60)))
+                        if now - last >= 0.5 then
+                            local currentFps = math.floor(frames / (now - last) + 0.5)
+                            frames = 0
+                            last = now
+                            cards.fps:SetValue(tostring(currentFps))
+                            local pingText = "--"
+                            pcall(function() pingText = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5)) .. "ms" end)
+                            cards.ping:SetValue(pingText)
+                            cards.stomps:SetValue(tostring(state._stompFires or 0))
+                            cards.shop:SetValue(tostring(state._shopTps or 0))
+                            local stormCount = 0
                             pcall(function()
-                                local ms = LocalPlayer:GetNetworkPing() * 1000
-                                pingTxt = tostring(math.floor(ms + 0.5)) .. "ms"
+                                local environment = getgenv and getgenv().VAVILON_STORM
+                                if environment then stormCount = environment.n or 0 end
                             end)
-                            if sc.fps and sc.fps.val.Parent then
-                                sc.fps.val.Text = tostring(fps)
-                                if sc.fps.bar then
-                                    services.TweenService:Create(sc.fps.bar, TweenInfo.new(0.3), { Size = UDim2.new(math.clamp(fps / 120, 0, 1), 0, 1, 0) }):Play()
-                                end
-                            end
-                            if sc.ping and sc.ping.val.Parent then sc.ping.val.Text = pingTxt end
-                            local stm = state._stompFires or 0
-                            if sc.stomps and sc.stomps.val.Parent then
-                                sc.stomps.val.Text = tostring(stm)
-                                if sc.stomps.bar then
-                                    services.TweenService:Create(sc.stomps.bar, TweenInfo.new(0.3), { Size = UDim2.new(math.clamp(stm / 60, 0, 1), 0, 1, 0) }):Play()
-                                end
-                            end
-                            local shp = state._shopTps or 0
-                            if sc.shop and sc.shop.val.Parent then
-                                sc.shop.val.Text = tostring(shp)
-                                if sc.shop.bar then
-                                    services.TweenService:Create(sc.shop.bar, TweenInfo.new(0.3), { Size = UDim2.new(math.clamp(shp / 20, 0, 1), 0, 1, 0) }):Play()
-                                end
-                            end
-                            local stormN = 0
-                            pcall(function()
-                                local senv = getgenv and getgenv().VAVILON_STORM
-                                if senv then stormN = senv.n or 0 end
-                            end)
-                            if sc.storm and sc.storm.val.Parent then sc.storm.val.Text = tostring(stormN) end
-                            if sc.drawings and sc.drawings.val.Parent then
-                                sc.drawings.val.Text = tostring(state._lastHiddenDrawings or 0)
-                            end
-                            pcall(function()
-                                if sc.players and sc.players.val.Parent then
-                                    sc.players.val.Text = tostring(#services.Players:GetPlayers())
-                                end
-                            end)
+                            cards.storm:SetValue(tostring(stormCount))
+                            cards.drawings:SetValue(tostring(state._lastHiddenDrawings or 0))
+                            cards.players:SetValue(tostring(#services.Players:GetPlayers()))
                         end
                     end)
                 end))
             end
         elseif tabName == "Theme" then
-            local title = Instance.new("TextLabel")
-            title.Size = UDim2.new(1, 0, 0, 35)
-            title.BackgroundTransparency = 1
-            title.Text = "Choose a background"
-            title.TextColor3 = themes[state.Current].Text
-            title.Font = Enum.Font.GothamBold
-            title.TextSize = 15
-            title.TextXAlignment = Enum.TextXAlignment.Left
-            title.Parent = panel
-            table.insert(state.Elements, { type = "text", label = title })
-            yOff = yOff + 37
-
-            local grid = Instance.new("Frame")
-            grid.Size = UDim2.new(1, -10, 0, 140)
-            grid.Position = UDim2.new(0, 5, 0, yOff)
-            grid.BackgroundTransparency = 1
-            grid.Parent = panel
-
-            local gridL = Instance.new("UIGridLayout")
-            gridL.CellSize = UDim2.new(0.31, 0, 0, 42)
-            gridL.CellPadding = UDim2.new(0.02, 0, 0, 8)
-            gridL.HorizontalAlignment = Enum.HorizontalAlignment.Center
-            gridL.VerticalAlignment = Enum.VerticalAlignment.Top
-            gridL.Parent = grid
-
-            local bgNames = { "None", "Galaxy", "Nebula", "Aurora", "Sunset", "Samurai", "Candy" }
-            for _, n in ipairs(bgNames) do
-                local preset = _BG_PRESETS[n]
-                local tBtn = Instance.new("TextButton")
-                tBtn.BackgroundColor3 = preset and preset.colors[2] or Color3.fromRGB(40, 40, 48)
-                tBtn.BorderSizePixel = 0
-                tBtn.Text = n
-                tBtn.TextColor3 = Color3.fromRGB(235, 235, 240)
-                tBtn.Font = Enum.Font.Gotham
-                tBtn.TextSize = 11
-                tBtn.Parent = grid
-                Instance.new("UICorner", tBtn).CornerRadius = UDim.new(0, 8)
-                state._novaRawCallback = function()
-                    _playClick()
-                    settings.Background.Preset = n
-                    _applyBackground(n, settings.Background.Custom)
+            local accentCard = page:AddCard("ACCENT COLOR", 0)
+            accentCard:AddAccentPresets(function(name)
+                local color = state.NovaUI.Accents[name]
+                local themeForAccent = {
+                    Violet = "Dark Purple", Ocean = "Dark Blue", Mint = "Dark Green", Sakura = "Dark Pink",
+                    Amber = "Dark Orange", Coral = "Dark Red", Lime = "Dark Green", Cyber = "Dark Cyan",
+                }
+                local themeName = themeForAccent[name]
+                if themeName and themes[themeName] then pcall(_applyTheme, themeName) end
+                if color then
+                    state._novaAccentOverride = color
+                    state._novaWindow:SetTheme(_makeNovaTheme(themes[state.Current], color))
                 end
-                tBtn.MouseButton1Click:Connect(state._novaRawCallback)
-                state._novaRegister("button", tBtn, { Label = n, Callback = state._novaRawCallback })
+            end)
+            panel:AddLabel("Choose a background", 15)
+            local backgroundNames = { "None", "Galaxy", "Nebula", "Aurora", "Sunset", "Samurai", "Candy" }
+            for _, name in ipairs(backgroundNames) do
+                panel:AddButton(name, "Secondary", function()
+                    _playClick()
+                    settings.Background.Preset = name
+                    _applyBackground(name, settings.Background.Custom)
+                end)
             end
-            yOff = yOff + 150
+            do
+    (function()
+    local value = tostring("━━━ Custom Pictures ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
 
-            _makeText(panel, yOff, "━━━ Custom Pictures ━━━", 24) yOff = yOff + 27
+            yOff = yOff + 27
             pcall(function()
                 if makefolder and isfolder and not isfolder("vavilon_bg") then makefolder("vavilon_bg") end
             end)
-            local bgFiles, seenBg = {}, {}
-            local function _scanBgDir(dir)
+            local backgroundFiles, seenBackground = {}, {}
+            local function scanBackgroundDirectory(directory)
                 if not listfiles then return end
-                local ok, list = pcall(listfiles, dir)
-                if not ok or type(list) ~= "table" then return end
-                for _, f in ipairs(list) do
-                    local norm = tostring(f):gsub("\\", "/")
-                    local ext = norm:lower():match("%.([%w]+)$")
-                    if (ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "webp" or ext == "gif") and not seenBg[norm] then
-                        seenBg[norm] = true
-                        table.insert(bgFiles, norm)
+                local ok, files = pcall(listfiles, directory)
+                if not ok or type(files) ~= "table" then return end
+                for _, file in ipairs(files) do
+                    local normalized = tostring(file):gsub("\\", "/")
+                    local extension = normalized:lower():match("%.([%w]+)$")
+                    if (extension == "png" or extension == "jpg" or extension == "jpeg" or extension == "webp" or extension == "gif") and not seenBackground[normalized] then
+                        seenBackground[normalized] = true
+                        table.insert(backgroundFiles, normalized)
                     end
                 end
             end
-            _scanBgDir("vavilon_bg")
-            _scanBgDir("")
-            local _getAssetFn = getcustomasset or getsynasset
-            if #bgFiles == 0 then
-                _makeText(panel, yOff, "Put .png/.jpg pictures into workspace or workspace/vavilon_bg, then reopen this tab.", 40) yOff = yOff + 42
-            elseif not _getAssetFn then
-                _makeText(panel, yOff, "Your executor has no getcustomasset - custom pictures unavailable.", 22) yOff = yOff + 26
+            scanBackgroundDirectory("vavilon_bg")
+            scanBackgroundDirectory("")
+            local getAsset = getcustomasset or getsynasset
+            if #backgroundFiles == 0 then
+                do
+    (function()
+    local value = tostring("Put .png/.jpg pictures into workspace or workspace/vavilon_bg, then reopen this tab.")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
+            elseif not getAsset then
+                do
+    (function()
+    local value = tostring("Your executor has no getcustomasset - custom pictures unavailable.")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
             else
-                for _, f in ipairs(bgFiles) do
-                    local fname = tostring(f):match("[^/\\]+$") or tostring(f)
-                    _makeButton(panel, yOff, fname, function()
+                for _, file in ipairs(backgroundFiles) do
+                    local fileName = tostring(file):match("[^/\\]+$") or tostring(file)
+                    do
+    (function()
+    local callback = function()
                         settings.Background.Preset = "Custom"
-                        settings.Background.Custom = f
-                        _applyBackground("Custom", f)
-                    end)
+                        settings.Background.Custom = file
+                        _applyBackground("Custom", file)
+                    end
+    return (panel):AddButton(fileName, "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+
                     yOff = yOff + 35
                 end
             end
+            do
+    (function()
+    local value = tostring("━━━ Picture ID ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
 
-            _makeText(panel, yOff, "━━━ Picture ID ━━━", 24) yOff = yOff + 27
-            local _bgIdBox = Instance.new("TextBox")
-            _bgIdBox.Size = UDim2.new(1, -20, 0, 30)
-            _bgIdBox.Position = UDim2.new(0, 10, 0, yOff)
-            _bgIdBox.BackgroundColor3 = _inputColor()
-            _bgIdBox.BackgroundTransparency = 0.35
-            _bgIdBox.BorderSizePixel = 0
-            _bgIdBox.PlaceholderText = "asset id"
-            _bgIdBox.PlaceholderColor3 = themes[state.Current].Text
-            _bgIdBox.Text = ""
-            _bgIdBox.TextColor3 = themes[state.Current].Text
-            _bgIdBox.Font = Enum.Font.Gotham
-            _bgIdBox.TextSize = 12
-            _bgIdBox.ClearTextOnFocus = false
-            _bgIdBox.TextXAlignment = Enum.TextXAlignment.Center
-            _bgIdBox.Parent = panel
-            _addInputPadding(_bgIdBox)
-            Instance.new("UICorner", _bgIdBox).CornerRadius = UDim.new(0, 6)
-            state._novaRegister("textbox", _bgIdBox, {
-                Label = "Picture ID",
-                GetValue = function() return _bgIdBox.Text end,
-                SetValue = function(value) _bgIdBox.Text = tostring(value or "") end,
-            })
-            yOff = yOff + 35
-            _makeButton(panel, yOff, "Apply Picture ID", function()
+            yOff = yOff + 27
+            local backgroundId = panel:AddTextBox("Picture ID", "", nil)
+            panel:AddButton("Apply Picture ID", "Primary", function()
                 settings.Background.Preset = "Custom"
-                settings.Background.Custom = _bgIdBox.Text
-                _applyBackground("Custom", _bgIdBox.Text)
+                settings.Background.Custom = backgroundId.Text
+                _applyBackground("Custom", backgroundId.Text)
             end)
-            yOff = yOff + 35
-
         elseif tabName == "Configs" then
-            _makeText(panel, yOff, "Config name (empty = default)", 24) yOff = yOff + 28
-            local _cfgBox = Instance.new("TextBox")
-            _cfgBox.Size = UDim2.new(1, -20, 0, 32)
-            _cfgBox.Position = UDim2.new(0, 10, 0, yOff)
-            _cfgBox.BackgroundColor3 = _inputColor()
-            _cfgBox.BackgroundTransparency = 0.35
-            _cfgBox.BorderSizePixel = 0
-            _cfgBox.PlaceholderText = "my config"
-            _cfgBox.PlaceholderColor3 = themes[state.Current].Text
-            _cfgBox.Text = state.LastConfig or ""
-            _cfgBox.TextColor3 = themes[state.Current].Text
-            _cfgBox.Font = Enum.Font.Gotham
-            _cfgBox.TextSize = 13
-            _cfgBox.ClearTextOnFocus = false
-            _cfgBox.TextXAlignment = Enum.TextXAlignment.Left
-            _cfgBox.TextYAlignment = Enum.TextYAlignment.Center
-            _cfgBox.Parent = panel
-            Instance.new("UICorner", _cfgBox).CornerRadius = UDim.new(0, 6)
-            local _cfgPad = Instance.new("UIPadding")
-            _cfgPad.PaddingLeft = UDim.new(0, 8)
-            _cfgPad.Parent = _cfgBox
-            _addInputPadding(_cfgBox)
-            table.insert(state.Elements, { type = "textbox", label = _cfgBox, box = _cfgBox })
-            state._novaRegister("textbox", _cfgBox, {
-                Label = "Config name",
-                GetValue = function() return _cfgBox.Text end,
-                SetValue = function(value) _cfgBox.Text = tostring(value or "") end,
-            })
-            yOff = yOff + 37
+            local configBox = panel:AddTextBox("Config name", state.LastConfig or "", nil)
+            panel:AddButton("Save Config", "Primary", function()
+                _saveConfig(configBox.Text)
+                state.LastConfig = configBox.Text
+                if state._novaRequestRefresh then state._novaRequestRefresh() end
+            end)
+            panel:AddButton("Load Config", "Secondary", function() _loadConfig(configBox.Text) end)
+            panel:AddButton("Delete Config", "Danger", function()
+                _deleteConfig(configBox.Text)
+                if state._novaRequestRefresh then state._novaRequestRefresh() end
+            end)
+            do
+    (function()
+    local value = tostring("Saved configs (click to select):")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
 
-            _makeButton(panel, yOff, "Save Config", function()
-                _saveConfig(_cfgBox.Text)
-                state.LastConfig = _cfgBox.Text
-                _showPageFn("Configs")
-            end) yOff = yOff + 37
-            _makeButton(panel, yOff, "Load Config", function() _loadConfig(_cfgBox.Text) end) yOff = yOff + 37
-            _makeButton(panel, yOff, "Delete Config", function()
-                _deleteConfig(_cfgBox.Text)
-                _showPageFn("Configs")
-            end) yOff = yOff + 42
-
-            _makeText(panel, yOff, "Saved configs (click to select):", 22) yOff = yOff + 26
+            yOff = yOff + 26
             local saved = _listSavedConfigs()
             if #saved == 0 then
-                _makeText(panel, yOff, "No saved configs yet.", 22) yOff = yOff + 26
+                do
+    (function()
+    local value = tostring("No saved configs yet.")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
             else
-                for _, nm in ipairs(saved) do
-                    _makeButton(panel, yOff, nm, function()
-                        state.LastConfig = nm
-                        _cfgBox.Text = nm
-                    end)
+                for _, name in ipairs(saved) do
+                    do
+    (function()
+    local callback = function()
+                        state.LastConfig = name
+                        configBox.Text = name
+                    end
+    return (panel):AddButton(name, "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+
                     yOff = yOff + 35
                 end
             end
-            yOff = yOff + 6
+            do
+    (function()
+    local callback = function() _resetToDefaults() end
+    return (panel):AddButton("Reset Default Config", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
 
-            _makeButton(panel, yOff, "Reset Default Config", function()
-                _resetToDefaults()
-            end) yOff = yOff + 42
-            _makeText(panel, yOff, "Use Load Config to apply a saved config.", 40) yOff = yOff + 50
+            do
+    (function()
+    local value = tostring("Use Load Config to apply a saved config.")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
         elseif tabName == "Settings" then
+            local searchCard = page:AddCard("SEARCH", "full")
+            local searchList = searchCard:AddScrollingList(180)
+            local searchRebuild
+            local searchBox = searchCard:AddTextBox("Search settings", "", nil)
+            searchRebuild = function()
+                if not searchList.Parent then return end
+                for _, child in ipairs(searchList:GetChildren()) do child:Destroy() end
+                local filter = string.lower(searchBox.Text or "")
+                local count = 0
+                for _, entry in ipairs(_SEARCH_INDEX) do
+                    local haystack = string.lower(tostring(entry.label) .. " " .. tostring(entry.words or ""))
+                    if filter == "" or string.find(haystack, filter, 1, true) then
+                        count = count + 1
+                        local targetTab = entry.tab
+                        local button = searchCard:AddButton(entry.label, "Secondary", function() if _showPageFn then _showPageFn(targetTab) end end, searchList)
+                        button.Position = UDim2.fromOffset(0, (count - 1) * 40)
+                    end
+                end
+                if count == 0 then searchCard:AddLabel("No settings found.", 12, nil, searchList) end
+                searchList.CanvasSize = UDim2.fromOffset(0, math.max(1, count) * 40)
+            end
+            searchBox:GetPropertyChangedSignal("Text"):Connect(searchRebuild)
+            searchRebuild()
+            state._openSearch = function()
+                if _showPageFn then _showPageFn("Settings") end
+                if searchBox and searchBox.Parent then searchBox:CaptureFocus() end
+            end
             -- v561: interface theme picker (the themes table existed but was
             -- never selectable from the UI) + Terminal scanlines toggle
-            _makeText(panel, yOff, "━━━ Interface ━━━", 24) yOff = yOff + 27
+            do
+    (function()
+    local value = tostring("━━━ Interface ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
             do
                 local _tNames = {}
                 for _tn in pairs(themes) do _tNames[#_tNames + 1] = _tn end
@@ -11187,67 +9578,152 @@ local function _buildPageContent(page, tabName)
                 for _ti, _tn in ipairs(_tNames) do
                     if _tn == state.Current then _tIdx = _ti break end
                 end
-                _makeDropdown(panel, yOff, "Interface Theme", _tNames, _tIdx, function(_i, _v)
+                do
+    (function()
+    local callback = function(_i, _v)
                     state._novaAccentOverride = nil
                     pcall(_applyTheme, _v)
-                end) yOff = yOff + 38
+                end
+    return (panel):AddDropdown("Interface Theme", _tNames, _tIdx, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 38
             end
-            _makeKeybind(panel, yOff, "Menu Toggle", settings.MenuKey, function(v) settings.MenuKey = v _hint.Text = v .. " to toggle" end) yOff = yOff + 44
+            do
+    (function()
+    local callback = function(v) settings.MenuKey = v end
+    local control = (panel):AddKeybind("Menu Toggle", settings.MenuKey, function(key)
+        _playClick()
+        if callback then callback(key) end
+        _novaPreviewChanged()
+    end)
+    local startListening = control.StartListening
+    local stopListening = control.StopListening
+    control.StartListening = function(self)
+        _keybindCapture = true
+        startListening(self)
+    end
+    control.StopListening = function(self)
+        _keybindCapture = false
+        stopListening(self)
+    end
+    return control
+end)()
+end
+ yOff = yOff + 44
 
             -- v207: keybinds HUD controls (previously Misc-only toggle)
-            _makeText(panel, yOff, "━━━ Keybinds HUD ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Show Keybinds HUD", "set_kbhud", settings.Misc.KeybindsHUD ~= false, function(v) settings.Misc.KeybindsHUD = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Only Active Binds", "set_kbhudactive", settings.Misc.KeybindsHUDActive ~= false, function(v) settings.Misc.KeybindsHUDActive = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "HUD Transparency", "set_kbhudtr", settings.Misc.KeybindsHUDTransparency or 0.25, 0, 0.9, 0.05, function(v) settings.Misc.KeybindsHUDTransparency = v end) yOff = yOff + 42
+            do
+    (function()
+    local value = tostring("━━━ Keybinds HUD ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Misc.KeybindsHUD = v end
+    local onMode = nil
+    control = (panel):AddToggle("Show Keybinds HUD", settings.Misc.KeybindsHUD ~= false, function(nextValue)
+        state.Values["set_kbhud"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Misc.KeybindsHUDActive = v end
+    local onMode = nil
+    control = (panel):AddToggle("Only Active Binds", settings.Misc.KeybindsHUDActive ~= false, function(nextValue)
+        state.Values["set_kbhudactive"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.Misc.KeybindsHUDTransparency = v end
+    return (panel):AddSlider("HUD Transparency", 0, 0.9, settings.Misc.KeybindsHUDTransparency or 0.25, function(value)
+        state.Values["set_kbhudtr"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.05)
+end)()
+end
+ yOff = yOff + 42
             -- v281: HUD size slider - same live-apply pattern as transparency
-            _makeSlider(panel, yOff, "HUD Size", "set_kbhudsize", settings.Misc.KeybindsHUDScale or 0.85, 0.7, 2, 0.05, function(v) settings.Misc.KeybindsHUDScale = v end) yOff = yOff + 42
+            do
+    (function()
+    local callback = function(v) settings.Misc.KeybindsHUDScale = v end
+    return (panel):AddSlider("HUD Size", 0.7, 2, settings.Misc.KeybindsHUDScale or 0.85, function(value)
+        state.Values["set_kbhudsize"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.05)
+end)()
+end
+ yOff = yOff + 42
             -- v300: HUD layout - Row = horizontal line, Tab = vertical top-down list
-            _makeDropdown(panel, yOff, "HUD Layout", { "Row", "Tab" }, (settings.Misc.KeybindsHUDLayout == "Tab") and 2 or 1, function(i, v)
+            do
+    (function()
+    local callback = function(i, v)
                 settings.Misc.KeybindsHUDLayout = v
-            end) yOff = yOff + 38
+            end
+    return (panel):AddDropdown("HUD Layout", { "Row", "Tab" }, (settings.Misc.KeybindsHUDLayout == "Tab") and 2 or 1, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 38
             -- v521: game info + profile picker. Copies are detected and
             -- analyzed automatically; the picker re-maps a copy to another
             -- profile when its commands match better. The icon block shows
             -- what is running under which id.
-            pcall(function()
-                local _gi = Instance.new("Frame")
-                _gi.Size = UDim2.new(0, 44, 0, 44)
-                _gi.Position = UDim2.new(0, 10, 0, yOff)
-                _gi.BackgroundColor3 = themes[state.Current].Accent
-                _gi.Parent = panel
-                Instance.new("UICorner", _gi).CornerRadius = UDim.new(0, 8)
-                local _gil = Instance.new("TextLabel")
-                _gil.Size = UDim2.new(1, 0, 1, 0)
-                _gil.BackgroundTransparency = 1
-                _gil.Text = state._isCopy and "CPY" or (state.GameProfile == "HoodCustoms" and "HC" or "DH")
-                _gil.TextColor3 = Color3.fromRGB(255, 255, 255)
-                _gil.Font = Enum.Font.GothamBold
-                _gil.TextSize = 13
-                _gil.Parent = _gi
-                table.insert(state.Elements, { type = "misc", label = _gi })
-                local _gin = Instance.new("TextLabel")
-                _gin.Size = UDim2.new(1, -70, 0, 44)
-                _gin.Position = UDim2.new(0, 62, 0, yOff)
-                _gin.BackgroundTransparency = 1
-                _gin.Text = "Place " .. tostring(game.PlaceId) .. (state._isCopy and "  - Da Hood COPY" or "") .. "\n" .. (state.GameRemote and state.GameRemote:GetFullName() or "MainEvent")
-                _gin.TextColor3 = themes[state.Current].Text
-                _gin.TextTransparency = 0.25
-                _gin.Font = Enum.Font.Gotham
-                _gin.TextSize = 11
-                _gin.TextXAlignment = Enum.TextXAlignment.Left
-                _gin.TextYAlignment = Enum.TextYAlignment.Center
-                _gin.TextTruncate = Enum.TextTruncate.AtEnd
-                _gin.Parent = panel
-                table.insert(state.Elements, { type = "misc", label = _gin })
-            end)
-            if not state._gamePanelOk then
-                state._gamePanelOk = true
-                pcall(function() VAVILON_LOG("[Vavilon] game panel built: place " .. tostring(game.PlaceId) .. " copy=" .. tostring(state._isCopy)) end)
-            end
-            yOff = yOff + 52
+            do
+    (function()
+    local value = tostring("Place " .. tostring(game.PlaceId) .. (state._isCopy and "  - Da Hood COPY" or ""))
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+
+            yOff = yOff + 30
             if state._isCopy then
             end
-            _makeDropdown(panel, yOff, "Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(i, v)
+            do
+    (function()
+    local callback = function(i, v)
                 state._profilePick = i
                 if v == "Da Hood" then
                     pcall(function() state._applyGameProfile("DaHood") end)
@@ -11257,9 +9733,19 @@ local function _buildPageContent(page, tabName)
                     pcall(function() state._applyGameProfile(state._detectedProfile or state.GameProfile) end)
                 end
                 if state._toast then state._toast("Game profile: " .. v, themes[state.Current].Accent) end
-            end) yOff = yOff + 38
+            end
+    return (panel):AddDropdown("Game Profile", { "Auto", "Da Hood", "Hood Customs" }, state._profilePick or 1, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 38
             if state._isCopy then
-                _makeButton(panel, yOff, "Scan Copy Commands (5s)", function()
+                do
+    (function()
+    local callback = function()
                     if state._copyScanning then return end
                     state._copyScanning = true
                     local _hadHook = _namecallOk
@@ -11294,23 +9780,81 @@ local function _buildPageContent(page, tabName)
                         state._copyScanning = false
                         pcall(function() VAVILON_LOG("[Vavilon] copy scan done - copydiag lines above list the commands this copy fires") end)
                     end)
-                end) yOff = yOff + 37
+                end
+    return (panel):AddButton("Scan Copy Commands (5s)", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 37
             end
 
-            _makeText(panel, yOff, "━━━ UI Click Sounds ━━━", 24) yOff = yOff + 27
-            _makeToggle(panel, yOff, "Click Sounds", "uisound_enabled", settings.UISound.Enabled, function(v)
+            do
+    (function()
+    local value = tostring("━━━ UI Click Sounds ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
                 settings.UISound.Enabled = v
-            end) yOff = yOff + 35
-            _makeDropdown(panel, yOff, "Click Sound", _UI_CLICK_SOUND_NAMES, table.find(_UI_CLICK_SOUND_NAMES, settings.UISound.Preset) or 1, function(i, v)
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Click Sounds", settings.UISound.Enabled, function(nextValue)
+        state.Values["uisound_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(i, v)
                 settings.UISound.Preset = v
                 _playClick()
-            end) yOff = yOff + 38
-            _makeSlider(panel, yOff, "Click Volume", "uisound_vol", settings.UISound.Volume, 0, 1, 0.05, function(v)
+            end
+    return (panel):AddDropdown("Click Sound", _UI_CLICK_SOUND_NAMES, table.find(_UI_CLICK_SOUND_NAMES, settings.UISound.Preset) or 1, function(index, value)
+        _playClick()
+        if callback then callback(index, value) end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 38
+            do
+    (function()
+    local callback = function(v)
                 settings.UISound.Volume = v
-            end) yOff = yOff + 42
+            end
+    return (panel):AddSlider("Click Volume", 0, 1, settings.UISound.Volume, function(value)
+        state.Values["uisound_vol"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.05)
+end)()
+end
+ yOff = yOff + 42
 
 
-            _makeButton(panel, yOff, "Rejoin Server", function()
+            do
+    (function()
+    local callback = function()
                 task.spawn(function()
                     -- v493: Teleport without the player argument errors on most
                     -- executors - pass LocalPlayer and report failures in F9
@@ -11319,8 +9863,18 @@ local function _buildPageContent(page, tabName)
                     end)
                     if not okR then VAVILON_LOG("[Vavilon] Rejoin failed: " .. tostring(errR)) end
                 end)
-            end) yOff = yOff + 37
-            _makeButton(panel, yOff, "Server Hop", function()
+            end
+    return (panel):AddButton("Rejoin Server", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 37
+            do
+    (function()
+    local callback = function()
                 task.spawn(function()
                     pcall(function()
                         local res = game:HttpGet("https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100")
@@ -11336,252 +9890,63 @@ local function _buildPageContent(page, tabName)
                         end
                     end)
                 end)
-            end) yOff = yOff + 42
+            end
+    return (panel):AddButton("Server Hop", "Secondary", function()
+        _playClick()
+        if callback then callback() end
+        _novaPreviewChanged()
+    end)
+end)()
+end
+ yOff = yOff + 42
 
-            local kill = Instance.new("TextButton")
-            kill.Name = "_kill"
-            kill.Size = UDim2.new(0.6, 0, 0, 48)
-            kill.Position = UDim2.new(0.2, 0, 0, yOff)
-            kill.BackgroundColor3 = themes[state.Current].Accent
-            kill.BackgroundTransparency = 0.15
-            kill.Text = "Eject"
-            kill.TextColor3 = Color3.fromRGB(18, 18, 22)
-            kill.Font = Enum.Font.GothamBold
-            kill.TextSize = 18
-            kill.Parent = panel
-            Instance.new("UICorner", kill).CornerRadius = UDim.new(0, 12)
-            state.KillBtn = kill
-
-            local function _ejectFromSettings()
+            local kill = panel:AddButton("Eject", "Danger", function()
                 _playClick()
                 _killAll()
-            end
-            kill.MouseButton1Click:Connect(_ejectFromSettings)
-            state._novaRegister("button", kill, { Label = "Eject", Callback = _ejectFromSettings })
+            end)
+            state.KillBtn = kill
             yOff = yOff + 70
         end
 
-        panel.CanvasSize = UDim2.new(0, 0, 0, yOff + 20)
-        if twoCol and panelR then
-            leftPanel.CanvasSize = UDim2.new(0, 0, 0, leftYOff + 20)
-            return leftPanel
-        end
+    if tabName == "Silent Aim" and state.GameProfile ~= "HoodCustoms" then
+        local spreadCard = page:AddCard("BULLET SPREAD", "full")
+        do
+    (function()
+    local callback = function(v) settings.Silent.Spread = v end
+    return (spreadCard):AddSlider("Bullet Spread", 0, 100, settings.Silent.Spread, function(value)
+        state.Values["silent_spread"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+
+    end
     return panel
 end
 
 _applyTheme = function(name)
     local t = themes[name]
     if not t then return end
-    local oldT = themes[state.Current]
     state.Current = name
-    if oldT then _replaceThemeColors(ScreenGui, oldT, t) end
-    _main.BackgroundColor3 = t.Main
-    _sidebar.BackgroundColor3 = t.Sidebar
-    _sidebarLine.BackgroundColor3 = t.Outline
-    _brandTag.TextColor3 = t.Text
-    _content.BackgroundColor3 = t.Content
-    _title.TextColor3 = t.Text
-    _footerName.TextColor3 = t.Text
-    local lightT = t.Light == true
-    local selBg = t.AccentLight
-    local selTxt = t.Text
-    for tabName, btn in pairs(state.Buttons) do
-        local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and selBg or Color3.fromRGB(22, 24, 36)
-        btn.BackgroundTransparency = selected and 0 or 0.15
-        btn.TextColor3 = selected and selTxt or t.Text
-        local lbl = btn:FindFirstChild("_lbl")
-        if lbl then lbl.TextColor3 = selected and selTxt or t.Text end
-        local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = selected and selTxt or t.Text end
-        local tbar = btn:FindFirstChild("_tabbar")
-        if tbar then tbar.BackgroundColor3 = t.Accent end
-        local stb = btn:FindFirstChildOfClass("UIStroke")
-        if stb then stb.Color = Color3.fromRGB(12, 12, 14) end
+    state._novaAccentOverride = nil
+    if state._novaWindow then
+        state._novaWindow:SetTheme(_makeNovaTheme(t, t.Accent))
+        state._novaWindow.UIScale.Scale = settings.UIScale
     end
-    for _, page in pairs(state.Pages) do
-        for _, pname in ipairs({ "_panel", "_panelR" }) do
-            local panel = page:FindFirstChild(pname, true)
-            if panel then
-                panel.BackgroundColor3 = t.Panel
-                if panel:IsA("ScrollingFrame") then panel.ScrollBarImageColor3 = t.Accent end
-            end
-        end
-        local title = page:FindFirstChild("_pageTitle")
-        if title then title.TextColor3 = t.Accent end
-    end
-    for tn, btn in pairs(state.ThemeButtons) do
-        local stroke = btn:FindFirstChild("_selected")
-        if stroke then stroke.Enabled = (tn == state.Current) end
-    end
-    _updateUITheme()
-    -- v562: Terminal console panels - dark-green top bar and footer with
-    -- bright green mono text, like the retro terminal shells
-    do
-        local isTerm = (name == "Terminal")
-        local conBg = isTerm and Color3.fromRGB(24, 44, 26) or t.Panel
-        local conTxt = isTerm and Color3.fromRGB(126, 214, 122) or nil
-        local tb2 = state._topbar
-        if tb2 then
-            tb2.BackgroundColor3 = conBg
-            for _, c in ipairs(tb2:GetChildren()) do
-                if c:IsA("Frame") and c.Name == "" and c.Size == UDim2.new(1, 0, 0, 16) then
-                    c.BackgroundColor3 = conBg
-                end
-            end
-        end
-        -- v563: mascot block (right side of the top bar) - decal rendered
-        -- through rbxthumb, which resolves the asset client-side, so no
-        -- image-id conversion and no executor HTTP is needed
-        if isTerm then
-            if not state._mascot then
-                local mg = Instance.new("ImageLabel")
-                mg.Name = "_mascot"
-                mg.Size = UDim2.fromOffset(30, 30)
-                mg.AnchorPoint = Vector2.new(1, 0.5)
-                mg.Position = UDim2.new(1, -120, 0.5, 0)
-                mg.BackgroundTransparency = 1
-                mg.Image = "rbxthumb://type=Asset&id=5190496611&w=150&h=150"
-                mg.ZIndex = 10
-                mg.Parent = tb2
-                state._mascot = mg
-                local mt = Instance.new("TextLabel")
-                mt.Name = "_mascotTxt"
-                mt.Size = UDim2.fromOffset(170, 30)
-                mt.AnchorPoint = Vector2.new(1, 0.5)
-                mt.Position = UDim2.new(1, -156, 0.5, 0)
-                mt.BackgroundTransparency = 1
-                mt.Text = "VAVILON SYSTEM\nCONTROL PANEL"
-                mt.TextColor3 = Color3.fromRGB(126, 214, 122)
-                mt.Font = Enum.Font.Code
-                mt.TextSize = 9
-                mt.TextXAlignment = Enum.TextXAlignment.Right
-                mt.TextYAlignment = Enum.TextYAlignment.Center
-                mt.TextTransparency = 0.2
-                mt.ZIndex = 10
-                mt.Parent = tb2
-                state._mascotTxt = mt
-            end
-            state._mascot.Visible = true
-            state._mascotTxt.Visible = true
-        elseif state._mascot then
-            state._mascot.Visible = false
-            state._mascotTxt.Visible = false
-        end
-        _title.TextColor3 = conTxt or t.Accent
-        _footerName.TextColor3 = conTxt or t.Text
-        _brandTag.TextColor3 = conTxt or t.Text
-        if state._applyThemeFont then pcall(state._applyThemeFont) end
-    end
-    pcall(function() if state._novaRefresh then state._novaRefresh() end end)
+    if state._novaWindowRefresh then pcall(state._novaWindowRefresh) end
 end
 
 local function _showPage(name)
-    _closeModePopup()
-    pcall(function() if state._closeTopPopups then state._closeTopPopups() end end)
-    for n, page in pairs(state.Pages) do
-        if n ~= name then page.Visible = false page.Position = UDim2.new(0, 0, 0, 0) end
-    end
+    local tab = state._novaTabs and state._novaTabs[name]
+    if not tab then return end
     state.CurrentTab = name
-    local newPage = state.Pages[name]
-    -- v206: while a C-stack storm is active do NOT rebuild the page - a
-    -- rebuild issues hundreds of property C-calls into the saturated hook
-    -- chain (that is exactly the 4127/4128 flood). Keep the existing panel.
-    do
-        local _stPg = __ctnEnv.CTN_STORM_GET()
-        if _stPg and newPage and os.clock() < (_stPg.t or 0) and newPage:FindFirstChild("_panel", true) then
-            newPage.Visible = true
-            pcall(function() if state._novaStylePage then state._novaStylePage(newPage, name) end end)
-            pcall(function() if state._novaStyleTabs then state._novaStyleTabs() end end)
-            return
-        end
+    if state._novaWindow then state._novaWindow:SelectTab(tab) end
+    if state._novaBuildTab and not (state._novaBuilt and state._novaBuilt[name]) then
+        state._novaBuildTab(name)
     end
-    if newPage then
-        local oldPanel = newPage:FindFirstChild("_panel", true)
-        local savedScroll = oldPanel and oldPanel.CanvasPosition or Vector2.new()
-        local savedScrollR = Vector2.new()
-        -- v214: keep the old panel VISIBLE while the new one builds - the tab
-        -- used to sit empty for a couple of seconds on heavy pages
-        if oldPanel then oldPanel.Name = "_panelOld" end
-        local oldPanelR = newPage:FindFirstChild("_panelR", true)
-        if oldPanelR then savedScrollR = oldPanelR.CanvasPosition oldPanelR.Name = "_panelROld" end
-        for i2 = #state.Elements, 1, -1 do
-            local e2 = state.Elements[i2]
-            local lbl2 = e2 and e2.label
-            if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
-        end
-        local okBP, builtPanel = pcall(_buildPageContent, newPage, name)
-        pcall(function() if state._applyThemeFont then state._applyThemeFont(newPage) end end)
-        local _oldP = newPage:FindFirstChild("_panelOld", true)
-        local _oldPR = newPage:FindFirstChild("_panelROld", true)
-        if okBP then
-            -- v309: the old panels live inside v307 groupbox wrappers - if
-            -- only the panel was destroyed the wrapper (and its header strip)
-            -- stacked on every rebuild, which looked like the tab doubling
-            if _oldP then
-                local gp = _oldP.Parent
-                if gp and gp.Name == "_groupbox" then gp:Destroy() else _oldP:Destroy() end
-            end
-            if _oldPR then
-                local gpR = _oldPR.Parent
-                if gpR and gpR.Name == "_groupbox" then gpR:Destroy() else _oldPR:Destroy() end
-            end
-        else
-            -- v205: a failed build must not leave the page half-broken silently
-            -- v214: restore the old panels, drop the broken partial build
-            VAVILON_LOG("[Vavilon] page build error: " .. tostring(builtPanel):sub(1, 120))
-            local _badP = newPage:FindFirstChild("_panel", true)
-            if _badP then
-                local bgp = _badP.Parent
-                _badP:Destroy()
-                pcall(function() if bgp and bgp.Name == "_groupbox" then bgp:Destroy() end end)
-            end
-            local _badPR = newPage:FindFirstChild("_panelR", true)
-            if _badPR then
-                local bgpR = _badPR.Parent
-                _badPR:Destroy()
-                pcall(function() if bgpR and bgpR.Name == "_groupbox" then bgpR:Destroy() end end)
-            end
-            if _oldP then _oldP.Name = "_panel" builtPanel = _oldP end
-            if _oldPR then _oldPR.Name = "_panelR" end
-        end
-        for i2 = #state.Elements, 1, -1 do
-            local e2 = state.Elements[i2]
-            local lbl2 = e2 and e2.label
-            if lbl2 and (not lbl2.Parent or not lbl2:IsDescendantOf(_pageHolder)) then table.remove(state.Elements, i2) end
-        end
-        local rightPanel = newPage:FindFirstChild("_panelR", true)
-        pcall(function() if state._applyCollapse and builtPanel then state._applyCollapse(builtPanel) end end)
-        pcall(function() if state._applyCollapse and rightPanel then state._applyCollapse(rightPanel) end end)
-        if builtPanel then builtPanel.CanvasPosition = savedScroll end
-        if rightPanel then rightPanel.CanvasPosition = savedScrollR end
-        local _hasBg = (_bgImage and _bgImage.Visible) or (_bgFrame and _bgFrame.Visible)
-        if builtPanel then builtPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
-        if rightPanel then rightPanel.BackgroundTransparency = _hasBg and 0.35 or 0 end
-        -- v215: NO slide animation at all - the page appears instantly at its
-        -- final position, so nothing can fly sideways and no tween can leave
-        -- the tab looking empty or offset
-        newPage.Position = UDim2.new(0, 0, 0, 0)
-        newPage.Visible = true
-    end
-    for n, btn in pairs(state.Buttons) do
-        local sel = (n == name)
-        services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and themes[state.Current].AccentLight or Color3.fromRGB(22, 24, 36),
-            BackgroundTransparency = sel and 0 or 0.15
-        }):Play()
-        btn.TextColor3 = themes[state.Current].Text
-        local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = sel and themes[state.Current].Accent or themes[state.Current].Text end
-        local tbar = btn:FindFirstChild("_tabbar")
-        if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
-        local stb = btn:FindFirstChildOfClass("UIStroke")
-        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = 1, Color = sel and themes[state.Current].Accent or themes[state.Current].Outline, Transparency = sel and 0.25 or 0.65 }):Play() end
-    end
-    pcall(function() if state._railTabSync then state._railTabSync() end end)
-    pcall(function() if state._novaStylePage then state._novaStylePage(newPage, name) end end)
-    pcall(function() if state._novaStyleTabs then state._novaStyleTabs() end end)
 end
+_showPageFn = _showPage
 
 _configFile = "vavilon_config.json"
 
@@ -11660,84 +10025,9 @@ table.insert(state.Connections, services.Lighting.ChildAdded:Connect(function(ch
 end))
 
 _applyBackground = function(name, customPath)
-    pcall(function()
-        if _bgGradTween then
-            pcall(function() _bgGradTween:Cancel() end)
-            _bgGradTween = nil
-        end
-        if _bgImage then _bgImage.Visible = false end
-        if _bgFrame then _bgFrame.Visible = false end
-        _main.BackgroundTransparency = 0
-        _sidebar.BackgroundTransparency = 0
-        _content.BackgroundTransparency = 0
-        -- v404: the Side tab dock has no panel at all
-        if state._railMode then _sidebar.BackgroundTransparency = 1 end
-        for _, pg in pairs(state.Pages) do
-            for _, pn in ipairs({ "_panel", "_panelR" }) do
-                local pnl = pg:FindFirstChild(pn)
-                if pnl then pnl.BackgroundTransparency = 0 end
-            end
-        end
-        if not name or name == "None" then return end
-
-        local function _enableTransparentPanels()
-            _main.BackgroundTransparency = 0.25
-            _sidebar.BackgroundTransparency = 0.45
-            _content.BackgroundTransparency = 0.45
-            if state._railMode then _sidebar.BackgroundTransparency = 1 end
-            for _, pg in pairs(state.Pages) do
-                for _, pn in ipairs({ "_panel", "_panelR" }) do
-                    local pnl = pg:FindFirstChild(pn)
-                    if pnl then pnl.BackgroundTransparency = 0.35 end
-                end
-            end
-        end
-
-        if name == "Custom" then
-            local txt = tostring(customPath or "")
-            local num = txt:match("rbxassetid://(%d+)") or txt:match("^%s*(%d+)%s*$")
-            if num then
-                _bgImage.Image = "rbxassetid://" .. num
-                _bgImage.Visible = true
-                _enableTransparentPanels()
-                return
-            end
-            local _getAssetFn = getcustomasset or getsynasset
-            local ok, content = false, nil
-            if _getAssetFn and customPath and customPath ~= "" then
-                local cleanPath = tostring(customPath):gsub("\\", "/")
-                ok, content = pcall(_getAssetFn, cleanPath)
-                if (not ok or type(content) ~= "string" or content == "") and not cleanPath:find("/") then
-                    ok, content = pcall(_getAssetFn, "vavilon_bg/" .. cleanPath)
-                end
-            end
-            if ok and type(content) == "string" and content ~= "" then
-                _bgImage.Image = content
-                _bgImage.Visible = true
-                _enableTransparentPanels()
-            end
-            return
-        end
-        local preset = _BG_PRESETS[name]
-        if not preset then return end
-        _bgFrame.Visible = true
-        local grad = _bgFrame:FindFirstChildOfClass("UIGradient")
-        if grad then
-            local keys = {}
-            local n = #preset.colors
-            for i, c in ipairs(preset.colors) do
-                table.insert(keys, ColorSequenceKeypoint.new((i - 1) / math.max(n - 1, 1), c))
-            end
-            grad.Color = ColorSequence.new(keys)
-            if preset.spin then
-                _bgGradTween = services.TweenService:Create(grad, TweenInfo.new(26, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false, 0), { Rotation = 360 })
-                _bgGradTween:Play()
-            else
-                grad.Rotation = 90
-            end
-        end
-        _enableTransparentPanels()
-    end)
+    if state._novaWindow then
+        pcall(function() state._novaWindow:SetBackground(name, customPath) end)
+    end
 end
 
 _getConfigPath = function(name)
@@ -11782,10 +10072,7 @@ _deleteConfig = function(name)
     pcall(function()
         if delfile and isfile and isfile(path) then delfile(path) end
     end)
-    if _hint and _hint.Parent then
-        _hint.Text = "Deleted: " .. (safe or "default")
-        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
-    end
+    if state._toast then state._toast("Deleted: " .. (safe or "default"), themes[state.Current].Accent) end
 end
 
 _saveConfig = function(name)
@@ -11857,10 +10144,8 @@ _saveConfig = function(name)
             end
         end
     end)
-    if _hint and _hint.Parent then
-        if _cfgOk then _hint.Text = "Saved: " .. (name and name ~= "" and name or "default")
-        else _hint.Text = "Save error: " .. tostring(_cfgErr) end
-        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    if state._toast then
+        state._toast((_cfgOk and ("Saved: " .. (name and name ~= "" and name or "default")) or ("Save error: " .. tostring(_cfgErr))), themes[state.Current].Accent)
     end
 end
 
@@ -11883,11 +10168,9 @@ _loadConfig = function(name)
         end
         if type(data.MenuKey) == "string" then
             settings.MenuKey = data.MenuKey
-            if _hint and _hint.Parent then _hint.Text = data.MenuKey .. " to toggle" end
         end
         if type(data.UIScale) == "number" then
             settings.UIScale = math.clamp(data.UIScale, 0.8, 2)
-            _uiScale.Scale = settings.UIScale
             if state._novaWindow then state._novaWindow.UIScale.Scale = settings.UIScale end
         end
         if type(data.Silent) == "table" then
@@ -12007,7 +10290,6 @@ _loadConfig = function(name)
             if data.CustomAvatar.Enabled ~= nil then settings.CustomAvatar.Enabled = data.CustomAvatar.Enabled end
             if type(data.CustomAvatar.Image) == "string" then settings.CustomAvatar.Image = data.CustomAvatar.Image end
             if type(data.CustomAvatar.Name) == "string" then settings.CustomAvatar.Name = data.CustomAvatar.Name end
-            if _applyFooterAvatar then _applyFooterAvatar() end
         end
         if type(data.TargetTags) == "table" then
             for k, tg in pairs(data.TargetTags) do
@@ -12230,10 +10512,8 @@ _loadConfig = function(name)
             end)
         end)
     end
-    if _hint and _hint.Parent then
-        if _cfgOk then _hint.Text = "Loaded: " .. (name and name ~= "" and name or "default")
-        else _hint.Text = "Load error: " .. tostring(_cfgErr) end
-        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
+    if state._toast then
+        state._toast((_cfgOk and ("Loaded: " .. (name and name ~= "" and name or "default")) or ("Load error: " .. tostring(_cfgErr))), themes[state.Current].Accent)
     end
 end
 
@@ -12284,10 +10564,7 @@ _resetToDefaults = function()
     elseif state.CurrentTab then
         _showPage(state.CurrentTab)
     end
-    if _hint and _hint.Parent then
-        _hint.Text = "Settings reset to defaults"
-        task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
-    end
+    if state._toast then state._toast("Settings reset to defaults", themes[state.Current].Accent) end
 end
 
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
@@ -12325,135 +10602,6 @@ if state._isCopy then
     end
     _tabList = _cpList
 end
-
-local _tabIcons = {
-    ["Silent Aim"] = "rbxassetid://7733765307",
-    -- v312: one consistent Lucide icon set (the widely-used standalone
-    -- decals), a fitting icon per tab:
-    --   Combat crosshair / Shop cart / Rage flame / Visuals eye /
-    --   SkyBox cloud-sun / Misc grid / Whitelist users / Avatar user /
-    --   Skin Changer shirt / Theme palette / Settings gear /
-    --   Configs folder / Session activity / Animations music
-    Combat = "rbxassetid://7733765307",
-    Shop = "rbxassetid://7734056813",
-    Rage = "rbxassetid://7733798747",
-    Visuals = "rbxassetid://7733774602",
-    -- v479: real Lucide pack asset ("scan"); the old 7733718695 guess is
-    -- not in the pack at all and rendered blank
-    ESP = "rbxassetid://8997386861",
-    SkyBox = "rbxassetid://7733746880",
-    Misc = "rbxassetid://7733970390",
-    Whitelist = "rbxassetid://7743876054",
-    ["Skin Changer"] = "rbxassetid://7734056672",
-    Theme = "rbxassetid://7734021595",
-    Settings = "rbxassetid://7734053495",
-    Configs = "rbxassetid://7733799185",
-    Session = "rbxassetid://7733655755",
-    Animations = "rbxassetid://7734020554",
-}
-
--- v403: candidate icons for the Animations tab - the previous single ids
--- do not exist on the marketplace (404), so try a list and keep the first
--- that actually loads; last entry is a proven-good asset
-task.spawn(function()
-    -- v305: if a catalog icon fails to load, the tab falls back to its
-    -- first letter instead of showing an empty gap
-    local _idToTab = {}
-    for tn2, b2 in pairs(state.Buttons) do
-        local ic2 = b2:FindFirstChildOfClass("ImageLabel")
-        if ic2 then _idToTab[ic2.Image] = tn2 end
-    end
-    pcall(function()
-        services.ContentProvider:PreloadAsync(_tabIcons, function(contentId, status)
-            local tn3 = _idToTab[contentId]
-            if tn3 and status ~= Enum.AssetFetchStatus.Success then
-                local b3 = state.Buttons[tn3]
-                local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
-                if ic3 then
-                    local fb = Instance.new("TextLabel")
-                    fb.Name = "_icon"
-                    fb.Size = UDim2.fromOffset(18, 18)
-                    fb.BackgroundTransparency = 1
-                    -- v403: Animations falls back to a music note, not "A"
-                    fb.Text = (tn3 == "Animations") and "♫" or string.sub(tn3, 1, 1)
-                    fb.TextSize = 14
-                    fb.Font = Enum.Font.GothamBold
-                    fb.TextColor3 = themes[state.Current].Text
-                    fb.LayoutOrder = 1
-                    fb.Parent = b3
-                    -- v399: no black letter stroke here either - same
-                    -- outline the image icons had
-                    ic3.Visible = false
-                end
-            end
-        end)
-    end)
-    -- v403: Animations icon second pass - if the main id 404ed (the
-    -- letter fallback hid the icon), walk the candidates and take the
-    -- first one that loads; if all fail the music note stays
-    pcall(function()
-        local b3 = state.Buttons.Animations
-        local ic3 = b3 and b3:FindFirstChildOfClass("ImageLabel")
-        if not (b3 and ic3) or ic3.Visible then return end
-        for _, cand in ipairs({ "rbxassetid://7733989004", "rbxassetid://7733969647", "rbxassetid://7733655755" }) do
-            local st2 = nil
-            pcall(function()
-                services.ContentProvider:PreloadAsync({ cand }, function(_, s2) st2 = s2 end)
-            end)
-            if st2 == Enum.AssetFetchStatus.Success then
-                ic3.Image = cand
-                ic3.Visible = true
-                local fbL = b3:FindFirstChild("_icon")
-                if fbL then fbL:Destroy() end
-                break
-            end
-        end
-    end)
-end)
-
--- v479: ESP icon resolver - runs in its OWN task.spawn now (the v403 block
--- above can stall inside PreloadAsync on some executors, which starved the
--- old nested resolver) and every engine call is pcall-guarded. Candidates
--- are real Lucide pack assets: scan / view / eye
-task.spawn(function()
-    local ok0, b3 = pcall(function() return state.Buttons.ESP end)
-    if not ok0 or not b3 then return end
-    local ic3 = b3:FindFirstChildOfClass("ImageLabel")
-    if not ic3 then return end
-    for _, cand in ipairs({ "rbxassetid://8997386861", "rbxassetid://7743876754", "rbxassetid://7733774602" }) do
-        local okS = pcall(function()
-            ic3.Image = cand
-            ic3.Visible = true
-        end)
-        if okS then
-            local t0 = os.clock()
-            while os.clock() - t0 < 6 do
-                local okL, loaded = pcall(function() return ic3.IsLoaded end)
-                if okL and loaded then
-                    local fbL = b3:FindFirstChild("_icon")
-                    if fbL then fbL:Destroy() end
-                    return
-                end
-                task.wait(0.25)
-            end
-        end
-    end
-    pcall(function()
-        ic3.Visible = false
-        if not b3:FindFirstChild("_icon") then
-            local fb = Instance.new("TextLabel")
-            fb.Name = "_icon"
-            fb.Size = UDim2.fromOffset(18, 18)
-            fb.BackgroundTransparency = 1
-            fb.Text = "E"
-            fb.TextSize = 14
-            fb.Font = Enum.Font.GothamBold
-            fb.TextColor3 = themes[state.Current].Text
-            fb.LayoutOrder = 1
-            fb.Parent = b3
-        end
-    end)
-end)
 
 local _tabDescriptions = {
     ["Silent Aim"] = "Silent aim, FOV, prediction and targeting",
@@ -12493,1510 +10641,200 @@ do
     end
 end
 
-local _tabLblW = function(name)
-    local okW, wW = pcall(function()
-        return game:GetService("TextService"):GetTextSize(string.upper(name), 12, Enum.Font.GothamBold, Vector2.new(500, 20)).X
-    end)
-    return okW and wW or (string.len(string.upper(name)) * 9)
-end
-for _tabIdx, tabName in ipairs(_tabList) do
-    local btn = Instance.new("TextButton")
-    btn.Name = tabName .. "_btn"
-    btn.LayoutOrder = _tabIdx
-    btn.Size = UDim2.new(1, 0, 0, 34)
-    -- v417: chips got a REAL fill so the black outline reads on the dark
-    -- content - v416 used a fill almost identical to the background and the
-    -- stroke disappeared into it
-    btn.BackgroundColor3 = Color3.fromRGB(38, 38, 46)
-    btn.BackgroundTransparency = 0.25
-    btn.BorderSizePixel = 0
-    btn.Text = ""
-    btn.TextColor3 = themes[state.Current].Text
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 12
-    btn.Parent = _tabRow
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-    do
-        local _btnStroke = Instance.new("UIStroke")
-        -- v410: thin black outline on every tab chip - the theme-styled
-        -- Outline color was too dark to see on the sidebar. NOT in
-        -- state.Elements, so a theme switch keeps it gray. UIStroke rides
-        -- the button frame, so it stretches with the hover slide-out
-        -- automatically; hover brightens it below.
-        _btnStroke.Color = Color3.fromRGB(12, 12, 14)
-        _btnStroke.Thickness = 1
-        _btnStroke.Transparency = 0
-        _btnStroke.Parent = btn
+do
+    -- ---------------- keybinds HUD
+    if not state.NovaUI then
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/83f0ea50f5a0fe1d09d5521c5502f5f30443db1c/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
-    local _btnPad = Instance.new("UIPadding")
-    _btnPad.PaddingLeft = UDim.new(0, 12)
-    _btnPad.Parent = btn
-    local _btnLayout = Instance.new("UIListLayout")
-    _btnLayout.FillDirection = Enum.FillDirection.Horizontal
-    _btnLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-    _btnLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-    _btnLayout.Padding = UDim.new(0, 6)
-    _btnLayout.SortOrder = Enum.SortOrder.LayoutOrder
-    _btnLayout.Parent = btn
-    local _btnIcon = Instance.new("ImageLabel")
-    _btnIcon.BackgroundTransparency = 1
-    _btnIcon.Size = UDim2.fromOffset(14, 14)
-    -- v472: fallback icon - a missing entry here used to kill the whole
-    -- script with "ContentId expected, got nil"
-    _btnIcon.Image = _tabIcons[tabName] or "rbxassetid://7733774602"
-    _btnIcon.ImageColor3 = themes[state.Current].Text
-    _btnIcon.ZIndex = 6
-    _btnIcon.LayoutOrder = 1
-    _btnIcon.Parent = btn
-    -- v399: no UIStroke on tab icons - it traced a black ring around the
-    -- glyph (clearly visible on the selected tab chip)
-    local _btnLbl = Instance.new("TextLabel")
-    _btnLbl.Name = "_lbl"    _btnLbl.BackgroundTransparency = 1
-    _btnLbl.Size = UDim2.new(0, 0, 1, 0)
-    _btnLbl.AutomaticSize = Enum.AutomaticSize.X
-    _btnLbl.Text = string.upper(tabName)
-    _btnLbl.TextColor3 = themes[state.Current].Text
-    _btnLbl.Font = Enum.Font.GothamBold
-    _btnLbl.TextSize = 12
-    _btnLbl.ZIndex = 6
-    _btnLbl.LayoutOrder = 2
-    _btnLbl.Parent = btn
-    -- v302: accent indicator on the active tab
-    local _btnBar = Instance.new("Frame")
-    _btnBar.Name = "_tabbar"
-    _btnBar.Size = UDim2.new(0, 3, 1, 0)
-    _btnBar.Position = UDim2.new(0, 0, 0, 0)
-    _btnBar.BackgroundColor3 = themes[state.Current].Accent
-    _btnBar.BackgroundTransparency = 1
-    _btnBar.BorderSizePixel = 0
-    _btnBar.ZIndex = 6
-    -- v320: the strip on tabs is gone
-    _btnBar.Visible = false
-    _btnBar.Parent = btn
-    Instance.new("UICorner", _btnBar).CornerRadius = UDim.new(1, 0)
-    state.Buttons[tabName] = btn
-
-    local page = Instance.new("Frame")
-    page.Name = tabName .. "_page"
-    page.Size = UDim2.fromScale(1, 1)
-    page.BackgroundTransparency = 1
-    page.Visible = false
-    page.Parent = _pageHolder
-    state.Pages[tabName] = page
-
-    local pTitle = Instance.new("TextLabel")
-    pTitle.Name = "_pageTitle"
-    pTitle.Size = UDim2.new(1, 0, 0, 32)
-    pTitle.BackgroundTransparency = 1
-    pTitle.Text = string.upper(tabName)
-    pTitle.TextColor3 = themes[state.Current].Text
-    pTitle.Font = Enum.Font.GothamBold
-    pTitle.TextSize = 22
-    pTitle.TextXAlignment = Enum.TextXAlignment.Left
-    pTitle.Parent = page
-
-    local pDesc = Instance.new("TextLabel")
-    pDesc.Name = "_pageDesc"
-    pDesc.Size = UDim2.new(1, 0, 0, 16)
-    pDesc.Position = UDim2.new(0, 0, 0, 30)
-    pDesc.BackgroundTransparency = 1
-    pDesc.Text = _tabDescriptions[tabName] or ""
-    pDesc.TextColor3 = Color3.fromRGB(140, 140, 150)
-    pDesc.Font = Enum.Font.Gotham
-    pDesc.TextSize = 12
-    pDesc.TextXAlignment = Enum.TextXAlignment.Left
-    pDesc.Parent = page
-    do
-        local pUnd = Instance.new("Frame")
-        pUnd.Name = "_pageUnder"
-        pUnd.Size = UDim2.new(0, 46, 0, 2)
-        pUnd.Position = UDim2.new(0, 0, 0, 48)
-        pUnd.BackgroundColor3 = themes[state.Current].Accent
-        pUnd.BackgroundTransparency = 0.2
-        pUnd.BorderSizePixel = 0
-        pUnd.Parent = page
-        Instance.new("UICorner", pUnd).CornerRadius = UDim.new(1, 0)
-        table.insert(state.Elements, { type = "accentline", label = pUnd })
+    local _hudController = state.NovaUI:CreateKeybindHUD({
+        Parent = ScreenGui,
+        Connections = state.Connections,
+        InputService = services.UIS,
+        Wrap = state._sfy,
+        Accent = themes[state.Current].Accent,
+        OnlyActive = function() return settings.Misc.KeybindsHUDActive end,
+        GetAccent = function()
+            if state._novaWindow then return state._novaWindow.Accent end
+            return state._novaAccentOverride or themes[state.Current].Accent
+        end,
+    })
+    local hud = _hudController.Frame
+    local _hudSeen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
+    local _hudStorm = __ctnEnv.CTN_STORM_GET()
+    if _hudSeen ~= true and not (_hudStorm and os.clock() < (_hudStorm.t or 0)) then
+        state._gameSelectOpen = true
+        hud.Visible = false
     end
-    table.insert(state.Elements, { type = "text", label = pDesc })
+    state._kbHud = hud
+    state._kbHudController = _hudController
+    local hudScale = _hudController.Scale
+    local hudSt = _hudController.Stroke
+    local hudList = _hudController.List
+    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
 
-        local panel = _buildPageContent(page, tabName)
+    local hudRows = {}
+    local function _hudRow(order, label, bindFn, activeFn, always)
+        table.insert(hudRows, _hudController:AddRow(order, label, bindFn, activeFn, always))
+    end
+    _hudRow(1, "Silent", function() return settings.Silent.Bind end, function() return settings.Silent.Enabled end)
+    _hudRow(2, "Speed", function() return settings.Speed.Bind end, function() return settings.Speed.Enabled and settings.Speed.Active end)
+    _hudRow(3, "Jump", function() return settings.Jump.Bind end, function() return settings.Jump.Enabled and settings.Jump.Active end)
+    _hudRow(4, "Spider", function() return settings.Spider.Bind end, function() return settings.Spider.Enabled and settings.Spider.Active end)
+    _hudRow(5, "NoClip", function() return settings.Misc.NoClipBind end, function() return settings.Misc.NoClip and settings.Misc.NoClipActive end)
+    -- v279: every selected bind is shown now, not just the first five
+    _hudRow(6, "ClickTP", function() return settings.Misc.ClickTPBind end, function() return settings.Misc.ClickTP end)
+    _hudRow(7, "TriggerBot", function() return settings.TriggerBot.Bind end, function() return settings.TriggerBot.Enabled and (settings.TriggerBot.Mode == "Always" or settings.TriggerBot.Active) end)
+    _hudRow(8, "Strafe", function() return settings.Strafe.Bind end, function() return settings.Strafe.Enabled end)
+    _hudRow(9, "ESP", function() return settings.ESP.Bind end, function() return settings.ESP.Enabled and settings.ESP.Active end)
+    _hudRow(10, "Menu", function() return settings.MenuKey end, nil, true)
+    -- v279: PC clock (HH:MM), FPS and ping live in the HUD now
+    _hudRow(11, "TIME", function() return os.date("%H:%M") end, nil, true)
+    _hudRow(12, "FPS", function() return state._fpsVal or "--" end, nil, true)
+    _hudRow(13, "PING", function() return state._pingVal or "--" end, nil, true)
+    _hudRow(14, "Fly", function() return settings.Fly.Bind end, function() return settings.Fly.Enabled and settings.Fly.Active end)
 
-    -- v201: hover glow + click ripple on tab buttons
-    btn.MouseEnter:Connect(function()
-        _playHover()
+    -- v205: sidebar quick-bar chips removed by request (toggle via tabs / keybinds only)
+
+    -- shared 4Hz refresher for HUD rows + visibility
+    local _hudNext = 0
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if state._novaWindow and not state._novaWindow:IsVisible() then return end
+        local nowH = os.clock()
+        if nowH < _hudNext then return end
+        _hudNext = nowH + 0.25
         pcall(function()
-            if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
-            services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
-            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
-            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = themes[state.Current].Accent, Thickness = 1, Transparency = 0.35 }):Play()
-        end)
-        -- v319: slide THIS tab's name out on hover (selected tab stays out)
-        pcall(function()
-            if state._railMode then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 40 + (state._tabIconSz or 16) + _tabLblW(tabName), 0, 40) }):Play()
-                local _hlbl = btn:FindFirstChild("_lbl")
-                if _hlbl then _hlbl.Visible = true end
+            hud.Visible = settings.Misc.KeybindsHUD ~= false and not state._gameSelectOpen
+            if hud.Visible then
+                -- v207: configurable panel opacity (0 = solid, 0.9 = almost invisible)
+                local _tr = tonumber(settings.Misc.KeybindsHUDTransparency)
+                if _tr then
+                    _tr = math.clamp(_tr, 0, 0.9)
+                    hud.BackgroundTransparency = _tr
+                    pcall(function() hudSt.Transparency = math.clamp(0.5 + _tr, 0, 1) end)
+                end
+                -- v281: live HUD size
+                local _hsc = tonumber(settings.Misc.KeybindsHUDScale)
+                if _hsc then hudScale.Scale = math.clamp(_hsc, 0.7, 2) end
+                -- v300: HUD layout - "Row" = one horizontal line, "Tab" = vertical list
+                if settings.Misc.KeybindsHUDLayout == "Tab" then
+                    hudList.FillDirection = Enum.FillDirection.Vertical
+                    hudList.HorizontalAlignment = Enum.HorizontalAlignment.Left
+                    hudList.VerticalAlignment = Enum.VerticalAlignment.Top
+                else
+                    hudList.FillDirection = Enum.FillDirection.Horizontal
+                    hudList.VerticalAlignment = Enum.VerticalAlignment.Center
+                end
+                for _, fn in ipairs(hudRows) do pcall(fn) end
             end
         end)
-    end)
-    btn.MouseLeave:Connect(function()
-        pcall(function()
-            if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15, BackgroundColor3 = Color3.fromRGB(22, 24, 36) }):Play()
-            services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(141, 146, 174) }):Play()
-            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(141, 146, 174) }):Play()
-            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = themes[state.Current].Outline, Thickness = 1, Transparency = 0.65 }):Play()
-        end)
-        pcall(function()
-            -- v574: the selected tab keeps its slide-out on mouse leave
-            if state._railMode and state.CurrentTab ~= tabName then
-                services.TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 24 + (state._tabIconSz or 16), 0, 40) }):Play()
-                local _hlbl = btn:FindFirstChild("_lbl")
-                if _hlbl then _hlbl.Visible = false end
-            end
-        end)
-    end)
-    btn.MouseButton1Click:Connect(function()
-        if state.CurrentTab == tabName then return end
-        _playClick()
-        -- v317: no ripple on tabs - it clipped the button and covered the label
-        _showPage(tabName)
-    end)
+    end)))
 end
 
 do
-    local legacy = state._novaLegacy
-    local nova = state.NovaUI
-    if not nova then error("VAVILON UI library is not loaded") end
-    local playerGui = services.Players.LocalPlayer:WaitForChild("PlayerGui")
-    for _, child in ipairs(playerGui:GetChildren()) do
-        if child:IsA("ScreenGui") and child.Name == "VavilonUI" then child:Destroy() end
-    end
-    local window = nova:CreateWindow({ Accent = themes[state.Current].Accent })
-    if state._gameSelectOpen then
-        window:SetVisible(false)
-    end
+    assert(state.NovaUI, "VAVILON UI module is not loaded")
+    local window = state.NovaUI:CreateWindow({ Accent = themes[state.Current].Accent })
     window.ScreenGui.DisplayOrder = 2000
-    local novaSetVisible = window.SetVisible
-    window.SetVisible = function(self, visible)
-        novaSetVisible(self, visible)
-        _main.Visible = not not visible
-    end
-    window.OnClose = function() window:SetVisible(false) end
     state._novaWindow = window
-    window.OnAccentChanged = function(accent)
-        state._novaAccentOverride = accent
+    window:_registerFPSCallback(function(fps)
+        state._fpsVal = tostring(math.floor(fps + 0.5))
+    end)
+    do
+        local _lastPing = 0
+        table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+            if not window:IsVisible() then return end
+            local _now = os.clock()
+            if _now - _lastPing < 0.5 then return end
+            _lastPing = _now
+            local _ping = "--"
+            pcall(function()
+                _ping = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5)) .. "ms"
+            end)
+            state._pingVal = _ping
+        end)))
     end
     state._novaTabs = {}
-    local legacyToast = state._toast
-    state._toast = function(text, accent)
-        if legacyToast then pcall(legacyToast, text, accent) end
-        pcall(function() window:Toast(text, accent) end)
+    state._novaBuilt = {}
+    window.OnClose = function() window:SetVisible(false) end
+    window.OnAccentChanged = function(accent) state._novaAccentOverride = accent end
+
+    local function buildHome(tab)
+        local sessionCard = tab:AddCard("SESSION", "full")
+        local sessionRow = sessionCard:AddInfoRow("Session time", "00:00")
+        window:_registerSessionCallback(function(value) sessionRow:SetValue(value) end)
+        local performanceCard = tab:AddCard("PERFORMANCE", 0)
+        local graph = performanceCard:AddFPSGraph()
+        local averageRow = performanceCard:AddInfoRow("Average frame", "--")
+        local peakRow = performanceCard:AddInfoRow("Peak frame", "--")
+        graph:SetInfoRows(averageRow, peakRow)
+        local modulesCard = tab:AddCard("MODULES", 1)
+        local modulesRow = modulesCard:AddInfoRow("Active modules", "0")
+        window:_registerModuleCallback(function(count) modulesRow:SetValue(tostring(count)) end)
+        local actionsCard = tab:AddCard("QUICK ACTIONS", "full")
+        actionsCard:AddButton("Show notification", "Secondary", function() window:Toast("VAVILON is ready", window.Accent) end)
+        actionsCard:AddButton("Reset all settings", "Danger", function()
+            if _resetToDefaults then _resetToDefaults() end
+            window:Toast("Settings reset to defaults", window.Accent)
+        end)
+        actionsCard:AddButton("Eject", "Danger", function()
+            if _killAll then _killAll() end
+        end)
     end
-    local legacyOpenSearch = state._openSearch
-    state._openSearch = function()
-        if legacyOpenSearch then legacyOpenSearch() end
-        local panel = state._searchPanel
-        if panel then
-            panel.Parent = window.Root
-            panel.Position = UDim2.fromOffset(24, 80)
-            panel.ZIndex = 1000
-        end
-    end
-    local legacyShowPage = _showPage
-    local rebuildTab
+
+    local building = false
     local refreshQueued = false
-    local dashboard = {}
-
-    local function clearLegacyTab(tabName)
-        local panels = {}
-        local kept = {}
-        for _, entry in ipairs(legacy.Controls) do
-            if entry.Tab == tabName then
-                if entry.Panel then panels[entry.Panel] = true end
-            else
-                table.insert(kept, entry)
-            end
-        end
-        for panel in pairs(panels) do legacy.Sections[panel] = nil end
-        legacy.Controls = kept
-    end
-
-    local function entryValue(entry)
-        if type(entry.GetValue) == "function" then
-            local ok, value = pcall(entry.GetValue)
-            if ok then return value end
-        end
-        return nil
-    end
-
-    local function updateDashboard()
-        if not dashboard.Modules then return end
-        local count = 0
-        for _, entry in ipairs(legacy.Controls) do
-            if (entry.Kind == "toggle" or entry.Kind == "check") and entry.Key and tostring(entry.Key):match("_enabled$") then
-                if entryValue(entry) == true then count = count + 1 end
-            end
-        end
-        dashboard.Modules:SetValue(tostring(count))
-    end
-
-    local function queueRefresh()
-        if not legacy.Ready or legacy.Building or refreshQueued or state._configLoading then return end
-        refreshQueued = true
-        task.defer(function()
-            refreshQueued = false
-            if not legacy.Ready or legacy.Building then return end
-            local current = window.CurrentTab
-            if current and current.Name ~= "Home" then
-                rebuildTab(current.Name)
-            else
-                updateDashboard()
-            end
+    local function buildTab(name)
+        local tab = state._novaTabs[name]
+        if not tab or building then return end
+        building = true
+        tab:ClearCards()
+        local ok, err = pcall(function()
+            if name == "Home" then buildHome(tab) else _buildPageContent(tab, name) end
         end)
+        building = false
+        state._novaBuilt[name] = ok
+        if not ok then VAVILON_LOG("[Vavilon] Nova page build:", err) end
     end
-
-    local function notifyLegacyChanged(entry)
-        if state._novaControlChanged then
-            pcall(state._novaControlChanged, entry)
-        end
-    end
-
-    local function addLegacyEntry(card, entry, pairedEntry, playerList)
-        if pairedEntry and entry.Kind == "button" and pairedEntry.Kind == "dropdown" then
-            local row = card:AddPlayerRow(entry.Label or "Player", pairedEntry.Items or {}, pairedEntry.GetIndex and pairedEntry.GetIndex() or pairedEntry.DefaultIndex or 1, function()
-                if type(entry.Callback) == "function" then entry.Callback() end
-                notifyLegacyChanged(entry)
-                queueRefresh()
-            end, function(index, value)
-                if type(pairedEntry.SetIndex) == "function" then pairedEntry.SetIndex(index, value) end
-                notifyLegacyChanged(pairedEntry)
-                queueRefresh()
-            end, entry.Player, playerList)
-            if playerList then
-                local y = (#playerList:GetChildren() - 1) * 40
-                row.Frame.Position = UDim2.fromOffset(0, y)
-                playerList.CanvasSize = UDim2.fromOffset(0, #playerList:GetChildren() * 40)
-            end
-            return
-        end
-        if entry.Kind == "label" then
-            card:AddLabel(entry.Text or "", 11)
-        elseif entry.Kind == "toggle" or entry.Kind == "check" then
-            local initialMode = type(entry.GetMode) == "function" and entry.GetMode() or nil
-            local modes = entry.Modes
-            card:AddToggle(entry.Label or entry.Key or "Toggle", entryValue(entry) == true, function(value)
-                if type(entry.SetValue) == "function" then entry.SetValue(value) end
-                notifyLegacyChanged(entry)
-                queueRefresh()
-            end, nil, modes, initialMode, type(entry.SetMode) == "function" and function(mode)
-                entry.SetMode(mode)
-                notifyLegacyChanged(entry)
-                queueRefresh()
-            end or nil)
-        elseif entry.Kind == "slider" then
-            card:AddSlider(entry.Label or entry.Key or "Slider", entry.Min or 0, entry.Max or 100, tonumber(entryValue(entry)) or entry.Min or 0, function(value)
-                if type(entry.SetValue) == "function" then entry.SetValue(value) end
-                notifyLegacyChanged(entry)
-            end, entry.Format)
-        elseif entry.Kind == "dropdown" then
-            card:AddDropdown(entry.Label or "Dropdown", entry.Items or {}, entry.GetIndex and entry.GetIndex() or entry.DefaultIndex or 1, function(index, value)
-                if type(entry.SetIndex) == "function" then entry.SetIndex(index, value) end
-                notifyLegacyChanged(entry)
-                queueRefresh()
-            end)
-        elseif entry.Kind == "keybind" then
-            local control = card:AddKeybind(entry.Label or "Keybind", entryValue(entry) or entry.DefaultValue, function(key)
-                if type(entry.SetValue) == "function" then entry.SetValue(key) end
-                notifyLegacyChanged(entry)
-                queueRefresh()
-            end)
-            local startListening = control.StartListening
-            local stopListening = control.StopListening
-            control.StartListening = function(self)
-                _keybindCapture = true
-                startListening(self)
-            end
-            control.StopListening = function(self)
-                _keybindCapture = false
-                stopListening(self)
-            end
-        elseif entry.Kind == "color" then
-            local initialColor = type(entry.GetColor) == "function" and entry.GetColor() or entry.DefaultColor
-            card:AddColorPicker(entry.Label or "Color", initialColor, function(color)
-                if type(entry.SetColor) == "function" then entry.SetColor(color) end
-                notifyLegacyChanged(entry)
-            end)
-        elseif entry.Kind == "textbox" then
-            card:AddTextBox(entry.Label or "Input", entryValue(entry) or entry.DefaultValue or "", function(text)
-                if type(entry.SetValue) == "function" then entry.SetValue(text) end
-                notifyLegacyChanged(entry)
-                queueRefresh()
-            end)
-        elseif entry.Kind == "button" then
-            local lower = tostring(entry.Label or ""):lower()
-            local style = "Secondary"
-            if lower:find("reset") or lower:find("delete") or lower:find("eject") or lower:find("unload") then
-                style = "Danger"
-            elseif lower:find("save") or lower:find("buy") or lower:find("play") then
-                style = "Primary"
-            end
-            card:AddButton(entry.Label or "Button", style, function()
-                if type(entry.Callback) == "function" then entry.Callback() end
-                notifyLegacyChanged(entry)
-                queueRefresh()
-            end)
-        elseif entry.Kind == "priority" then
-            card:AddLabel("Search and toggle priority players", 11)
-            card:AddTextBox("Search players", "", function(text)
-                if entry.Box then entry.Box.Text = text end
-                if type(entry.Rebuild) == "function" then entry.Rebuild() end
-            end)
-            for _, player in ipairs(services.Players:GetPlayers()) do
-                if player ~= LocalPlayer then
-                    local target = player
-                    local priority = state.PlayerTags[target.UserId] == "priority"
-                    card:AddButton((priority and "✓ " or "") .. target.DisplayName .. " (@" .. target.Name .. ")", "Secondary", function()
-                        if state.PlayerTags[target.UserId] == "priority" then
-                            state.PlayerTags[target.UserId] = nil
-                        else
-                            state.PlayerTags[target.UserId] = "priority"
-                        end
-                        if type(entry.Rebuild) == "function" then entry.Rebuild() end
-                        notifyLegacyChanged(entry)
-                        queueRefresh()
-                    end)
-                end
-            end
-        else
-            card:AddLabel(entry.Label or entry.Text or entry.Kind or "Info", 11)
-        end
-    end
-
-    local function isHitboxEntry(entry)
-        local key = tostring(entry.Key or ""):lower()
-        local label = tostring(entry.Label or entry.Text or ""):lower()
-        return key:find("hitbox", 1, true) ~= nil
-            or label:find("hitbox", 1, true) ~= nil
-            or label:find("only these players", 1, true) ~= nil
-    end
-
-    local function silentGroup(entry)
-        local key = tostring(entry.Key or ""):lower()
-        local label = tostring(entry.Label or entry.Text or ""):lower()
-        if entry.Kind == "priority" then return "filters" end
-        if key:find("pred", 1, true) or key:find("spread", 1, true) or key:find("lead", 1, true) or key:find("void", 1, true)
-            or label:find("prediction", 1, true) or label:find("spread", 1, true) or label:find("lead", 1, true) then
-            return "prediction"
-        end
-        if key:find("wall", 1, true) or key:find("live", 1, true) or key:find("showcircle", 1, true) or key:find("prionly", 1, true)
-            or label:find("wall", 1, true) or label:find("live", 1, true) or label:find("priority", 1, true) or label:find("fov circle", 1, true) then
-            return "filters"
-        end
-        if key:find("enabled", 1, true) or label:find("silent aim", 1, true) or label:find("keybind", 1, true)
-            or label:find("unsupported", 1, true) or label:find("bullets read", 1, true) then
-            return "activation"
-        end
-        return "targeting"
-    end
-
-    local function isBulletSpreadEntry(entry)
-        local key = tostring(entry.Key or ""):lower()
-        local label = tostring(entry.Label or entry.Text or ""):lower()
-        return key == "silent_spread" or label == "bullet spread"
-    end
-
-    local function buildSilentAimCards(novaTab)
-        state._novaSilentPreview = nil
-        local previewCard = novaTab:AddCard("FOV PREVIEW", 0)
-        local fov = previewCard:AddFovPreview(settings.Silent.FOV or 150, settings.Silent.ShowCircle == true)
-        local targetRow = previewCard:AddInfoRow("Target Part", settings.Silent.AimPart or "Head")
-        local chanceRow = previewCard:AddInfoRow("Hit Chance", "100%")
-        local statusRow = previewCard:AddInfoRow("Status", settings.Silent.Enabled and "Enabled" or "Disabled")
-        local definitions = {
-            activation = { "ACTIVATION", 1 },
-            targeting = { "TARGETING", 1 },
-            filters = { "FILTERS", 0 },
-            prediction = { "PREDICTION", 0 },
-        }
-        local groups = {}
-        local function groupCard(group)
-            if not groups[group] then
-                local definition = definitions[group] or definitions.targeting
-                groups[group] = novaTab:AddCard(definition[1], definition[2])
-            end
-            return groups[group]
-        end
-        local spreadEntries = {}
-        for _, entry in ipairs(legacy.Controls) do
-            if entry.Tab == "Silent Aim" and entry.Kind ~= "section" then
-                if isBulletSpreadEntry(entry) then
-                    table.insert(spreadEntries, entry)
-                else
-                    addLegacyEntry(groupCard(silentGroup(entry)), entry)
-                end
-            end
-        end
-        if #spreadEntries > 0 then
-            local spreadCard = novaTab:AddCard("BULLET SPREAD", "full")
-            for _, entry in ipairs(spreadEntries) do
-                addLegacyEntry(spreadCard, entry)
-            end
-        end
-        local function refresh()
-            if not fov then return end
-            local radius = tonumber(settings.Silent.FOV) or 150
-            if math.abs((fov.Radius or 0) - radius) > 0.001 then fov:SetRadius(radius) end
-            local showCircle = settings.Silent.ShowCircle == true
-            if fov.CircleVisible ~= showCircle then fov:SetCircleVisible(showCircle) end
-            if not fov.UseAccent then fov:SetAccent() end
-            targetRow:SetValue(settings.Silent.AimPart or "Head")
-            local spread = tonumber(settings.Silent.Spread) or 0
-            local chance = tonumber(settings.Silent.HitChance) or math.clamp(100 - spread * 0.5, 0, 100)
-            chanceRow:SetValue(string.format("%.0f%%", chance))
-            statusRow:SetValue(settings.Silent.Enabled and "Enabled" or "Disabled")
-        end
-        state._novaSilentPreview = { Refresh = refresh, FOV = fov }
-        refresh()
-    end
-
-    local function buildHitboxCards(novaTab)
-        state._novaHitboxPreview = nil
-        local previewCard = novaTab:AddCard("PREVIEW", 0)
-        local view = previewCard:AddHitboxPreview()
-        local sizeRow = previewCard:AddInfoRow("Size", "5.00 x 5.00 x 5.00")
-        local volumeRow = previewCard:AddInfoRow("Volume", "125.0")
-        local statusRow = previewCard:AddInfoRow("Status", settings.Hitbox.Enabled and "Enabled" or "Disabled")
-        local settingsCard = novaTab:AddCard("HITBOX EXPANDER", 1)
-        for _, entry in ipairs(legacy.Controls) do
-            if entry.Tab == "Rage" and isHitboxEntry(entry) and entry.Kind ~= "section" then
-                addLegacyEntry(settingsCard, entry)
-            end
-        end
-        local function refresh()
-            if not view then return end
-            local enabled = settings.Hitbox.Enabled == true
-            local size = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
-            local transparency = math.clamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
-            view:SetDimensions(size, size, size, (1 - transparency) * 100, enabled)
-            view:SetEnabled(enabled)
-            view:SetColor(settings.Hitbox.Color or window.Accent)
-            sizeRow:SetValue(string.format("%.2f x %.2f x %.2f", size, size, size))
-            volumeRow:SetValue(string.format("%.1f", size * size * size))
-            statusRow:SetValue(enabled and "Enabled" or "Disabled")
-        end
-        state._novaHitboxPreview = { Refresh = refresh, View = view }
-        refresh()
-    end
-
-    local function buildThemeAccentCard(novaTab)
-        local card = novaTab:AddCard("ACCENT COLOR", 0)
-        local themeForAccent = {
-            Violet = "Dark Purple", Ocean = "Dark Blue", Mint = "Dark Green", Sakura = "Dark Pink",
-            Amber = "Dark Orange", Coral = "Dark Red", Lime = "Dark Green", Cyber = "Dark Cyan",
-        }
-        card:AddAccentPresets(function(name)
-            local color = nova.Accents[name]
-            if color then state._novaAccentOverride = color end
-            local themeName = themeForAccent[name]
-            if themeName and themes[themeName] then pcall(_applyTheme, themeName) end
-            if color then window:SetTheme(_makeNovaTheme(themes[state.Current], color)) end
-        end)
-    end
-
-    state._novaControlChanged = function()
-        if state._novaSilentPreview then pcall(state._novaSilentPreview.Refresh) end
-        if state._novaHitboxPreview then pcall(state._novaHitboxPreview.Refresh) end
-    end
+    state._novaBuildTab = buildTab
     state._novaLivePreviewRefresh = function()
         if state._novaSilentPreview then pcall(state._novaSilentPreview.Refresh) end
         if state._novaHitboxPreview then pcall(state._novaHitboxPreview.Refresh) end
     end
-
-    local function buildCards(novaTab, tabName)
-        if tabName == "Silent Aim" then
-            buildSilentAimCards(novaTab)
-            return
-        end
-        if tabName == "Rage" then
-            buildHitboxCards(novaTab)
-        elseif tabName == "Theme" then
-            buildThemeAccentCard(novaTab)
-        end
-        local cards = {}
-        local pairedOrders = {}
-        local whitelistPairs = {}
-        for index, entry in ipairs(legacy.Controls) do
-            if not pairedOrders[entry.Order] and entry.Tab == tabName and entry.Kind ~= "section" and not (tabName == "Rage" and isHitboxEntry(entry)) then
-                local pairedEntry
-                local playerPair = false
-                if tabName == "Whitelist" and entry.Kind == "button" then
-                    local nextEntry = legacy.Controls[index + 1]
-                    if nextEntry and nextEntry.Kind == "dropdown" and nextEntry.Label == "Tag" and nextEntry.Order == entry.Order + 1 then
-                        pairedEntry = nextEntry
-                        pairedOrders[nextEntry.Order] = true
-                        if entry.Player then
-                            table.insert(whitelistPairs, { entry = entry, pairedEntry = nextEntry })
-                            playerPair = true
-                        end
-                    end
-                end
-                if not playerPair then
-                    local key = tostring(entry.Panel) .. "|" .. tostring(entry.Section) .. "|" .. tostring(entry.Column)
-                    local card = cards[key]
-                    if not card then
-                        local title = entry.Section or "Options"
-                        if title == "Options" and entry.Panel and entry.Panel.Name == "_panelR" then title = "Extra" end
-                        card = novaTab:AddCard(title, entry.Column)
-                        cards[key] = card
-                    end
-                    addLegacyEntry(card, entry, pairedEntry)
-                end
-            end
-        end
-        if #whitelistPairs > 0 then
-            local playersCard = novaTab:AddCard("PLAYERS", "full")
-            local playerList = playersCard:AddScrollingList(180)
-            for _, pair in ipairs(whitelistPairs) do
-                addLegacyEntry(playersCard, pair.entry, pair.pairedEntry, playerList)
-            end
-        end
-    end
-
-    rebuildTab = function(tabName)
-        if legacy.Building or not state.Pages[tabName] then return end
-        legacy.Building = true
-        clearLegacyTab(tabName)
-        local ok, err = pcall(function()
-            legacyShowPage(tabName)
-            local novaTab = state._novaTabs[tabName]
-            if novaTab then
-                novaTab:ClearCards()
-                buildCards(novaTab, tabName)
-            end
+    state._novaRequestRefresh = function()
+        if building or refreshQueued then return end
+        refreshQueued = true
+        task.defer(function()
+            refreshQueued = false
+            if building then return end
+            if state._novaLivePreviewRefresh then pcall(state._novaLivePreviewRefresh) end
+            if state.CurrentTab then buildTab(state.CurrentTab) end
         end)
-        legacy.Building = false
-        if not ok then VAVILON_LOG("[Vavilon] Nova page rebuild:", err) end
-        updateDashboard()
     end
-
-    local function refreshLegacyRegistry()
-        if legacy.Building then return end
-        legacy.Building = true
-        local currentName = state.CurrentTab
-        for _, tabName in ipairs(_tabList) do
-            clearLegacyTab(tabName)
-            pcall(legacyShowPage, tabName)
-        end
-        state.CurrentTab = currentName
-        local current = window.CurrentTab
-        local ok, err = pcall(function()
-            if current and current.Name ~= "Home" then
-                local novaTab = state._novaTabs[current.Name]
-                if novaTab then
-                    novaTab:ClearCards()
-                    buildCards(novaTab, current.Name)
-                end
-            end
-        end)
-        legacy.Building = false
-        if not ok then VAVILON_LOG("[Vavilon] Nova registry refresh:", err) end
-        updateDashboard()
+    state._novaRefreshRegistry = function()
+        if state.CurrentTab then buildTab(state.CurrentTab) end
     end
-    state._novaRefreshRegistry = refreshLegacyRegistry
-
-    state._novaRequestRefresh = queueRefresh
     state._novaWindowRefresh = function()
-        if not state._novaWindow then return end
         local t = themes[state.Current]
-        local accent = state._novaAccentOverride or t.Accent
-        pcall(function()
-            window:SetTheme(_makeNovaTheme(t, accent))
-        end)
-        if not legacy.Ready or legacy.Building or state._configLoading then return end
+        window:SetTheme(_makeNovaTheme(t, state._novaAccentOverride or t.Accent))
         if settings.UIScale then window.UIScale.Scale = settings.UIScale end
-        local current = window.CurrentTab
-        if current and current.Name ~= "Home" then rebuildTab(current.Name) end
-        updateDashboard()
+        if state.CurrentTab then buildTab(state.CurrentTab) end
     end
-
-    local home = window:AddTab("Home", "Live session overview", "Dashboard")
-    state._novaTabs.Home = home
-    local sessionCard = home:AddCard("SESSION", "full")
-    dashboard.Session = sessionCard:AddInfoRow("Session time", "00:00")
-    window:_registerSessionCallback(function(value) dashboard.Session:SetValue(value) end)
-    local performanceCard = home:AddCard("PERFORMANCE", 0)
-    dashboard.Graph = performanceCard:AddFPSGraph()
-    dashboard.Average = performanceCard:AddInfoRow("Average frame", "--")
-    dashboard.Peak = performanceCard:AddInfoRow("Peak frame", "--")
-    dashboard.Graph:SetInfoRows(dashboard.Average, dashboard.Peak)
-    local modulesCard = home:AddCard("MODULES", 1)
-    dashboard.Modules = modulesCard:AddInfoRow("Active modules", "0")
-    local actionsCard = home:AddCard("QUICK ACTIONS", "full")
-    actionsCard:AddButton("Show notification", "Secondary", function() window:Toast("VAVILON is ready", window.Accent) end)
-    actionsCard:AddButton("Reset all settings", "Danger", function()
-        pcall(function() if _resetToDefaults then _resetToDefaults() end end)
-        window:Toast("Settings reset to defaults", window.Accent)
-    end)
-    actionsCard:AddButton("Eject", "Danger", function()
-        if _killAll then _killAll() end
-    end)
-
-    for _, tabName in ipairs(_tabList) do
-        local novaTab = window:AddTab(tabName, _tabDescriptions[tabName] or "", tabName)
-        state._novaTabs[tabName] = novaTab
-    end
-
-    updateDashboard()
-    legacy.Ready = true
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if not legacy.Ready or legacy.Building then return end
-        if not window:IsVisible() then return end
-        local now = os.clock()
-        if now < (state._novaDashboardNext or 0) then return end
-        state._novaDashboardNext = now + 0.25
-        updateDashboard()
-        if state._novaLivePreviewRefresh then pcall(state._novaLivePreviewRefresh) end
-    end)))
-
-    if state._kbHud then state._kbHud.Parent = window.ScreenGui end
-
-    _showPage = function(name)
-        if not legacy.Ready then return legacyShowPage(name) end
-        if name == "Home" then
-            state.CurrentTab = "Home"
-            window:SelectTab(state._novaTabs.Home)
-            return
-        end
-        local novaTab = state._novaTabs[name]
-        if novaTab then
-            state.CurrentTab = name
-            window:SelectTab(novaTab)
-            return
-        end
-        return legacyShowPage(name)
-    end
-    _showPageFn = function(tab)
-        local storm = __ctnEnv.CTN_STORM_GET()
-        if storm and os.clock() < (storm.t or 0) then return end
-        local ok, err = pcall(_showPage, tab)
-        if not ok then
-            local message = tostring(err)
-            if message:find("stack overflow", 1, true) then
-                state._sfyStorm(message)
-            else
-                VAVILON_LOG("[Vavilon] Nova page render error:", message)
-            end
-        end
-    end
+    state._applyTabLayout = function() end
     window:_registerTabCallback(function(currentTab)
-        if legacy.Ready and not legacy.Building and currentTab and currentTab.Name ~= "Home" then
-            rebuildTab(currentTab.Name)
-        end
+        if not currentTab then return end
+        state.CurrentTab = currentTab.Name
+        if not state._novaBuilt[currentTab.Name] then buildTab(currentTab.Name) end
     end)
 
-    ScreenGui.Enabled = false
-    _main.Visible = false
+    state._novaTabs.Home = window:AddTab("Home", "Live session overview", "Dashboard")
+    for _, tabName in ipairs(_tabList) do
+        state._novaTabs[tabName] = window:AddTab(tabName, _tabDescriptions[tabName] or "", tabName)
+    end
     state.CurrentTab = "Home"
-    window:SelectTab(home, true)
+    buildTab("Home")
+    window:SelectTab(state._novaTabs.Home, true)
+    if state._gameSelectOpen then window:SetVisible(false) end
 end
 
--- v207: tabs layout switcher - Side (classic left sidebar) or Top (horizontal bar)
-state._applyTabLayout = function(mode)
-    local top = (mode == "Top")
-    if top then
-        -- v419: Top mode now renders the SAME 40x40 icon chips with hover
-        -- slide-out names as the Side dock - the old top bar sized every
-        -- button from its label length, so long names wrapped ("SESSI/TINGS")
-        -- and the row overflowed. Only the dock position differs (top).
-        state._railMode = true
-        _sidebar.Position = UDim2.new(0, 10, 0, 42)
-        _sidebar.Size = UDim2.new(1, -20, 0, 56)
-        _sidebar.BackgroundTransparency = 1
-        local _sbSt = _sidebar:FindFirstChildOfClass("UIStroke")
-        if _sbSt then _sbSt.Transparency = 1 end
-        _sidebarLine.Visible = false
-        _tabRow.Position = UDim2.new(0, 6, 0, 6)
-        _tabRow.Size = UDim2.new(1, -12, 0, 44)
-        _tabRow.ScrollBarThickness = 0
-        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
-        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
-        _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
-        _tabLayout.FillDirection = Enum.FillDirection.Horizontal
-        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-        _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Size = UDim2.new(1, -24, 1, -128)
-        _content.Position = UDim2.new(0, 12, 0, 106)
-        _title.Text = "VAVILON"
-        _title.TextSize = 18
-        _brandTag.Visible = true
-        pcall(function() state._searchBtn.Position = UDim2.new(1, -34, 0, 8) end)
-    else
-        -- v305: Side mode is a compact ICON RAIL - 60px icon strip that
-        -- smoothly expands to 176px on hover, sliding the tab names out;
-        -- the selected tab keeps its name in a chip while collapsed
-        -- v322: icon-only dock - the name slides out on hover again,
-        -- the selected tab keeps its name out (rail sync)
-        state._railMode = true
-        _sidebar.Position = UDim2.new(0, 10, 1, -66)
-        _sidebar.Size = UDim2.new(1, -20, 0, 56)
-        -- v404: the dock panel is GONE - tabs float as icon chips with
-        -- their own outline, names still slide out on hover
-        _sidebar.BackgroundTransparency = 1
-        local _sbSt = _sidebar:FindFirstChildOfClass("UIStroke")
-        if _sbSt then _sbSt.Transparency = 1 end
-        _sidebarLine.Visible = false
-        _title.Text = "VAVILON"
-        _title.TextSize = 18
-        _brandTag.Visible = true
-        pcall(function() state._searchBtn.Position = UDim2.new(1, -34, 0, 8) end)
-        _tabRow.Position = UDim2.new(0, 6, 0, 6)
-        _tabRow.Size = UDim2.new(1, -12, 0, 44)
-        _tabRow.ScrollBarThickness = 0
-        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
-        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
-        _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
-        _tabLayout.FillDirection = Enum.FillDirection.Horizontal
-        _tabLayout.Padding = UDim.new(0, 6)
-        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-        _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Size = UDim2.new(1, -24, 1, -128)
-        _content.Position = UDim2.new(0, 12, 0, 50)
-    end
-    pcall(function()
-        -- v314: the sidebar became a bottom dock, so the avatar and the
-        -- nickname moved into the topbar next to the hide button
-        _footerAvatar.Size = UDim2.fromOffset(30, 30)
-        _footerAvatar.Position = UDim2.new(1, -124, 0, 6)
-        _footerAvatar.Parent = state._topbar or _main
-        _footerAvatar.ZIndex = 10
-        _footerAvatar.Visible = true
-        _footerName.Size = UDim2.new(0, 110, 1, 0)
-        _footerName.Position = UDim2.new(1, -240, 0, 0)
-        _footerName.TextXAlignment = Enum.TextXAlignment.Right
-        _footerName.Parent = state._topbar or _main
-        _footerName.ZIndex = 10
-        _footerName.Visible = true
-        if state._statsLineRef then state._statsLineRef.Visible = false end
-    end)
-    _tabLayout.Padding = top and UDim.new(0, 8) or UDim.new(0, 6)
-    for _atli, _atlName in ipairs(_tabList) do
-        local btn = state.Buttons[_atlName]
-        if btn then
-            -- v419: one chip style for BOTH layouts (Side dock and Top bar)
-            -- v322: 40x40 icon square - the label slides out on hover
-            -- (selected tab stays expanded via rail sync)
-            btn.AutomaticSize = Enum.AutomaticSize.None
-            btn.Size = UDim2.new(0, 40, 0, 40)
-            btn.ClipsDescendants = true
-            -- v467: labels are HIDDEN, not clipped - Visible=false means
-            -- nothing can ever peek out of a collapsed chip
-            local lbl = btn:FindFirstChild("_lbl")
-            if lbl then lbl.Visible = false end
-            btn.Size = UDim2.new(0, 24 + (state._tabIconSz or 16), 0, 40)
-            local ic = btn:FindFirstChildOfClass("ImageLabel")
-            if ic then ic.Size = UDim2.fromOffset(16, 16) end
-            local lay = btn:FindFirstChildWhichIsA("UIListLayout")
-            if lay then
-                lay.HorizontalAlignment = Enum.HorizontalAlignment.Left
-                -- v463: the label starts AFTER the collapsed chip edge - the
-                -- old x=40 layout let 1-2px of letters peek at some window
-                -- heights once the icon scale kicked in
-                lay.Padding = UDim.new(0, 16)
-            end
-            local pad = btn:FindFirstChildWhichIsA("UIPadding")
-            if pad then pad.PaddingLeft = UDim.new(0, 12) end
-        end
-    end
-    if state.CurrentTab then pcall(_showPage, state.CurrentTab) end
-    if state._syncTabIconScale then pcall(state._syncTabIconScale) end
-end
-
--- v378: tab icons scale with the window so stretching the menu keeps them in proportion
-state._syncTabIconScale = function()
-    pcall(function()
-        local h = _main.AbsoluteSize.Y
-        local s = math.clamp(h / 640, 0.85, 1.6)
-        local sz = math.floor(16 * s + 0.5)
-        state._tabIconSz = sz
-        for _, b in pairs(state.Buttons) do
-            if b and b.Parent then
-                local ic = b:FindFirstChildOfClass("ImageLabel")
-                if ic then ic.Size = UDim2.fromOffset(sz, sz) end
-                local fb = b:FindFirstChild("_icon")
-                if fb and fb:IsA("TextLabel") then
-                    fb.Size = UDim2.fromOffset(sz, sz)
-                    fb.TextSize = math.floor(14 * s + 0.5)
-                end
-            end
-        end
-        pcall(function() if state._railTabSync then state._railTabSync() end end)
-    end)
-end
-table.insert(state.Connections, _main:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-    pcall(function() state._syncTabIconScale() end)
-end))
-state._novaStyleTabs = function()
-    local t = themes[state.Current]
-    local currentTab = state.CurrentTab
-    if not currentTab then
-        for pageName, page in pairs(state.Pages) do
-            if page.Visible then currentTab = pageName break end
-        end
-    end
-    local headerBar = state._topbar
-    if headerBar then
-        local headerTitle = headerBar:FindFirstChild("_novaPageTitle")
-        local headerDesc = headerBar:FindFirstChild("_novaPageDesc")
-        if headerTitle then headerTitle.Text = currentTab or "Dashboard" end
-        if headerDesc then headerDesc.Text = currentTab and (_tabDescriptions[currentTab] or "") or "Overview and quick actions" end
-    end
-    for tabName, btn in pairs(state.Buttons) do
-        if btn and btn.Parent then
-            local selected = state.CurrentTab == tabName or (state.Pages[tabName] and state.Pages[tabName].Visible)
-            btn.BackgroundColor3 = selected and t.AccentLight or Color3.fromRGB(22, 24, 36)
-            btn.BackgroundTransparency = selected and 0 or 0.15
-            btn.BorderSizePixel = 0
-            btn.AutoButtonColor = false
-            local corner = btn:FindFirstChildOfClass("UICorner")
-            if corner then corner.CornerRadius = UDim.new(0, 10) end
-            local stroke = btn:FindFirstChildOfClass("UIStroke")
-            if stroke then
-                stroke.Color = selected and t.Accent or t.Outline
-                stroke.Thickness = 1
-                stroke.Transparency = selected and 0.25 or 0.65
-            end
-            local label = btn:FindFirstChild("_lbl")
-            if label then
-                label.Text = tabName
-                label.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(141, 146, 174)
-                label.Font = Enum.Font.Gotham
-                label.TextSize = 13
-                label.Visible = true
-            end
-            local icon = btn:FindFirstChildOfClass("ImageLabel")
-            if icon then
-                icon.ImageColor3 = selected and t.Accent or Color3.fromRGB(141, 146, 174)
-                icon.Size = UDim2.fromOffset(18, 18)
-            end
-            local bar = btn:FindFirstChild("_tabbar")
-            if bar then
-                bar.Visible = true
-                bar.LayoutOrder = -1
-                bar.Size = UDim2.new(0, 3, 0, 18)
-                bar.Position = UDim2.new(0, 0, 0.5, -9)
-                bar.BackgroundColor3 = t.Accent
-                bar.BackgroundTransparency = selected and 0 or 1
-            end
-        end
-    end
-end
-
-state._novaStylePage = function(page, tabName)
-    if not page then return end
-    local t = themes[state.Current]
-    local title = page:FindFirstChild("_pageTitle")
-    if title then title.Visible = false end
-    local desc = page:FindFirstChild("_pageDesc")
-    if desc then desc.Visible = false end
-    local underline = page:FindFirstChild("_pageUnder")
-    if underline then underline.Visible = false end
-    for _, child in ipairs(page:GetChildren()) do
-        if child.Name == "_groupbox" then
-            child.Position = UDim2.new(child.Position.X.Scale, child.Position.X.Offset, 0, 0)
-            child.Size = UDim2.new(child.Size.X.Scale, child.Size.X.Offset, 1, 0)
-        end
-    end
-
-    local function belongs(obj)
-        if not obj or not obj.Parent then return false end
-        local ok, result = pcall(function() return obj == page or obj:IsDescendantOf(page) end)
-        return ok and result
-    end
-
-    for _, e in ipairs(state.Elements) do
-        if e and e.type then
-            local obj = e.label or e.box or e.btn or e.container or e.main
-            if belongs(obj) then
-                if e.type == "toggle" then
-                    local on = e.isOn == true
-                    e.container.BackgroundColor3 = on and t.Accent or Color3.fromRGB(42, 45, 66)
-                    e.container.BackgroundTransparency = 0
-                    e.thumb.BackgroundColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(141, 146, 174)
-                    e.label.TextColor3 = t.Text
-                    local cs = e.container:FindFirstChildOfClass("UIStroke")
-                    if cs then
-                        cs.Color = on and t.Accent or t.Outline
-                        cs.Transparency = on and 0.1 or 0.5
-                    end
-                elseif e.type == "check" then
-                    e.box.BackgroundColor3 = e.isOn and t.Accent or Color3.fromRGB(28, 30, 46)
-                    e.label.TextColor3 = t.Text
-                elseif e.type == "slider" then
-                    e.label.TextColor3 = t.Text
-                    e.label.Font = Enum.Font.Gotham
-                    e.fill.BackgroundColor3 = t.Accent
-                    e.track.BackgroundColor3 = Color3.fromRGB(42, 45, 66)
-                    e.track.BackgroundTransparency = 0.25
-                    e.thumb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-                    local ts = e.thumb:FindFirstChildOfClass("UIStroke")
-                    if ts then
-                        ts.Color = t.Accent
-                        ts.Thickness = 2
-                        ts.Transparency = 0.2
-                    end
-                    e.valBox.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
-                    e.valBox.BackgroundTransparency = 1
-                    e.valBox.TextXAlignment = Enum.TextXAlignment.Right
-                    e.valBox.TextColor3 = t.Accent
-                elseif e.type == "dropdown" then
-                    e.label.TextColor3 = t.Text
-                    e.label.Font = Enum.Font.Gotham
-                    e.main.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
-                    e.main.TextColor3 = t.Text
-                    local mc = e.main:FindFirstChildOfClass("UICorner")
-                    if mc then mc.CornerRadius = UDim.new(0, 8) end
-                    if e.scroll then
-                        e.scroll.BackgroundColor3 = t.Panel
-                        e.scroll.ScrollBarImageColor3 = t.Accent
-                    end
-                    if e.items then
-                        for _, item in ipairs(e.items) do
-                            if type(item) == "table" and item.btn then item = item.btn end
-                            if typeof(item) == "Instance" then
-                                item.BackgroundColor3 = t.Panel
-                                item.TextColor3 = t.Text
-                            end
-                        end
-                    end
-                elseif e.type == "keybind" then
-                    e.label.TextColor3 = t.Text
-                    e.btn.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
-                    e.btn.TextColor3 = t.Text
-                elseif e.type == "textbox" then
-                    if e.label:IsA("TextLabel") then e.label.TextColor3 = t.Text end
-                    e.box.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
-                    e.box.TextColor3 = t.Text
-                elseif e.type == "button" then
-                    local txt = string.lower(tostring(e.btn.Text or ""))
-                    local danger = txt:find("reset", 1, true) or txt:find("eject", 1, true) or txt:find("delete", 1, true) or txt:find("remove", 1, true)
-                    local primary = txt:find("save", 1, true) or txt:find("apply", 1, true) or txt:find("load", 1, true) or txt:find("play", 1, true) or txt:find("primary", 1, true)
-                    if danger then
-                        e.btn.BackgroundColor3 = Color3.fromRGB(55, 25, 35)
-                        e.btn.TextColor3 = Color3.fromRGB(255, 120, 130)
-                    elseif primary then
-                        e.btn.BackgroundColor3 = t.Accent
-                        e.btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-                    else
-                        e.btn.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
-                        e.btn.TextColor3 = t.Text
-                    end
-                    e.btn.BackgroundTransparency = 0
-                    local bc = e.btn:FindFirstChildOfClass("UICorner")
-                    if bc then bc.CornerRadius = UDim.new(0, 8) end
-                elseif e.type == "text" then
-                    if e.label:IsA("TextLabel") and e.label.Name ~= "_pageTitle" and e.label.Name ~= "_pageDesc" and e.label.Name ~= "_hideBtn" then
-                        e.label.TextColor3 = t.Text
-                    end
-                elseif e.type == "line" then
-                    e.label.BackgroundColor3 = t.Outline
-                elseif e.type == "accentline" then
-                    e.label.BackgroundColor3 = t.Accent
-                elseif e.type == "panelbg" then
-                    e.label.BackgroundColor3 = t.Panel
-                end
-            end
-        end
-    end
-
-    for _, panelName in ipairs({ "_panel", "_panelR" }) do
-        local panel = page:FindFirstChild(panelName, true)
-        if panel then
-            for _, child in ipairs(panel:GetChildren()) do
-                if child.Name == "_novaCard" then child:Destroy() end
-            end
-            panel.BackgroundColor3 = t.Content
-            panel.BackgroundTransparency = 0.2
-            panel.ScrollBarThickness = 4
-            panel.ScrollBarImageColor3 = t.Accent
-            panel.ScrollBarImageTransparency = 0.35
-            local pc = panel:FindFirstChildOfClass("UICorner")
-            if pc then pc.CornerRadius = UDim.new(0, 12) end
-            local ps = panel:FindFirstChildOfClass("UIStroke")
-            if ps then
-                ps.Color = t.Outline
-                ps.Thickness = 1
-                ps.Transparency = 0.45
-            end
-            local padding = panel:FindFirstChildOfClass("UIPadding")
-            if padding then
-                padding.PaddingTop = UDim.new(0, 12)
-                padding.PaddingBottom = UDim.new(0, 12)
-                padding.PaddingLeft = UDim.new(0, 12)
-                padding.PaddingRight = UDim.new(0, 12)
-            end
-            if panelName == "_panelR" and panel.CanvasSize.Y.Offset <= 0 then
-                local maxY = 0
-                for _, child in ipairs(panel:GetChildren()) do
-                    if child:IsA("GuiObject") and child.Name ~= "_novaCard" then
-                        local bottom = child.Position.Y.Offset + child.Size.Y.Offset
-                        if bottom > maxY then maxY = bottom end
-                    end
-                end
-                panel.CanvasSize = UDim2.new(0, 0, 0, maxY + 20)
-            end
-            local headers = {}
-            for _, child in ipairs(panel:GetChildren()) do
-                if child.Name == "_vSecHdr" then table.insert(headers, child) end
-            end
-            table.sort(headers, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
-            if #headers == 0 then
-                local card = Instance.new("Frame")
-                card.Name = "_novaCard"
-                card.Position = UDim2.new(0, 6, 0, 0)
-                card.Size = UDim2.new(1, -12, 0, math.max(80, panel.CanvasSize.Y.Offset - 8))
-                card.BackgroundColor3 = t.Panel
-                card.BackgroundTransparency = 0.05
-                card.BorderSizePixel = 0
-                card.ZIndex = 0
-                card.Parent = panel
-                local cc = Instance.new("UICorner")
-                cc.CornerRadius = UDim.new(0, 12)
-                cc.Parent = card
-                local cs = Instance.new("UIStroke")
-                cs.Color = t.Outline
-                cs.Thickness = 1
-                cs.Transparency = 0.45
-                cs.Parent = card
-            else
-                for i, header in ipairs(headers) do
-                    local startY = math.max(0, header.Position.Y.Offset - 8)
-                    local finishY = i < #headers and (headers[i + 1].Position.Y.Offset - 8) or (panel.CanvasSize.Y.Offset - 8)
-                    local card = Instance.new("Frame")
-                    card.Name = "_novaCard"
-                    card.Position = UDim2.new(0, 6, 0, startY)
-                    card.Size = UDim2.new(1, -12, 0, math.max(56, finishY - startY))
-                    card.BackgroundColor3 = t.Panel
-                    card.BackgroundTransparency = 0.05
-                    card.BorderSizePixel = 0
-                    card.ZIndex = 0
-                    card.Parent = panel
-                    local cc = Instance.new("UICorner")
-                    cc.CornerRadius = UDim.new(0, 12)
-                    cc.Parent = card
-                    local cs = Instance.new("UIStroke")
-                    cs.Color = t.Outline
-                    cs.Thickness = 1
-                    cs.Transparency = 0.45
-                    cs.Parent = card
-                end
-            end
-        end
-    end
-
-    for _, obj in ipairs(page:GetDescendants()) do
-        if obj.Name == "_vSecHdr" then
-            obj.TextColor3 = Color3.fromRGB(141, 146, 174)
-            obj.Font = Enum.Font.GothamBold
-            obj.TextSize = 11
-        elseif obj.Name == "_vSecBar" then
-            obj.BackgroundColor3 = t.Accent
-            obj.Size = UDim2.fromOffset(4, 4)
-            local header = obj.Parent:FindFirstChild("_vSecHdr")
-            if header then obj.Position = UDim2.new(0, 10, 0, header.Position.Y.Offset + 7) end
-            obj.BackgroundTransparency = 0
-            local bc = obj:FindFirstChildOfClass("UICorner")
-            if bc then bc.CornerRadius = UDim.new(1, 0) end
-        elseif obj.Name == "_vSecLine" then
-            obj.Visible = false
-        elseif obj.Name == "_kill" then
-            obj.BackgroundColor3 = Color3.fromRGB(55, 25, 35)
-            obj.TextColor3 = Color3.fromRGB(255, 120, 130)
-            obj.BackgroundTransparency = 0
-        end
-    end
-end
-
-state._novaChrome = function(top)
-    local t = themes[state.Current]
-    local tb = state._topbar
-    if tb then
-        tb.Position = UDim2.new(0, 0, 0, 0)
-        tb.Size = UDim2.new(1, 0, 0, 66)
-        tb.BackgroundColor3 = t.Main
-        tb.BackgroundTransparency = 1
-        local fill = tb:FindFirstChild("_topbarFill")
-        if fill then fill.Visible = false end
-        local separator = tb:FindFirstChild("_topbarSep")
-        if separator then separator.Visible = false end
-        local mark = tb:FindFirstChild("_novaLogoMark")
-        if mark then
-            mark.Position = UDim2.new(0, 22, 0, 14)
-            mark.Size = UDim2.fromOffset(36, 36)
-            mark.BackgroundColor3 = t.Accent
-            local mc = mark:FindFirstChildOfClass("UICorner")
-            if mc then mc.CornerRadius = UDim.new(0, 10) end
-            local mt = mark:FindFirstChildOfClass("TextLabel")
-            if mt then
-                mt.Text = "V"
-                mt.TextColor3 = Color3.fromRGB(12, 13, 18)
-                mt.Font = Enum.Font.GothamBold
-                mt.TextSize = 18
-            end
-        end
-        local pageTitle = tb:FindFirstChild("_novaPageTitle")
-        if not pageTitle then
-            pageTitle = Instance.new("TextLabel")
-            pageTitle.Name = "_novaPageTitle"
-            pageTitle.BackgroundTransparency = 1
-            pageTitle.Font = Enum.Font.GothamBold
-            pageTitle.TextSize = 18
-            pageTitle.TextXAlignment = Enum.TextXAlignment.Left
-            pageTitle.TextTruncate = Enum.TextTruncate.AtEnd
-            pageTitle.ZIndex = 10
-            pageTitle.Parent = tb
-        end
-        pageTitle.Position = UDim2.new(0, top and 12 or 220, 0, 10)
-        pageTitle.Size = UDim2.new(1, -460, 0, 24)
-        pageTitle.TextColor3 = t.Text
-        local pageDesc = tb:FindFirstChild("_novaPageDesc")
-        if not pageDesc then
-            pageDesc = Instance.new("TextLabel")
-            pageDesc.Name = "_novaPageDesc"
-            pageDesc.BackgroundTransparency = 1
-            pageDesc.Font = Enum.Font.Gotham
-            pageDesc.TextSize = 11
-            pageDesc.TextXAlignment = Enum.TextXAlignment.Left
-            pageDesc.TextTruncate = Enum.TextTruncate.AtEnd
-            pageDesc.ZIndex = 10
-            pageDesc.Parent = tb
-        end
-        pageDesc.Position = UDim2.new(0, top and 12 or 220, 0, 36)
-        pageDesc.Size = UDim2.new(1, -460, 0, 16)
-        pageDesc.TextColor3 = Color3.fromRGB(141, 146, 174)
-        local hide = tb:FindFirstChild("_hideBtn")
-        if hide then
-            hide.Position = UDim2.new(1, -44, 0, 18)
-            hide.Size = UDim2.fromOffset(26, 26)
-            hide.Text = "×"
-            hide.TextColor3 = t.Text
-        end
-        local min = tb:FindFirstChild("_novaMinBtn")
-        if not min then
-            min = Instance.new("TextButton")
-            min.Name = "_novaMinBtn"
-            min.BackgroundTransparency = 1
-            min.Text = "–"
-            min.TextColor3 = t.Text
-            min.Font = Enum.Font.GothamBold
-            min.TextSize = 18
-            min.ZIndex = 10
-            min.MouseButton1Click:Connect(function()
-                _playClick()
-                pcall(function() _main.Visible = false end)
-            end)
-            min.Parent = tb
-        end
-        min.Position = UDim2.new(1, -76, 0, 18)
-        min.Size = UDim2.fromOffset(26, 26)
-        min.TextColor3 = t.Text
-    end
-    if _title then
-        _title.Text = "Vavilon"
-        _title.Position = UDim2.new(0, 68, 0, 10)
-        _title.Size = UDim2.new(0, 160, 0, 26)
-        _title.TextColor3 = t.Text
-        _title.Font = Enum.Font.GothamBold
-        _title.TextSize = 17
-        _title.TextXAlignment = Enum.TextXAlignment.Left
-        _title.TextYAlignment = Enum.TextYAlignment.Center
-    end
-    if _brandTag then
-        _brandTag.Text = "V 1.0.0"
-        _brandTag.Position = UDim2.new(0, 68, 0, 36)
-        _brandTag.Size = UDim2.new(0, 160, 0, 14)
-        _brandTag.TextColor3 = Color3.fromRGB(141, 146, 174)
-        _brandTag.TextTransparency = 0
-        _brandTag.Visible = true
-    end
-    if state._searchBtn then
-        state._searchBtn.Parent = tb
-        state._searchBtn.Position = UDim2.new(1, -112, 0, 18)
-        state._searchBtn.Size = UDim2.fromOffset(28, 28)
-        state._searchBtn.ImageColor3 = t.Text
-    end
-    if _footerAvatar then
-        _footerAvatar.Parent = tb
-        _footerAvatar.Position = UDim2.new(1, -148, 0, 18)
-        _footerAvatar.Size = UDim2.fromOffset(28, 28)
-        _footerAvatar.Visible = true
-    end
-    if _footerName then _footerName.Visible = false end
-    if _hint then _hint.Visible = false end
-
-    _sidebar.BackgroundColor3 = t.Sidebar
-    _sidebar.BackgroundTransparency = 0
-    local sbStroke = _sidebar:FindFirstChildOfClass("UIStroke")
-    if sbStroke then
-        sbStroke.Color = t.Outline
-        sbStroke.Transparency = 0.4
-    end
-    local sbCorner = _sidebar:FindFirstChildOfClass("UICorner")
-    if sbCorner then sbCorner.CornerRadius = UDim.new(0, 0) end
-    _sidebarLine.Visible = false
-    _content.BackgroundColor3 = t.Content
-    _content.BackgroundTransparency = 0.15
-    local contentCorner = _content:FindFirstChildOfClass("UICorner")
-    if contentCorner then contentCorner.CornerRadius = UDim.new(0, 12) end
-
-    local status = _sidebar:FindFirstChild("_novaStatus")
-    if not status then
-        status = Instance.new("Frame")
-        status.Name = "_novaStatus"
-        status.BorderSizePixel = 0
-        status.ZIndex = 5
-        status.Parent = _sidebar
-        local sc = Instance.new("UICorner")
-        sc.CornerRadius = UDim.new(0, 10)
-        sc.Parent = status
-        local ss = Instance.new("UIStroke")
-        ss.Name = "_novaStatusStroke"
-        ss.Thickness = 1
-        ss.Transparency = 0.45
-        ss.Parent = status
-        local dot = Instance.new("Frame")
-        dot.Name = "_novaStatusDot"
-        dot.Size = UDim2.fromOffset(8, 8)
-        dot.Position = UDim2.new(0, 12, 0, 20)
-        dot.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
-        dot.BorderSizePixel = 0
-        dot.Parent = status
-        local dc = Instance.new("UICorner")
-        dc.CornerRadius = UDim.new(1, 0)
-        dc.Parent = dot
-        local ready = Instance.new("TextLabel")
-        ready.Name = "_novaStatusTitle"
-        ready.Size = UDim2.new(1, -36, 0, 16)
-        ready.Position = UDim2.new(0, 28, 0, 6)
-        ready.BackgroundTransparency = 1
-        ready.Text = "Ready"
-        ready.Font = Enum.Font.Gotham
-        ready.TextSize = 12
-        ready.TextXAlignment = Enum.TextXAlignment.Left
-        ready.Parent = status
-    end
-    status.Position = UDim2.new(0, 12, 1, -60)
-    status.Size = UDim2.new(1, -24, 0, 48)
-    status.BackgroundColor3 = t.Panel
-    status.BackgroundTransparency = 0
-    status.Visible = not top
-    local statusStroke = status:FindFirstChild("_novaStatusStroke")
-    if statusStroke then statusStroke.Color = t.Outline end
-    local statusTitle = status:FindFirstChild("_novaStatusTitle")
-    if statusTitle then statusTitle.TextColor3 = t.Text end
-    if state._statsLineRef then
-        local stats = state._statsLineRef
-        stats.Parent = status
-        stats.Position = UDim2.new(0, 28, 0, 26)
-        stats.Size = UDim2.new(1, -38, 0, 12)
-        stats.TextColor3 = Color3.fromRGB(141, 146, 174)
-        stats.TextSize = 9
-        stats.TextXAlignment = Enum.TextXAlignment.Left
-        stats.TextTruncate = Enum.TextTruncate.AtEnd
-        stats.Visible = not top
-    end
-    if state._kbHud then
-        state._kbHud.BackgroundColor3 = t.Sidebar
-        state._kbHud.BackgroundTransparency = 0.15
-        local hc = state._kbHud:FindFirstChildOfClass("UICorner")
-        if hc then hc.CornerRadius = UDim.new(0, 10) end
-    end
-end
-
-state._novaStyleGameSelect = function()
-    local gs = ScreenGui:FindFirstChild("_gameSelect")
-    if not gs then return end
-    local t = themes[state.Current]
-    gs.BackgroundColor3 = Color3.fromRGB(12, 13, 18)
-    gs.BackgroundTransparency = 0.1
-    for _, obj in ipairs(gs:GetDescendants()) do
-        if obj:IsA("TextButton") then
-            obj.BackgroundColor3 = t.Panel
-            obj.BackgroundTransparency = 0
-            local corner = obj:FindFirstChildOfClass("UICorner")
-            if corner then corner.CornerRadius = UDim.new(0, 12) end
-            local stroke = obj:FindFirstChildOfClass("UIStroke")
-            if stroke then
-                stroke.Color = t.Accent
-                stroke.Transparency = 0.45
-            end
-        elseif obj:IsA("TextLabel") then
-            if obj.TextSize <= 11 then
-                obj.TextColor3 = Color3.fromRGB(141, 146, 174)
-            elseif obj.TextColor3 ~= t.Accent then
-                obj.TextColor3 = t.Text
-            end
-        end
-    end
-end
-
-state._novaRefresh = function()
-    state._novaChrome(state._novaTop == true)
-    state._novaStyleTabs()
-    for tabName, page in pairs(state.Pages) do
-        if page.Visible or tabName == state.CurrentTab then
-            state._novaStylePage(page, tabName)
-        end
-    end
-    if state._novaWindowRefresh then state._novaWindowRefresh() end
-end
-
-state._novaLayout = function(mode)
-    local top = mode == "Top"
-    state._novaTop = top
-    state._railMode = false
-    _dragBar.Size = UDim2.new(1, 0, 0, 66)
-    if top then
-        _sidebar.Position = UDim2.new(0, 12, 0, 66)
-        _sidebar.Size = UDim2.new(1, -24, 0, 54)
-        _tabRow.Position = UDim2.new(0, 6, 0, 6)
-        _tabRow.Size = UDim2.new(1, -12, 0, 42)
-        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
-        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
-        _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
-        _tabRow.ScrollBarThickness = 0
-        _tabLayout.FillDirection = Enum.FillDirection.Horizontal
-        _tabLayout.Padding = UDim.new(0, 6)
-        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-        _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Position = UDim2.new(0, 12, 0, 0)
-        _content.Size = UDim2.new(1, -24, 1, 0)
-        _pageHolder.Position = UDim2.new(0, 15, 0, 126)
-        _pageHolder.Size = UDim2.new(1, -30, 1, -138)
-    else
-        _sidebar.Position = UDim2.new(0, 0, 0, 66)
-        _sidebar.Size = UDim2.new(0, 196, 1, -66)
-        _tabRow.Position = UDim2.new(0, 12, 0, 30)
-        _tabRow.Size = UDim2.new(1, -24, 1, -102)
-        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
-        _tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
-        _tabRow.ScrollBarThickness = 2
-        _tabLayout.FillDirection = Enum.FillDirection.Vertical
-        _tabLayout.Padding = UDim.new(0, 6)
-        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-        _tabRowPad.PaddingBottom = UDim.new(0, 6)
-        _content.Position = UDim2.new(0, 201, 0, 0)
-        _content.Size = UDim2.new(1, -213, 1, 0)
-        _pageHolder.Position = UDim2.new(0, 15, 0, 66)
-        _pageHolder.Size = UDim2.new(1, -30, 1, -78)
-    end
-    for tabName, btn in pairs(state.Buttons) do
-        if btn then
-            local label = btn:FindFirstChild("_lbl")
-            local icon = btn:FindFirstChildOfClass("ImageLabel")
-            local layout = btn:FindFirstChildWhichIsA("UIListLayout")
-            local padding = btn:FindFirstChildOfClass("UIPadding")
-            if top then
-                btn.AutomaticSize = Enum.AutomaticSize.X
-                btn.Size = UDim2.new(0, 0, 0, 40)
-                if padding then
-                    padding.PaddingLeft = UDim.new(0, 10)
-                    padding.PaddingRight = UDim.new(0, 10)
-                end
-                if layout then
-                    layout.FillDirection = Enum.FillDirection.Horizontal
-                    layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-                    layout.VerticalAlignment = Enum.VerticalAlignment.Center
-                    layout.Padding = UDim.new(0, 8)
-                end
-            else
-                btn.AutomaticSize = Enum.AutomaticSize.None
-                btn.Size = UDim2.new(1, 0, 0, 40)
-                if padding then
-                    padding.PaddingLeft = UDim.new(0, 12)
-                    padding.PaddingRight = UDim.new(0, 12)
-                end
-                if layout then
-                    layout.FillDirection = Enum.FillDirection.Horizontal
-                    layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-                    layout.VerticalAlignment = Enum.VerticalAlignment.Center
-                    layout.Padding = UDim.new(0, 10)
-                end
-            end
-            if label then label.Visible = true end
-            if icon then icon.Size = UDim2.fromOffset(18, 18) end
-        end
-    end
-    state._novaRefresh()
-end
-
-state._legacyNovaTabLayout = state._applyTabLayout
-state._applyTabLayout = function(mode)
-    if state._novaLayout then
-        state._novaLayout(mode)
-    else
-        state._legacyNovaTabLayout(mode)
-    end
-end
-
-pcall(function() state._applyTabLayout(settings.Misc.TabsLayout == "Top" and "Top" or "Side") end)
-
--- =====================================================================
--- v305: EXPANDABLE RAIL - collapsed 60px icon strip; hovering the rail
--- smoothly slides it out to 176px revealing the tab names. The selected
--- tab keeps its name visible in a floating chip even while collapsed;
--- the chip moves to the new tab on every switch and disappears only
--- when the rail is expanded or the Top layout is used.
--- =====================================================================
-do
-    -- v306: per-tab slide-out sync - the SELECTED tab keeps its name out,
-    -- every other tab collapses back to its icon
-    state._railTabSync = function()
-        pcall(function()
-            if not state._railMode then return end
-            for tn, b in pairs(state.Buttons) do
-                if b and b.Parent then
-                    -- v574: the selected tab stays slid out with its name
-                    -- visible; every other tab collapses back to its icon
-                    local iconW = (state._tabIconSz or 16)
-                    local sel = (tn == state.CurrentTab)
-                    local w = sel and (40 + iconW + _tabLblW(tn)) or (24 + iconW)
-                    local lbl = b:FindFirstChild("_lbl")
-                    if lbl then lbl.Visible = sel end
-                    if math.abs(b.Size.X.Offset - w) > 1 then
-                        services.TweenService:Create(b, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, w, 0, 40) }):Play()
-                    end
-                end
-            end
-        end)
-    end
-    pcall(function() if state._railTabSync then state._railTabSync() end end)
-end
-pcall(function()
-    for tn, tb in pairs(state.Buttons) do
-        local tbar = tb:FindFirstChild("_tabbar")
-        if tbar then tbar.BackgroundTransparency = (tn == state.CurrentTab) and 0.1 or 1 end
-    end
-end)
-
--- v201: welcome feedback once the whole UI is up
-pcall(function()
-    if state._toast then
-        state._toast("Vavilon " .. tostring(state.Version) .. " loaded", themes[state.Current].Accent)
-        task.delay(0.4, function()
-            pcall(function() if state._toast then state._toast("Menu key: " .. tostring(settings.MenuKey), themes[state.Current].AccentLight) end end)
-        end)
-    end
-end)
-
--- =====================================================================
 -- v391: GAME SELECT RESTORED - the start popup stays. The profile is
 -- still auto-detected from the place id first; an unknown game never
 -- reaches this point (the script exits above and loads nothing). The
@@ -14014,7 +10852,6 @@ do
     local _stGS = __ctnEnv.CTN_STORM_GET()
     if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
         state._gameSelectOpen = true
-        pcall(function() _main.Visible = false end)
         pcall(function()
             if state._novaWindow then state._novaWindow:SetVisible(false) end
             if state._kbHud then state._kbHud.Visible = false end
@@ -14064,8 +10901,6 @@ do
                     if state._novaWindow then state._novaWindow:SetVisible(true) end
                     if state._kbHud then state._kbHud.Visible = settings.Misc.KeybindsHUD ~= false end
                 end)
-                pcall(function() _main.Visible = true end)
-                pcall(function() if state._uiPop then state._uiPop() end end)
                 pcall(function()
                     if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
                 end)
@@ -16749,7 +13584,6 @@ do
                 -- BOLD escaped nick, so the attacker reads at a glance
                 local _esc = tostring(best.Name):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
                 pcall(function() if state._dmgFeedAdd then state._dmgFeedAdd("attacked by <b>" .. _esc .. "</b>") end end)
-                if state._toast then state._toast("attacked by " .. tostring(best.Name), Color3.fromRGB(255, 120, 120)) end
                 VAVILON_LOG("[Vavilon] attacked by " .. tostring(best.Name))
             end
         end
@@ -16842,7 +13676,7 @@ end))
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     -- v456: Always fires by itself; Toggle/Hold need the bind to arm it
-    if not settings.TriggerBot.Enabled or _main.Visible then return end
+    if not settings.TriggerBot.Enabled or (state._novaWindow and state._novaWindow:IsVisible()) then return end
     local tb = settings.TriggerBot
     if tb.Mode ~= "Always" and not tb.Active then return end
     if os.clock() < _triggerNext then return end
@@ -17896,36 +14730,12 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
         local key = _mouseBtnName or input.KeyCode.Name
-        -- v302: Ctrl+F opens the settings search while the menu is open
-        if _main.Visible and key == "F" and (services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) or services.UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
-            pcall(function() if state._openSearch then state._openSearch() end end)
+        if key == "F" and (services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) or services.UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
+            if state._novaWindow and state._novaWindow:IsVisible() and state._openSearch then state._openSearch() end
             return
         end
         if key == settings.MenuKey then
-            if state._novaWindow then
-                state._novaWindow:ToggleVisible()
-                return
-            end
-            if _main.Visible then
-                -- v302: closing shrinks the window instead of vanishing it
-                pcall(function()
-                    services.TweenService:Create(_uiScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = settings.UIScale * 0.88 }):Play()
-                end)
-                task.delay(0.12, function() pcall(function() _main.Visible = false end) end)
-            else
-                _main.Visible = true
-                -- v210: after several deaths the window could stop coming back
-                -- (ScreenGui disabled/re-parented underneath us) - force
-                -- recover the container state every time the menu is shown
-                pcall(function()
-                    if not state._novaWindow then
-                        if not ScreenGui.Parent then ScreenGui.Parent = game:GetService("CoreGui") end
-                        ScreenGui.Enabled = true
-                        ScreenGui.DisplayOrder = 999
-                    end
-                end)
-                if state._uiPop then pcall(state._uiPop) end
-            end
+            if state._novaWindow then state._novaWindow:ToggleVisible() end
             return
         end
         if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
