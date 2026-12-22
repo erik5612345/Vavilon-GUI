@@ -165,7 +165,7 @@ do
     if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
     pcall(function()
         for _, _ch in ipairs(game:GetService("CoreGui"):GetChildren()) do
-            if _ch.Name == "_ui" or _ch.Name == "_vavilon_load_error" then
+            if _ch.Name == "_ui" or _ch.Name == "VavilonUI" or _ch.Name == "_vavilon_load_error" then
                 pcall(function() _ch:Destroy() end)
             end
         end
@@ -3943,6 +3943,59 @@ _hint.Parent = _main
 local _showPageFn = nil
 local _makeModeMenu = nil
 
+state._novaLegacy = { Controls = {}, Sections = {}, Ready = false, Building = false }
+
+do
+    local function _novaPageOf(parent)
+        local current = parent
+        while current do
+            if current.Name and current.Name:match("_page$") then return current end
+            current = current.Parent
+        end
+        return nil
+    end
+
+    local function _novaPanelOf(parent)
+        local current = parent
+        while current do
+            if current.Name == "_panel" or current.Name == "_panelR" then return current end
+            current = current.Parent
+        end
+        return nil
+    end
+
+    local function _novaRegister(kind, parent, data)
+        local page = _novaPageOf(parent)
+        local tabName = page and page.Name:match("^(.-)_page$") or nil
+        if not tabName then return nil end
+        local panel = _novaPanelOf(parent)
+        local column = "full"
+        if page and page:FindFirstChild("_panelR", true) then
+            column = panel and panel.Name == "_panelR" and 1 or 0
+        end
+        local entry = {
+            Kind = kind,
+            Tab = tabName,
+            Page = page,
+            Panel = panel,
+            Section = panel and state._novaLegacy.Sections[panel] or "Options",
+            Column = column,
+            Order = #state._novaLegacy.Controls + 1,
+        }
+        for key, value in pairs(data or {}) do entry[key] = value end
+        table.insert(state._novaLegacy.Controls, entry)
+        return entry
+    end
+
+    local function _novaSetSection(parent, title)
+        local panel = _novaPanelOf(parent)
+        if panel then state._novaLegacy.Sections[panel] = title end
+        state._novaRegister("section", parent, { Title = title })
+    end
+    state._novaRegister = _novaRegister
+    state._novaSetSection = _novaSetSection
+end
+
 -- =====================================================================
 -- v302 UI REDESIGN: hover layer. Control descriptions no longer sit
 -- permanently under every function - they live in a tooltip that only
@@ -4217,6 +4270,22 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
         end)
     end
     state._rowFx(row, text, state.Tips[text])
+    state._novaRegister("toggle", parent, {
+        Label = text,
+        Key = key,
+        GetValue = function() return val end,
+        SetValue = function(value)
+            local nextValue = not not value
+            if val ~= nextValue then toggle() end
+        end,
+        GetMode = function() return element.mode or mode end,
+        SetMode = function(value)
+            element.mode = value
+            if onMode then onMode(value) end
+        end,
+        Modes = modes,
+        DefaultValue = val,
+    })
     return row
 end
 
@@ -4538,113 +4607,28 @@ end
 -- =====================================================================
 do
     -- ---------------- keybinds HUD
-    local hud = Instance.new("Frame")
-    hud.Name = "_vavilonHud"
-    hud.AutomaticSize = Enum.AutomaticSize.XY
-    hud.Size = UDim2.new(0, 0, 0, 0)
-    -- v283: default sits bottom-left, just above Da Hood's own HUD (mic/cash)
-    hud.AnchorPoint = Vector2.new(0, 1)
-    -- v300: a bit lower, closer to the bottom key area
-    hud.Position = UDim2.new(0, 8, 1, -95)
-    hud.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-    hud.BackgroundTransparency = 0.25
-    hud.BorderSizePixel = 0
-    hud.ZIndex = 40
-    hud.Parent = ScreenGui
-    state._kbHud = hud
-    Instance.new("UICorner", hud).CornerRadius = UDim.new(0, 10)
-    -- v281: live-resizable HUD (Settings > HUD Size)
-    local hudScale = Instance.new("UIScale")
-    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
-    hudScale.Parent = hud
-    local hudSt = Instance.new("UIStroke")
-    hudSt.Color = themes[state.Current].Stroke
-    hudSt.Transparency = 0.5
-    hudSt.Parent = hud
-    local hudList = Instance.new("UIListLayout")
-    -- v278: horizontal HUD by request
-    hudList.FillDirection = Enum.FillDirection.Horizontal
-    hudList.VerticalAlignment = Enum.VerticalAlignment.Center
-    hudList.Padding = UDim.new(0, 8)
-    hudList.SortOrder = Enum.SortOrder.LayoutOrder
-    hudList.Parent = hud
-    local hudPad = Instance.new("UIPadding")
-    hudPad.PaddingTop = UDim.new(0, 6)
-    hudPad.PaddingBottom = UDim.new(0, 8)
-    hudPad.PaddingLeft = UDim.new(0, 8)
-    hudPad.PaddingRight = UDim.new(0, 8)
-    hudPad.Parent = hud
-    local hudTitle = Instance.new("TextLabel")
-    -- v279: scale-1 width inside an AutomaticSize parent stretched the HUD across
-    -- the whole screen - the title sizes to its own text now
-    hudTitle.AutomaticSize = Enum.AutomaticSize.X
-    hudTitle.Size = UDim2.new(0, 0, 0, 14)
-    hudTitle.BackgroundTransparency = 1
-    hudTitle.Text = "KEYBINDS"
-    hudTitle.TextColor3 = themes[state.Current].Accent
-    hudTitle.TextSize = 10
-    hudTitle.Font = Enum.Font.GothamBold
-    hudTitle.TextXAlignment = Enum.TextXAlignment.Left
-    hudTitle.ZIndex = 41
-    hudTitle.LayoutOrder = 0
-    hudTitle.Parent = hud
-
-    -- v207: HUD is draggable - hold anywhere on it and move
-    do
-        local _hDrag, _hStart, _hPos, _hConn
-        hud.InputBegan:Connect(state._sfy(function(input)
-            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-            _hDrag = true
-            _hStart = input.Position
-            _hPos = hud.Position
-            if _hConn then _hConn:Disconnect() end
-            _hConn = services.UIS.InputChanged:Connect(function(move)
-                if not _hDrag then return end
-                if move.UserInputType ~= Enum.UserInputType.MouseMovement and move.UserInputType ~= Enum.UserInputType.Touch then return end
-                local delta = move.Position - _hStart
-                hud.Position = UDim2.new(_hPos.X.Scale, _hPos.X.Offset + delta.X, _hPos.Y.Scale, _hPos.Y.Offset + delta.Y)
-            end)
-        end))
-        table.insert(state.Connections, services.UIS.InputEnded:Connect(state._sfy(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                _hDrag = false
-                if _hConn then _hConn:Disconnect() _hConn = nil end
-            end
-        end)))
+    if not state.NovaUI then
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/ac9ac7e37e41f22c34ae1b64b26f498ca3448fae/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
+    local _hudController = state.NovaUI:CreateKeybindHUD({
+        Parent = ScreenGui,
+        Connections = state.Connections,
+        InputService = services.UIS,
+        Wrap = state._sfy,
+        Accent = themes[state.Current].Accent,
+        OnlyActive = function() return settings.Misc.KeybindsHUDActive end,
+        GetAccent = function() return themes[state.Current].Accent end,
+    })
+    local hud = _hudController.Frame
+    state._kbHud = hud
+    local hudScale = _hudController.Scale
+    local hudSt = _hudController.Stroke
+    local hudList = _hudController.List
+    hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
 
     local hudRows = {}
     local function _hudRow(order, label, bindFn, activeFn, always)
-        local r = Instance.new("TextLabel")
-        -- v278: horizontal HUD rows size to their text
-        r.AutomaticSize = Enum.AutomaticSize.X
-        r.Size = UDim2.new(0, 0, 0, 15)
-        r.BackgroundTransparency = 1
-        r.Text = label
-        r.TextSize = 11
-        r.Font = Enum.Font.GothamBold
-        r.TextXAlignment = Enum.TextXAlignment.Left
-        r.ZIndex = 41
-        r.LayoutOrder = order
-        r.Parent = hud
-        hudRows[#hudRows + 1] = function()
-            local okB, btxt = pcall(bindFn)
-            if not okB then btxt = "?" end
-            local act = false
-            if activeFn then
-                local okA, a = pcall(activeFn)
-                act = okA and a == true
-            end
-            -- v207: "only active binds" mode hides rows whose feature is off
-            if not always then
-                r.Visible = (settings.Misc.KeybindsHUDActive == false) or act
-            end
-            if not r.Visible then return end
-            btxt = tostring(btxt)
-            if btxt == "nil" or btxt == "" then btxt = "None" end
-            r.Text = label .. "  [" .. btxt .. "]"
-            r.TextColor3 = act and themes[state.Current].Accent or Color3.fromRGB(158, 158, 168)
-        end
+        table.insert(hudRows, _hudController:AddRow(order, label, bindFn, activeFn, always))
     end
     _hudRow(1, "Silent", function() return settings.Silent.Bind end, function() return settings.Silent.Enabled end)
     _hudRow(2, "Speed", function() return settings.Speed.Bind end, function() return settings.Speed.Enabled and settings.Speed.Active end)
@@ -5004,6 +4988,27 @@ local function _makeCheck(parent, y, text, key, val, mode, cb, refresh)
             if cb then cb(element.isOn, m) end
         end)
     end))
+    state._novaRegister("check", parent, {
+        Label = text,
+        Key = key,
+        Modes = { "Always", "Toggle", "Hold" },
+        GetValue = function() return element.isOn end,
+        SetValue = function(value)
+            local nextValue = not not value
+            if element.isOn ~= nextValue then
+                element.isOn = nextValue
+                state.Values[key] = nextValue
+                sync()
+                if cb then cb(nextValue, nil) end
+            end
+        end,
+        GetMode = function() return element.mode or "Always" end,
+        SetMode = function(value)
+            element.mode = value
+            if cb then cb(element.isOn, value) end
+        end,
+        DefaultValue = val,
+    })
     return row
 end
 
@@ -5185,6 +5190,17 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
         if entered ~= nil then setValue(entered) else valBox.Text = formatValue(state.Values[key]) end
     end))
     state._rowFx(row, text, state.Tips[text])
+    state._novaRegister("slider", parent, {
+        Label = text,
+        Key = key,
+        Min = min,
+        Max = max,
+        Step = step,
+        GetValue = function() return state.Values[key] end,
+        SetValue = setValue,
+        Format = formatValue,
+        DefaultValue = val,
+    })
     return row
 end
 
@@ -5307,6 +5323,24 @@ local function _makeDropdown(parent, y, text, items, def, cb)
         end
     end)
     state._rowFx(row, text, state.Tips[text])
+    state._novaRegister("dropdown", parent, {
+        Label = text,
+        Items = items,
+        DefaultIndex = def or 1,
+        GetIndex = function()
+            for index, item in ipairs(items) do
+                if main.Text == item then return index end
+            end
+            return def or 1
+        end,
+        SetIndex = function(index)
+            local item = items[index]
+            if not item then return end
+            main.Text = item
+            scroll.Visible = false
+            if cb then cb(index, item) end
+        end,
+    })
     return row
 end
 
@@ -5405,6 +5439,16 @@ local function _makeKeybind(parent, y, text, def, cb)
         end
     end)
     state._rowFx(row, text, state.Tips[text])
+    state._novaRegister("keybind", parent, {
+        Label = text,
+        DefaultValue = def,
+        GetValue = function() return btn.Text end,
+        SetValue = function(value)
+            local textValue = value == nil and "None" or (type(value) == "table" and value.Name or tostring(value))
+            btn.Text = textValue
+            if cb then cb(textValue) end
+        end,
+    })
     return row
 end
 
@@ -5442,6 +5486,7 @@ local function _makeText(parent, y, text, height)
         line.BorderSizePixel = 0
         line.Parent = parent
         table.insert(state.Elements, { type = "line", label = line })
+        state._novaSetSection(parent, clean)
         return hdr
     end
     local lbl = Instance.new("TextLabel")
@@ -5456,6 +5501,7 @@ local function _makeText(parent, y, text, height)
     lbl.TextXAlignment = Enum.TextXAlignment.Center
     lbl.Parent = parent
     table.insert(state.Elements, { type = "text", label = lbl })
+    state._novaRegister("label", parent, { Text = text, Height = height })
     return lbl
 end
 
@@ -5505,6 +5551,15 @@ local function _makeHexInput(parent, y, placeholder, defaultValue, cb, applyOnBl
         end
     end)
 
+    state._novaRegister("textbox", parent, {
+        Label = placeholder,
+        DefaultValue = defaultValue or "",
+        GetValue = function() return box.Text end,
+        SetValue = function(value)
+            box.Text = tostring(value or "")
+            if cb then cb(box.Text) end
+        end,
+    })
     return row, box
 end
 
@@ -5557,7 +5612,7 @@ local function _makeColorPicker(parent, y, label, defaultColor, cb)
         pop.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
         pop.BorderSizePixel = 0
         pop.ZIndex = 50
-        pop.Parent = ScreenGui
+        pop.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
         Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 10)
         local popStroke = Instance.new("UIStroke")
         popStroke.Color = Color3.fromRGB(70, 70, 80)
@@ -5737,9 +5792,18 @@ local function _makeColorPicker(parent, y, label, defaultColor, cb)
         refresh()
     end)
 
+    state._novaRegister("color", parent, {
+        Label = label,
+        DefaultColor = defaultColor,
+        GetColor = function() return current end,
+        SetColor = function(value)
+            current = value
+            swatch.BackgroundColor3 = value
+            if cb then cb(value) end
+        end,
+    })
     return row, swatch
 end
-
 local function _makePriorityPicker(parent, y)
     local box = Instance.new("TextBox")
     box.Size = UDim2.new(1, -20, 0, 30)
@@ -5817,6 +5881,7 @@ local function _makePriorityPicker(parent, y)
     end
     box:GetPropertyChangedSignal("Text"):Connect(rebuild)
     rebuild()
+    state._novaRegister("priority", parent, { Rebuild = rebuild, Box = box })
     return 34 + 146 + 20
 end
 
@@ -5857,6 +5922,7 @@ local function _makeButton(parent, y, text, cb)
         end)
         state._tipHide()
     end)
+    state._novaRegister("button", parent, { Label = text, Callback = cb })
     return btn
 end
 
@@ -6339,7 +6405,7 @@ local function _makeFrameCircle()
     stroke.Thickness = 1.5
     stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     stroke.Parent = f
-    f.Parent = ScreenGui
+    f.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
     return setmetatable({}, {
         __index = function(_, k)
             if k == "Remove" then return function() f:Destroy() end end
@@ -6760,7 +6826,9 @@ local function _killAll()
     if _customSky then pcall(function() _customSky:Destroy() end) end
     _customSky = nil
     state._diagProbe("eject+b4", true)
+    _keybindCapture = false
     ScreenGui:Destroy()
+    pcall(function() if state._novaWindow then state._novaWindow:Destroy() end end)
     state._diagProbe("eject+b5", true)
     local _restoreSky = function()
         if _skyStash then
@@ -9134,6 +9202,16 @@ local function _buildPageContent(page, tabName)
                 settings.Sky.Preset = "Custom"
                 _applySky("Custom", _skyBox.Text)
             end)
+            state._novaRegister("textbox", _skyBox, {
+                Label = "Sky ID",
+                GetValue = function() return _skyBox.Text end,
+                SetValue = function(value)
+                    _skyBox.Text = tostring(value or "")
+                    settings.Sky.Custom = _skyBox.Text
+                    settings.Sky.Preset = "Custom"
+                    _applySky("Custom", _skyBox.Text)
+                end,
+            })
             yOff = yOff + 37
 
         elseif tabName == "Misc" then
@@ -9289,6 +9367,11 @@ local function _buildPageContent(page, tabName)
                 _padT.Parent = tgtSearch
             end
             table.insert(state.Elements, { type = "button", btn = tgtSearch })
+            state._novaRegister("textbox", tgtSearch, {
+                Label = "Search players",
+                GetValue = function() return tgtSearch.Text end,
+                SetValue = function(value) tgtSearch.Text = tostring(value or "") end,
+            })
             yOff = yOff + 48
             -- v281: the list is its own fixed-height ScrollingFrame below the search -
             -- rows can never overlap the toggles under it (the old absolute-position
@@ -9401,7 +9484,7 @@ local function _buildPageContent(page, tabName)
                     row.MouseEnter:Connect(function() _playHover() end)
                     -- v158: LMB toggles Auto Target DIRECTLY on this player (no apply
                     -- step, no dock needed for targeting) - second click removes it
-                    row.MouseButton1Click:Connect(function()
+                    state._novaRawCallback = function()
                         _playClick()
                         -- v209: track the picked player so the Spectate dock
                         -- button actually has someone to watch
@@ -9421,7 +9504,9 @@ local function _buildPageContent(page, tabName)
                             state._atTagAt[v.UserId] = os.clock()
                         end
                         tgtRebuild()
-                    end)
+                    end
+                    row.MouseButton1Click:Connect(state._novaRawCallback)
+                    state._novaRegister("button", row, { Label = v.Name, Callback = state._novaRawCallback })
                     row.MouseButton2Click:Connect(function()
                         _playClick()
                         -- v150: Spectate removed from the popup - it lives in the dock below the list
@@ -9445,10 +9530,38 @@ local function _buildPageContent(page, tabName)
                             tgtRebuild()
                         end, { "Priority", "None", "Whitelist" })
                     end)
+                    state._novaRegister("dropdown", row, {
+                        Label = "Tag",
+                        Items = { "Priority", "None", "Whitelist" },
+                        GetIndex = function()
+                            local tag = tgtTagName(v)
+                            if tag == "Priority" then return 1 end
+                            if tag == "Whitelist" then return 3 end
+                            return 2
+                        end,
+                        SetIndex = function(_, mode)
+                            if mode == "Whitelist" then
+                                state.PlayerTags[v.UserId] = "whitelist"
+                            elseif mode == "Priority" then
+                                state.PlayerTags[v.UserId] = "priority"
+                            else
+                                state.PlayerTags[v.UserId] = nil
+                            end
+                            if state.PlayerTags[v.UserId] ~= "autotarget" then
+                                if state._tgtSel then state._tgtSel[v.UserId] = nil end
+                                if state._atTagAt then state._atTagAt[v.UserId] = nil end
+                                if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
+                            end
+                            tgtRebuild()
+                        end,
+                    })
                     ry = ry + 50
                 end
                 -- v281: keep the canvas exactly as tall as the rendered rows
                 tgtHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
+                if state._novaRequestRefresh and state._novaLegacy.Ready and not state._novaLegacy.Building then
+                    state._novaRequestRefresh()
+                end
             end
             tgtRebuild()
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(tgtRebuild)
@@ -9497,6 +9610,7 @@ local function _buildPageContent(page, tabName)
                             end
                         end
                     end)
+                    state._novaRegister("button", b, { Label = txt, Callback = cb })
                     return b
                 end
                 local function selList()
@@ -9956,10 +10070,12 @@ local function _buildPageContent(page, tabName)
                 sbt.Parent = panel
                 Instance.new("UICorner", sbt).CornerRadius = UDim.new(0, 8)
                 table.insert(state.Elements, { type = "button", btn = sbt })
-                sbt.MouseButton1Click:Connect(function()
+                state._novaRawCallback = function()
                     _playClick()
                     _anStop()
-                end)
+                end
+                sbt.MouseButton1Click:Connect(state._novaRawCallback)
+                state._novaRegister("button", sbt, { Label = "Stop", Callback = state._novaRawCallback })
             end
             yOff = yOff + 36
             -- v405: Dance Speed - 0.25 slows the dance 4x, 2 speeds it up
@@ -9996,6 +10112,11 @@ local function _buildPageContent(page, tabName)
                 _padA.Parent = _anSearch
             end
             table.insert(state.Elements, { type = "button", btn = _anSearch })
+            state._novaRegister("textbox", _anSearch, {
+                Label = "Search dances",
+                GetValue = function() return _anSearch.Text end,
+                SetValue = function(value) _anSearch.Text = tostring(value or "") end,
+            })
             yOff = yOff + 37
             local _anHolder = Instance.new("ScrollingFrame")
             _anHolder.Size = UDim2.new(1, -20, 0, 260)
@@ -10141,7 +10262,7 @@ local function _buildPageContent(page, tabName)
                                 end)
                             end)
                         end
-                        rb.MouseButton1Click:Connect(function()
+                        state._novaRawCallback = function()
                             _playClick()
                             -- v452: Delete mode - a click removes the entry
                             -- (saved file deleted in BOTH folders, hardcoded
@@ -10168,7 +10289,9 @@ local function _buildPageContent(page, tabName)
                             else
                                 if _anStatus then _anStatus.Text = "Selected: " .. d[1] .. " - press Play" end
                             end
-                        end)
+                        end
+                        rb.MouseButton1Click:Connect(state._novaRawCallback)
+                        state._novaRegister("button", rb, { Label = d[1], Callback = state._novaRawCallback })
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
                         ry = ry + 33
                     end
@@ -10189,6 +10312,9 @@ local function _buildPageContent(page, tabName)
                     ry = ry + 30
                 end
                 _anHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
+                if state._novaRequestRefresh and state._novaLegacy.Ready and not state._novaLegacy.Building then
+                    state._novaRequestRefresh()
+                end
             end
             _anSearch:GetPropertyChangedSignal("Text"):Connect(_anRebuild)
             _anRebuild()
@@ -10484,6 +10610,11 @@ local function _buildPageContent(page, tabName)
                     _padN.Parent = nmBox
                 end
                 table.insert(state.Elements, { type = "button", btn = nmBox })
+                state._novaRegister("textbox", nmBox, {
+                    Label = "Dance name",
+                    GetValue = function() return nmBox.Text end,
+                    SetValue = function(value) nmBox.Text = tostring(value or "") end,
+                })
                 local idBox = Instance.new("TextBox")
                 idBox.Size = UDim2.new(0.5, -14, 0, 34)
                 idBox.Position = UDim2.new(0.5, 4, 0, yOff)
@@ -10507,6 +10638,11 @@ local function _buildPageContent(page, tabName)
                     _padI.Parent = idBox
                 end
                 table.insert(state.Elements, { type = "button", btn = idBox })
+                state._novaRegister("textbox", idBox, {
+                    Label = "Animation ID",
+                    GetValue = function() return idBox.Text end,
+                    SetValue = function(value) idBox.Text = tostring(value or "") end,
+                })
                 yOff = yOff + 37
                 do
                     -- v451: Play ID removed (the Play checkbox covers it);
@@ -10526,7 +10662,7 @@ local function _buildPageContent(page, tabName)
                     sbid.Parent = panel
                     Instance.new("UICorner", sbid).CornerRadius = UDim.new(0, 8)
                     table.insert(state.Elements, { type = "button", btn = sbid })
-                    sbid.MouseButton1Click:Connect(function()
+                    state._novaRawCallback = function()
                         _playClick()
                         local aid = string.match(idBox.Text or "", "%d+")
                         if not aid then
@@ -10564,7 +10700,9 @@ local function _buildPageContent(page, tabName)
                             if _anStatus then _anStatus.Text = "Added to the list, but the file save FAILED: " .. tostring(errW) end
                             VAVILON_LOG("[Vavilon] dance save failed: " .. tostring(errW))
                         end
-                    end)
+                    end
+                    sbid.MouseButton1Click:Connect(state._novaRawCallback)
+                    state._novaRegister("button", sbid, { Label = "Add", Callback = state._novaRawCallback })
                     -- v452: Delete MODE instead of clear-all - press Delete,
                     -- then click dances in the list to remove them one by one
                     local dbid = Instance.new("TextButton")
@@ -10579,7 +10717,7 @@ local function _buildPageContent(page, tabName)
                     dbid.Parent = panel
                     Instance.new("UICorner", dbid).CornerRadius = UDim.new(0, 8)
                     table.insert(state.Elements, { type = "button", btn = dbid })
-                    dbid.MouseButton1Click:Connect(function()
+                    state._novaRawCallback = function()
                         _playClick()
                         state._anDelMode = not state._anDelMode
                         dbid.Text = state._anDelMode and "Delete: ON - click dances in the list" or "Delete"
@@ -10587,7 +10725,9 @@ local function _buildPageContent(page, tabName)
                         if _anStatus then
                             _anStatus.Text = state._anDelMode and "Delete mode ON - click dances in the list to remove them" or "Delete mode off"
                         end
-                    end)
+                    end
+                    dbid.MouseButton1Click:Connect(state._novaRawCallback)
+                    state._novaRegister("button", dbid, { Label = "Delete", Callback = state._novaRawCallback })
                 end yOff = yOff + 37
             else
                 _makeText(panel, yOff, "Custom dances need writefile/readfile support in the executor.", 20) yOff = yOff + 26
@@ -10783,11 +10923,13 @@ local function _buildPageContent(page, tabName)
                 tBtn.TextSize = 11
                 tBtn.Parent = grid
                 Instance.new("UICorner", tBtn).CornerRadius = UDim.new(0, 8)
-                tBtn.MouseButton1Click:Connect(function()
+                state._novaRawCallback = function()
                     _playClick()
                     settings.Background.Preset = n
                     _applyBackground(n, settings.Background.Custom)
-                end)
+                end
+                tBtn.MouseButton1Click:Connect(state._novaRawCallback)
+                state._novaRegister("button", tBtn, { Label = n, Callback = state._novaRawCallback })
             end
             yOff = yOff + 150
 
@@ -10845,6 +10987,11 @@ local function _buildPageContent(page, tabName)
             _bgIdBox.TextXAlignment = Enum.TextXAlignment.Center
             _bgIdBox.Parent = panel
             Instance.new("UICorner", _bgIdBox).CornerRadius = UDim.new(0, 6)
+            state._novaRegister("textbox", _bgIdBox, {
+                Label = "Picture ID",
+                GetValue = function() return _bgIdBox.Text end,
+                SetValue = function(value) _bgIdBox.Text = tostring(value or "") end,
+            })
             yOff = yOff + 35
             _makeButton(panel, yOff, "Apply Picture ID", function()
                 settings.Background.Preset = "Custom"
@@ -10876,6 +11023,11 @@ local function _buildPageContent(page, tabName)
             _cfgPad.PaddingLeft = UDim.new(0, 8)
             _cfgPad.Parent = _cfgBox
             table.insert(state.Elements, { type = "textbox", label = _cfgBox, box = _cfgBox })
+            state._novaRegister("textbox", _cfgBox, {
+                Label = "Config name",
+                GetValue = function() return _cfgBox.Text end,
+                SetValue = function(value) _cfgBox.Text = tostring(value or "") end,
+            })
             yOff = yOff + 37
 
             _makeButton(panel, yOff, "Save Config", function()
@@ -11603,6 +11755,7 @@ end
 _loadConfig = function(name)
     local _cfgPath = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
+        state._configLoading = true
         if not isfile or not readfile then return end
         if not isfile(_cfgPath) then
             local _safe = select(2, _getConfigPath(name))
@@ -11622,6 +11775,7 @@ _loadConfig = function(name)
         if type(data.UIScale) == "number" then
             settings.UIScale = math.clamp(data.UIScale, 0.8, 2)
             _uiScale.Scale = settings.UIScale
+            if state._novaWindow then state._novaWindow.UIScale.Scale = settings.UIScale end
         end
         if type(data.Silent) == "table" then
             if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
@@ -11922,11 +12076,16 @@ _loadConfig = function(name)
             end)
         end
     end)
+    state._configLoading = false
     -- v472: page rebuild runs OUTSIDE the settings pcall - if the UI fails
     -- here the settings are still applied, and the error is logged instead
     -- of silently making the config look broken
     pcall(function()
-        if state.CurrentTab then _showPage(state.CurrentTab) end
+        if state._novaRefreshRegistry then
+            state._novaRefreshRegistry()
+        elseif state.CurrentTab then
+            _showPage(state.CurrentTab)
+        end
     end)
     if _cfgOk then
         VAVILON_LOG("[Vavilon] config loaded: " .. tostring(name and name ~= "" and name or "default"))
@@ -11989,7 +12148,11 @@ _resetToDefaults = function()
     _applyTheme("Dark Purple")
     pcall(function() if setfpscap then setfpscap(settings.FPS.Cap) end end)
     if _updateFovCircle then _updateFovCircle() end
-    if state.CurrentTab then _showPage(state.CurrentTab) end
+    if state._novaRefreshRegistry then
+        pcall(state._novaRefreshRegistry)
+    elseif state.CurrentTab then
+        _showPage(state.CurrentTab)
+    end
     if _hint and _hint.Parent then
         _hint.Text = "Settings reset to defaults"
         task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
@@ -12368,6 +12531,323 @@ for _tabIdx, tabName in ipairs(_tabList) do
         -- v317: no ripple on tabs - it clipped the button and covered the label
         _showPage(tabName)
     end)
+end
+
+do
+    local legacy = state._novaLegacy
+    local nova = state.NovaUI
+    if not nova then error("VAVILON UI library is not loaded") end
+    local playerGui = services.Players.LocalPlayer:WaitForChild("PlayerGui")
+    for _, child in ipairs(playerGui:GetChildren()) do
+        if child:IsA("ScreenGui") and child.Name == "VavilonUI" then child:Destroy() end
+    end
+    local window = nova:CreateWindow({ Accent = themes[state.Current].Accent })
+    window.ScreenGui.DisplayOrder = 999
+    local novaSetVisible = window.SetVisible
+    window.SetVisible = function(self, visible)
+        novaSetVisible(self, visible)
+        _main.Visible = not not visible
+    end
+    window.OnClose = function() window:SetVisible(false) end
+    state._novaWindow = window
+    state._novaTabs = {}
+    local legacyToast = state._toast
+    state._toast = function(text, accent)
+        if legacyToast then pcall(legacyToast, text, accent) end
+        pcall(function() window:Toast(text, accent) end)
+    end
+    local legacyOpenSearch = state._openSearch
+    state._openSearch = function()
+        if legacyOpenSearch then legacyOpenSearch() end
+        local panel = state._searchPanel
+        if panel then
+            panel.Parent = window.Root
+            panel.Position = UDim2.fromOffset(24, 80)
+            panel.ZIndex = 1000
+        end
+    end
+    local legacyShowPage = _showPage
+    local rebuildTab
+    local refreshQueued = false
+    local dashboard = {}
+
+    local function clearLegacyTab(tabName)
+        local panels = {}
+        local kept = {}
+        for _, entry in ipairs(legacy.Controls) do
+            if entry.Tab == tabName then
+                if entry.Panel then panels[entry.Panel] = true end
+            else
+                table.insert(kept, entry)
+            end
+        end
+        for panel in pairs(panels) do legacy.Sections[panel] = nil end
+        legacy.Controls = kept
+    end
+
+    local function entryValue(entry)
+        if type(entry.GetValue) == "function" then
+            local ok, value = pcall(entry.GetValue)
+            if ok then return value end
+        end
+        return nil
+    end
+
+    local function updateDashboard()
+        if not dashboard.Modules then return end
+        local count = 0
+        for _, entry in ipairs(legacy.Controls) do
+            if (entry.Kind == "toggle" or entry.Kind == "check") and entry.Key and tostring(entry.Key):match("_enabled$") then
+                if entryValue(entry) == true then count = count + 1 end
+            end
+        end
+        dashboard.Modules:SetValue(tostring(count))
+    end
+
+    local function queueRefresh()
+        if not legacy.Ready or legacy.Building or refreshQueued or state._configLoading then return end
+        refreshQueued = true
+        task.defer(function()
+            refreshQueued = false
+            if not legacy.Ready or legacy.Building then return end
+            local current = window.CurrentTab
+            if current and current.Name ~= "Home" then
+                rebuildTab(current.Name)
+            else
+                updateDashboard()
+            end
+        end)
+    end
+
+    local function addLegacyEntry(card, entry)
+        if entry.Kind == "label" then
+            card:AddLabel(entry.Text or "", 11)
+        elseif entry.Kind == "toggle" or entry.Kind == "check" then
+            local initialMode = type(entry.GetMode) == "function" and entry.GetMode() or nil
+            local modes = entry.Modes
+            card:AddToggle(entry.Label or entry.Key or "Toggle", entryValue(entry) == true, function(value)
+                if type(entry.SetValue) == "function" then entry.SetValue(value) end
+                queueRefresh()
+            end, nil, modes, initialMode, type(entry.SetMode) == "function" and function(mode)
+                entry.SetMode(mode)
+                queueRefresh()
+            end or nil)
+        elseif entry.Kind == "slider" then
+            card:AddSlider(entry.Label or entry.Key or "Slider", entry.Min or 0, entry.Max or 100, tonumber(entryValue(entry)) or entry.Min or 0, function(value)
+                if type(entry.SetValue) == "function" then entry.SetValue(value) end
+            end, entry.Format)
+        elseif entry.Kind == "dropdown" then
+            card:AddDropdown(entry.Label or "Dropdown", entry.Items or {}, entry.GetIndex and entry.GetIndex() or entry.DefaultIndex or 1, function(index, value)
+                if type(entry.SetIndex) == "function" then entry.SetIndex(index, value) end
+                queueRefresh()
+            end)
+        elseif entry.Kind == "keybind" then
+            local control = card:AddKeybind(entry.Label or "Keybind", entryValue(entry) or entry.DefaultValue, function(key)
+                if type(entry.SetValue) == "function" then entry.SetValue(key) end
+                queueRefresh()
+            end)
+            local startListening = control.StartListening
+            local stopListening = control.StopListening
+            control.StartListening = function(self)
+                _keybindCapture = true
+                startListening(self)
+            end
+            control.StopListening = function(self)
+                _keybindCapture = false
+                stopListening(self)
+            end
+        elseif entry.Kind == "color" then
+            local initialColor = type(entry.GetColor) == "function" and entry.GetColor() or entry.DefaultColor
+            card:AddColorPicker(entry.Label or "Color", initialColor, function(color)
+                if type(entry.SetColor) == "function" then entry.SetColor(color) end
+            end)
+        elseif entry.Kind == "textbox" then
+            card:AddTextBox(entry.Label or "Input", entryValue(entry) or entry.DefaultValue or "", function(text)
+                if type(entry.SetValue) == "function" then entry.SetValue(text) end
+                queueRefresh()
+            end)
+        elseif entry.Kind == "button" then
+            local lower = tostring(entry.Label or ""):lower()
+            local style = "Secondary"
+            if lower:find("reset") or lower:find("delete") then
+                style = "Danger"
+            elseif lower:find("save") or lower:find("buy") or lower:find("play") then
+                style = "Primary"
+            end
+            card:AddButton(entry.Label or "Button", style, function()
+                if type(entry.Callback) == "function" then entry.Callback() end
+                queueRefresh()
+            end)
+        elseif entry.Kind == "priority" then
+            card:AddLabel("Search and toggle priority players", 11)
+            card:AddTextBox("Search players", "", function(text)
+                if entry.Box then entry.Box.Text = text end
+                if type(entry.Rebuild) == "function" then entry.Rebuild() end
+            end)
+            for _, player in ipairs(services.Players:GetPlayers()) do
+                if player ~= LocalPlayer then
+                    local target = player
+                    local priority = state.PlayerTags[target.UserId] == "priority"
+                    card:AddButton((priority and "✓ " or "") .. target.DisplayName .. " (@" .. target.Name .. ")", "Secondary", function()
+                        if state.PlayerTags[target.UserId] == "priority" then
+                            state.PlayerTags[target.UserId] = nil
+                        else
+                            state.PlayerTags[target.UserId] = "priority"
+                        end
+                        if type(entry.Rebuild) == "function" then entry.Rebuild() end
+                        queueRefresh()
+                    end)
+                end
+            end
+        else
+            card:AddLabel(entry.Label or entry.Text or entry.Kind or "Info", 11)
+        end
+    end
+
+    local function buildCards(novaTab, tabName)
+        local cards = {}
+        for _, entry in ipairs(legacy.Controls) do
+            if entry.Tab == tabName and entry.Kind ~= "section" then
+                local key = tostring(entry.Panel) .. "|" .. tostring(entry.Section) .. "|" .. tostring(entry.Column)
+                local card = cards[key]
+                if not card then
+                    local title = entry.Section or "Options"
+                    if title == "Options" and entry.Panel and entry.Panel.Name == "_panelR" then title = "Extra" end
+                    card = novaTab:AddCard(title, entry.Column)
+                    cards[key] = card
+                end
+                addLegacyEntry(card, entry)
+            end
+        end
+    end
+
+    rebuildTab = function(tabName)
+        if legacy.Building or not state.Pages[tabName] then return end
+        legacy.Building = true
+        clearLegacyTab(tabName)
+        local ok, err = pcall(function()
+            legacyShowPage(tabName)
+            local novaTab = state._novaTabs[tabName]
+            if novaTab then
+                novaTab:ClearCards()
+                buildCards(novaTab, tabName)
+            end
+        end)
+        legacy.Building = false
+        if not ok then VAVILON_LOG("[Vavilon] Nova page rebuild:", err) end
+        updateDashboard()
+    end
+
+    local function refreshLegacyRegistry()
+        if legacy.Building then return end
+        legacy.Building = true
+        local currentName = state.CurrentTab
+        for _, tabName in ipairs(_tabList) do
+            clearLegacyTab(tabName)
+            pcall(legacyShowPage, tabName)
+        end
+        state.CurrentTab = currentName
+        local current = window.CurrentTab
+        local ok, err = pcall(function()
+            if current and current.Name ~= "Home" then
+                local novaTab = state._novaTabs[current.Name]
+                if novaTab then
+                    novaTab:ClearCards()
+                    buildCards(novaTab, current.Name)
+                end
+            end
+        end)
+        legacy.Building = false
+        if not ok then VAVILON_LOG("[Vavilon] Nova registry refresh:", err) end
+        updateDashboard()
+    end
+    state._novaRefreshRegistry = refreshLegacyRegistry
+
+    state._novaRequestRefresh = queueRefresh
+    state._novaWindowRefresh = function()
+        if not legacy.Ready or legacy.Building or state._configLoading then return end
+        pcall(function() window:SetAccent(themes[state.Current].Accent) end)
+        if settings.UIScale then window.UIScale.Scale = settings.UIScale end
+        local current = window.CurrentTab
+        if current and current.Name ~= "Home" then rebuildTab(current.Name) end
+        updateDashboard()
+    end
+
+    local home = window:AddTab("Home", "Live session overview", "Dashboard")
+    state._novaTabs.Home = home
+    local sessionCard = home:AddCard("SESSION", "full")
+    dashboard.Session = sessionCard:AddInfoRow("Session time", "00:00")
+    window:_registerSessionCallback(function(value) dashboard.Session:SetValue(value) end)
+    local performanceCard = home:AddCard("PERFORMANCE", 0)
+    dashboard.Graph = performanceCard:AddFPSGraph()
+    dashboard.Average = performanceCard:AddInfoRow("Average frame", "--")
+    dashboard.Peak = performanceCard:AddInfoRow("Peak frame", "--")
+    dashboard.Graph:SetInfoRows(dashboard.Average, dashboard.Peak)
+    local modulesCard = home:AddCard("MODULES", 1)
+    dashboard.Modules = modulesCard:AddInfoRow("Active modules", "0")
+    local actionsCard = home:AddCard("QUICK ACTIONS", "full")
+    actionsCard:AddButton("Play test sound", "Primary", function() window:PlayTestSound() end)
+    actionsCard:AddButton("Show notification", "Secondary", function() window:Toast("VAVILON is ready", window.Accent) end)
+    actionsCard:AddButton("Reset all settings", "Danger", function()
+        pcall(function() if _resetToDefaults then _resetToDefaults() end end)
+        window:Toast("Settings reset to defaults", window.Accent)
+    end)
+
+    for _, tabName in ipairs(_tabList) do
+        local novaTab = window:AddTab(tabName, _tabDescriptions[tabName] or "", tabName)
+        state._novaTabs[tabName] = novaTab
+    end
+
+    updateDashboard()
+    legacy.Ready = true
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if not legacy.Ready or legacy.Building then return end
+        local now = os.clock()
+        if now < (state._novaDashboardNext or 0) then return end
+        state._novaDashboardNext = now + 0.25
+        updateDashboard()
+    end)))
+
+    if state._kbHud then state._kbHud.Parent = window.ScreenGui end
+
+    _showPage = function(name)
+        if not legacy.Ready then return legacyShowPage(name) end
+        if name == "Home" then
+            state.CurrentTab = "Home"
+            window:SelectTab(state._novaTabs.Home)
+            return
+        end
+        local novaTab = state._novaTabs[name]
+        if novaTab then
+            state.CurrentTab = name
+            window:SelectTab(novaTab)
+            return
+        end
+        return legacyShowPage(name)
+    end
+    _showPageFn = function(tab)
+        local storm = __ctnEnv.CTN_STORM_GET()
+        if storm and os.clock() < (storm.t or 0) then return end
+        local ok, err = pcall(_showPage, tab)
+        if not ok then
+            local message = tostring(err)
+            if message:find("stack overflow", 1, true) then
+                state._sfyStorm(message)
+            else
+                VAVILON_LOG("[Vavilon] Nova page render error:", message)
+            end
+        end
+    end
+    window:_registerTabCallback(function(currentTab)
+        if legacy.Ready and not legacy.Building and currentTab and currentTab.Name ~= "Home" then
+            rebuildTab(currentTab.Name)
+        end
+    end)
+
+    ScreenGui.Enabled = false
+    _main.Visible = false
+    state.CurrentTab = "Home"
+    window:SelectTab(home, true)
 end
 
 -- v207: tabs layout switcher - Side (classic left sidebar) or Top (horizontal bar)
@@ -13019,6 +13499,7 @@ state._novaRefresh = function()
             state._novaStylePage(page, tabName)
         end
     end
+    if state._novaWindowRefresh then state._novaWindowRefresh() end
 end
 
 state._novaLayout = function(mode)
@@ -13179,219 +13660,47 @@ do
     local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
     local _stGS = __ctnEnv.CTN_STORM_GET()
     if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
-        -- v305: the main menu stays hidden until a game is picked
         state._gameSelectOpen = true
         pcall(function() _main.Visible = false end)
-        local _gs = Instance.new("Frame")
-        _gs.Name = "_gameSelect"
-        _gs.Size = UDim2.fromScale(1, 1)
-        _gs.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
-        _gs.BackgroundTransparency = 1
-        _gs.BorderSizePixel = 0
-        _gs.ZIndex = 200
-        _gs.Parent = ScreenGui
-        local _gcard = Instance.new("Frame")
-        _gcard.Size = UDim2.fromOffset(504, 262)
-        _gcard.Position = UDim2.fromScale(0.5, 0.5)
-        _gcard.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gcard.BackgroundColor3 = themes[state.Current].Main
-        _gcard.BorderSizePixel = 0
-        _gcard.ZIndex = 201
-        _gcard.Parent = _gs
-        Instance.new("UICorner", _gcard).CornerRadius = UDim.new(0, 12)
-        local _gst = Instance.new("UIStroke")
-        _gst.Color = themes[state.Current].Accent
-        _gst.Thickness = 1
-        _gst.Transparency = 0.55
-        _gst.ZIndex = 201
-        _gst.Parent = _gcard
-        -- v552: a V mark instead of the VAVILON title - no version text on
-        -- the game select card. v554: wider ornament badge. v557: the white
-        -- accent square behind the V is back inside the ornament pill
-        -- (children reuse _gttl - 200-local cap)
-        _gst = Instance.new("Frame")
-        _gst.Size = UDim2.fromOffset(132, 30)
-        _gst.Position = UDim2.new(0, 18, 0, 12)
-        _gst.BackgroundColor3 = themes[state.Current].Panel
-        _gst.BorderSizePixel = 0
-        _gst.ZIndex = 202
-        _gst.Parent = _gcard
-        Instance.new("UICorner", _gst).CornerRadius = UDim.new(0, 8)
-        _gttl = Instance.new("UIStroke")
-        _gttl.Color = themes[state.Current].Accent
-        _gttl.Thickness = 1
-        _gttl.Transparency = 0.35
-        _gttl.ZIndex = 202
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(24, 1)
-        _gttl.AnchorPoint = Vector2.new(0, 0.5)
-        _gttl.Position = UDim2.new(0, 12, 0.5, 0)
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.5
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(5, 5)
-        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(0, 40, 0.5, 0)
-        _gttl.Rotation = 45
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.25
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(5, 5)
-        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(1, -40, 0.5, 0)
-        _gttl.Rotation = 45
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.25
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(24, 1)
-        _gttl.AnchorPoint = Vector2.new(1, 0.5)
-        _gttl.Position = UDim2.new(1, -12, 0.5, 0)
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BackgroundTransparency = 0.5
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        -- v557: the white square behind the V is back (v552 style) inside
-        -- the ornament badge - accent square with a dark V on it
-        _gttl = Instance.new("Frame")
-        _gttl.Size = UDim2.fromOffset(24, 24)
-        _gttl.AnchorPoint = Vector2.new(0.5, 0.5)
-        _gttl.Position = UDim2.new(0.5, 0, 0.5, 0)
-        _gttl.BackgroundColor3 = themes[state.Current].Accent
-        _gttl.BorderSizePixel = 0
-        _gttl.ZIndex = 203
-        _gttl.Parent = _gst
-        Instance.new("UICorner", _gttl).CornerRadius = UDim.new(0, 6)
-        _gttl = Instance.new("TextLabel")
-        _gttl.Size = UDim2.new(1, 0, 1, 0)
-        _gttl.BackgroundTransparency = 1
-        _gttl.Text = "V"
-        _gttl.TextColor3 = Color3.fromRGB(15, 15, 18)
-        _gttl.Font = Enum.Font.GothamBold
-        _gttl.TextSize = 15
-        _gttl.ZIndex = 204
-        _gttl.Parent = _gst
-        local _gsub = Instance.new("TextLabel")
-        _gsub.Size = UDim2.new(1, -28, 0, 16)
-        _gsub.Position = UDim2.new(0, 18, 0, 42)
-        _gsub.BackgroundTransparency = 1
-        _gsub.Text = "Select your game - the profile adapts the remote setup"
-        _gsub.TextColor3 = themes[state.Current].Text
-        _gsub.Font = Enum.Font.Gotham
-        _gsub.TextSize = 12
-        _gsub.TextXAlignment = Enum.TextXAlignment.Left
-        _gsub.ZIndex = 202
-        _gsub.Parent = _gcard
-        -- v552: semi-transparent credit in the bottom-right corner, under
-        -- the game cards, styled like the menu's version tag (_gst reused)
-        _gst = Instance.new("TextLabel")
-        _gst.Size = UDim2.fromOffset(180, 14)
-        _gst.AnchorPoint = Vector2.new(1, 1)
-        _gst.Position = UDim2.new(1, -18, 1, -12)
-        _gst.BackgroundTransparency = 1
-        _gst.Text = "MadeByVibeRonix"
-        _gst.TextColor3 = themes[state.Current].Text
-        _gst.TextTransparency = 0.45
-        _gst.Font = Enum.Font.Gotham
-        _gst.TextSize = 10
-        _gst.TextXAlignment = Enum.TextXAlignment.Right
-        _gst.ZIndex = 202
-        _gst.Parent = _gcard
-        local _picked = false
-        -- v304: real assets only - ids from the proven old tab icon set
         local _gameIcons = {
-            -- v312: target = Da Hood, shield = Hood Customs
             DaHood = "rbxassetid://7743872758",
             HoodCustoms = "rbxassetid://7734056411",
         }
         task.spawn(function()
             pcall(function() services.ContentProvider:PreloadAsync({ _gameIcons.DaHood, _gameIcons.HoodCustoms, "rbxassetid://7743876054" }) end)
         end)
-        -- v524: a Da Hood copy gets its OWN card first - "Da Hood COPY"
-        -- with its own icon and the copy's place id, pre-highlighted
         local _cards = { { gid = "DaHood" }, { gid = "HoodCustoms" } }
         if state._isCopy then
             table.insert(_cards, 1, { gid = "DaHood", copy = true })
         end
-        _gcard.Size = UDim2.fromOffset(504 + (#_cards - 2) * 236, 262)
-        for ci, _cd in ipairs(_cards) do
+        for _, _cd in ipairs(_cards) do
             local gid = _cd.gid
             local gdef = state.GameProfiles[gid]
             local _hl = _cd.copy or (state.GameProfile == gid and not state._isCopy)
-            local card = Instance.new("TextButton")
-            card.Size = UDim2.fromOffset(216, 148)
-            card.Position = UDim2.new(0, 26 + (ci - 1) * 236, 0, 80)
-            card.BackgroundColor3 = themes[state.Current].Panel
-            card.BorderSizePixel = 0
-            card.Text = ""
-            card.AutoButtonColor = false
-            card.ZIndex = 202
-            card.Parent = _gcard
-            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
-            local cst = Instance.new("UIStroke")
-            cst.Color = themes[state.Current].Accent
-            cst.Thickness = _hl and 2 or 1
-            cst.Transparency = _hl and 0.05 or 0.8
-            cst.ZIndex = 203
-            cst.Parent = card
-            local gIco = Instance.new("ImageLabel")
-            gIco.Size = UDim2.fromOffset(44, 44)
-            gIco.Position = UDim2.new(0.5, -22, 0, 18)
-            gIco.BackgroundTransparency = 1
-            gIco.Image = _cd.copy and "rbxassetid://7743876054" or _gameIcons[gid]
-            gIco.ImageColor3 = themes[state.Current].Text
-            gIco.ZIndex = 203
-            gIco.Parent = card
-            local gName = Instance.new("TextLabel")
-            gName.Size = UDim2.new(1, -16, 0, 20)
-            gName.Position = UDim2.new(0, 8, 0, 68)
-            gName.BackgroundTransparency = 1
-            gName.Text = _cd.copy and "Da Hood COPY" or gdef.name
-            gName.TextColor3 = themes[state.Current].Text
-            gName.Font = Enum.Font.GothamBold
-            gName.TextSize = 16
-            gName.ZIndex = 203
-            gName.Parent = card
-            local gSub = Instance.new("TextLabel")
-            gSub.Size = UDim2.new(1, -16, 0, 16)
-            gSub.Position = UDim2.new(0, 8, 0, 90)
-            gSub.BackgroundTransparency = 1
+            _cd.Id = gid
+            _cd.Title = _cd.copy and "Da Hood COPY" or gdef.name
+            _cd.Icon = _cd.copy and "rbxassetid://7743876054" or _gameIcons[gid]
+            _cd.Copy = _cd.copy
+            _cd.Highlighted = _hl
             if _cd.copy then
-                gSub.Text = "Copy - place " .. tostring(game.PlaceId)
+                _cd.Subtitle = "Copy - place " .. tostring(game.PlaceId)
+            elseif _hl then
+                _cd.Subtitle = "Detected (place " .. tostring(game.PlaceId) .. ")"
             else
-                gSub.Text = _hl and ("Detected (place " .. tostring(game.PlaceId) .. ")") or "Place " .. tostring(gdef.place)
+                _cd.Subtitle = "Place " .. tostring(gdef.place)
             end
-            gSub.TextColor3 = _hl and themes[state.Current].Accent or Color3.fromRGB(140, 140, 150)
-            gSub.Font = Enum.Font.Gotham
-            gSub.TextSize = 11
-            gSub.ZIndex = 203
-            gSub.Parent = card
-            card.MouseEnter:Connect(function()
-                _playHover()
-                pcall(function()
-                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].AccentLight }):Play()
-                end)
-            end)
-            card.MouseLeave:Connect(function()
-                pcall(function()
-                    services.TweenService:Create(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = themes[state.Current].Panel }):Play()
-                end)
-            end)
-            card.MouseButton1Click:Connect(function()
+        end
+        local _picked = false
+        assert(state.NovaUI, "VAVILON UI module is not loaded")
+        state._modeSelector = state.NovaUI:CreateModeSelector({
+            Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui,
+            Cards = _cards,
+            OnHover = _playHover,
+            OnPick = function(card)
                 if _picked then return end
                 _picked = true
                 _playClick()
-                state._applyGameProfile(gid)
+                state._applyGameProfile(card.Id)
                 pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function() _main.Visible = true end)
@@ -13399,21 +13708,12 @@ do
                 pcall(function()
                     if type(getgenv) == "function" then getgenv().VAVILON_GAME_SEEN = true end
                 end)
-                pcall(function()
-                    services.TweenService:Create(_gs, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                    services.TweenService:Create(_gcard, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 }):Play()
-                end)
-                task.delay(0.22, function() pcall(function() _gs:Destroy() end) end)
-            end)
-        end
+            end,
+        })
     else
-        -- v403: a re-inject skips this popup (VAVILON_GAME_SEEN) - the card
-        -- click was the ONLY place that loaded the HC layer, so every
-        -- re-inject ran with no layer and a dead silent aim
         pcall(function() state._loadHcLayer() end)
     end
 end
-pcall(function() if state._novaStyleGameSelect then state._novaStyleGameSelect() end end)
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
@@ -14497,7 +14797,7 @@ local function _frameLine()
     f.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
     f.Visible = false
     f.ZIndex = 50
-    f.Parent = ScreenGui
+    f.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
     local o = { Thickness = 2 }
     local function _apply()
         local fr, to = o.From, o.To
@@ -14539,7 +14839,7 @@ local function _frameSquare(transp)
     f.BackgroundTransparency = transp
     f.Visible = false
     f.ZIndex = 50
-    f.Parent = ScreenGui
+    f.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
     local o = {}
     return setmetatable(o, {
         __index = function(_, k)
@@ -14691,7 +14991,7 @@ local function _espNewText()
     t.Size = UDim2.new(0, 160, 0, 14)
     t.Visible = false
     t.ZIndex = 51
-    t.Parent = ScreenGui
+    t.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
     local o = {}
     return setmetatable(o, {
         __index = function(_, k)
@@ -17238,6 +17538,10 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             return
         end
         if key == settings.MenuKey then
+            if state._novaWindow then
+                state._novaWindow:ToggleVisible()
+                return
+            end
             if _main.Visible then
                 -- v302: closing shrinks the window instead of vanishing it
                 pcall(function()
@@ -17250,9 +17554,11 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 -- (ScreenGui disabled/re-parented underneath us) - force
                 -- recover the container state every time the menu is shown
                 pcall(function()
-                    if not ScreenGui.Parent then ScreenGui.Parent = game:GetService("CoreGui") end
-                    ScreenGui.Enabled = true
-                    ScreenGui.DisplayOrder = 999
+                    if not state._novaWindow then
+                        if not ScreenGui.Parent then ScreenGui.Parent = game:GetService("CoreGui") end
+                        ScreenGui.Enabled = true
+                        ScreenGui.DisplayOrder = 999
+                    end
                 end)
                 if state._uiPop then pcall(state._uiPop) end
             end
@@ -17448,7 +17754,7 @@ end)))
 _applyTheme("Dark Purple")
 pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
 pcall(function() if setfpscap then setfpscap(1000) end end)
-_showPage("Combat")
+_showPage("Home")
 -- v135: dead-man's-switch - after eject, surviving connections/threads finish the cleanup themselves
 do
     local _wdKill
@@ -17465,6 +17771,7 @@ do
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
         if not state._killed or state._wdDone then return end
         state._wdDone = true
+        _keybindCapture = false
         for _, c in ipairs(state.Connections) do pcall(function() c:Disconnect() end) end
         state.Connections = {}
         for _, o in pairs(state.ESPPool) do pcall(function() _wdKill(o, 0) end) end
@@ -17477,12 +17784,14 @@ do
             if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
         end
         pcall(function() ScreenGui:Destroy() end)
+        pcall(function() if state._novaWindow then state._novaWindow:Destroy() end end)
         pcall(function() getgenv().VAVILON_UNLOAD = nil end)
         VAVILON_LOG("[Vavilon] Watchdog: cleaned up leftover visuals/threads")
     end)))
 end
 if type(getgenv) == "function" then
     getgenv().VAVILON_UNLOAD = function()
+        _keybindCapture = false
         state._killed = true
         -- v156: kill every v156+ hook layer (namecall/index/getAim all check this flag)
         if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
@@ -17629,6 +17938,7 @@ if type(getgenv) == "function" then
         state.ESPPool = {}
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
         pcall(function() ScreenGui:Destroy() end)
+        pcall(function() if state._novaWindow then state._novaWindow:Destroy() end end)
         getgenv().VAVILON_UNLOAD = nil
     end
 end
