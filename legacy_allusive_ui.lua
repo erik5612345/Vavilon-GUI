@@ -210,7 +210,7 @@ local DAHOOD_DEFAULT_FOG = {
 }
 
 local state = {
-    Current = "Dark Purple",
+    Current = "Default",
     Values = {},
     Elements = {},
     Pages = {},
@@ -365,7 +365,7 @@ local themes = {
 
     ["Dark Blue"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(88, 155, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
-    ["Dark Purple"] = { Main = Color3.fromRGB(13, 13, 20), Sidebar = Color3.fromRGB(18, 18, 28), Content = Color3.fromRGB(23, 23, 36), Panel = Color3.fromRGB(31, 31, 46), Accent = Color3.fromRGB(155, 110, 255), AccentLight = Color3.fromRGB(45, 38, 70), Select = Color3.fromRGB(118, 92, 255), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 60), Outline = Color3.fromRGB(60, 60, 80) },
+    ["Dark Purple"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(155, 110, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
     ["Dark Red"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 95, 95), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
@@ -3164,7 +3164,7 @@ _main.Name = "_main"
 _main.Size = UDim2.fromOffset(980, 640)
 _main.Position = UDim2.fromScale(0.5, 0.5)
 _main.AnchorPoint = Vector2.new(0.5, 0.5)
-_main.BackgroundColor3 = themes[state.Current].Main
+_main.BackgroundColor3 = themes["Dark"].Main
 _main.BorderSizePixel = 0
 _main.Parent = ScreenGui
 Instance.new("UICorner", _main).CornerRadius = UDim.new(0, 10)
@@ -3222,7 +3222,7 @@ end
 do
 -- crisp outer stroke (UIStroke color = theme Stroke -> auto-retheme)
 local _mainStroke = Instance.new("UIStroke")
-_mainStroke.Color = themes[state.Current].Stroke
+_mainStroke.Color = themes["Dark"].Stroke
 _mainStroke.Thickness = 1
 _mainStroke.Transparency = 0.35
 _mainStroke.Parent = _main
@@ -3232,7 +3232,7 @@ local _accentBar = Instance.new("Frame")
 _accentBar.Name = "_vavilonAccentBar"
 _accentBar.Size = UDim2.new(1, -24, 0, 2)
 _accentBar.Position = UDim2.new(0, 12, 0, 0)
-_accentBar.BackgroundColor3 = themes[state.Current].Accent
+_accentBar.BackgroundColor3 = themes["Dark"].Accent
 _accentBar.BackgroundTransparency = 0.25
 _accentBar.BorderSizePixel = 0
 _accentBar.ZIndex = 6
@@ -3241,9 +3241,9 @@ Instance.new("UICorner", _accentBar).CornerRadius = UDim.new(1, 0)
 do
     local _accentGrad = Instance.new("UIGradient")
     _accentGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, themes[state.Current].Accent),
+        ColorSequenceKeypoint.new(0, themes["Dark"].Accent),
         ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
-        ColorSequenceKeypoint.new(1, themes[state.Current].Accent),
+        ColorSequenceKeypoint.new(1, themes["Dark"].Accent),
     })
     _accentGrad.Parent = _accentBar
 end
@@ -3560,7 +3560,7 @@ do
     local tb = Instance.new("Frame")
     tb.Name = "_topbar"
     tb.Size = UDim2.new(1, 0, 0, 42)
-    tb.BackgroundColor3 = themes[state.Current].Panel
+    tb.BackgroundColor3 = themes["Dark"].Panel
     tb.BorderSizePixel = 0
     tb.ZIndex = 8
     tb.Parent = _main
@@ -3570,7 +3570,7 @@ do
         local sq = Instance.new("Frame")
         sq.Size = UDim2.new(1, 0, 0, 16)
         sq.Position = UDim2.new(0, 0, 1, -16)
-        sq.BackgroundColor3 = themes[state.Current].Panel
+        sq.BackgroundColor3 = themes["Dark"].Panel
         sq.BorderSizePixel = 0
         sq.ZIndex = 8
         sq.Parent = tb
@@ -3580,7 +3580,7 @@ do
     tsep.Name = "_topbarSep"
     tsep.Size = UDim2.new(1, -24, 0, 1)
     tsep.Position = UDim2.new(0, 12, 1, -1)
-    tsep.BackgroundColor3 = themes[state.Current].Outline
+    tsep.BackgroundColor3 = themes["Dark"].Outline
     tsep.BackgroundTransparency = 0.6
     tsep.BorderSizePixel = 0
     tsep.ZIndex = 9
@@ -3589,7 +3589,7 @@ do
     local mark = Instance.new("Frame")
     mark.Size = UDim2.fromOffset(24, 24)
     mark.Position = UDim2.new(0, 12, 0.5, -12)
-    mark.BackgroundColor3 = themes[state.Current].Accent
+    mark.BackgroundColor3 = themes["Dark"].Accent
     mark.BorderSizePixel = 0
     mark.ZIndex = 9
     mark.Parent = tb
@@ -3609,7 +3609,7 @@ do
     verTag.Position = UDim2.new(0, 44, 0, 26)
     verTag.BackgroundTransparency = 1
     verTag.Text = tostring(state.Version or "")
-    verTag.TextColor3 = themes[state.Current].Text
+    verTag.TextColor3 = themes["Dark"].Text
     verTag.TextTransparency = 0.45
     verTag.Font = Enum.Font.Gotham
     verTag.TextSize = 10
@@ -3625,7 +3625,7 @@ do
     hideBtn.Position = UDim2.new(1, -66, 0.5, -13)
     hideBtn.BackgroundTransparency = 1
     hideBtn.Text = "–"
-    hideBtn.TextColor3 = themes[state.Current].Text
+    hideBtn.TextColor3 = themes["Dark"].Text
     hideBtn.TextSize = 18
     hideBtn.Font = Enum.Font.GothamBold
     hideBtn.ZIndex = 10
@@ -3648,13 +3648,13 @@ end
 local _sidebar = Instance.new("Frame")
 _sidebar.Name = "_sidebar"
 _sidebar.Size = UDim2.new(0, 205, 1, 0)
-_sidebar.BackgroundColor3 = themes[state.Current].Sidebar
+_sidebar.BackgroundColor3 = themes["Dark"].Sidebar
 _sidebar.BorderSizePixel = 0
 _sidebar.Parent = _main
 Instance.new("UICorner", _sidebar).CornerRadius = UDim.new(0, 12)
 do
     local _sbStroke = Instance.new("UIStroke")
-    _sbStroke.Color = themes[state.Current].Outline
+    _sbStroke.Color = themes["Dark"].Outline
     _sbStroke.Thickness = 1
     _sbStroke.Transparency = 0.5
     _sbStroke.Parent = _sidebar
@@ -3664,7 +3664,7 @@ end
 local _logoGlow = Instance.new("Frame")
 _logoGlow.Size = UDim2.new(0, 210, 0, 210)
 _logoGlow.Position = UDim2.new(1, -230, 0, 10)
-_logoGlow.BackgroundColor3 = themes[state.Current].Accent
+_logoGlow.BackgroundColor3 = themes["Dark"].Accent
 _logoGlow.BackgroundTransparency = 0.94
 _logoGlow.BorderSizePixel = 0
 _logoGlow.ZIndex = 2
@@ -3674,7 +3674,7 @@ Instance.new("UICorner", _logoGlow).CornerRadius = UDim.new(1, 0)
 local _logoGlow2 = Instance.new("Frame")
 _logoGlow2.Size = UDim2.new(0, 170, 0, 170)
 _logoGlow2.Position = UDim2.new(0, 40, 1, -200)
-_logoGlow2.BackgroundColor3 = themes[state.Current].Accent
+_logoGlow2.BackgroundColor3 = themes["Dark"].Accent
 _logoGlow2.BackgroundTransparency = 0.95
 _logoGlow2.BorderSizePixel = 0
 _logoGlow2.ZIndex = 2
@@ -3684,7 +3684,7 @@ Instance.new("UICorner", _logoGlow2).CornerRadius = UDim.new(1, 0)
 local _logoGlow3 = Instance.new("Frame")
 _logoGlow3.Size = UDim2.new(0, 120, 0, 120)
 _logoGlow3.Position = UDim2.new(0.55, 0, 0.45, 0)
-_logoGlow3.BackgroundColor3 = themes[state.Current].Accent
+_logoGlow3.BackgroundColor3 = themes["Dark"].Accent
 _logoGlow3.BackgroundTransparency = 0.965
 _logoGlow3.BorderSizePixel = 0
 _logoGlow3.ZIndex = 2
@@ -3707,7 +3707,7 @@ _title.Size = UDim2.new(0, 240, 1, 0)
 _title.Position = UDim2.new(0, 44, 0, 0)
 _title.BackgroundTransparency = 1
 _title.Text = "Vavilon"
-_title.TextColor3 = themes[state.Current].Text
+_title.TextColor3 = themes["Dark"].Text
 _title.TextXAlignment = Enum.TextXAlignment.Left
 _title.TextYAlignment = Enum.TextYAlignment.Center
 _title.Font = Enum.Font.GothamBold
@@ -3741,7 +3741,7 @@ _brandTag.Position = UDim2.new(0, 128, 0, 0)
 _brandTag.TextYAlignment = Enum.TextYAlignment.Center
 _brandTag.BackgroundTransparency = 1
 _brandTag.Text = "MadeByVibeRonix"
-_brandTag.TextColor3 = themes[state.Current].Text
+_brandTag.TextColor3 = themes["Dark"].Text
 _brandTag.TextTransparency = 0.35
 _brandTag.Font = Enum.Font.Gotham
 _brandTag.TextSize = 10
@@ -3752,7 +3752,7 @@ _brandTag.Parent = state._topbar or _sidebar
 local _sidebarLine = Instance.new("Frame")
 _sidebarLine.Size = UDim2.new(1, -24, 0, 1)
 _sidebarLine.Position = UDim2.new(0, 12, 0, 70)
-_sidebarLine.BackgroundColor3 = themes[state.Current].Outline
+_sidebarLine.BackgroundColor3 = themes["Dark"].Outline
 _sidebarLine.BackgroundTransparency = 0.7
 _sidebarLine.BorderSizePixel = 0
 _sidebarLine.ZIndex = 5
@@ -3764,7 +3764,7 @@ _tabRow.Position = UDim2.new(0, 8, 0, 78)
 _tabRow.BackgroundTransparency = 1
 _tabRow.BorderSizePixel = 0
 _tabRow.ScrollBarThickness = 2
-_tabRow.ScrollBarImageColor3 = themes[state.Current].Accent
+_tabRow.ScrollBarImageColor3 = themes["Dark"].Accent
 _tabRow.ScrollBarImageTransparency = 0.4
 _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
 _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -3786,7 +3786,7 @@ _tabLayout.Parent = _tabRow
 local _content = Instance.new("Frame")
 _content.Size = UDim2.new(1, -229, 1, -60)
 _content.Position = UDim2.new(0, 217, 0, 12)
-_content.BackgroundColor3 = themes[state.Current].Content
+_content.BackgroundColor3 = themes["Dark"].Content
 _content.BorderSizePixel = 0
 _content.Parent = _main
 Instance.new("UICorner", _content).CornerRadius = UDim.new(0, 10)
@@ -3817,7 +3817,7 @@ _footerName.Size = UDim2.new(1, -92, 0, 44)
 _footerName.Position = UDim2.new(0, 64, 1, -58)
 _footerName.BackgroundTransparency = 1
 _footerName.Text = LocalPlayer.DisplayName
-_footerName.TextColor3 = themes[state.Current].Text
+_footerName.TextColor3 = themes["Dark"].Text
 _footerName.Font = Enum.Font.GothamBold
 _footerName.TextSize = 12
 _footerName.TextXAlignment = Enum.TextXAlignment.Left
@@ -4517,7 +4517,7 @@ do
     sb.Position = UDim2.new(1, -34, 0, 8)
     sb.BackgroundTransparency = 1
     sb.Image = "rbxassetid://7734052925"
-    sb.ImageColor3 = themes[state.Current].Text
+    sb.ImageColor3 = themes["Dark"].Text
     sb.AutoButtonColor = true
     sb.ZIndex = 10
     sb.Parent = state._topbar or _sidebar
@@ -4556,7 +4556,7 @@ do
     hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
     hudScale.Parent = hud
     local hudSt = Instance.new("UIStroke")
-    hudSt.Color = themes[state.Current].Stroke
+    hudSt.Color = themes["Dark"].Stroke
     hudSt.Transparency = 0.5
     hudSt.Parent = hud
     local hudList = Instance.new("UIListLayout")
@@ -4579,7 +4579,7 @@ do
     hudTitle.Size = UDim2.new(0, 0, 0, 14)
     hudTitle.BackgroundTransparency = 1
     hudTitle.Text = "KEYBINDS"
-    hudTitle.TextColor3 = themes[state.Current].Accent
+    hudTitle.TextColor3 = themes["Dark"].Accent
     hudTitle.TextSize = 10
     hudTitle.Font = Enum.Font.GothamBold
     hudTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -4733,7 +4733,7 @@ do
     _dfFrame.Parent = _dfGui
     Instance.new("UICorner", _dfFrame).CornerRadius = UDim.new(0, 10)
     local _dfSt = Instance.new("UIStroke")
-    _dfSt.Color = themes[state.Current].Stroke
+    _dfSt.Color = themes["Dark"].Stroke
     _dfSt.Transparency = 0.5
     _dfSt.Parent = _dfFrame
     -- v464: the panel lives in the theme system now - switching the theme
@@ -8630,17 +8630,17 @@ local function _buildPageContent(page, tabName)
         panel.Name = "_panel"
         panel.Size = UDim2.new(1, 0, 1, -8)
         panel.Position = UDim2.new(0, 0, 0, 4)
-        panel.BackgroundColor3 = themes[state.Current].Panel
+        panel.BackgroundColor3 = themes["Dark"].Panel
         panel.BorderSizePixel = 0
         panel.ScrollBarThickness = 3
-        panel.ScrollBarImageColor3 = themes[state.Current].Accent
+        panel.ScrollBarImageColor3 = themes["Dark"].Accent
         panel.CanvasSize = UDim2.new(0, 0, 0, 0)
         panel.ScrollingDirection = Enum.ScrollingDirection.Y
         panel.Parent = _gbL
         Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 8)
         do
             local pst = Instance.new("UIStroke")
-            pst.Color = themes[state.Current].Outline
+            pst.Color = themes["Dark"].Outline
             pst.Thickness = 1
             pst.Transparency = 0.8
             pst.Parent = panel
@@ -8654,17 +8654,17 @@ local function _buildPageContent(page, tabName)
             panelR.Name = "_panelR"
             panelR.Size = UDim2.new(1, 0, 1, -8)
             panelR.Position = UDim2.new(0, 0, 0, 4)
-            panelR.BackgroundColor3 = themes[state.Current].Panel
+            panelR.BackgroundColor3 = themes["Dark"].Panel
             panelR.BorderSizePixel = 0
             panelR.ScrollBarThickness = 3
-            panelR.ScrollBarImageColor3 = themes[state.Current].Accent
+            panelR.ScrollBarImageColor3 = themes["Dark"].Accent
             panelR.CanvasSize = UDim2.new(0, 0, 0, 0)
             panelR.ScrollingDirection = Enum.ScrollingDirection.Y
             panelR.Parent = _gbR
             Instance.new("UICorner", panelR).CornerRadius = UDim.new(0, 8)
             do
                 local pstR = Instance.new("UIStroke")
-                pstR.Color = themes[state.Current].Outline
+                pstR.Color = themes["Dark"].Outline
                 pstR.Thickness = 1
                 pstR.Transparency = 0.8
                 pstR.Parent = panelR
@@ -9998,11 +9998,11 @@ local function _buildPageContent(page, tabName)
             local _anHolder = Instance.new("ScrollingFrame")
             _anHolder.Size = UDim2.new(1, -20, 0, 260)
             _anHolder.Position = UDim2.new(0, 10, 0, yOff)
-            _anHolder.BackgroundColor3 = themes[state.Current].Content
+            _anHolder.BackgroundColor3 = themes["Dark"].Content
             _anHolder.BackgroundTransparency = 0.5
             _anHolder.BorderSizePixel = 0
             _anHolder.ScrollBarThickness = 4
-            _anHolder.ScrollBarImageColor3 = themes[state.Current].Accent
+            _anHolder.ScrollBarImageColor3 = themes["Dark"].Accent
             _anHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
             _anHolder.ScrollingDirection = Enum.ScrollingDirection.Y
             _anHolder.ZIndex = 5
@@ -10598,13 +10598,13 @@ local function _buildPageContent(page, tabName)
                 local card = Instance.new("Frame")
                 card.Size = UDim2.new(1, -10, 0, height or 56)
                 card.Position = UDim2.new(0, 5, 0, y)
-                card.BackgroundColor3 = themes[state.Current].Panel
+                card.BackgroundColor3 = themes["Dark"].Panel
                 card.BackgroundTransparency = 0.35
                 card.BorderSizePixel = 0
                 card.Parent = panel
                 Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
                 local cst = Instance.new("UIStroke")
-                cst.Color = themes[state.Current].Stroke
+                cst.Color = themes["Dark"].Stroke
                 cst.Transparency = 0.6
                 cst.Parent = card
                 local ttl = Instance.new("TextLabel")
@@ -10622,7 +10622,7 @@ local function _buildPageContent(page, tabName)
                 val.Position = UDim2.new(0, 10, 0, 18)
                 val.BackgroundTransparency = 1
                 val.Text = "--"
-                val.TextColor3 = themes[state.Current].Text
+                val.TextColor3 = themes["Dark"].Text
                 val.TextSize = 18
                 val.Font = Enum.Font.GothamBold
                 val.TextXAlignment = Enum.TextXAlignment.Left
@@ -10640,7 +10640,7 @@ local function _buildPageContent(page, tabName)
                 Instance.new("UICorner", tr).CornerRadius = UDim.new(1, 0)
                 local fl = Instance.new("Frame")
                 fl.Size = UDim2.new(0, 0, 1, 0)
-                fl.BackgroundColor3 = themes[state.Current].Accent
+                fl.BackgroundColor3 = themes["Dark"].Accent
                 fl.BorderSizePixel = 0
                 fl.Parent = tr
                 Instance.new("UICorner", fl).CornerRadius = UDim.new(1, 0)
@@ -10748,7 +10748,7 @@ local function _buildPageContent(page, tabName)
             title.Size = UDim2.new(1, 0, 0, 35)
             title.BackgroundTransparency = 1
             title.Text = "Choose a background"
-            title.TextColor3 = themes[state.Current].Text
+            title.TextColor3 = themes["Dark"].Text
             title.Font = Enum.Font.GothamBold
             title.TextSize = 15
             title.TextXAlignment = Enum.TextXAlignment.Left
@@ -11079,7 +11079,7 @@ local function _buildPageContent(page, tabName)
             kill.Name = "_kill"
             kill.Size = UDim2.new(0.6, 0, 0, 48)
             kill.Position = UDim2.new(0.2, 0, 0, yOff)
-            kill.BackgroundColor3 = themes[state.Current].Accent
+            kill.BackgroundColor3 = themes["Dark"].Accent
             kill.BackgroundTransparency = 0.15
             kill.Text = "Eject"
             kill.TextColor3 = Color3.fromRGB(18, 18, 22)
@@ -11979,7 +11979,7 @@ _resetToDefaults = function()
     end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
     pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
-    _applyTheme("Dark Purple")
+    _applyTheme("Dark")
     pcall(function() if setfpscap then setfpscap(settings.FPS.Cap) end end)
     if _updateFovCircle then _updateFovCircle() end
     if state.CurrentTab then _showPage(state.CurrentTab) end
@@ -12208,7 +12208,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.BackgroundTransparency = 0.25
     btn.BorderSizePixel = 0
     btn.Text = ""
-    btn.TextColor3 = themes[state.Current].Text
+    btn.TextColor3 = themes["Dark"].Text
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 12
     btn.Parent = _tabRow
@@ -12241,7 +12241,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     -- v472: fallback icon - a missing entry here used to kill the whole
     -- script with "ContentId expected, got nil"
     _btnIcon.Image = _tabIcons[tabName] or "rbxassetid://7733774602"
-    _btnIcon.ImageColor3 = themes[state.Current].Text
+    _btnIcon.ImageColor3 = themes["Dark"].Text
     _btnIcon.ZIndex = 6
     _btnIcon.LayoutOrder = 1
     _btnIcon.Parent = btn
@@ -12252,7 +12252,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnLbl.Size = UDim2.new(0, 0, 1, 0)
     _btnLbl.AutomaticSize = Enum.AutomaticSize.X
     _btnLbl.Text = string.upper(tabName)
-    _btnLbl.TextColor3 = themes[state.Current].Text
+    _btnLbl.TextColor3 = themes["Dark"].Text
     _btnLbl.Font = Enum.Font.GothamBold
     _btnLbl.TextSize = 12
     _btnLbl.ZIndex = 6
@@ -12263,7 +12263,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     _btnBar.Name = "_tabbar"
     _btnBar.Size = UDim2.new(0, 3, 1, 0)
     _btnBar.Position = UDim2.new(0, 0, 0, 0)
-    _btnBar.BackgroundColor3 = themes[state.Current].Accent
+    _btnBar.BackgroundColor3 = themes["Dark"].Accent
     _btnBar.BackgroundTransparency = 1
     _btnBar.BorderSizePixel = 0
     _btnBar.ZIndex = 6
@@ -12286,7 +12286,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     pTitle.Size = UDim2.new(1, 0, 0, 32)
     pTitle.BackgroundTransparency = 1
     pTitle.Text = string.upper(tabName)
-    pTitle.TextColor3 = themes[state.Current].Text
+    pTitle.TextColor3 = themes["Dark"].Text
     pTitle.Font = Enum.Font.GothamBold
     pTitle.TextSize = 22
     pTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -12308,7 +12308,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         pUnd.Name = "_pageUnder"
         pUnd.Size = UDim2.new(0, 46, 0, 2)
         pUnd.Position = UDim2.new(0, 0, 0, 48)
-        pUnd.BackgroundColor3 = themes[state.Current].Accent
+        pUnd.BackgroundColor3 = themes["Dark"].Accent
         pUnd.BackgroundTransparency = 0.2
         pUnd.BorderSizePixel = 0
         pUnd.Parent = page
@@ -16832,7 +16832,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     end
 end)))
 
-_applyTheme("Dark Purple")
+_applyTheme("Dark")
 pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
 pcall(function() if setfpscap then setfpscap(1000) end end)
 _showPage("Combat")
