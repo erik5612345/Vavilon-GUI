@@ -3980,10 +3980,10 @@ function Nova:CreateModeSelector(options)
 	local parent, ownedGui = constructorParent(options, "_vavilonModeSelectorGui")
 	local accent = resolveAccent(options.Accent or ACCENTS.Violet)
 	local sourceCards = options.Cards or {}
-	local overlayColor = Color3.fromRGB(12, 13, 18)
+	local overlayColor = Color3.fromRGB(8, 9, 14)
 	local panelColor = Color3.fromRGB(22, 24, 38)
 	local panelBorder = Color3.fromRGB(37, 40, 58)
-	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), overlayColor, 0.35)
+	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), overlayColor, 0.45)
 	Nova:RegisterThemeRoot(root)
 	root.ZIndex = 200
 	local count = math.max(1, #sourceCards)
@@ -4030,14 +4030,12 @@ function Nova:CreateModeSelector(options)
 			return
 		end
 		self._picked = true
+		self:Destroy()
 		if type(options.OnPick) == "function" then
 			local ok, err = pcall(options.OnPick, card)
-			self:Destroy()
 			if not ok then
 				error(err)
 			end
-		else
-			self:Destroy()
 		end
 	end
 
