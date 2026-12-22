@@ -454,7 +454,7 @@ end
 
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "VavilonHUD"
-ScreenGui.DisplayOrder = 1999
+ScreenGui.DisplayOrder = 100
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
 
@@ -5664,14 +5664,18 @@ end
 local function _buildPageContent(page, tabName)
     local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
     local panel = page:AddCard("Options", twoCol and 0 or "full")
-    local panelR = twoCol and page:AddCard("Extra", 1) or nil
+    local panelR = nil
+    if twoCol and tabName ~= "Silent Aim" and tabName ~= "Rage" then
+        panelR = page:AddCard("Extra", 1)
+    end
     local leftPanel = panel
     local leftYOff = 0
     local yOff = 0
     state._novaSilentPreview = nil
     state._novaHitboxPreview = nil
     if tabName == "Silent Aim" then
-        local previewCard = page:AddCard("FOV PREVIEW", 0)
+        panelR = page:AddCard("FOV PREVIEW", 1)
+        local previewCard = panelR
         local fov = previewCard:AddFovPreview(settings.Silent.FOV or 150, settings.Silent.ShowCircle == true)
         local targetRow = previewCard:AddInfoRow("Target Part", settings.Silent.AimPart or "Head")
         local chanceRow = previewCard:AddInfoRow("Hit Chance", "100%")
@@ -5691,7 +5695,7 @@ local function _buildPageContent(page, tabName)
         end }
         state._novaSilentPreview.Refresh()
     elseif tabName == "Rage" then
-        local previewCard = page:AddCard("PREVIEW", 0)
+        local previewCard = page:AddCard("PREVIEW", 1)
         local view = previewCard:AddHitboxPreview()
         local sizeRow = previewCard:AddInfoRow("Size", "5.00 x 5.00 x 5.00")
         local volumeRow = previewCard:AddInfoRow("Volume", "125.0")
@@ -5709,6 +5713,7 @@ local function _buildPageContent(page, tabName)
             statusRow:SetValue(enabled and "Enabled" or "Disabled")
         end }
         state._novaHitboxPreview.Refresh()
+        panelR = page:AddCard("Extra", 1)
     end
 
         if tabName == "Silent Aim" then
@@ -6529,6 +6534,84 @@ end
  yOff = yOff + 38
             end
 
+            if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.armor) then
+            do
+    (function()
+    local value = tostring("━━━ Auto Armor ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
+                settings.AutoArmor.Enabled = v
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Auto Armor", settings.AutoArmor.Enabled, function(nextValue)
+        state.Values["autoarmor_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            if settings.AutoArmor.Enabled then
+            do
+    (function()
+    local value = tostring("Buys armor when it drops to 20%")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 42
+            end
+            do
+    (function()
+    local value = tostring("━━━ Death ━━━")
+    if value:find("━━━", 1, true) == 1 then
+        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    return (panel):AddLabel(value, 13)
+end)()
+end
+ yOff = yOff + 27
+            do
+    (function()
+    local control
+    local callback = function(v)
+                settings.Misc.ReturnDeath = v
+            end
+    local onMode = nil
+    control = (panel):AddToggle("Return After Death", settings.Misc.ReturnDeath, function(nextValue)
+        state.Values["returndeath"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            end
             leftYOff = yOff
             panel = panelR
             yOff = 0
@@ -6615,84 +6698,6 @@ end
  yOff = yOff + 35
             end
 
-            if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.armor) then
-            do
-    (function()
-    local value = tostring("━━━ Auto Armor ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-    (function()
-    local control
-    local callback = function(v)
-                settings.AutoArmor.Enabled = v
-            end
-    local onMode = nil
-    control = (panel):AddToggle("Auto Armor", settings.AutoArmor.Enabled, function(nextValue)
-        state.Values["autoarmor_enabled"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            if settings.AutoArmor.Enabled then
-            do
-    (function()
-    local value = tostring("Buys armor when it drops to 20%")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 42
-            end
-            do
-    (function()
-    local value = tostring("━━━ Death ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-    (function()
-    local control
-    local callback = function(v)
-                settings.Misc.ReturnDeath = v
-            end
-    local onMode = nil
-    control = (panel):AddToggle("Return After Death", settings.Misc.ReturnDeath, function(nextValue)
-        state.Values["returndeath"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            end
         elseif tabName == "Skin Changer" then
             -- v314: the Avatar tab merged in - avatar toggles sit in the left
             -- column so they are visible immediately, skins stay on the right
@@ -9909,7 +9914,7 @@ end
         end
 
     if tabName == "Silent Aim" and state.GameProfile ~= "HoodCustoms" then
-        local spreadCard = page:AddCard("BULLET SPREAD", "full")
+        local spreadCard = page:AddCard("BULLET SPREAD", 1)
         do
     (function()
     local callback = function(v) settings.Silent.Spread = v end
@@ -11996,7 +12001,7 @@ local function _frameLine()
     f.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
     f.Visible = false
     f.ZIndex = 50
-    f.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
+    f.Parent = ScreenGui
     local o = { Thickness = 2 }
     local function _apply()
         local fr, to = o.From, o.To
@@ -12038,7 +12043,7 @@ local function _frameSquare(transp)
     f.BackgroundTransparency = transp
     f.Visible = false
     f.ZIndex = 50
-    f.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
+    f.Parent = ScreenGui
     local o = {}
     return setmetatable(o, {
         __index = function(_, k)
@@ -12190,7 +12195,7 @@ local function _espNewText()
     t.Size = UDim2.new(0, 160, 0, 14)
     t.Visible = false
     t.ZIndex = 51
-    t.Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui
+    t.Parent = ScreenGui
     local o = {}
     return setmetatable(o, {
         __index = function(_, k)

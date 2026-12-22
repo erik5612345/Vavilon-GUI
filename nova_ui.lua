@@ -1138,13 +1138,18 @@ function Window:SetBackground(name, customPath)
 		self._backgroundImage.BackgroundTransparency = 1
 		self._backgroundImage.ScaleType = Enum.ScaleType.Crop
 		self._backgroundImage.Parent = self._backgroundFrame
+		self._backgroundImage.ZIndex = 0
 		self._backgroundGradient = Instance.new("UIGradient")
 		self._backgroundGradient.Parent = self._backgroundFrame
+		self._backgroundShade = makeFrame(self._backgroundFrame, "BackgroundShade", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), Color3.fromRGB(12, 13, 18), 0.42)
+		self._backgroundShade.ZIndex = 1
+		self._backgroundShade.Visible = false
 	end
 	cancelTween(self._backgroundTween)
 	self._backgroundTween = nil
 	self._backgroundFrame.Visible = false
 	self._backgroundImage.Visible = false
+	self._backgroundShade.Visible = false
 	if not name or name == "None" then
 		self.Frame.BackgroundTransparency = 0
 		if self.Sidebar then self.Sidebar.BackgroundTransparency = 0 end
@@ -1195,6 +1200,7 @@ function Window:SetBackground(name, customPath)
 	if image then
 		self._backgroundImage.Image = image
 		self._backgroundImage.Visible = true
+		self._backgroundShade.Visible = true
 		self._backgroundFrame.Visible = true
 	end
 	if self._backgroundFrame.Visible then
@@ -1559,17 +1565,19 @@ function Nova:CreateWindow(options)
 		C.sidebar,
 		0
 	)
-	self.Sidebar.ZIndex = 1
+	self.Sidebar.ZIndex = 2
+	self.Sidebar.ClipsDescendants = true
 	makeFrame(self.Frame, "SidebarBorder", UDim2.fromOffset(1, DESIGN_HEIGHT), UDim2.fromOffset(SIDEBAR_WIDTH, 0), C.border, 0).ZIndex = 2
 
 	local logoGlow = makeFrame(self.Sidebar, "LogoGlow", UDim2.fromOffset(54, 54), UDim2.fromOffset(13, 13), initialAccent, 0.9)
+	logoGlow.ZIndex = 3
 	addCircleCorner(logoGlow)
 	local logo = makeFrame(self.Sidebar, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(23, 23), initialAccent, 0)
+	logo.ZIndex = 4
 	addCircleCorner(logo)
 	addStroke(logo, C.white, 1, 0.7)
 	local logoLetter = makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, contrastText(initialAccent, C.white), FONT_BOLD, Enum.TextXAlignment.Center)
-	makeLabel(self.Sidebar, "AppName", "VAVILON", UDim2.fromOffset(110, 24), UDim2.fromOffset(68, 26), 16, C.text, FONT_BOLD)
-	makeLabel(self.Sidebar, "Version", "v1.0.0", UDim2.fromOffset(110, 16), UDim2.fromOffset(68, 46), 11, C.dim)
+	logoLetter.ZIndex = 5
 	self:_registerAccent(function(accent)
 		logoGlow.BackgroundColor3 = accent
 		logo.BackgroundColor3 = accent
@@ -1583,9 +1591,9 @@ function Nova:CreateWindow(options)
 	self.TabScroll.BackgroundTransparency = 1
 	self.TabScroll.BorderSizePixel = 0
 	self.TabScroll.ClipsDescendants = true
-	self.TabScroll.ScrollBarThickness = 2
+	self.TabScroll.ScrollBarThickness = 0
 	self.TabScroll.ScrollBarImageColor3 = C.track
-	self.TabScroll.ScrollBarImageTransparency = 0
+	self.TabScroll.ScrollBarImageTransparency = 1
 	self.TabScroll.ScrollingDirection = Enum.ScrollingDirection.Y
 	self.TabScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	self.TabScroll.CanvasSize = UDim2.fromOffset(0, 0)
@@ -2522,6 +2530,7 @@ function Card:AddToggle(label, initialValue, callback, description, modes, initi
 	hoverBackground.ZIndex = 1
 	local labelObject = makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 60), 20), UDim2.fromOffset(0, description and 3 or 6), 14, C.text)
 	labelObject.ZIndex = 2
+	labelObject.TextTruncate = Enum.TextTruncate.AtEnd
 	if description then
 		makeLabel(container, "Description", tostring(description), UDim2.fromOffset(math.max(1, width - 60), 16), UDim2.fromOffset(0, 22), 11, C.dim).ZIndex = 2
 	end
