@@ -863,6 +863,54 @@ function Window:_own(connection, owner)
 	return connection
 end
 
+function Window:_playClick()
+	if type(self.OnClick) == "function" then
+		pcall(self.OnClick)
+	end
+end
+
+function Window:_watchClickTarget(object)
+	if not object then
+		return
+	end
+	self._clickConnected = self._clickConnected or setmetatable({}, { __mode = "k" })
+	if self._clickConnected[object] then
+		return
+	end
+	if object:IsA("TextButton") then
+		self._clickConnected[object] = true
+		object.Activated:Connect(function()
+			self:_playClick()
+		end)
+	elseif object:IsA("TextBox") then
+		self._clickConnected[object] = true
+		object.Focused:Connect(function()
+			self:_playClick()
+		end)
+	elseif object:IsA("GuiObject") and object.Active then
+		self._clickConnected[object] = true
+		object.InputBegan:Connect(function(input)
+			if object.Active and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+				self:_playClick()
+			end
+		end)
+	end
+end
+
+function Window:_installClickSounds()
+	self._clickConnected = self._clickConnected or setmetatable({}, { __mode = "k" })
+	if self.ScreenGui.DescendantAdded then
+		self:_own(self.ScreenGui.DescendantAdded:Connect(function(object)
+			self:_watchClickTarget(object)
+		end))
+	end
+	if self.ScreenGui.GetDescendants then
+		for _, object in ipairs(self.ScreenGui:GetDescendants()) do
+			self:_watchClickTarget(object)
+		end
+	end
+end
+
 function Window:_removeListeners(owned)
 	owned = owned or {}
 	removeOwnedEntries(self._accentListeners, self._accentOwners, owned)
@@ -1136,12 +1184,13 @@ function Window:SetBackground(name, customPath)
 		self._backgroundImage.Name = "BackgroundImage"
 		self._backgroundImage.Size = UDim2.fromScale(1, 1)
 		self._backgroundImage.BackgroundTransparency = 1
+		self._backgroundImage.ImageTransparency = 0
 		self._backgroundImage.ScaleType = Enum.ScaleType.Crop
 		self._backgroundImage.Parent = self._backgroundFrame
 		self._backgroundImage.ZIndex = 0
 		self._backgroundGradient = Instance.new("UIGradient")
 		self._backgroundGradient.Parent = self._backgroundFrame
-		self._backgroundShade = makeFrame(self._backgroundFrame, "BackgroundShade", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), Color3.fromRGB(12, 13, 18), 0.42)
+		self._backgroundShade = makeFrame(self._backgroundFrame, "BackgroundShade", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), Color3.fromRGB(12, 13, 18), 0.45)
 		self._backgroundShade.ZIndex = 1
 		self._backgroundShade.Visible = false
 	end
@@ -1165,18 +1214,32 @@ function Window:SetBackground(name, customPath)
 	}
 	local image
 	if name == "Custom" then
-		local text = tostring(customPath or "")
+		local rawPath = tostring(customPath or "")
+		local text = rawPath:gsub("\\", "/")
 		local id = text:match("rbxassetid://(%d+)") or text:match("^%s*(%d+)%s*$")
 		if id then
 			image = "rbxassetid://" .. id
 		else
 			local getAsset = getcustomasset or getsynasset
 			if getAsset and text ~= "" then
-				local ok, content = pcall(getAsset, text)
-				if (not ok or type(content) ~= "string" or content == "") and not text:find("/", 1, true) then
-					ok, content = pcall(getAsset, "vavilon_bg/" .. text)
+				local relative = text:gsub("^%./", ""):gsub("^/+", ""):gsub("^workspace/", "")
+				local candidates = { relative }
+				if relative ~= text then table.insert(candidates, text) end
+				if rawPath ~= text then table.insert(candidates, rawPath) end
+				if not relative:match("^vavilon_bg/") then
+					table.insert(candidates, "vavilon_bg/" .. relative)
 				end
-				if ok and type(content) == "string" and content ~= "" then image = content end
+				local tried = {}
+				for _, candidate in ipairs(candidates) do
+					if candidate ~= "" and not tried[candidate] then
+						tried[candidate] = true
+						local ok, content = pcall(getAsset, candidate)
+						if ok and type(content) == "string" and content ~= "" then
+							image = content
+							break
+						end
+					end
+				end
 			end
 		end
 	else
@@ -1199,7 +1262,9 @@ function Window:SetBackground(name, customPath)
 	end
 	if image then
 		self._backgroundImage.Image = image
+		self._backgroundImage.ImageTransparency = 0
 		self._backgroundImage.Visible = true
+		self._backgroundShade.BackgroundTransparency = 0.45
 		self._backgroundShade.Visible = true
 		self._backgroundFrame.Visible = true
 	end
@@ -1377,7 +1442,11 @@ function Window:Toast(text, color)
 	toast.ZIndex = 1000
 	local icon = makeFrame(toast, "Icon", UDim2.fromOffset(20, 20), UDim2.fromOffset(12, 12), color, 0)
 	addCircleCorner(icon)
-	makeLabel(toast, "Text", tostring(text), UDim2.fromOffset(width - 58, 44), UDim2.fromOffset(42, 0), 14, C.text)
+	icon.ZIndex = 1001
+	local toastText = makeLabel(toast, "Text", tostring(text), UDim2.fromOffset(width - 58, 44), UDim2.fromOffset(42, 0), 14, C.text)
+	toastText.ZIndex = 1002
+	toastText.TextTransparency = 0
+	toastText.TextColor3 = C.text
 	local enter = tweenTo(toast, { Position = finalPosition }, 0.35)
 	enter:Play()
 	task.delay(3.2, function()
@@ -1484,6 +1553,7 @@ function Nova:CreateWindow(options)
 	local initialAccent = resolveAccent(options.Accent or ACCENTS.Violet)
 	local self = setmetatable({
 		Accent = initialAccent,
+		OnClick = options.OnClick,
 		Tabs = {},
 		AccentPresets = ACCENTS,
 		_currentTab = nil,
@@ -1801,6 +1871,8 @@ function Nova:CreateWindow(options)
 			self:Destroy()
 		end
 	end)
+	self:_watchClickTarget(self.MinimizeButton)
+	self:_watchClickTarget(self.CloseButton)
 
 	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(DESIGN_WIDTH, DESIGN_HEIGHT)
 	self._viewport = viewport
@@ -1821,6 +1893,7 @@ function Nova:CreateWindow(options)
 		end
 	end)
 
+	self:_installClickSounds()
 	return self
 end
 
@@ -1881,6 +1954,7 @@ function Window:AddTab(name, subtitle, title)
 	tab.Button.Activated:Connect(function()
 		self:SelectTab(tab)
 	end)
+	self:_watchClickTarget(tab.Button)
 	self:_registerAccent(function()
 		tab:Refresh()
 	end, tab)
@@ -2363,6 +2437,7 @@ function Card:AddButton(text, style, callback, parent)
 			callback(button)
 		end
 	end)
+	self.Window:_watchClickTarget(button)
 	self.Window:_registerAccent(function()
 		apply(false)
 	end, self)
@@ -2373,6 +2448,7 @@ end
 local function makeChannelSlider(parent, window, label, x, y, width, minimum, maximum, value, onChange, owner)
 	local container = makeFrame(parent, "Channel", UDim2.fromOffset(width, 24), UDim2.fromOffset(x, y), C.white, 1)
 	container.Active = true
+	window:_watchClickTarget(container)
 	makeLabel(container, "Label", label, UDim2.fromOffset(34, 24), UDim2.fromOffset(0, 0), 11, C.dim)
 	local valueLabel = makeLabel(container, "Value", "", UDim2.fromOffset(36, 24), UDim2.fromOffset(width - 36, 0), 11, C.text)
 	valueLabel.TextXAlignment = Enum.TextXAlignment.Right
@@ -2463,6 +2539,7 @@ local function addToggleModeMenu(toggle, container, modes, initialMode, onMode)
 		button.Activated:Connect(function()
 			toggle:SetMode(mode)
 		end)
+		toggle.Window:_watchClickTarget(button)
 	end
 	for _, child in ipairs(popup:GetChildren()) do
 		setDescendantZIndex(child, 1001)
@@ -2590,6 +2667,7 @@ function Card:AddToggle(label, initialValue, callback, description, modes, initi
 		end
 		toggle:SetValue(not toggle.Value)
 	end)
+	self.Window:_watchClickTarget(container)
 	container.MouseEnter:Connect(function()
 		hoverBackground.BackgroundColor3 = C.frame
 		hoverBackground.BackgroundTransparency = 0
@@ -2637,6 +2715,7 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format,
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "Slider", UDim2.fromOffset(width, 44), UDim2.fromOffset(0, 0), C.white, 1)
 	container.Active = true
+	self.Window:_watchClickTarget(container)
 	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(width, 20), UDim2.fromOffset(0, 1), 14, C.text)
 	local valueLabel = makeLabel(container, "Value", "", UDim2.fromOffset(110, 20), UDim2.fromOffset(width - 110, 1), 13, C.dim, FONT_REGULAR, Enum.TextXAlignment.Right)
 	local trackWidth = math.max(1, width - 16)
@@ -2814,6 +2893,7 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 			dropdown:SetIndex(index)
 			popup.Visible = false
 		end)
+		self.Window:_watchClickTarget(itemButton)
 		table.insert(itemButtons, itemButton)
 	end
 	for _, child in ipairs(popup:GetChildren()) do
@@ -2860,6 +2940,7 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 	button.Activated:Connect(function()
 		popup.Visible = not popup.Visible
 	end)
+	self.Window:_watchClickTarget(button)
 	button.MouseEnter:Connect(function()
 		button.BackgroundColor3 = C.frameHover
 	end)
@@ -2978,6 +3059,7 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 			popup.Visible = false
 			row:SetIndex(index)
 		end)
+		self.Window:_watchClickTarget(itemButton)
 		table.insert(itemButtons, itemButton)
 	end
 	for _, child in ipairs(popup:GetChildren()) do
@@ -3029,9 +3111,11 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 			onSelect()
 		end
 	end)
+	self.Window:_watchClickTarget(nameButton)
 	tagButton.Activated:Connect(function()
 		popup.Visible = not popup.Visible
 	end)
+	self.Window:_watchClickTarget(tagButton)
 	self.Window:_registerAccent(function()
 		row:_render()
 	end, self)
@@ -3177,6 +3261,7 @@ function Card:AddKeybind(label, initialKey, callback)
 	button.Activated:Connect(function()
 		keybind:StartListening()
 	end)
+	self.Window:_watchClickTarget(button)
 	button.MouseEnter:Connect(function()
 		keybind._hovered = true
 		keybind:_render(true)
@@ -3275,6 +3360,7 @@ function Card:AddColorPicker(label, initialColor, callback)
 		button.Activated:Connect(function()
 			picker:SetColor(ACCENTS[name])
 		end)
+		self.Window:_watchClickTarget(button)
 	end
 
 	makeLabel(popup, "HexLabel", "HEX", UDim2.fromOffset(34, 28), UDim2.fromOffset(12, 236), 11, C.dim)
@@ -3286,6 +3372,7 @@ function Card:AddColorPicker(label, initialColor, callback)
 	hexBox.BackgroundTransparency = 0
 	hexBox.TextColor3 = C.text
 	hexBox.TextTransparency = 0
+	hexBox.TextStrokeTransparency = 1
 	hexBox.TextSize = 12
 	hexBox.Font = FONT_REGULAR
 	hexBox.Text = colorToHex(picker.Value)
@@ -3295,9 +3382,14 @@ function Card:AddColorPicker(label, initialColor, callback)
 	picker.HexBox = hexBox
 	addCorner(hexBox, 6)
 	addStroke(hexBox, C.border, 1, 0)
+	hexBox.Focused:Connect(function()
+		hexBox.TextStrokeTransparency = 1
+	end)
 	hexBox.FocusLost:Connect(function()
+		hexBox.TextStrokeTransparency = 1
 		picker:SetColor(hexBox.Text)
 	end)
+	self.Window:_watchClickTarget(hexBox)
 
 	local function rgbChanged()
 		if picker._updating or not picker.RGB[1] then
@@ -3331,6 +3423,7 @@ function Card:AddColorPicker(label, initialColor, callback)
 	swatch.Activated:Connect(function()
 		popup.Visible = not popup.Visible
 	end)
+	self.Window:_watchClickTarget(swatch)
 	self:_addControl(container, 44)
 	self.Window:_registerResetCallback(function()
 		picker:SetColor(picker.DefaultValue)
@@ -3355,6 +3448,7 @@ function Card:AddTextBox(label, initialText, callback)
 	box.BorderSizePixel = 0
 	box.TextColor3 = C.text
 	box.TextTransparency = 0
+	box.TextStrokeTransparency = 1
 	box.TextSize = 14
 	box.Font = FONT_REGULAR
 	box.TextXAlignment = Enum.TextXAlignment.Left
@@ -3365,14 +3459,17 @@ function Card:AddTextBox(label, initialText, callback)
 	addCorner(box, 8)
 	local stroke = addStroke(box, C.border, 1, 0)
 	box.Focused:Connect(function()
+		box.TextStrokeTransparency = 1
 		stroke.Color = self.Window.Accent
 	end)
 	box.FocusLost:Connect(function(enterPressed, text)
+		box.TextStrokeTransparency = 1
 		stroke.Color = C.border
 		if type(callback) == "function" then
 			callback(text, enterPressed)
 		end
 	end)
+	self.Window:_watchClickTarget(box)
 	self.Window:_registerAccent(function(accent)
 		if box:IsFocused() then
 			stroke.Color = accent
@@ -3765,6 +3862,7 @@ function Card:AddAccentPresets(onChange)
 				pcall(onChange, name)
 			end
 		end)
+		self.Window:_watchClickTarget(swatch)
 		makeLabel(container, "Name" .. name, name, UDim2.fromOffset(60, 14), UDim2.fromOffset(x, y + 42), 11, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
 		table.insert(swatches, { Name = name, Stroke = stroke })
 	end
@@ -3998,7 +4096,10 @@ function Nova:CreateModeSelector(options)
 	Nova:RegisterThemeRoot(root)
 	root.ZIndex = 200
 	local count = math.max(1, #sourceCards)
-	local panelWidth = count * 236 + 16
+	local cardWidth = 216
+	local cardGap = 20
+	local panelPadding = 20
+	local panelWidth = count * cardWidth + (count - 1) * cardGap + panelPadding * 2
 	local panel = makeFrame(root, "SelectorPanel", UDim2.fromOffset(panelWidth, 262), UDim2.fromScale(0.5, 0.5), panelColor, 0, 12, panelBorder, 1)
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.ZIndex = 201
@@ -4059,7 +4160,7 @@ function Nova:CreateModeSelector(options)
 			Copy = not not (source.Copy or source.copy),
 			Highlighted = not not source.Highlighted,
 		}
-		local button = makeTextButton(panel, "ModeCard" .. index, UDim2.fromOffset(216, 148), UDim2.fromOffset(26 + (index - 1) * 236, 86), "")
+		local button = makeTextButton(panel, "ModeCard" .. index, UDim2.fromOffset(cardWidth, 148), UDim2.fromOffset(panelPadding + (index - 1) * (cardWidth + cardGap), 86), "")
 		button.BackgroundColor3 = C.frame
 		button.BackgroundTransparency = 0
 		button.TextTransparency = 0
@@ -4116,6 +4217,9 @@ function Nova:CreateModeSelector(options)
 			end
 		end)
 		button.Activated:Connect(function()
+			if type(options.OnClick) == "function" then
+				pcall(options.OnClick)
+			end
 			selector:Select(item)
 		end)
 	end
