@@ -942,6 +942,7 @@ end
 
 function Window:IsVisible()
 	return not self._closed
+		and not self._minimized
 		and self.Frame ~= nil
 		and self.Frame.Visible == true
 		and (self.ScreenGui == nil or self.ScreenGui.Enabled ~= false)
@@ -1376,6 +1377,7 @@ function Window:ToggleMinimize()
 	self.Sidebar.Visible = not self._minimized
 	self.Workspace.Visible = not self._minimized
 	self.MinimizeButton.Text = ""
+	self:_notifyVisibilityChanged()
 	local height = self._minimized and HEADER_HEIGHT or DESIGN_HEIGHT
 	if not self:IsVisible() then
 		self.Frame.Size = UDim2.fromOffset(DESIGN_WIDTH, height)
