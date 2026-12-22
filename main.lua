@@ -4608,7 +4608,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/75d051156aecbd503eef99fb1af5f8a06e64110c/nova_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/fd0a3852e5fbc326475f1439852e2a291e3f0a6b/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -4617,9 +4617,18 @@ do
         Wrap = state._sfy,
         Accent = themes[state.Current].Accent,
         OnlyActive = function() return settings.Misc.KeybindsHUDActive end,
-        GetAccent = function() return themes[state.Current].Accent end,
+        GetAccent = function()
+            if state._novaWindow then return state._novaWindow.Accent end
+            return state._novaAccentOverride or themes[state.Current].Accent
+        end,
     })
     local hud = _hudController.Frame
+    local _hudSeen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
+    local _hudStorm = __ctnEnv.CTN_STORM_GET()
+    if _hudSeen ~= true and not (_hudStorm and os.clock() < (_hudStorm.t or 0)) then
+        state._gameSelectOpen = true
+        hud.Visible = false
+    end
     state._kbHud = hud
     state._kbHudController = _hudController
     local hudScale = _hudController.Scale
@@ -4657,7 +4666,7 @@ do
         if nowH < _hudNext then return end
         _hudNext = nowH + 0.25
         pcall(function()
-            hud.Visible = settings.Misc.KeybindsHUD ~= false
+            hud.Visible = settings.Misc.KeybindsHUD ~= false and not state._gameSelectOpen
             if hud.Visible then
                 -- v207: configurable panel opacity (0 = solid, 0.9 = almost invisible)
                 local _tr = tonumber(settings.Misc.KeybindsHUDTransparency)
@@ -6388,6 +6397,31 @@ local function _replaceThemeColors(root, oldT, newT)
         for _, c in ipairs(obj:GetChildren()) do apply(c) end
     end
     apply(root)
+end
+
+local function _makeNovaTheme(t, accent)
+    local accentColor = accent or t.Accent
+    local panel = t.Panel
+    local frame = panel:Lerp(accentColor, 0.08)
+    local hover = panel:Lerp(accentColor, 0.16)
+    local border = t.Outline or t.Stroke
+    return {
+        cBg = t.Main,
+        cSidebar = t.Sidebar,
+        cCard = panel,
+        cFrame = frame,
+        cBorder = border,
+        cText = t.Text,
+        cDim = t.Text:Lerp(panel, 0.35),
+        cTrack = t.Stroke or t.Outline,
+        Accent = accentColor,
+        popup = panel,
+        frameHover = hover,
+        frameActive = hover,
+        buttonHover = hover,
+        scrollHover = hover,
+        toast = panel,
+    }
 end
 
 local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _bgGradTween, _vis
@@ -12139,7 +12173,9 @@ _loadConfig = function(name)
                 )
             end
             state._novaAccentOverride = accentColor
-            pcall(function() state._novaWindow:SetAccent(accentColor) end)
+            pcall(function()
+                state._novaWindow:SetTheme(_makeNovaTheme(themes[state.Current], accentColor))
+            end)
         end
     end)
     state._configLoading = false
@@ -12614,6 +12650,9 @@ do
         if child:IsA("ScreenGui") and child.Name == "VavilonUI" then child:Destroy() end
     end
     local window = nova:CreateWindow({ Accent = themes[state.Current].Accent })
+    if state._gameSelectOpen then
+        window.Frame.Visible = false
+    end
     window.ScreenGui.DisplayOrder = 999
     local novaSetVisible = window.SetVisible
     window.SetVisible = function(self, visible)
@@ -12916,7 +12955,7 @@ do
             if color then state._novaAccentOverride = color end
             local themeName = themeForAccent[name]
             if themeName and themes[themeName] then pcall(_applyTheme, themeName) end
-            if color then window:SetAccent(color) end
+            if color then window:SetTheme(_makeNovaTheme(themes[state.Current], color)) end
         end)
     end
 
@@ -13008,31 +13047,13 @@ do
 
     state._novaRequestRefresh = queueRefresh
     state._novaWindowRefresh = function()
-        if not legacy.Ready or legacy.Building or state._configLoading then return end
+        if not state._novaWindow then return end
         local t = themes[state.Current]
         local accent = state._novaAccentOverride or t.Accent
-        local panel = t.Panel
-        local frame = panel:Lerp(accent, 0.08)
-        local hover = panel:Lerp(accent, 0.16)
         pcall(function()
-            window:SetTheme({
-                Accent = accent,
-                bg = t.Main,
-                sidebar = t.Sidebar,
-                card = panel,
-                frame = frame,
-                track = t.Stroke or t.Outline,
-                border = t.Outline,
-                text = t.Text,
-                dim = t.Text:Lerp(panel, 0.35),
-                popup = panel,
-                frameHover = hover,
-                frameActive = hover,
-                buttonHover = hover,
-                scrollHover = hover,
-                toast = panel,
-            })
+            window:SetTheme(_makeNovaTheme(t, accent))
         end)
+        if not legacy.Ready or legacy.Building or state._configLoading then return end
         if settings.UIScale then window.UIScale.Scale = settings.UIScale end
         local current = window.CurrentTab
         if current and current.Name ~= "Home" then rebuildTab(current.Name) end
@@ -13932,6 +13953,10 @@ do
     if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
         state._gameSelectOpen = true
         pcall(function() _main.Visible = false end)
+        pcall(function()
+            if state._novaWindow then state._novaWindow:SetVisible(false) end
+            if state._kbHud then state._kbHud.Visible = false end
+        end)
         local _gameIcons = {
             DaHood = "rbxassetid://7743872758",
             HoodCustoms = "rbxassetid://7734056411",
@@ -13973,6 +13998,10 @@ do
                 state._applyGameProfile(card.Id)
                 pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
+                pcall(function()
+                    if state._novaWindow then state._novaWindow:SetVisible(true) end
+                    if state._kbHud then state._kbHud.Visible = settings.Misc.KeybindsHUD ~= false end
+                end)
                 pcall(function() _main.Visible = true end)
                 pcall(function() if state._uiPop then state._uiPop() end end)
                 pcall(function()

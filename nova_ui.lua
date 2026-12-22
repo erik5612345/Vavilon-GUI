@@ -123,6 +123,7 @@ end
 
 local THEME_ROOTS = {}
 local ACCENT_LISTENERS = {}
+local THEME_LISTENERS = {}
 local PALETTE_KEYS = {
 	"bg", "sidebar", "card", "frame", "track", "border", "text", "dim",
 	"popup", "frameHover", "frameActive", "buttonHover", "scrollHover", "toast",
@@ -131,6 +132,39 @@ local PALETTE_KEYS = {
 local PALETTE_LOOKUP = {}
 for _, key in ipairs(PALETTE_KEYS) do
 	PALETTE_LOOKUP[key] = true
+end
+
+local function normalizeThemeKey(key)
+	if key == "Accent" or key == "accent" then
+		return "Accent"
+	end
+	if PALETTE_LOOKUP[key] then
+		return key
+	end
+	if type(key) == "string" and key:sub(1, 1) == "c" then
+		local shortKey = key:sub(2)
+		if shortKey ~= "" then
+			shortKey = shortKey:sub(1, 1):lower() .. shortKey:sub(2)
+			if PALETTE_LOOKUP[shortKey] then
+				return shortKey
+			end
+		end
+	end
+	return key
+end
+
+local function normalizeTheme(palette)
+	local normalized = {}
+	if type(palette) ~= "table" then
+		return normalized
+	end
+	for key, value in pairs(palette) do
+		local normalizedKey = normalizeThemeKey(key)
+		if normalizedKey == "Accent" or PALETTE_LOOKUP[normalizedKey] then
+			normalized[normalizedKey] = value
+		end
+	end
+	return normalized
 end
 
 local function paletteSnapshot()
@@ -233,6 +267,19 @@ function Nova:_registerAccentListener(callback)
 			for index = #ACCENT_LISTENERS, 1, -1 do
 				if ACCENT_LISTENERS[index] == callback then
 					table.remove(ACCENT_LISTENERS, index)
+				end
+			end
+		end,
+	}
+end
+
+function Nova:_registerThemeListener(callback)
+	table.insert(THEME_LISTENERS, callback)
+	return {
+		Disconnect = function()
+			for index = #THEME_LISTENERS, 1, -1 do
+				if THEME_LISTENERS[index] == callback then
+					table.remove(THEME_LISTENERS, index)
 				end
 			end
 		end,
@@ -945,17 +992,72 @@ function Window:SetAccent(accent, silent)
 end
 
 function Window:SetTheme(palette)
-	palette = palette or {}
+	palette = normalizeTheme(palette)
 	local oldPalette = paletteSnapshot()
 	local oldAccent = self.Accent
-	local newAccent = resolveAccent(palette.Accent or self.Accent)
-	for key, value in pairs(palette) do
-		if PALETTE_LOOKUP[key] and typeof(value) == "Color3" then
-			C[key] = value
+	local newAccent = oldAccent
+	if palette.Accent ~= nil then
+		local color = parseHexColor(palette.Accent)
+		if color then
+			newAccent = color
+		else
+			local ok, resolved = pcall(resolveAccent, palette.Accent)
+			if ok then
+				newAccent = resolved
+			end
 		end
 	end
-	applyColorMapToRoots(makeThemeMap(oldPalette, paletteSnapshot(), oldAccent, newAccent))
+	for key, value in pairs(palette) do
+		local color = parseHexColor(value)
+		if key ~= "Accent" and color then
+			C[key] = color
+			palette[key] = color
+		end
+	end
+	palette.Accent = newAccent
+	local accentMapHandled = self._accentNotificationColor ~= nil and not colorEquals(self._accentNotificationColor, newAccent)
+	applyColorMapToRoots(makeThemeMap(oldPalette, paletteSnapshot(), nil, nil))
 	self:SetAccent(newAccent, true)
+	if not accentMapHandled and not colorEquals(oldAccent, newAccent) then
+		applyColorMapToRoots({ { from = oldAccent, to = newAccent } })
+	end
+	if self.Frame then
+		self.Frame.BackgroundColor3 = C.bg
+	end
+	if self.Sidebar then
+		self.Sidebar.BackgroundColor3 = C.sidebar
+	end
+	if self.TabScroll then
+		self.TabScroll.ScrollBarImageColor3 = C.track
+	end
+	if self.HeaderTitle then
+		self.HeaderTitle.TextColor3 = C.text
+	end
+	if self.HeaderSubtitle then
+		self.HeaderSubtitle.TextColor3 = C.dim
+	end
+	if self.FPSLabel then
+		self.FPSLabel.TextColor3 = C.dim
+	end
+	for _, tab in ipairs(self.Tabs) do
+		if tab.Page then
+			tab.Page.ScrollBarImageColor3 = C.track
+		end
+		tab:Refresh()
+		for _, card in ipairs(tab.Cards) do
+			if card.Frame then
+				card.Frame.BackgroundColor3 = C.card
+				for _, child in ipairs(card.Frame:GetChildren()) do
+					if child:IsA("UIStroke") then
+						child.Color = C.border
+					end
+				end
+			end
+		end
+	end
+	for _, callback in ipairs(THEME_LISTENERS) do
+		pcall(callback, palette)
+	end
 	if colorEquals(oldAccent, newAccent) then
 		self:_refreshAccentListeners()
 	end
@@ -1606,7 +1708,7 @@ function Tab:Refresh()
 		return
 	end
 	local hovered = self._hovered and true or false
-	local textColor = self.Selected and C.white or C.dim:Lerp(C.text, hovered and 1 or 0)
+	local textColor = self.Selected and C.text or C.dim:Lerp(C.text, hovered and 1 or 0)
 	self.Label.TextColor3 = textColor
 	self.Label.TextTransparency = 0
 	self.Icon:SetColor(self.Selected and self.Window.Accent:Lerp(C.white, 0.25) or textColor)
@@ -3281,8 +3383,10 @@ function Card:AddHitboxPreview()
 		local color = self.UseAccent and self.Window.Accent or self.Color
 		if viewport3d and cube3d then
 			for _, child in ipairs(container:GetChildren()) do
-				if child ~= viewport3d then
-					child.Visible = false
+				if child:IsA("GuiObject") then
+					if child ~= viewport3d then
+						child.Visible = false
+					end
 				end
 			end
 			self:_render3d(color)
@@ -3655,23 +3759,29 @@ function Nova:CreateModeSelector(options)
 	local parent, ownedGui = constructorParent(options, "_vavilonModeSelectorGui")
 	local accent = resolveAccent(options.Accent or ACCENTS.Violet)
 	local sourceCards = options.Cards or {}
-	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.bg, 0.1)
+	local overlayColor = Color3.fromRGB(12, 13, 18)
+	local panelColor = Color3.fromRGB(22, 24, 38)
+	local panelBorder = Color3.fromRGB(37, 40, 58)
+	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), overlayColor, 0.35)
 	Nova:RegisterThemeRoot(root)
 	root.ZIndex = 200
 	local count = math.max(1, #sourceCards)
 	local panelWidth = count * 236 + 16
-	local panel = makeFrame(root, "SelectorPanel", UDim2.fromOffset(panelWidth, 262), UDim2.fromScale(0.5, 0.5), C.card, 0, 12, C.border, 1)
+	local panel = makeFrame(root, "SelectorPanel", UDim2.fromOffset(panelWidth, 262), UDim2.fromScale(0.5, 0.5), panelColor, 0, 12, panelBorder, 1)
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.ZIndex = 201
 	local logo = makeFrame(panel, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(18, 16), accent, 0)
 	addCircleCorner(logo)
 	logo.ZIndex = 202
 	local logoLetter = makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
-	logoLetter.ZIndex = 203
+	logoLetter.ZIndex = 204
+	logoLetter.TextTransparency = 0
 	local selectorTitle = makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(math.max(80, panelWidth - 80), 24), UDim2.fromOffset(64, 17), 20, C.text, FONT_BOLD)
-	selectorTitle.ZIndex = 202
+	selectorTitle.ZIndex = 203
+	selectorTitle.TextTransparency = 0
 	local selectorSubtitle = makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(math.max(80, panelWidth - 80), 18), UDim2.fromOffset(64, 45), 12, C.dim)
-	selectorSubtitle.ZIndex = 202
+	selectorSubtitle.ZIndex = 203
+	selectorSubtitle.TextTransparency = 0
 
 	local selector = {
 		Frame = root,
@@ -3687,6 +3797,7 @@ function Nova:CreateModeSelector(options)
 		end
 		self._destroyed = true
 		if self.Frame then
+			Nova:UnregisterThemeRoot(self.Frame)
 			self.Frame:Destroy()
 		end
 		if self._ownedGui then
@@ -3721,9 +3832,10 @@ function Nova:CreateModeSelector(options)
 		local button = makeTextButton(panel, "ModeCard" .. index, UDim2.fromOffset(216, 148), UDim2.fromOffset(26 + (index - 1) * 236, 86), "")
 		button.BackgroundColor3 = C.frame
 		button.BackgroundTransparency = 0
+		button.TextTransparency = 0
 		button.ZIndex = 202
 		addCorner(button, 12)
-		addStroke(button, item.Highlighted and accent or C.border, item.Highlighted and 2 or 1, item.Highlighted and 0.1 or 0.65)
+		local buttonStroke = addStroke(button, item.Highlighted and accent or panelBorder, item.Highlighted and 2 or 1, item.Highlighted and 0.1 or 0.65)
 		if item.Icon and item.Icon ~= "" then
 			local image = Instance.new("ImageLabel")
 			image.Name = "Icon"
@@ -3731,26 +3843,47 @@ function Nova:CreateModeSelector(options)
 			image.Position = UDim2.fromOffset(16, 14)
 			image.BackgroundTransparency = 1
 			image.Image = item.Icon
+			image.ImageTransparency = 0
 			image.ScaleType = Enum.ScaleType.Fit
-			image.ZIndex = 203
+			image.Visible = true
+			image.ZIndex = 204
 			image.Parent = button
 		else
-			makeLabel(button, "Icon", item.Title:sub(1, 1), UDim2.fromOffset(28, 28), UDim2.fromOffset(16, 14), 16, accent, FONT_BOLD, Enum.TextXAlignment.Center)
+			local iconLabel = makeLabel(button, "Icon", item.Title:sub(1, 1), UDim2.fromOffset(28, 28), UDim2.fromOffset(16, 14), 16, accent, FONT_BOLD, Enum.TextXAlignment.Center)
+			iconLabel.ZIndex = 204
+			iconLabel.TextTransparency = 0
 		end
-		makeLabel(button, "Title", item.Title, UDim2.fromOffset(184, 20), UDim2.fromOffset(16, 66), 16, C.text, FONT_BOLD)
+		local titleLabel = makeLabel(button, "Title", item.Title, UDim2.fromOffset(184, 20), UDim2.fromOffset(16, 66), 16, C.text, FONT_BOLD)
+		titleLabel.ZIndex = 204
+		titleLabel.TextTransparency = 0
+		titleLabel.Visible = true
 		local subtitle = makeLabel(button, "Subtitle", item.Subtitle, UDim2.fromOffset(184, 44), UDim2.fromOffset(16, 94), 12, C.dim)
 		subtitle.TextWrapped = true
-		setDescendantZIndex(button, 203)
+		subtitle.ZIndex = 204
+		subtitle.TextTransparency = 0
+		subtitle.Visible = true
+		for _, child in ipairs(button:GetChildren()) do
+			setDescendantZIndex(child, 204)
+		end
+		button.ZIndex = 202
 		item.Button = button
 		table.insert(selector.Cards, item)
 		button.MouseEnter:Connect(function()
-			button.BackgroundColor3 = C.frameHover
+			button.BackgroundColor3 = accent:Lerp(C.frame, 0.55)
+			if buttonStroke then
+				buttonStroke.Color = accent
+				buttonStroke.Transparency = 0.1
+			end
 			if type(options.OnHover) == "function" then
 				options.OnHover(item)
 			end
 		end)
 		button.MouseLeave:Connect(function()
 			button.BackgroundColor3 = C.frame
+			if buttonStroke then
+				buttonStroke.Color = item.Highlighted and accent or panelBorder
+				buttonStroke.Transparency = item.Highlighted and 0.1 or 0.65
+			end
 		end)
 		button.Activated:Connect(function()
 			selector:Select(item)
@@ -3870,6 +4003,32 @@ function Nova:CreateKeybindHUD(options)
 		end
 		self:Refresh()
 	end
+	function controller:SetTheme(theme)
+		theme = normalizeTheme(theme)
+		if theme.Accent ~= nil then
+			local color = parseHexColor(theme.Accent)
+			if color then
+				accent = color
+			else
+				local ok, resolved = pcall(resolveAccent, theme.Accent)
+				if ok then
+					accent = resolved
+				end
+			end
+		end
+		local background = parseHexColor(theme.sidebar or C.sidebar) or C.sidebar
+		local border = parseHexColor(theme.border or C.border) or C.border
+		if typeof(background) == "Color3" then
+			self.Frame.BackgroundColor3 = background
+		end
+		if self.Stroke and typeof(border) == "Color3" then
+			self.Stroke.Color = border
+		end
+		if self.Title then
+			self.Title.TextColor3 = accent
+		end
+		self:Refresh()
+	end
 	function controller:SetLayout(layout)
 		if layout == "Tab" then
 			self.List.FillDirection = Enum.FillDirection.Vertical
@@ -3897,6 +4056,9 @@ function Nova:CreateKeybindHUD(options)
 		end
 		if self._accentConnection then
 			pcall(function() self._accentConnection:Disconnect() end)
+		end
+		if self._themeConnection then
+			pcall(function() self._themeConnection:Disconnect() end)
 		end
 		if self.Frame then
 			Nova:UnregisterThemeRoot(self.Frame)
@@ -3943,6 +4105,9 @@ function Nova:CreateKeybindHUD(options)
 	controller._endConnection = endConnection
 	controller._accentConnection = Nova:_registerAccentListener(function(color)
 		controller:SetAccent(color)
+	end)
+	controller._themeConnection = Nova:_registerThemeListener(function(theme)
+		controller:SetTheme(theme)
 	end)
 	if options.Connections then
 		table.insert(options.Connections, endConnection)
