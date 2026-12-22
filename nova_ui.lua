@@ -64,6 +64,28 @@ local ACCENTS = {
 }
 
 local ACCENT_ORDER = { "Violet", "Ocean", "Mint", "Sakura", "Amber", "Coral", "Lime", "Cyber" }
+local TAB_ICON_KINDS = {
+	Home = "home",
+	["Silent Aim"] = "aim",
+	Aim = "aim",
+	Combat = "combat",
+	Rage = "rage",
+	Trigger = "trigger",
+	Shop = "shop",
+	Visuals = "visuals",
+	ESP = "esp",
+	SkyBox = "skybox",
+	Misc = "misc",
+	Whitelist = "whitelist",
+	["Skin Changer"] = "skin",
+	Animations = "animations",
+	Theme = "theme",
+	Settings = "settings",
+	Configs = "configs",
+	Session = "session",
+	Hitbox = "hitbox",
+	Movement = "movement",
+}
 local FONT_REGULAR = Enum.Font.Gotham
 local FONT_BOLD = Enum.Font.GothamBold
 
@@ -77,7 +99,131 @@ local function clamp(value, minimum, maximum)
 end
 
 local function colorEquals(a, b)
+	if a == b then
+		return true
+	end
+	if typeof(a) ~= "Color3" or typeof(b) ~= "Color3" then
+		return false
+	end
 	return math.abs(a.R - b.R) < 0.001 and math.abs(a.G - b.G) < 0.001 and math.abs(a.B - b.B) < 0.001
+end
+
+local THEME_ROOTS = {}
+local ACCENT_LISTENERS = {}
+local PALETTE_KEYS = {
+	"bg", "sidebar", "card", "frame", "track", "border", "text", "dim",
+	"popup", "frameHover", "frameActive", "buttonHover", "scrollHover", "toast",
+	"dangerFill", "dangerFillHover", "dangerBorder", "dangerText", "dangerTextHover", "knobOff",
+}
+local PALETTE_LOOKUP = {}
+for _, key in ipairs(PALETTE_KEYS) do
+	PALETTE_LOOKUP[key] = true
+end
+
+local function paletteSnapshot()
+	local palette = {}
+	for _, key in ipairs(PALETTE_KEYS) do
+		palette[key] = C[key]
+	end
+	return palette
+end
+
+local function recolorValue(value, map)
+	for _, entry in ipairs(map) do
+		if colorEquals(value, entry.from) then
+			return entry.to
+		end
+	end
+	return value
+end
+
+local function recolorObject(object, map)
+	if not object then
+		return
+	end
+	pcall(function()
+		if object:IsA("GuiObject") then
+			object.BackgroundColor3 = recolorValue(object.BackgroundColor3, map)
+			object.BorderColor3 = recolorValue(object.BorderColor3, map)
+			if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+				object.TextColor3 = recolorValue(object.TextColor3, map)
+			end
+			if object:IsA("ImageLabel") then
+				object.ImageColor3 = recolorValue(object.ImageColor3, map)
+			end
+			if object:IsA("ScrollingFrame") then
+				object.ScrollBarImageColor3 = recolorValue(object.ScrollBarImageColor3, map)
+			end
+		elseif object:IsA("UIStroke") then
+			object.Color = recolorValue(object.Color, map)
+		end
+	end)
+	for _, child in ipairs(object:GetChildren()) do
+		recolorObject(child, map)
+	end
+end
+
+local function applyColorMapToRoots(map)
+	for index = #THEME_ROOTS, 1, -1 do
+		local root = THEME_ROOTS[index]
+		local alive = root ~= nil
+		if alive then
+			local ok, hasParent = pcall(function() return root.Parent ~= nil end)
+			alive = ok and hasParent
+		end
+		if not alive then
+			table.remove(THEME_ROOTS, index)
+		else
+			recolorObject(root, map)
+		end
+	end
+end
+
+local function makeThemeMap(oldPalette, newPalette, oldAccent, newAccent)
+	local map = {}
+	for _, key in ipairs(PALETTE_KEYS) do
+		if oldPalette[key] and newPalette[key] and not colorEquals(oldPalette[key], newPalette[key]) then
+			table.insert(map, { from = oldPalette[key], to = newPalette[key] })
+		end
+	end
+	if oldAccent and newAccent and not colorEquals(oldAccent, newAccent) then
+		table.insert(map, { from = oldAccent, to = newAccent })
+	end
+	return map
+end
+
+function Nova:RegisterThemeRoot(root)
+	if not root then
+		return root
+	end
+	for _, existing in ipairs(THEME_ROOTS) do
+		if existing == root then
+			return root
+		end
+	end
+	table.insert(THEME_ROOTS, root)
+	return root
+end
+
+function Nova:UnregisterThemeRoot(root)
+	for index = #THEME_ROOTS, 1, -1 do
+		if THEME_ROOTS[index] == root then
+			table.remove(THEME_ROOTS, index)
+		end
+	end
+end
+
+function Nova:_registerAccentListener(callback)
+	table.insert(ACCENT_LISTENERS, callback)
+	return {
+		Disconnect = function()
+			for index = #ACCENT_LISTENERS, 1, -1 do
+				if ACCENT_LISTENERS[index] == callback then
+					table.remove(ACCENT_LISTENERS, index)
+				end
+			end
+		end,
+	}
 end
 
 local function resolveAccent(value)
@@ -430,6 +576,96 @@ local function makeVectorIcon(parent, kind, position, color)
 		line(9, 2, 12, 5, 1.2)
 		line(9, 16, 6, 13, 1.2)
 		line(9, 16, 12, 13, 1.2)
+	elseif kind == "combat" then
+		line(3, 14, 14, 3, 1.5)
+		line(5, 3, 15, 13, 1.5)
+		box(11, 2, 5, 3, 1.2, true)
+		dot(3, 13, 2)
+	elseif kind == "rage" then
+		line(10, 1, 5, 9, 1.6)
+		line(5, 9, 10, 9, 1.6)
+		line(10, 9, 7, 16, 1.6)
+		line(7, 16, 15, 6, 1.6)
+		line(15, 6, 10, 6, 1.6)
+	elseif kind == "shop" then
+		box(3, 6, 12, 9, 1.4, false)
+		line(6, 6, 6, 3, 1.3)
+		line(6, 3, 12, 3, 1.3)
+		line(12, 3, 12, 6, 1.3)
+		dot(6, 16, 2)
+		dot(12, 16, 2)
+	elseif kind == "visuals" then
+		line(2, 9, 6, 5, 1.3)
+		line(6, 5, 12, 5, 1.3)
+		line(12, 5, 16, 9, 1.3)
+		line(16, 9, 12, 13, 1.3)
+		line(12, 13, 6, 13, 1.3)
+		line(6, 13, 2, 9, 1.3)
+		circle(6, 6, 6, 1.2, false)
+		dot(8, 8, 2)
+	elseif kind == "esp" then
+		box(2, 2, 14, 14, 1.2, false)
+		circle(7, 4, 4, 1.1, false)
+		line(9, 8, 9, 12, 1.2)
+		line(9, 12, 6, 15, 1.2)
+		line(9, 12, 12, 15, 1.2)
+	elseif kind == "skybox" then
+		circle(11, 2, 5, 1.2, false)
+		line(2, 12, 5, 9, 1.3)
+		line(5, 9, 9, 9, 1.3)
+		line(9, 9, 12, 12, 1.3)
+		line(12, 12, 16, 12, 1.3)
+		line(2, 12, 2, 15, 1.3)
+		line(2, 15, 16, 15, 1.3)
+		line(16, 12, 16, 15, 1.3)
+	elseif kind == "misc" then
+		box(3, 5, 9, 9, 1.3, false)
+		line(3, 5, 6, 2, 1.2)
+		line(6, 2, 15, 2, 1.2)
+		line(15, 2, 12, 5, 1.2)
+		line(12, 5, 12, 14, 1.2)
+		line(12, 14, 3, 14, 1.2)
+		dot(14, 7, 2)
+		line(14, 11, 17, 11, 1.2)
+	elseif kind == "whitelist" then
+		line(9, 2, 15, 5, 1.4)
+		line(15, 5, 14, 12, 1.4)
+		line(14, 12, 9, 16, 1.4)
+		line(9, 16, 4, 12, 1.4)
+		line(4, 12, 3, 5, 1.4)
+		line(3, 5, 9, 2, 1.4)
+		line(6, 9, 8, 11, 1.3)
+		line(8, 11, 12, 6, 1.3)
+	elseif kind == "skin" then
+		circle(2, 3, 12, 1.3, false)
+		dot(5, 6, 2)
+		dot(9, 4, 2)
+		dot(11, 8, 2)
+		line(12, 14, 16, 5, 1.5)
+		line(14, 15, 17, 13, 1.2)
+	elseif kind == "animations" then
+		dot(8, 2, 3)
+		line(9, 5, 7, 10, 1.4)
+		line(7, 10, 3, 14, 1.4)
+		line(7, 10, 12, 13, 1.4)
+		line(9, 5, 14, 8, 1.4)
+		line(9, 5, 13, 3, 1.4)
+		line(2, 5, 4, 5, 1.2)
+		line(1, 8, 4, 8, 1.2)
+	elseif kind == "configs" then
+		box(2, 5, 14, 10, 1.3, false)
+		line(2, 5, 5, 2, 1.2)
+		line(5, 2, 9, 2, 1.2)
+		line(9, 2, 11, 5, 1.2)
+		line(5, 9, 13, 9, 1.2)
+		line(5, 12, 11, 12, 1.2)
+	elseif kind == "session" then
+		circle(2, 2, 14, 1.3, false)
+		line(9, 4, 9, 9, 1.3)
+		line(9, 9, 13, 11, 1.3)
+		line(3, 16, 6, 13, 1.2)
+		line(6, 13, 10, 15, 1.2)
+		line(10, 15, 15, 10, 1.2)
 	elseif kind == "theme" then
 		circle(3, 3, 12, 1.4, false)
 		dot(5, 5, 2)
@@ -455,7 +691,7 @@ local function makeVectorIcon(parent, kind, position, color)
 		line(9, 8, 9, 13, 1.4)
 	end
 
-	local icon = { Frame = container, Parts = parts }
+	local icon = { Frame = container, Parts = parts, Kind = kind }
 	function icon:SetColor(newColor)
 		for _, part in ipairs(self.Parts) do
 			if part.Kind == "stroke" then
@@ -660,16 +896,96 @@ function Window:ResetSettings()
 	end
 end
 
-function Window:SetAccent(accent)
+function Window:_notifyAccent(color)
+	color = resolveAccent(color)
+	local previous = self._accentNotificationColor
+	if previous and colorEquals(previous, color) then
+		return
+	end
+	self._accentNotificationColor = color
+	self.Accent = color
+	for _, callback in ipairs(self._accentListeners) do
+		pcall(callback, color)
+	end
+	for _, callback in ipairs(ACCENT_LISTENERS) do
+		pcall(callback, color)
+	end
+	if previous and not colorEquals(previous, color) then
+		applyColorMapToRoots({ { from = previous, to = color } })
+	end
+end
+
+function Window:SetAccent(accent, silent)
 	local color = resolveAccent(accent)
-	cancelTween(self._accentTween)
-	self._accentTween = tweenTo(self._accentDriver, { BackgroundColor3 = color }, 0.25)
-	self._accentTween:Play()
+	if self._accentDriver then
+		self._accentDriver.BackgroundColor3 = color
+	end
+	self:_notifyAccent(color)
+	if not silent and type(self.OnAccentChanged) == "function" then
+		pcall(self.OnAccentChanged, color)
+	end
 	return color
+end
+
+function Window:SetTheme(palette)
+	palette = palette or {}
+	local oldPalette = paletteSnapshot()
+	local oldAccent = self.Accent
+	for key, value in pairs(palette) do
+		if PALETTE_LOOKUP[key] and typeof(value) == "Color3" then
+			C[key] = value
+		end
+	end
+	self:SetAccent(palette.Accent or self.Accent, true)
+	applyColorMapToRoots(makeThemeMap(oldPalette, paletteSnapshot(), oldAccent, self.Accent))
+	return self
 end
 
 function Window:GetAccent()
 	return self.Accent
+end
+
+function Window:_positionActiveTabMarker(instant)
+	if not self.ActivePill or not self.ActiveStripe or not self.CurrentTab or not self.TabScroll then
+		return
+	end
+	local y = (self.CurrentTab.Index - 1) * 40
+	local pillPosition = UDim2.fromOffset(0, y)
+	local stripePosition = UDim2.fromOffset(0, y + 6)
+	cancelTween(self._pillTween)
+	cancelTween(self._stripeTween)
+	if instant then
+		self.ActivePill.Position = pillPosition
+		self.ActiveStripe.Position = stripePosition
+	else
+		self._pillTween = tweenTo(self.ActivePill, { Position = pillPosition }, 0.22)
+		self._stripeTween = tweenTo(self.ActiveStripe, { Position = stripePosition }, 0.22)
+		self._pillTween:Play()
+		self._stripeTween:Play()
+	end
+end
+
+function Window:_revealTab(tab)
+	if not self.TabScroll or not tab then
+		return
+	end
+	local viewport = self.TabScroll.Size.Y.Offset
+	if viewport <= 0 then
+		viewport = DESIGN_HEIGHT - 68 - 88 - 8
+	end
+	local y = (tab.Index - 1) * 40
+	local canvas = self.TabScroll.CanvasPosition
+	local current = canvas and canvas.Y or 0
+	local target = current
+	if y < current then
+		target = y
+	elseif y + 33 > current + viewport then
+		target = y + 33 - viewport
+	end
+	local contentHeight = #self.Tabs > 0 and (#self.Tabs * 33 + (#self.Tabs - 1) * 7) or 0
+	local maximum = math.max(0, contentHeight - viewport)
+	target = clamp(target, 0, maximum)
+	self.TabScroll.CanvasPosition = Vector2.new(0, target)
 end
 
 function Window:SelectTab(tab, instant)
@@ -680,7 +996,7 @@ function Window:SelectTab(tab, instant)
 		return
 	end
 	self.CurrentTab = tab
-	local y = 96 + (tab.Index - 1) * 46
+	self:_revealTab(tab)
 	for _, item in ipairs(self.Tabs) do
 		item.Selected = item == tab
 		item.Page.Visible = item.Selected
@@ -688,17 +1004,7 @@ function Window:SelectTab(tab, instant)
 	end
 	self.HeaderTitle.Text = tab.Title or tab.Name
 	self.HeaderSubtitle.Text = tab.Subtitle or ""
-	cancelTween(self._pillTween)
-	cancelTween(self._stripeTween)
-	if instant then
-		self.ActivePill.Position = UDim2.fromOffset(12, y)
-		self.ActiveStripe.Position = UDim2.fromOffset(12, y + 10)
-	else
-		self._pillTween = tweenTo(self.ActivePill, { Position = UDim2.fromOffset(12, y) }, 0.22)
-		self._stripeTween = tweenTo(self.ActiveStripe, { Position = UDim2.fromOffset(12, y + 10) }, 0.22)
-		self._pillTween:Play()
-		self._stripeTween:Play()
-	end
+	self:_positionActiveTabMarker(instant)
 	self:_notifyTabChanged()
 end
 
@@ -818,6 +1124,7 @@ function Window:Destroy()
 		end)
 	end
 	if self.ScreenGui then
+		Nova:UnregisterThemeRoot(self.ScreenGui)
 		self.ScreenGui:Destroy()
 	end
 end
@@ -862,6 +1169,7 @@ function Nova:CreateWindow(options)
 	self.ScreenGui.ResetOnSpawn = false
 	self.ScreenGui.IgnoreGuiInset = true
 	self.ScreenGui.Parent = player:WaitForChild("PlayerGui")
+	Nova:RegisterThemeRoot(self.ScreenGui)
 
 	self.Root = makeFrame(self.ScreenGui, "Root", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.white, 1)
 	self.UIScale = Instance.new("UIScale")
@@ -895,10 +1203,7 @@ function Nova:CreateWindow(options)
 		if self._closed then
 			return
 		end
-		self.Accent = self._accentDriver.BackgroundColor3
-		for _, callback in ipairs(self._accentListeners) do
-			callback(self.Accent)
-		end
+		self:_notifyAccent(self._accentDriver.BackgroundColor3)
 	end)
 
 	for i = 0, 5 do
@@ -942,11 +1247,39 @@ function Nova:CreateWindow(options)
 		logo.BackgroundColor3 = accent
 	end)
 
+	self.TabScroll = Instance.new("ScrollingFrame")
+	self.TabScroll.Name = "TabScroll"
+	self.TabScroll.Size = UDim2.fromOffset(172, DESIGN_HEIGHT - 68 - 88 - 8)
+	self.TabScroll.Position = UDim2.fromOffset(12, 88)
+	self.TabScroll.BackgroundTransparency = 1
+	self.TabScroll.BorderSizePixel = 0
+	self.TabScroll.ClipsDescendants = true
+	self.TabScroll.ScrollBarThickness = 2
+	self.TabScroll.ScrollBarImageColor3 = C.track
+	self.TabScroll.ScrollBarImageTransparency = 0
+	self.TabScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	self.TabScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	self.TabScroll.CanvasSize = UDim2.fromOffset(0, 0)
+	self.TabScroll.Active = true
+	self.TabScroll.Parent = self.Sidebar
+	self.TabScroll.ZIndex = 1
+
+	self.TabList = makeFrame(self.TabScroll, "TabList", UDim2.fromOffset(172, 0), UDim2.fromOffset(0, 0), C.white, 1)
+	self.TabList.AutomaticSize = Enum.AutomaticSize.Y
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.FillDirection = Enum.FillDirection.Vertical
+	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tabLayout.Padding = UDim.new(0, 7)
+	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+	tabLayout.Parent = self.TabList
+	self.TabLayout = tabLayout
+
 	self.ActivePill = makeFrame(
-		self.Sidebar,
+		self.TabScroll,
 		"ActivePill",
-		UDim2.fromOffset(172, 40),
-		UDim2.fromOffset(12, 96),
+		UDim2.fromOffset(172, 33),
+		UDim2.fromOffset(0, 0),
 		initialAccent,
 		0.85,
 		10,
@@ -959,10 +1292,10 @@ function Nova:CreateWindow(options)
 		pillStroke.Transparency = 0.72
 	end
 	self.ActiveStripe = makeFrame(
-		self.Sidebar,
+		self.TabScroll,
 		"ActiveStripe",
 		UDim2.fromOffset(3.5, 20),
-		UDim2.fromOffset(12, 106),
+		UDim2.fromOffset(0, 6),
 		initialAccent,
 		0,
 		2
@@ -977,12 +1310,15 @@ function Nova:CreateWindow(options)
 		end
 		self.ActiveStripe.BackgroundColor3 = accent
 	end)
+	self.TabScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		self:_positionActiveTabMarker(true)
+	end)
 
 	local status = makeFrame(
 		self.Sidebar,
 		"StatusCard",
 		UDim2.fromOffset(172, 46),
-		UDim2.fromOffset(12, DESIGN_HEIGHT - 60),
+		UDim2.fromOffset(12, DESIGN_HEIGHT - 68),
 		C.card,
 		0,
 		10,
@@ -1191,18 +1527,17 @@ function Window:AddTab(name, subtitle, title)
 		ModuleEnabled = false,
 		_hovered = false,
 	}, Tab)
-	local y = 96 + (index - 1) * 46
-	tab.Button = makeTextButton(self.Sidebar, "Tab" .. index, UDim2.fromOffset(172, 40), UDim2.fromOffset(12, y), "")
+	tab.Button = makeTextButton(self.TabList, "Tab" .. index, UDim2.fromOffset(172, 33), UDim2.fromOffset(0, 0), "")
+	tab.Button.LayoutOrder = index
 	tab.Button.Visible = true
 	tab.Button.ZIndex = 4
-	local icons = { "home", "aim", "trigger", "hitbox", "movement", "theme", "settings" }
-	tab.Icon = makeVectorIcon(tab.Button, icons[index] or "info", UDim2.fromOffset(17, 11), C.dim)
+	tab.Icon = makeVectorIcon(tab.Button, TAB_ICON_KINDS[tab.Name] or "info", UDim2.fromOffset(12, 8), C.dim)
 	tab.Icon.Frame.Visible = true
 	tab.Icon.Frame.ZIndex = 5
-	tab.Label = makeLabel(tab.Button, "Label", tab.Name, UDim2.fromOffset(110, 40), UDim2.fromOffset(48, 0), 14, C.dim)
+	tab.Label = makeLabel(tab.Button, "Label", tab.Name, UDim2.fromOffset(112, 33), UDim2.fromOffset(42, 0), 13, C.dim)
 	tab.Label.Visible = true
 	tab.Label.ZIndex = 5
-	local indicator = makeFrame(tab.Button, "ModuleIndicator", UDim2.fromOffset(12, 12), UDim2.fromOffset(150, 14), C.green, 0)
+	local indicator = makeFrame(tab.Button, "ModuleIndicator", UDim2.fromOffset(12, 12), UDim2.fromOffset(150, 10), C.green, 0)
 	addCircleCorner(indicator)
 	indicator.ZIndex = 5
 	local dot = makeFrame(indicator, "Dot", UDim2.fromOffset(6.4, 6.4), UDim2.fromOffset(2.8, 2.8), C.white, 0)
@@ -1224,6 +1559,7 @@ function Window:AddTab(name, subtitle, title)
 	tab.Page.Visible = false
 	tab.Page.Parent = self.Workspace
 	table.insert(self.Tabs, tab)
+	self.TabScroll.CanvasSize = UDim2.fromOffset(0, math.max(0, #self.Tabs * 40 - 7))
 	tab.Button.MouseEnter:Connect(function()
 		tab._hovered = true
 		tab:Refresh()
@@ -2699,43 +3035,168 @@ function Card:AddHitboxPreview()
 	for _, line in ipairs(cubeLines) do
 		line.ZIndex = 5
 	end
+
+	preview.Enabled = true
+	preview.Color = self.Window.Accent
+	preview.UseAccent = true
+	local render2d = preview._render
+	local viewport3d, world3d, cube3d, r6Parts
+	local function build3d()
+		local ok = pcall(function()
+			viewport3d = Instance.new("ViewportFrame")
+			viewport3d.Name = "R6Viewport"
+			viewport3d.Size = UDim2.fromScale(1, 1)
+			viewport3d.Position = UDim2.fromOffset(0, 0)
+			viewport3d.BackgroundColor3 = C.frame
+			viewport3d.BackgroundTransparency = 0
+			viewport3d.BorderSizePixel = 0
+			viewport3d.ClipsDescendants = true
+			viewport3d.Active = false
+			viewport3d.ZIndex = 1
+			viewport3d.LightColor = Color3.new(1, 1, 1)
+			viewport3d.LightDirection = Vector3.new(-1, -1, -1)
+			viewport3d.Parent = container
+			world3d = Instance.new("WorldModel")
+			world3d.Parent = viewport3d
+			local camera = Instance.new("Camera")
+			camera.Parent = world3d
+			viewport3d.CurrentCamera = camera
+			camera.CFrame = CFrame.lookAt(Vector3.new(4, 3.5, 8), Vector3.new(0, 2.5, 0))
+			camera.FieldOfView = math.rad(45)
+			local function part(size, position, color, transparency)
+				local object = Instance.new("Part")
+				object.Size = size
+				object.Position = position
+				object.Color = color
+				object.Transparency = transparency
+				object.Anchored = true
+				object.CanCollide = false
+				object.CanQuery = false
+				object.CanTouch = false
+				object.CastShadow = false
+				object.Material = Enum.Material.Neon
+				object.Parent = world3d
+				return object
+			end
+			cube3d = part(Vector3.new(6, 6, 6), Vector3.new(0, 3, 0), self.Window.Accent, 0.6)
+			cube3d.Name = "HitboxCube3D"
+			r6Parts = {
+				part(Vector3.new(1, 1, 1), Vector3.new(0, 5, 0), C.dim, 0.18),
+				part(Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), C.dim, 0.18),
+				part(Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0), C.dim, 0.18),
+				part(Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0), C.dim, 0.18),
+				part(Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0), C.dim, 0.18),
+				part(Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0), C.dim, 0.18),
+			}
+			local r6Names = { "R6Head", "R6Torso", "R6LeftArm", "R6RightArm", "R6LeftLeg", "R6RightLeg" }
+			for index, object in ipairs(r6Parts) do
+				object.Name = r6Names[index]
+			end
+		end)
+		if not ok then
+			if world3d then pcall(function() world3d:Destroy() end) end
+			if viewport3d then pcall(function() viewport3d:Destroy() end) end
+			viewport3d = nil
+			world3d = nil
+			cube3d = nil
+			r6Parts = nil
+		end
+	end
+	build3d()
+	if viewport3d and cube3d then
+		function preview:_render3d(color)
+			if self.Window.CurrentTab ~= self.Tab or not cube3d then
+				return
+			end
+			cube3d.Size = Vector3.new(
+				math.max(2, clamp(self.SizeX, 1, 20) * 1.2),
+				math.max(2, clamp(self.SizeY, 1, 20) * 1.2),
+				math.max(2, clamp(self.SizeZ, 1, 20) * 1.2)
+			)
+			cube3d.Position = Vector3.new(0, 3, 0)
+			cube3d.Color = color
+			local visible = self.Enabled and self.ShowBox and self.Opacity > 0
+			cube3d.Transparency = visible and clamp(0.92 - (self.Opacity / 100) * 0.75, 0.05, 0.95) or 1
+			for _, object in ipairs(r6Parts or {}) do
+				object.Transparency = self.Enabled and 0.18 or 0.65
+			end
+		end
+	end
+	function preview:_render()
+		render2d(self)
+		local color = self.UseAccent and self.Window.Accent or self.Color
+		if viewport3d and cube3d then
+			for _, child in ipairs(container:GetChildren()) do
+				if child ~= viewport3d then
+					child.Visible = false
+				end
+			end
+			self:_render3d(color)
+		else
+			for _, line in ipairs(cubeLines) do
+				line.BackgroundColor3 = color
+				if not self.Enabled then line.Visible = false end
+			end
+			for _, face in ipairs(cubeFaces) do
+				face.BackgroundColor3 = color
+				if not self.Enabled then face.Visible = false end
+			end
+		end
+	end
+	function preview:SetColor(value)
+		self.Color = resolveAccent(value)
+		self.UseAccent = false
+		self:_render()
+	end
+	function preview:SetAccent()
+		self.UseAccent = true
+		self:_render()
+	end
+	function preview:SetEnabled(value)
+		self.Enabled = not not value
+		self:_render()
+	end
+	preview:_render()
 	return preview
 end
 
 function Card:AddFovPreview(radius, circleVisible)
 	local width = self.Width - CARD_PADDING_X * 2
-	local height = 116
+	local height = math.min(240, math.max(160, width))
 	local container = makeFrame(self.Frame, "FovPreview", UDim2.fromOffset(width, height), UDim2.fromOffset(0, 0), C.frame, 0, 10, C.border, 1)
+	container.ClipsDescendants = true
 	for x = 20, width - 1, 20 do
-		makeFrame(container, "GridX", UDim2.fromOffset(1, height), UDim2.fromOffset(x, 0), C.border, 0)
+		makeFrame(container, "GridX", UDim2.fromOffset(1, height), UDim2.fromOffset(x, 0), C.border, 0.35)
 	end
 	for y = 20, height - 1, 20 do
-		makeFrame(container, "GridY", UDim2.fromOffset(width, 1), UDim2.fromOffset(0, y), C.border, 0)
+		makeFrame(container, "GridY", UDim2.fromOffset(width, 1), UDim2.fromOffset(0, y), C.border, 0.35)
 	end
-	local circle = makeFrame(container, "Circle", UDim2.fromOffset(1, 1), UDim2.fromOffset(0, 0), self.Window.Accent, 0)
+	local circle = makeFrame(container, "Circle", UDim2.fromOffset(1, 1), UDim2.fromOffset(0, 0), self.Window.Accent, 0.82)
 	addCircleCorner(circle)
 	local circleStroke = addStroke(circle, self.Window.Accent, 1.6, 0)
 	local centerX = width / 2
 	local centerY = height / 2
-	makeFrame(container, "CrossLeft", UDim2.fromOffset(6, 1), UDim2.fromOffset(centerX - 9, centerY), C.text, 0)
-	makeFrame(container, "CrossRight", UDim2.fromOffset(6, 1), UDim2.fromOffset(centerX + 3, centerY), C.text, 0)
-	makeFrame(container, "CrossTop", UDim2.fromOffset(1, 6), UDim2.fromOffset(centerX, centerY - 9), C.text, 0)
-	makeFrame(container, "CrossBottom", UDim2.fromOffset(1, 6), UDim2.fromOffset(centerX, centerY + 3), C.text, 0)
+	makeFrame(container, "CrossLeft", UDim2.fromOffset(6, 1), UDim2.fromOffset(centerX - 9, centerY), C.text, 0).ZIndex = 4
+	makeFrame(container, "CrossRight", UDim2.fromOffset(6, 1), UDim2.fromOffset(centerX + 3, centerY), C.text, 0).ZIndex = 4
+	makeFrame(container, "CrossTop", UDim2.fromOffset(1, 6), UDim2.fromOffset(centerX, centerY - 9), C.text, 0).ZIndex = 4
+	makeFrame(container, "CrossBottom", UDim2.fromOffset(1, 6), UDim2.fromOffset(centerX, centerY + 3), C.text, 0).ZIndex = 4
 	local preview = {
 		Frame = container,
 		Window = self.Window,
 		Tab = self.Tab,
 		Circle = circle,
-		Radius = tonumber(radius) or 140,
+		Radius = clamp(tonumber(radius) or 140, 0, 1000),
 		CircleVisible = circleVisible ~= false,
 		Width = width,
 		Height = height,
+		Color = self.Window.Accent,
+		UseAccent = true,
 	}
 	function preview:_render(animated)
 		if self.Window.CurrentTab ~= self.Tab then
 			return
 		end
-		local diameter = 2 * math.sqrt(clamp(self.Radius, 0, 400) / 400) * (self.Height / 2 - 5)
+		local diameter = 2 * math.sqrt(clamp(self.Radius / 1000, 0, 1)) * (self.Height / 2 - 5)
 		local size = UDim2.fromOffset(diameter, diameter)
 		local position = UDim2.fromOffset((self.Width - diameter) / 2, (self.Height - diameter) / 2)
 		if animated then
@@ -2749,12 +3210,13 @@ function Card:AddFovPreview(radius, circleVisible)
 			circle.Size = size
 			circle.Position = position
 		end
+		local color = self.UseAccent and self.Window.Accent or self.Color
 		circle.Visible = self.CircleVisible
-		circle.BackgroundColor3 = self.Window.Accent
-		circleStroke.Color = self.Window.Accent
+		circle.BackgroundColor3 = color
+		circleStroke.Color = color
 	end
 	function preview:SetRadius(value)
-		self.Radius = clamp(tonumber(value) or self.Radius, 0, 400)
+		self.Radius = clamp(tonumber(value) or self.Radius, 0, 1000)
 		self:_render(true)
 	end
 	function preview:SetCircleVisible(value)
@@ -2762,7 +3224,20 @@ function Card:AddFovPreview(radius, circleVisible)
 		self:_render(true)
 	end
 	function preview:SetCircle(value)
-		self:SetCircleVisible(value)
+		if typeof(value) == "Color3" then
+			self:SetColor(value)
+		else
+			self:SetCircleVisible(value)
+		end
+	end
+	function preview:SetColor(value)
+		self.Color = resolveAccent(value)
+		self.UseAccent = false
+		self:_render(true)
+	end
+	function preview:SetAccent()
+		self.UseAccent = true
+		self:_render(false)
 	end
 	self.Window:_registerAccent(function()
 		preview:_render(false)
@@ -2777,7 +3252,7 @@ function Card:AddFovPreview(radius, circleVisible)
 	return preview
 end
 
-function Card:AddAccentPresets()
+function Card:AddAccentPresets(onChange)
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "AccentPresets", UDim2.fromOffset(width, 124), UDim2.fromOffset(0, 0), C.white, 1)
 	local swatches = {}
@@ -2793,6 +3268,9 @@ function Card:AddAccentPresets()
 		local stroke = addStroke(swatch, C.white, 2, 1)
 		swatch.Activated:Connect(function()
 			self.Window:SetAccent(name)
+			if type(onChange) == "function" then
+				pcall(onChange, name)
+			end
 		end)
 		makeLabel(container, "Name" .. name, name, UDim2.fromOffset(60, 14), UDim2.fromOffset(x, y + 42), 11, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
 		table.insert(swatches, { Name = name, Stroke = stroke })
@@ -3024,6 +3502,7 @@ function Nova:CreateModeSelector(options)
 	local accent = resolveAccent(options.Accent or ACCENTS.Violet)
 	local sourceCards = options.Cards or {}
 	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.bg, 0.1)
+	Nova:RegisterThemeRoot(root)
 	root.ZIndex = 200
 	local count = math.max(1, #sourceCards)
 	local panelWidth = count * 236 + 16
@@ -3130,6 +3609,7 @@ function Nova:CreateKeybindHUD(options)
 		return callback
 	end
 	local hud = makeFrame(parent, "_vavilonHud", UDim2.fromOffset(0, 0), UDim2.new(0, 8, 1, -95), C.card, 0.25, 10, C.border, 1)
+	Nova:RegisterThemeRoot(hud)
 	hud.AutomaticSize = Enum.AutomaticSize.XY
 	hud.AnchorPoint = Vector2.new(0, 1)
 	hud.Active = true
@@ -3224,6 +3704,13 @@ function Nova:CreateKeybindHUD(options)
 			entry.Update()
 		end
 	end
+	function controller:SetAccent(value)
+		accent = resolveAccent(value)
+		if self.Title then
+			self.Title.TextColor3 = accent
+		end
+		self:Refresh()
+	end
 	function controller:SetLayout(layout)
 		if layout == "Tab" then
 			self.List.FillDirection = Enum.FillDirection.Vertical
@@ -3249,7 +3736,11 @@ function Nova:CreateKeybindHUD(options)
 				self._endConnection:Disconnect()
 			end)
 		end
+		if self._accentConnection then
+			pcall(function() self._accentConnection:Disconnect() end)
+		end
 		if self.Frame then
+			Nova:UnregisterThemeRoot(self.Frame)
 			self.Frame:Destroy()
 		end
 		if self._ownedGui then
@@ -3291,6 +3782,9 @@ function Nova:CreateKeybindHUD(options)
 		end
 	end))
 	controller._endConnection = endConnection
+	controller._accentConnection = Nova:_registerAccentListener(function(color)
+		controller:SetAccent(color)
+	end)
 	if options.Connections then
 		table.insert(options.Connections, endConnection)
 	end
