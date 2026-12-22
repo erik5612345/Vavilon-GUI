@@ -208,6 +208,79 @@ local function formatValue(value, format)
 	return tostring(math.floor(value + 0.5))
 end
 
+local function rgbToHsv(color)
+	local r, g, b = color.R, color.G, color.B
+	local maximum = math.max(r, g, b)
+	local minimum = math.min(r, g, b)
+	local delta = maximum - minimum
+	local hue = 0
+	if delta > 0 then
+		if maximum == r then
+			hue = ((g - b) / delta) % 6
+		elseif maximum == g then
+			hue = (b - r) / delta + 2
+		else
+			hue = (r - g) / delta + 4
+		end
+		hue = hue / 6
+		if hue < 0 then
+			hue = hue + 1
+		end
+	end
+	local saturation = maximum == 0 and 0 or delta / maximum
+	return hue, saturation, maximum
+end
+
+local function hsvToRgb(hue, saturation, value)
+	hue = (hue % 1 + 1) % 1
+	saturation = clamp(saturation, 0, 1)
+	value = clamp(value, 0, 1)
+	if saturation == 0 then
+		return Color3.new(value, value, value)
+	end
+	local sector = math.floor(hue * 6)
+	local fraction = hue * 6 - sector
+	local p = value * (1 - saturation)
+	local q = value * (1 - saturation * fraction)
+	local t = value * (1 - saturation * (1 - fraction))
+	sector = sector % 6
+	if sector == 0 then
+		return Color3.new(value, t, p)
+	elseif sector == 1 then
+		return Color3.new(q, value, p)
+	elseif sector == 2 then
+		return Color3.new(p, value, t)
+	elseif sector == 3 then
+		return Color3.new(p, q, value)
+	elseif sector == 4 then
+		return Color3.new(t, p, value)
+	end
+	return Color3.new(value, p, q)
+end
+
+local function colorToHex(color)
+	return string.format(
+		"#%02X%02X%02X",
+		math.floor(color.R * 255 + 0.5),
+		math.floor(color.G * 255 + 0.5),
+		math.floor(color.B * 255 + 0.5)
+	)
+end
+
+local function parseHexColor(value)
+	if typeof(value) == "Color3" then
+		return value
+	end
+	if type(value) ~= "string" then
+		return nil
+	end
+	local hex = value:match("^#?(%x%x%x%x%x%x)$")
+	if not hex then
+		return nil
+	end
+	return Color3.fromRGB(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
+end
+
 local function keyName(key)
 	if key == nil then
 		return "None"
@@ -1531,7 +1604,143 @@ function Card:AddButton(text, style, callback)
 	return button
 end
 
-function Card:AddToggle(label, initialValue, callback, description)
+local function makeChannelSlider(parent, window, label, x, y, width, minimum, maximum, value, onChange)
+	local container = makeFrame(parent, "Channel", UDim2.fromOffset(width, 24), UDim2.fromOffset(x, y), C.white, 1)
+	makeLabel(container, "Label", label, UDim2.fromOffset(34, 24), UDim2.fromOffset(0, 0), 11, C.dim)
+	local valueLabel = makeLabel(container, "Value", "", UDim2.fromOffset(36, 24), UDim2.fromOffset(width - 36, 0), 11, C.text)
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+	local trackX = 38
+	local trackWidth = math.max(40, width - 82)
+	local track = makeFrame(container, "Track", UDim2.fromOffset(trackWidth, 4), UDim2.fromOffset(trackX, 10), C.track, 0, 2)
+	local fill = makeFrame(track, "Fill", UDim2.fromScale(0, 1), UDim2.fromOffset(0, 0), ACCENTS.Violet, 0, 2)
+	local thumb = makeFrame(container, "Thumb", UDim2.fromOffset(10, 10), UDim2.fromOffset(trackX - 5, 7), C.white, 0, 5)
+	addStroke(thumb, C.border, 1, 0)
+	local slider = { Value = value, Minimum = minimum, Maximum = maximum }
+
+	function slider:SetValue(nextValue, silent)
+		self.Value = clamp(tonumber(nextValue) or self.Value, self.Minimum, self.Maximum)
+		local ratio = (self.Value - self.Minimum) / math.max(0.0001, self.Maximum - self.Minimum)
+		fill.Size = UDim2.fromScale(ratio, 1)
+		thumb.Position = UDim2.fromOffset(trackX + ratio * trackWidth - 5, 7)
+		valueLabel.Text = string.format("%.0f", self.Value)
+		if not silent and type(onChange) == "function" then
+			onChange(self.Value)
+		end
+	end
+
+	local dragging = false
+	local function updateFromInput(input)
+		local scale = container.AbsoluteSize.X > 0 and container.AbsoluteSize.X / width or 1
+		local localX = (input.Position.X - container.AbsolutePosition.X) / scale
+		local ratio = clamp((localX - trackX) / trackWidth, 0, 1)
+		slider:SetValue(minimum + (maximum - minimum) * ratio)
+	end
+	container.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			updateFromInput(input)
+		end
+	end)
+	window:_own(UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			updateFromInput(input)
+		end
+	end))
+	window:_own(UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+		end
+	end))
+	slider:SetValue(value, true)
+	return slider
+end
+
+local function addToggleModeMenu(toggle, container, modes, initialMode, onMode)
+	if type(modes) ~= "table" or #modes == 0 then
+		return
+	end
+	toggle.Modes = modes
+	toggle.DefaultMode = initialMode or modes[1]
+	toggle.Mode = toggle.DefaultMode
+	local popup = makeFrame(
+		container,
+		"ModePopup",
+		UDim2.fromOffset(120, #modes * 30 + 8),
+		UDim2.fromOffset(container.Size.X.Offset - 128, container.Size.Y.Offset),
+		C.popup,
+		0,
+		8,
+		C.border,
+		1
+	)
+	popup.Visible = false
+	popup.ZIndex = 1000
+	local buttons = {}
+	local function render()
+		for index, mode in ipairs(modes) do
+			local selected = buttons[index] and toggle.Mode == mode
+			if buttons[index] then
+				buttons[index].BackgroundColor3 = selected and ACCENTS.Violet or C.frame
+				buttons[index].TextColor3 = selected and C.white or C.dim
+			end
+		end
+	end
+	for index, mode in ipairs(modes) do
+		local button = makeTextButton(popup, "Mode" .. index, UDim2.fromOffset(112, 28), UDim2.fromOffset(4, 4 + (index - 1) * 30), mode)
+		button.BackgroundTransparency = 0
+		button.TextSize = 12
+		addCorner(button, 6)
+		buttons[index] = button
+		button.Activated:Connect(function()
+			toggle:SetMode(mode)
+		end)
+	end
+	function toggle:SetMode(mode, silent)
+		local valid = false
+		for _, candidate in ipairs(self.Modes) do
+			valid = valid or candidate == mode
+		end
+		if not valid then
+			return self.Mode
+		end
+		self.Mode = mode
+		render()
+		if self.ModePopup then
+			self.ModePopup.Visible = false
+		end
+		if not silent then
+			if type(onMode) == "function" then
+				onMode(mode, self)
+			elseif type(self.Callback) == "function" then
+				self.Callback(self.Value, mode)
+			end
+		end
+		return self.Mode
+	end
+	function toggle:GetMode()
+		return self.Mode
+	end
+	toggle.ModePopup = popup
+	container.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			popup.Visible = not popup.Visible
+		end
+	end)
+	render()
+	return toggle
+end
+
+function Card:AddToggle(label, initialValue, callback, description, modes, initialMode, onMode)
+	if type(description) == "table" then
+		modes = description
+		description = nil
+	end
+	if type(modes) == "table" and modes.Modes then
+		local options = modes
+		modes = options.Modes
+		initialMode = options.Mode or options.InitialMode
+		onMode = options.OnMode or options.Callback
+	end
 	if type(initialValue) == "string" then
 		local oldDescription = initialValue
 		initialValue = callback
@@ -1603,6 +1812,9 @@ function Card:AddToggle(label, initialValue, callback, description)
 		return self.Value
 	end
 	container.Activated:Connect(function()
+		if toggle.ModePopup then
+			toggle.ModePopup.Visible = false
+		end
 		toggle:SetValue(not toggle.Value)
 	end)
 	container.MouseEnter:Connect(function()
@@ -1618,8 +1830,12 @@ function Card:AddToggle(label, initialValue, callback, description)
 		toggle:_render(false)
 	end)
 	toggle:_render(false)
+	addToggleModeMenu(toggle, container, modes, initialMode, onMode)
 	self:_addControl(container, height)
 	self.Window:_registerResetCallback(function()
+		if toggle.SetMode then
+			toggle:SetMode(toggle.DefaultMode, true)
+		end
 		toggle:SetValue(toggle.DefaultValue)
 	end)
 	return toggle
@@ -1978,6 +2194,142 @@ function Card:AddKeybind(label, initialKey, callback)
 		keybind:SetKey(keybind.DefaultKey)
 	end)
 	return keybind
+end
+
+function Card:AddColorPicker(label, initialColor, callback)
+	local width = self.Width - CARD_PADDING_X * 2
+	local container = makeFrame(self.Frame, "ColorPicker", UDim2.fromOffset(width, 44), UDim2.fromOffset(0, 0), C.white, 1)
+	makeLabel(container, "Label", tostring(label or ""), UDim2.fromOffset(math.max(1, width - 48), 20), UDim2.fromOffset(0, 12), 14, C.text)
+	local swatch = makeTextButton(container, "Swatch", UDim2.fromOffset(28, 28), UDim2.fromOffset(width - 34, 8), "")
+	swatch.BackgroundTransparency = 0
+	addCircleCorner(swatch)
+	addStroke(swatch, C.border, 1, 0)
+	local popup = makeFrame(container, "ColorPopup", UDim2.fromOffset(width, 270), UDim2.fromOffset(0, 48), C.popup, 0, 10, C.border, 1)
+	popup.Visible = false
+	popup.ZIndex = 1000
+	makeLabel(popup, "Title", "COLOR", UDim2.fromOffset(width - 24, 14), UDim2.fromOffset(12, 8), 11, C.dim, FONT_BOLD)
+	local picker = {
+		Frame = container,
+		Popup = popup,
+		Swatch = swatch,
+		Value = parseHexColor(initialColor) or ACCENTS.Violet,
+		DefaultValue = parseHexColor(initialColor) or ACCENTS.Violet,
+		Callback = callback,
+		_updating = false,
+	}
+	picker.RGB = {}
+	picker.HSV = {}
+	local hexBox
+
+	function picker:_notify()
+		if type(self.Callback) == "function" then
+			self.Callback(self.Value)
+		end
+	end
+
+	function picker:_render()
+		self._updating = true
+		swatch.BackgroundColor3 = self.Value
+		hexBox.Text = colorToHex(self.Value)
+		local hue, saturation, value = rgbToHsv(self.Value)
+		if self.RGB[1] then
+			self.RGB[1]:SetValue(self.Value.R * 255, true)
+			self.RGB[2]:SetValue(self.Value.G * 255, true)
+			self.RGB[3]:SetValue(self.Value.B * 255, true)
+		end
+		if self.HSV[1] then
+			self.HSV[1]:SetValue(hue * 360, true)
+			self.HSV[2]:SetValue(saturation * 100, true)
+			self.HSV[3]:SetValue(value * 100, true)
+		end
+		self._updating = false
+	end
+
+	function picker:SetColor(value, silent)
+		local color = parseHexColor(value)
+		if not color then
+			hexBox.Text = colorToHex(self.Value)
+			return self.Value
+		end
+		self.Value = color
+		self:_render()
+		if not silent then
+			self:_notify()
+		end
+		return self.Value
+	end
+
+	function picker:GetColor()
+		return self.Value
+	end
+
+	for index, name in ipairs(ACCENT_ORDER) do
+		local button = makeTextButton(popup, "Palette" .. name, UDim2.fromOffset(22, 22), UDim2.fromOffset(8 + (index - 1) * 29, 34), "")
+		button.BackgroundColor3 = ACCENTS[name]
+		button.BackgroundTransparency = 0
+		addCircleCorner(button)
+		addStroke(button, C.border, 1, 0)
+		button.Activated:Connect(function()
+			picker:SetColor(ACCENTS[name])
+		end)
+	end
+
+	makeLabel(popup, "HexLabel", "HEX", UDim2.fromOffset(34, 28), UDim2.fromOffset(12, 236), 11, C.dim)
+	hexBox = Instance.new("TextBox")
+	hexBox.Name = "HexBox"
+	hexBox.Size = UDim2.fromOffset(width - 56, 28)
+	hexBox.Position = UDim2.fromOffset(44, 228)
+	hexBox.BackgroundColor3 = C.frame
+	hexBox.BackgroundTransparency = 0
+	hexBox.TextColor3 = C.text
+	hexBox.TextTransparency = 0
+	hexBox.TextSize = 12
+	hexBox.Font = FONT_REGULAR
+	hexBox.Text = colorToHex(picker.Value)
+	hexBox.ClearTextOnFocus = false
+	hexBox.Parent = popup
+	picker.HexBox = hexBox
+	addCorner(hexBox, 6)
+	addStroke(hexBox, C.border, 1, 0)
+	hexBox.FocusLost:Connect(function()
+		picker:SetColor(hexBox.Text)
+	end)
+
+	local function rgbChanged()
+		if picker._updating or not picker.RGB[1] then
+			return
+		end
+		picker.Value = Color3.new(picker.RGB[1].Value / 255, picker.RGB[2].Value / 255, picker.RGB[3].Value / 255)
+		picker:_render()
+		picker:_notify()
+	end
+	for index, channel in ipairs({ "R", "G", "B" }) do
+		picker.RGB[index] = makeChannelSlider(popup, self.Window, channel, 12, 68 + (index - 1) * 26, width - 24, 0, 255, picker.Value[channel] * 255, rgbChanged)
+	end
+
+	local function hsvChanged()
+		if picker._updating or not picker.HSV[1] then
+			return
+		end
+		picker.Value = hsvToRgb(picker.HSV[1].Value / 360, picker.HSV[2].Value / 100, picker.HSV[3].Value / 100)
+		picker:_render()
+		picker:_notify()
+	end
+	local initialHue, initialSaturation, initialValue = rgbToHsv(picker.Value)
+	local hsvValues = { initialHue * 360, initialSaturation * 100, initialValue * 100 }
+	for index, channel in ipairs({ "H", "S", "V" }) do
+		picker.HSV[index] = makeChannelSlider(popup, self.Window, channel, 12, 146 + (index - 1) * 26, width - 24, 0, index == 1 and 360 or 100, hsvValues[index], hsvChanged)
+	end
+
+	swatch.Activated:Connect(function()
+		popup.Visible = not popup.Visible
+	end)
+	self:_addControl(container, 44)
+	self.Window:_registerResetCallback(function()
+		picker:SetColor(picker.DefaultValue)
+	end)
+	picker:SetColor(picker.Value, true)
+	return picker
 end
 
 function Card:AddTextBox(label, initialText, callback)
@@ -2533,6 +2885,294 @@ function Nova:CreateDemo()
 	about:AddInfoRow("Config file", "nova_ui.lua")
 
 	return window
+end
+
+local function constructorParent(options, name)
+	if options.Parent then
+		return options.Parent, nil
+	end
+	local player = Players.LocalPlayer
+	if not player then
+		error("VAVILON UI requires a local player or an explicit Parent")
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 200
+	gui.Parent = player:WaitForChild("PlayerGui")
+	return gui, gui
+end
+
+function Nova:CreateModeSelector(options)
+	options = options or {}
+	local parent, ownedGui = constructorParent(options, "_vavilonModeSelectorGui")
+	local accent = resolveAccent(options.Accent or ACCENTS.Violet)
+	local sourceCards = options.Cards or {}
+	local root = makeFrame(parent, "_vavilonModeSelector", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), C.bg, 0.1)
+	root.ZIndex = 200
+	local count = math.max(1, #sourceCards)
+	local panelWidth = count * 236 + 16
+	local panel = makeFrame(root, "SelectorPanel", UDim2.fromOffset(panelWidth, 262), UDim2.fromScale(0.5, 0.5), C.card, 0, 12, C.border, 1)
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.ZIndex = 201
+	local logo = makeFrame(panel, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(18, 16), accent, 0)
+	addCircleCorner(logo)
+	makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
+	makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(180, 24), UDim2.fromOffset(64, 17), 20, C.text, FONT_BOLD)
+	makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(400, 18), UDim2.fromOffset(64, 45), 12, C.dim)
+
+	local selector = {
+		Frame = root,
+		Panel = panel,
+		Cards = {},
+		_ownedGui = ownedGui,
+		_picked = false,
+		_destroyed = false,
+	}
+	function selector:Destroy()
+		if self._destroyed then
+			return
+		end
+		self._destroyed = true
+		if self.Frame then
+			self.Frame:Destroy()
+		end
+		if self._ownedGui then
+			self._ownedGui:Destroy()
+		end
+	end
+	function selector:Select(card)
+		if self._picked or self._destroyed then
+			return
+		end
+		self._picked = true
+		if type(options.OnPick) == "function" then
+			local ok, err = pcall(options.OnPick, card)
+			self:Destroy()
+			if not ok then
+				error(err)
+			end
+		else
+			self:Destroy()
+		end
+	end
+
+	for index, source in ipairs(sourceCards) do
+		local item = {
+			Id = source.Id or source.gid or source.Name or tostring(index),
+			Title = tostring(source.Title or source.Name or ("Mode " .. index)),
+			Subtitle = tostring(source.Subtitle or ""),
+			Icon = source.Icon,
+			Copy = not not source.Copy,
+			Highlighted = not not source.Highlighted,
+		}
+		local button = makeTextButton(panel, "ModeCard" .. index, UDim2.fromOffset(216, 148), UDim2.fromOffset(26 + (index - 1) * 236, 86), "")
+		button.BackgroundColor3 = C.frame
+		button.BackgroundTransparency = 0
+		button.ZIndex = 202
+		addCorner(button, 12)
+		addStroke(button, item.Highlighted and accent or C.border, item.Highlighted and 2 or 1, item.Highlighted and 0.1 or 0.65)
+		if item.Icon and item.Icon ~= "" then
+			local image = Instance.new("ImageLabel")
+			image.Name = "Icon"
+			image.Size = UDim2.fromOffset(28, 28)
+			image.Position = UDim2.fromOffset(16, 14)
+			image.BackgroundTransparency = 1
+			image.Image = item.Icon
+			image.ScaleType = Enum.ScaleType.Fit
+			image.ZIndex = 203
+			image.Parent = button
+		else
+			makeLabel(button, "Icon", item.Title:sub(1, 1), UDim2.fromOffset(28, 28), UDim2.fromOffset(16, 14), 16, accent, FONT_BOLD, Enum.TextXAlignment.Center)
+		end
+		makeLabel(button, "Title", item.Title, UDim2.fromOffset(184, 20), UDim2.fromOffset(16, 66), 16, C.text, FONT_BOLD)
+		local subtitle = makeLabel(button, "Subtitle", item.Subtitle, UDim2.fromOffset(184, 44), UDim2.fromOffset(16, 94), 12, C.dim)
+		subtitle.TextWrapped = true
+		item.Button = button
+		table.insert(selector.Cards, item)
+		button.MouseEnter:Connect(function()
+			button.BackgroundColor3 = C.frameHover
+			if type(options.OnHover) == "function" then
+				options.OnHover(item)
+			end
+		end)
+		button.MouseLeave:Connect(function()
+			button.BackgroundColor3 = C.frame
+		end)
+		button.Activated:Connect(function()
+			selector:Select(item)
+		end)
+	end
+	return selector
+end
+
+function Nova:CreateKeybindHUD(options)
+	options = options or {}
+	local parent, ownedGui = constructorParent(options, "_vavilonHudGui")
+	local accent = resolveAccent(options.Accent or ACCENTS.Violet)
+	local inputService = options.InputService or UserInputService
+	local wrap = options.Wrap or function(callback)
+		return callback
+	end
+	local hud = makeFrame(parent, "_vavilonHud", UDim2.fromOffset(0, 0), UDim2.new(0, 8, 1, -95), C.card, 0.25, 10, C.border, 1)
+	hud.AutomaticSize = Enum.AutomaticSize.XY
+	hud.AnchorPoint = Vector2.new(0, 1)
+	hud.ZIndex = 40
+	local scale = Instance.new("UIScale")
+	scale.Name = "Scale"
+	scale.Scale = 0.85
+	scale.Parent = hud
+	local stroke = hud:FindFirstChildOfClass("UIStroke")
+	local list = Instance.new("UIListLayout")
+	list.Name = "List"
+	list.FillDirection = Enum.FillDirection.Horizontal
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	list.Padding = UDim.new(0, 8)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = hud
+	local padding = Instance.new("UIPadding")
+	padding.Name = "Padding"
+	padding.PaddingTop = UDim.new(0, 6)
+	padding.PaddingBottom = UDim.new(0, 8)
+	padding.PaddingLeft = UDim.new(0, 8)
+	padding.PaddingRight = UDim.new(0, 8)
+	padding.Parent = hud
+	local title = makeLabel(hud, "Title", tostring(options.Title or "KEYBINDS"), UDim2.fromOffset(0, 14), UDim2.fromOffset(0, 0), 10, accent, FONT_BOLD)
+	title.AutomaticSize = Enum.AutomaticSize.X
+	title.LayoutOrder = 0
+	title.ZIndex = 41
+
+	local controller = {
+		Frame = hud,
+		Scale = scale,
+		Stroke = stroke,
+		List = list,
+		Title = title,
+		Rows = {},
+		_ownedGui = ownedGui,
+		_destroyed = false,
+	}
+	function controller:AddRow(order, label, bindFn, activeFn, always)
+		local row = makeLabel(self.Frame, "BindRow", tostring(label or ""), UDim2.fromOffset(0, 15), UDim2.fromOffset(0, 0), 11, C.dim, FONT_BOLD)
+		row.AutomaticSize = Enum.AutomaticSize.X
+		row.LayoutOrder = order or (#self.Rows + 1)
+		row.ZIndex = 41
+		local entry = { Frame = row, Label = label, Bind = bindFn, Active = activeFn, Always = always }
+		table.insert(self.Rows, entry)
+		local update = function()
+			local okBind, bindText = pcall(bindFn)
+			if not okBind then
+				bindText = "?"
+			end
+			local active = false
+			if type(activeFn) == "function" then
+				local okActive, value = pcall(activeFn)
+				active = okActive and value == true
+			end
+			local filter = options.OnlyActive and options.OnlyActive() or false
+			if not always then
+				row.Visible = filter == false or active
+			end
+			if not row.Visible then
+				return
+			end
+			bindText = tostring(bindText)
+			if bindText == "nil" or bindText == "" then
+				bindText = "None"
+			end
+			row.Text = tostring(label or "") .. "  [" .. bindText .. "]"
+			local currentAccent = accent
+			if type(options.GetAccent) == "function" then
+				local okAccent, value = pcall(options.GetAccent)
+				if okAccent and value ~= nil then
+					currentAccent = resolveAccent(value)
+				end
+			end
+			row.TextColor3 = active and currentAccent or C.dim
+		end
+		entry.Update = update
+		update()
+		return update
+	end
+	function controller:Refresh()
+		for _, entry in ipairs(self.Rows) do
+			entry.Update()
+		end
+	end
+	function controller:SetLayout(layout)
+		if layout == "Tab" then
+			self.List.FillDirection = Enum.FillDirection.Vertical
+			self.List.HorizontalAlignment = Enum.HorizontalAlignment.Left
+			self.List.VerticalAlignment = Enum.VerticalAlignment.Top
+		else
+			self.List.FillDirection = Enum.FillDirection.Horizontal
+			self.List.VerticalAlignment = Enum.VerticalAlignment.Center
+		end
+	end
+	function controller:Destroy()
+		if self._destroyed then
+			return
+		end
+		self._destroyed = true
+		if self._moveConnection then
+			pcall(function()
+				self._moveConnection:Disconnect()
+			end)
+		end
+		if self._endConnection then
+			pcall(function()
+				self._endConnection:Disconnect()
+			end)
+		end
+		if self.Frame then
+			self.Frame:Destroy()
+		end
+		if self._ownedGui then
+			self._ownedGui:Destroy()
+		end
+	end
+
+	local dragging, dragStart, dragPosition, moveConnection
+	hud.InputBegan:Connect(wrap(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		dragging = true
+		dragStart = input.Position
+		dragPosition = hud.Position
+		if moveConnection then
+			moveConnection:Disconnect()
+		end
+		moveConnection = inputService.InputChanged:Connect(function(move)
+			if not dragging then
+				return
+			end
+			if move.UserInputType ~= Enum.UserInputType.MouseMovement and move.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			local delta = move.Position - dragStart
+			hud.Position = UDim2.new(dragPosition.X.Scale, dragPosition.X.Offset + delta.X, dragPosition.Y.Scale, dragPosition.Y.Offset + delta.Y)
+		end)
+		controller._moveConnection = moveConnection
+	end))
+	local endConnection = inputService.InputEnded:Connect(wrap(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+			if moveConnection then
+				moveConnection:Disconnect()
+				moveConnection = nil
+				controller._moveConnection = nil
+			end
+		end
+	end))
+	controller._endConnection = endConnection
+	if options.Connections then
+		table.insert(options.Connections, endConnection)
+	end
+	for _, row in ipairs(options.Rows or {}) do
+		controller:AddRow(row.Order or (#controller.Rows + 1), row.Label, row.Bind, row.Active, row.Always)
+	end
+	return controller
 end
 
 Nova.Colors = C
