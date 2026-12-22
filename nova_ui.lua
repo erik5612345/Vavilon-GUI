@@ -469,7 +469,7 @@ local function makeVectorIcon(parent, kind, position, color)
 	return icon
 end
 
-local function buildStatTile(parent, window, x, width, value, label, icon)
+local function buildStatTile(parent, window, x, width, value, label, icon, owner)
 	local tile = makeFrame(
 		parent,
 		"StatTile",
@@ -497,7 +497,7 @@ local function buildStatTile(parent, window, x, width, value, label, icon)
 	window:_registerAccent(function(accent)
 		iconBackground.BackgroundColor3 = C.frame:Lerp(accent, 0.15)
 		iconObject:SetColor(accent)
-	end)
+	end, owner)
 	setDescendantZIndex(tile, 3)
 	return {
 		Frame = tile,
@@ -508,21 +508,60 @@ local function buildStatTile(parent, window, x, width, value, label, icon)
 	}
 end
 
-function Window:_own(connection)
+local function removeOwnedEntries(entries, owners, owned)
+	local writeIndex = 1
+	for readIndex = 1, #entries do
+		if not owned[owners[readIndex]] then
+			entries[writeIndex] = entries[readIndex]
+			owners[writeIndex] = owners[readIndex]
+			writeIndex = writeIndex + 1
+		end
+	end
+	for index = writeIndex, #entries do
+		entries[index] = nil
+		owners[index] = nil
+	end
+end
+
+function Window:_own(connection, owner)
+	owner = owner or false
 	table.insert(self._connections, connection)
+	table.insert(self._connectionOwners, owner)
 	return connection
 end
 
-function Window:_registerAccent(callback)
+function Window:_removeListeners(owned)
+	owned = owned or {}
+	removeOwnedEntries(self._accentListeners, self._accentOwners, owned)
+	removeOwnedEntries(self._resetCallbacks, self._resetOwners, owned)
+	removeOwnedEntries(self._fpsCallbacks, self._fpsOwners, owned)
+	removeOwnedEntries(self._tabCallbacks, self._tabOwners, owned)
+	removeOwnedEntries(self._sessionCallbacks, self._sessionOwners, owned)
+	removeOwnedEntries(self._moduleCallbacks, self._moduleOwners, owned)
+	for index = #self._connections, 1, -1 do
+		if owned[self._connectionOwners[index]] then
+			local connection = self._connections[index]
+			pcall(function() connection:Disconnect() end)
+			table.remove(self._connections, index)
+			table.remove(self._connectionOwners, index)
+		end
+	end
+end
+
+function Window:_registerAccent(callback, owner)
+	owner = owner or false
 	if self._suspendListeners then
 		return
 	end
 	table.insert(self._accentListeners, callback)
+	table.insert(self._accentOwners, owner)
 	callback(self.Accent)
 end
 
-function Window:_registerFPSCallback(callback)
+function Window:_registerFPSCallback(callback, owner)
+	owner = owner or false
 	table.insert(self._fpsCallbacks, callback)
+	table.insert(self._fpsOwners, owner)
 end
 
 function Window:_updateFPS()
@@ -555,8 +594,10 @@ function Window:_scheduleFPSUpdate()
 	end)
 end
 
-function Window:_registerTabCallback(callback)
+function Window:_registerTabCallback(callback, owner)
+	owner = owner or false
 	table.insert(self._tabCallbacks, callback)
+	table.insert(self._tabOwners, owner)
 	callback(self.CurrentTab)
 end
 
@@ -572,8 +613,10 @@ function Window:GetSessionTime()
 	return string.format("%02d:%02d", math.floor(totalSeconds / 60), totalSeconds % 60)
 end
 
-function Window:_registerSessionCallback(callback)
+function Window:_registerSessionCallback(callback, owner)
+	owner = owner or false
 	table.insert(self._sessionCallbacks, callback)
+	table.insert(self._sessionOwners, owner)
 	callback(self:GetSessionTime())
 end
 
@@ -594,16 +637,20 @@ function Window:_notifyModuleChanged()
 	end
 end
 
-function Window:_registerModuleCallback(callback)
+function Window:_registerModuleCallback(callback, owner)
+	owner = owner or false
 	table.insert(self._moduleCallbacks, callback)
+	table.insert(self._moduleOwners, owner)
 	callback(self:_activeModuleCount())
 end
 
-function Window:_registerResetCallback(callback)
+function Window:_registerResetCallback(callback, owner)
+	owner = owner or false
 	if self._suspendListeners then
 		return
 	end
 	table.insert(self._resetCallbacks, callback)
+	table.insert(self._resetOwners, owner)
 end
 
 function Window:ResetSettings()
@@ -788,17 +835,24 @@ function Nova:CreateWindow(options)
 		AccentPresets = ACCENTS,
 		_currentTab = nil,
 		_accentListeners = {},
+		_accentOwners = {},
 		_fpsCallbacks = {},
+		_fpsOwners = {},
 		_tabCallbacks = {},
+		_tabOwners = {},
 		_sessionCallbacks = {},
+		_sessionOwners = {},
 		_moduleCallbacks = {},
+		_moduleOwners = {},
 		_resetCallbacks = {},
+		_resetOwners = {},
 		_sessionStartedAt = os.clock(),
 		_lastSessionSecond = -1,
 		_fpsValue = 60,
 		_fpsFrames = 0,
 		_fpsElapsed = 0,
 		_connections = {},
+		_connectionOwners = {},
 		_minimized = false,
 		_closed = false,
 	}, Window)
@@ -1183,7 +1237,7 @@ function Window:AddTab(name, subtitle, title)
 	end)
 	self:_registerAccent(function()
 		tab:Refresh()
-	end)
+	end, tab)
 	if #self.Tabs == 1 then
 		self:SelectTab(tab, true)
 	end
@@ -1282,7 +1336,7 @@ function Tab:AddCard(title, column)
 		titleLabel.TextTransparency = 0
 		self.Window:_registerAccent(function(accent)
 			dot.BackgroundColor3 = accent
-		end)
+		end, card)
 		card._contentBottom = CARD_PADDING_Y + CARD_TITLE_HEIGHT
 		card._contentY = card._contentBottom + CARD_SPACING
 	end
@@ -1291,12 +1345,19 @@ function Tab:AddCard(title, column)
 end
 
 function Tab:ClearCards()
+	local owners = {}
 	for _, card in ipairs(self.Cards) do
+		owners[card] = true
 		for _, keybind in ipairs(card._keybinds or {}) do
 			pcall(function()
 				keybind:StopListening()
 			end)
 		end
+	end
+	if self.Window and self.Window._removeListeners then
+		self.Window:_removeListeners(owners)
+	end
+	for _, card in ipairs(self.Cards) do
 		if card.Frame then
 			card.Frame:Destroy()
 		end
@@ -1502,16 +1563,16 @@ function Card:AddFPSGraph()
 		for _, line in ipairs(lines) do
 			line.BackgroundColor3 = accent
 		end
-	end)
+	end, self)
 	self.Window:_registerTabCallback(function(currentTab)
 		if currentTab == self.Tab then
 			graph:_render()
 			graph:_updateStats()
 		end
-	end)
+	end, self)
 	self.Window:_registerFPSCallback(function(fps, frameMs)
 		graph:Push(fps, frameMs)
-	end)
+	end, self)
 	return graph
 end
 
@@ -1534,7 +1595,7 @@ end
 function Card:AddStatTile(value, label, icon)
 	local width = self.Width - CARD_PADDING_X * 2
 	local container = makeFrame(self.Frame, "StatTileContainer", UDim2.fromOffset(width, 56), UDim2.fromOffset(0, 0), C.white, 1)
-	local tile = buildStatTile(container, self.Window, 0, width, value, label, icon)
+	local tile = buildStatTile(container, self.Window, 0, width, value, label, icon, self)
 	self:_addControl(container, 56)
 	return tile
 end
@@ -1556,7 +1617,8 @@ function Card:AddStatRow(tiles)
 			tileWidth,
 			data.Value or data[1],
 			data.Label or data[2],
-			data.Icon or data[3]
+			data.Icon or data[3],
+			self
 		)
 		table.insert(tileObjects, tile)
 	end
@@ -1644,12 +1706,12 @@ function Card:AddButton(text, style, callback)
 	end)
 	self.Window:_registerAccent(function()
 		apply(false)
-	end)
+	end, self)
 	apply(false)
 	return button
 end
 
-local function makeChannelSlider(parent, window, label, x, y, width, minimum, maximum, value, onChange)
+local function makeChannelSlider(parent, window, label, x, y, width, minimum, maximum, value, onChange, owner)
 	local container = makeFrame(parent, "Channel", UDim2.fromOffset(width, 24), UDim2.fromOffset(x, y), C.white, 1)
 	container.Active = true
 	makeLabel(container, "Label", label, UDim2.fromOffset(34, 24), UDim2.fromOffset(0, 0), 11, C.dim)
@@ -1691,12 +1753,12 @@ local function makeChannelSlider(parent, window, label, x, y, width, minimum, ma
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			updateFromInput(input)
 		end
-	end))
+	end), owner)
 	window:_own(UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			dragging = false
 		end
-	end))
+	end), owner)
 	slider:SetValue(value, true)
 	return slider
 end
@@ -1874,7 +1936,7 @@ function Card:AddToggle(label, initialValue, callback, description, modes, initi
 	end)
 	self.Window:_registerAccent(function()
 		toggle:_render(false)
-	end)
+	end, self)
 	toggle:_render(false)
 	addToggleModeMenu(toggle, container, modes, initialMode, onMode)
 	self:_addControl(container, height)
@@ -1883,7 +1945,7 @@ function Card:AddToggle(label, initialValue, callback, description, modes, initi
 			toggle:SetMode(toggle.DefaultMode, true)
 		end
 		toggle:SetValue(toggle.DefaultValue)
-	end)
+	end, self)
 	return toggle
 end
 
@@ -2001,13 +2063,13 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			updateFromInput(input)
 		end
-	end))
+	end), self)
 	self.Window:_own(UserInputService.InputEnded:Connect(function(input)
 		if slider._dragging and (input == slider._input or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 			slider._dragging = false
 			slider._input = nil
 		end
-	end))
+	end), self)
 	container.MouseEnter:Connect(function()
 		slider._hovered = true
 		halo.Visible = true
@@ -2020,12 +2082,12 @@ function Card:AddSlider(label, minimum, maximum, initialValue, callback, format)
 	end)
 	self.Window:_registerAccent(function()
 		slider:_render(false)
-	end)
+	end, self)
 	slider:_render(false)
 	self:_addControl(container, 44)
 	self.Window:_registerResetCallback(function()
 		slider:SetValue(slider.DefaultValue)
-	end)
+	end, self)
 	return slider
 end
 
@@ -2120,12 +2182,12 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 	end)
 	self.Window:_registerAccent(function()
 		dropdown:_render()
-	end)
+	end, self)
 	dropdown:_render()
 	self:_addControl(container, 58)
 	self.Window:_registerResetCallback(function()
 		dropdown:SetIndex(dropdown.DefaultIndex)
-	end)
+	end, self)
 	return dropdown
 end
 
@@ -2222,7 +2284,7 @@ function Card:AddKeybind(label, initialKey, callback)
 				self:SetKey(key)
 				self:StopListening()
 			end
-		end))
+		end), self)
 	end
 	button.Activated:Connect(function()
 		keybind:StartListening()
@@ -2237,13 +2299,13 @@ function Card:AddKeybind(label, initialKey, callback)
 	end)
 	self.Window:_registerAccent(function()
 		keybind:_render(false)
-	end)
+	end, self)
 	keybind:_render(false)
 	self:_addControl(container, 34)
 	self.Window:_registerResetCallback(function()
 		keybind:StopListening()
 		keybind:SetKey(keybind.DefaultKey)
-	end)
+	end, self)
 	self._keybinds = self._keybinds or {}
 	table.insert(self._keybinds, keybind)
 	return keybind
@@ -2357,7 +2419,7 @@ function Card:AddColorPicker(label, initialColor, callback)
 		picker:_notify()
 	end
 	for index, channel in ipairs({ "R", "G", "B" }) do
-		picker.RGB[index] = makeChannelSlider(popup, self.Window, channel, 12, 68 + (index - 1) * 26, width - 24, 0, 255, picker.Value[channel] * 255, rgbChanged)
+		picker.RGB[index] = makeChannelSlider(popup, self.Window, channel, 12, 68 + (index - 1) * 26, width - 24, 0, 255, picker.Value[channel] * 255, rgbChanged, self)
 	end
 
 	local function hsvChanged()
@@ -2371,7 +2433,7 @@ function Card:AddColorPicker(label, initialColor, callback)
 	local initialHue, initialSaturation, initialValue = rgbToHsv(picker.Value)
 	local hsvValues = { initialHue * 360, initialSaturation * 100, initialValue * 100 }
 	for index, channel in ipairs({ "H", "S", "V" }) do
-		picker.HSV[index] = makeChannelSlider(popup, self.Window, channel, 12, 146 + (index - 1) * 26, width - 24, 0, index == 1 and 360 or 100, hsvValues[index], hsvChanged)
+		picker.HSV[index] = makeChannelSlider(popup, self.Window, channel, 12, 146 + (index - 1) * 26, width - 24, 0, index == 1 and 360 or 100, hsvValues[index], hsvChanged, self)
 	end
 
 	swatch.Activated:Connect(function()
@@ -2380,7 +2442,7 @@ function Card:AddColorPicker(label, initialColor, callback)
 	self:_addControl(container, 44)
 	self.Window:_registerResetCallback(function()
 		picker:SetColor(picker.DefaultValue)
-	end)
+	end, self)
 	picker:SetColor(picker.Value, true)
 	return picker
 end
@@ -2422,12 +2484,12 @@ function Card:AddTextBox(label, initialText, callback)
 		if box:IsFocused() then
 			stroke.Color = accent
 		end
-	end)
+	end, self)
 	self:_addControl(container, 58)
 	self.Window:_registerResetCallback(function()
 		box.Text = defaultText
 		stroke.Color = C.border
-	end)
+	end, self)
 	return box
 end
 
@@ -2626,12 +2688,12 @@ function Card:AddHitboxPreview()
 	end
 	self.Window:_registerAccent(function()
 		preview:_render()
-	end)
+	end, self)
 	self.Window:_registerTabCallback(function(currentTab)
 		if currentTab == self.Tab then
 			preview:_render()
 		end
-	end)
+	end, self)
 	preview:_render()
 	self:_addControl(container, height)
 	for _, line in ipairs(cubeLines) do
@@ -2704,12 +2766,12 @@ function Card:AddFovPreview(radius, circleVisible)
 	end
 	self.Window:_registerAccent(function()
 		preview:_render(false)
-	end)
+	end, self)
 	self.Window:_registerTabCallback(function(currentTab)
 		if currentTab == self.Tab then
 			preview:_render(false)
 		end
-	end)
+	end, self)
 	preview:_render(false)
 	self:_addControl(container, height)
 	return preview
@@ -2739,7 +2801,7 @@ function Card:AddAccentPresets()
 		for _, swatch in ipairs(swatches) do
 			swatch.Stroke.Transparency = colorEquals(accent, ACCENTS[swatch.Name]) and 0 or 1
 		end
-	end)
+	end, self)
 	self:_addControl(container, 124)
 	return container
 end
