@@ -326,6 +326,22 @@ local function addStroke(parent, color, thickness, transparency)
 	return stroke
 end
 
+local function addInputPadding(object)
+	if not object then
+		return nil
+	end
+	local existing = object:FindFirstChildOfClass("UIPadding")
+	if existing then
+		existing.PaddingLeft = UDim.new(0, 12)
+		return existing
+	end
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 12)
+	padding.PaddingRight = UDim.new(0, 8)
+	padding.Parent = object
+	return padding
+end
+
 local function makeFrame(parent, name, size, position, color, transparency, radius, borderColor, borderThickness)
 	local object = Instance.new("Frame")
 	object.Name = name
@@ -1447,23 +1463,6 @@ function Nova:CreateWindow(options)
 		self:_notifyAccent(self._accentDriver.BackgroundColor3)
 	end)
 
-	for i = 0, 5 do
-		local diameter = 220 + i * 72
-		local glow = makeFrame(
-			self.Frame,
-			"BackgroundGlow",
-			UDim2.fromOffset(diameter, diameter),
-			UDim2.fromOffset(DESIGN_WIDTH - 40 - diameter / 2, -30 - diameter / 2),
-			initialAccent,
-			0.97
-		)
-		addCircleCorner(glow)
-		glow.ZIndex = 1
-		self:_registerAccent(function(accent)
-			glow.BackgroundColor3 = accent
-		end)
-	end
-
 	self.Sidebar = makeFrame(
 		self.Frame,
 		"Sidebar",
@@ -1480,12 +1479,13 @@ function Nova:CreateWindow(options)
 	local logo = makeFrame(self.Sidebar, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(23, 23), initialAccent, 0)
 	addCircleCorner(logo)
 	addStroke(logo, C.white, 1, 0.7)
-	makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
+	local logoLetter = makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, contrastText(initialAccent, C.white), FONT_BOLD, Enum.TextXAlignment.Center)
 	makeLabel(self.Sidebar, "AppName", "VAVILON", UDim2.fromOffset(110, 24), UDim2.fromOffset(68, 26), 16, C.text, FONT_BOLD)
 	makeLabel(self.Sidebar, "Version", "v1.0.0", UDim2.fromOffset(110, 16), UDim2.fromOffset(68, 46), 11, C.dim)
 	self:_registerAccent(function(accent)
 		logoGlow.BackgroundColor3 = accent
 		logo.BackgroundColor3 = accent
+		logoLetter.TextColor3 = contrastText(accent, C.white)
 	end)
 
 	self.TabScroll = Instance.new("ScrollingFrame")
@@ -2760,7 +2760,25 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 	return dropdown
 end
 
-function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag)
+function Card:AddScrollingList(height)
+	local width = self.Width - CARD_PADDING_X * 2
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "PlayerList"
+	scroll.Size = UDim2.fromOffset(width, height or 180)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.Active = true
+	scroll.ClipsDescendants = true
+	scroll.ScrollBarThickness = 4
+	scroll.ScrollBarImageColor3 = C.track
+	scroll.ScrollBarImageTransparency = 0
+	scroll.CanvasSize = UDim2.fromOffset(0, 0)
+	scroll.Parent = self.Frame
+	self:_addControl(scroll, height or 180)
+	return scroll
+end
+
+function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, player, parent)
 	local list = {}
 	for _, item in ipairs(items or {}) do
 		table.insert(list, tostring(item))
@@ -2769,7 +2787,7 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag)
 	local rowHeight = 36
 	local tagWidth = 120
 	local gap = 8
-	local container = makeFrame(self.Frame, "PlayerRow", UDim2.fromOffset(width, rowHeight), UDim2.fromOffset(0, 0), C.frame, 0, 8, C.border, 1)
+	local container = makeFrame(parent or self.Frame, "PlayerRow", UDim2.fromOffset(width, rowHeight), UDim2.fromOffset(0, 0), C.frame, 0, 8, C.border, 1)
 	local nameButton = makeTextButton(container, "Player", UDim2.fromOffset(math.max(1, width - tagWidth - gap), rowHeight), UDim2.fromOffset(0, 0), tostring(playerName or ""))
 	nameButton.BackgroundTransparency = 1
 	nameButton.TextColor3 = C.text
@@ -2779,6 +2797,31 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag)
 	nameButton.TextXAlignment = Enum.TextXAlignment.Left
 	nameButton.TextWrapped = false
 	nameButton.ZIndex = 4
+	if player then
+		local avatar = Instance.new("ImageLabel")
+		avatar.Name = "Avatar"
+		avatar.Size = UDim2.fromOffset(28, 28)
+		avatar.Position = UDim2.fromOffset(6, 4)
+		avatar.BackgroundTransparency = 1
+		avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=100&h=100"
+		avatar.ImageTransparency = 0
+		avatar.ScaleType = Enum.ScaleType.Fit
+		avatar.Visible = true
+		avatar.ZIndex = 5
+		avatar.Parent = container
+		addCircleCorner(avatar)
+		nameButton.Position = UDim2.fromOffset(40, 0)
+		nameButton.Size = UDim2.fromOffset(math.max(1, width - tagWidth - gap - 40), rowHeight)
+		task.spawn(function()
+			if not avatar.Parent then return end
+			local ok, url = pcall(function()
+				return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+			end)
+			if ok and url and avatar.Parent then
+				avatar.Image = url
+			end
+		end)
+	end
 
 	local tagButton = makeTextButton(container, "Tag", UDim2.fromOffset(tagWidth, 28), UDim2.fromOffset(width - tagWidth, 4), "")
 	tagButton.BackgroundColor3 = C.card
@@ -2876,7 +2919,11 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag)
 		row:_render()
 	end, self)
 	row:_render()
-	self:_addControl(container, rowHeight)
+	if parent then
+		container.ZIndex = 4
+	else
+		self:_addControl(container, rowHeight)
+	end
 	return row
 end
 
@@ -3092,6 +3139,7 @@ function Card:AddColorPicker(label, initialColor, callback)
 	hexBox.Text = colorToHex(picker.Value)
 	hexBox.ClearTextOnFocus = false
 	hexBox.Parent = popup
+	addInputPadding(hexBox)
 	picker.HexBox = hexBox
 	addCorner(hexBox, 6)
 	addStroke(hexBox, C.border, 1, 0)
@@ -3161,6 +3209,7 @@ function Card:AddTextBox(label, initialText, callback)
 	box.TextYAlignment = Enum.TextYAlignment.Center
 	box.ClearTextOnFocus = false
 	box.Parent = container
+	addInputPadding(box)
 	addCorner(box, 8)
 	local stroke = addStroke(box, C.border, 1, 0)
 	box.Focused:Connect(function()
@@ -3612,9 +3661,6 @@ function Nova:CreateDemo()
 	local peakRow = performance:AddInfoRow("Peak frame", "0.0 ms")
 	fpsGraph:SetInfoRows(averageRow, peakRow)
 	local quickActions = home:AddCard("QUICK ACTIONS", 1)
-	quickActions:AddButton("Play test sound", "Primary", function()
-		window:PlayTestSound()
-	end)
 	quickActions:AddButton("Show notification", "Secondary", function()
 		window:Toast("Hello from VAVILON", window.Accent)
 	end)
