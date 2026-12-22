@@ -108,6 +108,19 @@ local function colorEquals(a, b)
 	return math.abs(a.R - b.R) < 0.001 and math.abs(a.G - b.G) < 0.001 and math.abs(a.B - b.B) < 0.001
 end
 
+local DARK_TEXT = Color3.fromRGB(12, 13, 18)
+
+local function luminance(color)
+	return color.R * 0.2126 + color.G * 0.7152 + color.B * 0.0722
+end
+
+local function contrastText(color, lightColor)
+	if luminance(color) >= 0.55 then
+		return DARK_TEXT
+	end
+	return lightColor or C.white
+end
+
 local THEME_ROOTS = {}
 local ACCENT_LISTENERS = {}
 local PALETTE_KEYS = {
@@ -896,6 +909,15 @@ function Window:ResetSettings()
 	end
 end
 
+function Window:_refreshAccentListeners()
+	for _, callback in ipairs(self._accentListeners) do
+		pcall(callback, self.Accent)
+	end
+	for _, callback in ipairs(ACCENT_LISTENERS) do
+		pcall(callback, self.Accent)
+	end
+end
+
 function Window:_notifyAccent(color)
 	color = resolveAccent(color)
 	local previous = self._accentNotificationColor
@@ -904,15 +926,10 @@ function Window:_notifyAccent(color)
 	end
 	self._accentNotificationColor = color
 	self.Accent = color
-	for _, callback in ipairs(self._accentListeners) do
-		pcall(callback, color)
-	end
-	for _, callback in ipairs(ACCENT_LISTENERS) do
-		pcall(callback, color)
-	end
 	if previous and not colorEquals(previous, color) then
 		applyColorMapToRoots({ { from = previous, to = color } })
 	end
+	self:_refreshAccentListeners()
 end
 
 function Window:SetAccent(accent, silent)
@@ -931,13 +948,17 @@ function Window:SetTheme(palette)
 	palette = palette or {}
 	local oldPalette = paletteSnapshot()
 	local oldAccent = self.Accent
+	local newAccent = resolveAccent(palette.Accent or self.Accent)
 	for key, value in pairs(palette) do
 		if PALETTE_LOOKUP[key] and typeof(value) == "Color3" then
 			C[key] = value
 		end
 	end
-	self:SetAccent(palette.Accent or self.Accent, true)
-	applyColorMapToRoots(makeThemeMap(oldPalette, paletteSnapshot(), oldAccent, self.Accent))
+	applyColorMapToRoots(makeThemeMap(oldPalette, paletteSnapshot(), oldAccent, newAccent))
+	self:SetAccent(newAccent, true)
+	if colorEquals(oldAccent, newAccent) then
+		self:_refreshAccentListeners()
+	end
 	return self
 end
 
@@ -1989,7 +2010,7 @@ function Card:AddButton(text, style, callback)
 		if buttonState.Style == "primary" then
 			fill = buttonState.Hovered and self.Window.Accent:Lerp(C.white, 0.1) or self.Window.Accent
 			border = self.Window.Accent
-			textColor = C.white
+			textColor = contrastText(fill, C.white)
 		elseif buttonState.Style == "danger" or buttonState.Style == "dangersolid" then
 			if buttonState.Style == "danger" then
 				fill = buttonState.Hovered and C.dangerFillHover or C.dangerFill
@@ -1998,7 +2019,7 @@ function Card:AddButton(text, style, callback)
 			else
 				fill = buttonState.Hovered and C.red:Lerp(C.white, 0.08) or C.red
 				border = C.red
-				textColor = C.white
+				textColor = contrastText(fill, C.white)
 			end
 		else
 			fill = buttonState.Hovered and C.buttonHover or C.frame
@@ -2125,19 +2146,24 @@ local function addToggleModeMenu(toggle, container, modes, initialMode, onMode)
 			local selected = buttons[index] and toggle.Mode == mode
 			if buttons[index] then
 				buttons[index].BackgroundColor3 = selected and ACCENTS.Violet or C.frame
-				buttons[index].TextColor3 = selected and C.white or C.dim
+				buttons[index].TextColor3 = selected and contrastText(ACCENTS.Violet, C.white) or C.dim
+				buttons[index].TextTransparency = 0
 			end
 		end
 	end
 	for index, mode in ipairs(modes) do
 		local button = makeTextButton(popup, "Mode" .. index, UDim2.fromOffset(112, 28), UDim2.fromOffset(4, 4 + (index - 1) * 30), mode)
 		button.BackgroundTransparency = 0
+		button.TextTransparency = 0
 		button.TextSize = 12
 		addCorner(button, 6)
 		buttons[index] = button
 		button.Activated:Connect(function()
 			toggle:SetMode(mode)
 		end)
+	end
+	for _, child in ipairs(popup:GetChildren()) do
+		setDescendantZIndex(child, 1001)
 	end
 	function toggle:SetMode(mode, silent)
 		local valid = false
@@ -2463,12 +2489,16 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 		itemButton.MouseLeave:Connect(function()
 			itemButton.BackgroundColor3 = index == dropdown.Index and self.Window.Accent or C.frame
 			itemButton.BackgroundTransparency = 0
+			itemButton.TextColor3 = index == dropdown.Index and contrastText(self.Window.Accent, C.white) or C.text
 		end)
 		itemButton.Activated:Connect(function()
 			dropdown:SetIndex(index)
 			popup.Visible = false
 		end)
 		table.insert(itemButtons, itemButton)
+	end
+	for _, child in ipairs(popup:GetChildren()) do
+		setDescendantZIndex(child, 1001)
 	end
 
 	dropdown = {
@@ -2488,6 +2518,7 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 			itemButton.BackgroundColor3 = selected and self.Window.Accent or C.frame
 			itemButton.BackgroundTransparency = 0
 			itemButton.TextTransparency = 0
+			itemButton.TextColor3 = selected and contrastText(self.Window.Accent, C.white) or C.text
 		end
 	end
 	function dropdown:SetIndex(index, silent)
@@ -2527,6 +2558,126 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 	return dropdown
 end
 
+function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag)
+	local list = {}
+	for _, item in ipairs(items or {}) do
+		table.insert(list, tostring(item))
+	end
+	local width = self.Width - CARD_PADDING_X * 2
+	local rowHeight = 36
+	local tagWidth = 120
+	local gap = 8
+	local container = makeFrame(self.Frame, "PlayerRow", UDim2.fromOffset(width, rowHeight), UDim2.fromOffset(0, 0), C.frame, 0, 8, C.border, 1)
+	local nameButton = makeTextButton(container, "Player", UDim2.fromOffset(math.max(1, width - tagWidth - gap), rowHeight), UDim2.fromOffset(0, 0), tostring(playerName or ""))
+	nameButton.BackgroundTransparency = 1
+	nameButton.TextColor3 = C.text
+	nameButton.TextTransparency = 0
+	nameButton.TextSize = 13
+	nameButton.Font = FONT_BOLD
+	nameButton.TextXAlignment = Enum.TextXAlignment.Left
+	nameButton.TextWrapped = false
+	nameButton.ZIndex = 4
+
+	local tagButton = makeTextButton(container, "Tag", UDim2.fromOffset(tagWidth, 28), UDim2.fromOffset(width - tagWidth, 4), "")
+	tagButton.BackgroundColor3 = C.card
+	tagButton.BackgroundTransparency = 0
+	tagButton.TextTransparency = 0
+	tagButton.ZIndex = 4
+	addCorner(tagButton, 6)
+	addStroke(tagButton, C.border, 1, 0)
+	local currentLabel = makeLabel(tagButton, "Current", "", UDim2.fromOffset(tagWidth - 28, 28), UDim2.fromOffset(8, 0), 12, C.text)
+	currentLabel.ZIndex = 5
+	currentLabel.TextTransparency = 0
+	local arrow = makeLabel(tagButton, "Arrow", "v", UDim2.fromOffset(20, 28), UDim2.fromOffset(tagWidth - 24, 0), 12, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
+	arrow.ZIndex = 5
+
+	local popup = makeFrame(container, "Popup", UDim2.fromOffset(tagWidth, #list * 28 + 8), UDim2.fromOffset(width - tagWidth, rowHeight), C.popup, 0, 8, C.border, 1)
+	popup.Visible = false
+	popup.ZIndex = 1000
+	local itemButtons = {}
+	local row
+	for index, item in ipairs(list) do
+		local itemButton = makeTextButton(popup, "Item" .. index, UDim2.fromOffset(tagWidth - 8, 28), UDim2.fromOffset(4, 4 + (index - 1) * 28), item)
+		itemButton.BackgroundColor3 = C.frame
+		itemButton.BackgroundTransparency = 0
+		itemButton.TextTransparency = 0
+		itemButton.TextSize = 12
+		itemButton.TextXAlignment = Enum.TextXAlignment.Left
+		itemButton.ZIndex = 1001
+		itemButton.MouseEnter:Connect(function()
+			if index ~= row.Index then
+				itemButton.BackgroundColor3 = C.frameHover
+			end
+		end)
+		itemButton.MouseLeave:Connect(function()
+			itemButton.BackgroundColor3 = index == row.Index and self.Window.Accent or C.frame
+		end)
+		itemButton.Activated:Connect(function()
+			popup.Visible = false
+			row:SetIndex(index)
+		end)
+		table.insert(itemButtons, itemButton)
+	end
+	for _, child in ipairs(popup:GetChildren()) do
+		setDescendantZIndex(child, 1001)
+	end
+
+	row = {
+		Frame = container,
+		Window = self.Window,
+		NameButton = nameButton,
+		TagButton = tagButton,
+		Popup = popup,
+		ItemButtons = itemButtons,
+		Items = list,
+		Index = #list > 0 and clamp(math.floor(selectedIndex or 1), 1, #list) or 1,
+	}
+	function row:_render()
+		currentLabel.Text = self.Items[self.Index] or ""
+		currentLabel.TextColor3 = C.text
+		currentLabel.TextTransparency = 0
+		for index, itemButton in ipairs(itemButtons) do
+			local selected = index == self.Index
+			itemButton.BackgroundColor3 = selected and self.Window.Accent or C.frame
+			itemButton.BackgroundTransparency = 0
+			itemButton.TextTransparency = 0
+			itemButton.TextColor3 = selected and contrastText(self.Window.Accent, C.white) or C.text
+		end
+	end
+	function row:SetIndex(index, silent)
+		if #self.Items == 0 then
+			return self.Index
+		end
+		self.Index = clamp(math.floor(tonumber(index) or 1), 1, #self.Items)
+		self:_render()
+		if not silent and type(onTag) == "function" then
+			onTag(self.Index, self.Items[self.Index])
+		end
+		return self.Index
+	end
+	function row:GetIndex()
+		return self.Index
+	end
+	function row:GetValue()
+		return self.Items[self.Index]
+	end
+	nameButton.Activated:Connect(function()
+		popup.Visible = false
+		if type(onSelect) == "function" then
+			onSelect()
+		end
+	end)
+	tagButton.Activated:Connect(function()
+		popup.Visible = not popup.Visible
+	end)
+	self.Window:_registerAccent(function()
+		row:_render()
+	end, self)
+	row:_render()
+	self:_addControl(container, rowHeight)
+	return row
+end
+
 function Card:AddKeybind(label, initialKey, callback)
 	if type(initialKey) == "function" then
 		callback = initialKey
@@ -2557,7 +2708,7 @@ function Card:AddKeybind(label, initialKey, callback)
 		if self.Listening then
 			fill = C.frame:Lerp(self.Window.Accent, 0.25)
 			border = self.Window.Accent
-			textColor = C.white
+			textColor = contrastText(fill, C.white)
 		end
 		if animated then
 			cancelTween(self._fillTween)
@@ -2772,6 +2923,9 @@ function Card:AddColorPicker(label, initialColor, callback)
 		picker.HSV[index] = makeChannelSlider(popup, self.Window, channel, 12, 146 + (index - 1) * 26, width - 24, 0, index == 1 and 360 or 100, hsvValues[index], hsvChanged, self)
 	end
 
+	for _, child in ipairs(popup:GetChildren()) do
+		setDescendantZIndex(child, 1001)
+	end
 	swatch.Activated:Connect(function()
 		popup.Visible = not popup.Visible
 	end)
@@ -3511,9 +3665,13 @@ function Nova:CreateModeSelector(options)
 	panel.ZIndex = 201
 	local logo = makeFrame(panel, "Logo", UDim2.fromOffset(34, 34), UDim2.fromOffset(18, 16), accent, 0)
 	addCircleCorner(logo)
-	makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
-	makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(math.max(80, panelWidth - 80), 24), UDim2.fromOffset(64, 17), 20, C.text, FONT_BOLD)
-	makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(math.max(80, panelWidth - 80), 18), UDim2.fromOffset(64, 45), 12, C.dim)
+	logo.ZIndex = 202
+	local logoLetter = makeLabel(logo, "Letter", "V", UDim2.fromOffset(34, 34), UDim2.fromOffset(0, 0), 18, C.white, FONT_BOLD, Enum.TextXAlignment.Center)
+	logoLetter.ZIndex = 203
+	local selectorTitle = makeLabel(panel, "Title", tostring(options.Title or "VAVILON"), UDim2.fromOffset(math.max(80, panelWidth - 80), 24), UDim2.fromOffset(64, 17), 20, C.text, FONT_BOLD)
+	selectorTitle.ZIndex = 202
+	local selectorSubtitle = makeLabel(panel, "Subtitle", tostring(options.Subtitle or "Select your game - the profile adapts the remote setup"), UDim2.fromOffset(math.max(80, panelWidth - 80), 18), UDim2.fromOffset(64, 45), 12, C.dim)
+	selectorSubtitle.ZIndex = 202
 
 	local selector = {
 		Frame = root,
@@ -3582,6 +3740,7 @@ function Nova:CreateModeSelector(options)
 		makeLabel(button, "Title", item.Title, UDim2.fromOffset(184, 20), UDim2.fromOffset(16, 66), 16, C.text, FONT_BOLD)
 		local subtitle = makeLabel(button, "Subtitle", item.Subtitle, UDim2.fromOffset(184, 44), UDim2.fromOffset(16, 94), 12, C.dim)
 		subtitle.TextWrapped = true
+		setDescendantZIndex(button, 203)
 		item.Button = button
 		table.insert(selector.Cards, item)
 		button.MouseEnter:Connect(function()
