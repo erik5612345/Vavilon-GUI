@@ -11311,7 +11311,7 @@ local function _showPage(name)
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
         local stb = btn:FindFirstChildOfClass("UIStroke")
-        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = sel and 2 or 1, Color = Color3.fromRGB(12, 12, 14) }):Play() end
+        if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = 1, Color = sel and themes[state.Current].Accent or themes[state.Current].Outline, Transparency = sel and 0.25 or 0.65 }):Play() end
     end
     pcall(function() if state._railTabSync then state._railTabSync() end end)
     pcall(function() if state._novaStylePage then state._novaStylePage(newPage, name) end end)
@@ -12332,7 +12332,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
-            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = state.CurrentTab == tabName and 1.5 or 1.3 }):Play()
+            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = themes[state.Current].Accent, Thickness = 1, Transparency = 0.35 }):Play()
         end)
         -- v319: slide THIS tab's name out on hover (selected tab stays out)
         pcall(function()
@@ -12347,9 +12347,9 @@ for _tabIdx, tabName in ipairs(_tabList) do
         pcall(function()
             if state.CurrentTab == tabName then return end
             services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15, BackgroundColor3 = Color3.fromRGB(22, 24, 36) }):Play()
-            services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
-            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
-            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = 1 }):Play()
+            services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(141, 146, 174) }):Play()
+            services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(141, 146, 174) }):Play()
+            services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = themes[state.Current].Outline, Thickness = 1, Transparency = 0.65 }):Play()
         end)
         pcall(function()
             -- v574: the selected tab keeps its slide-out on mouse leave
@@ -12507,6 +12507,19 @@ table.insert(state.Connections, _main:GetPropertyChangedSignal("AbsoluteSize"):C
 end))
 state._novaStyleTabs = function()
     local t = themes[state.Current]
+    local currentTab = state.CurrentTab
+    if not currentTab then
+        for pageName, page in pairs(state.Pages) do
+            if page.Visible then currentTab = pageName break end
+        end
+    end
+    local headerBar = state._topbar
+    if headerBar then
+        local headerTitle = headerBar:FindFirstChild("_novaPageTitle")
+        local headerDesc = headerBar:FindFirstChild("_novaPageDesc")
+        if headerTitle then headerTitle.Text = currentTab or "Dashboard" end
+        if headerDesc then headerDesc.Text = currentTab and (_tabDescriptions[currentTab] or "") or "Overview and quick actions" end
+    end
     for tabName, btn in pairs(state.Buttons) do
         if btn and btn.Parent then
             local selected = state.CurrentTab == tabName or (state.Pages[tabName] and state.Pages[tabName].Visible)
@@ -12538,6 +12551,7 @@ state._novaStyleTabs = function()
             local bar = btn:FindFirstChild("_tabbar")
             if bar then
                 bar.Visible = true
+                bar.LayoutOrder = -1
                 bar.Size = UDim2.new(0, 3, 0, 18)
                 bar.Position = UDim2.new(0, 0, 0.5, -9)
                 bar.BackgroundColor3 = t.Accent
@@ -12551,26 +12565,16 @@ state._novaStylePage = function(page, tabName)
     if not page then return end
     local t = themes[state.Current]
     local title = page:FindFirstChild("_pageTitle")
-    if title then
-        title.Text = tabName
-        title.TextColor3 = t.Text
-        title.Font = Enum.Font.GothamBold
-        title.TextSize = 20
-        title.Position = UDim2.new(0, 0, 0, 0)
-    end
+    if title then title.Visible = false end
     local desc = page:FindFirstChild("_pageDesc")
-    if desc then
-        desc.TextColor3 = Color3.fromRGB(141, 146, 174)
-        desc.Font = Enum.Font.Gotham
-        desc.TextSize = 12
-        desc.Position = UDim2.new(0, 0, 0, 28)
-    end
+    if desc then desc.Visible = false end
     local underline = page:FindFirstChild("_pageUnder")
-    if underline then
-        underline.BackgroundColor3 = t.Accent
-        underline.BackgroundTransparency = 0.35
-        underline.Size = UDim2.new(0, 36, 0, 2)
-        underline.Position = UDim2.new(0, 0, 0, 50)
+    if underline then underline.Visible = false end
+    for _, child in ipairs(page:GetChildren()) do
+        if child.Name == "_groupbox" then
+            child.Position = UDim2.new(child.Position.X.Scale, child.Position.X.Offset, 0, 0)
+            child.Size = UDim2.new(child.Size.X.Scale, child.Size.X.Offset, 1, 0)
+        end
     end
 
     local function belongs(obj)
@@ -12764,6 +12768,8 @@ state._novaStylePage = function(page, tabName)
         elseif obj.Name == "_vSecBar" then
             obj.BackgroundColor3 = t.Accent
             obj.Size = UDim2.fromOffset(4, 4)
+            local header = obj.Parent:FindFirstChild("_vSecHdr")
+            if header then obj.Position = UDim2.new(0, 10, 0, header.Position.Y.Offset + 7) end
             obj.BackgroundTransparency = 0
             local bc = obj:FindFirstChildOfClass("UICorner")
             if bc then bc.CornerRadius = UDim.new(1, 0) end
@@ -12782,7 +12788,7 @@ state._novaChrome = function(top)
     local tb = state._topbar
     if tb then
         tb.Position = UDim2.new(0, 0, 0, 0)
-        tb.Size = UDim2.new(1, 0, 0, 64)
+        tb.Size = UDim2.new(1, 0, 0, 66)
         tb.BackgroundColor3 = t.Main
         tb.BackgroundTransparency = 1
         local fill = tb:FindFirstChild("_topbarFill")
@@ -12804,6 +12810,36 @@ state._novaChrome = function(top)
                 mt.TextSize = 18
             end
         end
+        local pageTitle = tb:FindFirstChild("_novaPageTitle")
+        if not pageTitle then
+            pageTitle = Instance.new("TextLabel")
+            pageTitle.Name = "_novaPageTitle"
+            pageTitle.BackgroundTransparency = 1
+            pageTitle.Font = Enum.Font.GothamBold
+            pageTitle.TextSize = 18
+            pageTitle.TextXAlignment = Enum.TextXAlignment.Left
+            pageTitle.TextTruncate = Enum.TextTruncate.AtEnd
+            pageTitle.ZIndex = 10
+            pageTitle.Parent = tb
+        end
+        pageTitle.Position = UDim2.new(0, 232, 0, 10)
+        pageTitle.Size = UDim2.new(1, -500, 0, 24)
+        pageTitle.TextColor3 = t.Text
+        local pageDesc = tb:FindFirstChild("_novaPageDesc")
+        if not pageDesc then
+            pageDesc = Instance.new("TextLabel")
+            pageDesc.Name = "_novaPageDesc"
+            pageDesc.BackgroundTransparency = 1
+            pageDesc.Font = Enum.Font.Gotham
+            pageDesc.TextSize = 11
+            pageDesc.TextXAlignment = Enum.TextXAlignment.Left
+            pageDesc.TextTruncate = Enum.TextTruncate.AtEnd
+            pageDesc.ZIndex = 10
+            pageDesc.Parent = tb
+        end
+        pageDesc.Position = UDim2.new(0, 232, 0, 36)
+        pageDesc.Size = UDim2.new(1, -500, 0, 16)
+        pageDesc.TextColor3 = Color3.fromRGB(141, 146, 174)
         local hide = tb:FindFirstChild("_hideBtn")
         if hide then
             hide.Position = UDim2.new(1, -44, 0, 18)
@@ -12971,8 +13007,8 @@ state._novaStyleGameSelect = function()
 end
 
 state._novaRefresh = function()
-    state._novaStyleTabs()
     state._novaChrome(state._novaTop == true)
+    state._novaStyleTabs()
     for tabName, page in pairs(state.Pages) do
         state._novaStylePage(page, tabName)
     end
@@ -12982,9 +13018,9 @@ state._novaLayout = function(mode)
     local top = mode == "Top"
     state._novaTop = top
     state._railMode = false
-    _dragBar.Size = UDim2.new(1, 0, 0, 64)
+    _dragBar.Size = UDim2.new(1, 0, 0, 66)
     if top then
-        _sidebar.Position = UDim2.new(0, 12, 0, 64)
+        _sidebar.Position = UDim2.new(0, 12, 0, 66)
         _sidebar.Size = UDim2.new(1, -24, 0, 54)
         _tabRow.Position = UDim2.new(0, 6, 0, 6)
         _tabRow.Size = UDim2.new(1, -12, 0, 42)
@@ -12997,13 +13033,15 @@ state._novaLayout = function(mode)
         _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
         _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
         _tabRowPad.PaddingBottom = UDim.new(0, 0)
-        _content.Position = UDim2.new(0, 12, 0, 126)
-        _content.Size = UDim2.new(1, -24, 1, -138)
+        _content.Position = UDim2.new(0, 12, 0, 0)
+        _content.Size = UDim2.new(1, -24, 1, 0)
+        _pageHolder.Position = UDim2.new(0, 15, 0, 126)
+        _pageHolder.Size = UDim2.new(1, -30, 1, -138)
     else
-        _sidebar.Position = UDim2.new(0, 0, 0, 64)
-        _sidebar.Size = UDim2.new(0, 220, 1, -64)
-        _tabRow.Position = UDim2.new(0, 12, 0, 12)
-        _tabRow.Size = UDim2.new(1, -24, 1, -84)
+        _sidebar.Position = UDim2.new(0, 0, 0, 66)
+        _sidebar.Size = UDim2.new(0, 220, 1, -66)
+        _tabRow.Position = UDim2.new(0, 12, 0, 30)
+        _tabRow.Size = UDim2.new(1, -24, 1, -102)
         _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
         _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
         _tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
@@ -13013,8 +13051,10 @@ state._novaLayout = function(mode)
         _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
         _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
         _tabRowPad.PaddingBottom = UDim.new(0, 6)
-        _content.Position = UDim2.new(0, 232, 0, 64)
-        _content.Size = UDim2.new(1, -244, 1, -76)
+        _content.Position = UDim2.new(0, 232, 0, 0)
+        _content.Size = UDim2.new(1, -244, 1, 0)
+        _pageHolder.Position = UDim2.new(0, 15, 0, 66)
+        _pageHolder.Size = UDim2.new(1, -30, 1, -78)
     end
     for tabName, btn in pairs(state.Buttons) do
         if btn then
