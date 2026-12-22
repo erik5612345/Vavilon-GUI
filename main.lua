@@ -365,7 +365,7 @@ local themes = {
 
     ["Dark Blue"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(88, 155, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
-    ["Dark Purple"] = { Main = Color3.fromRGB(13, 13, 20), Sidebar = Color3.fromRGB(18, 18, 28), Content = Color3.fromRGB(23, 23, 36), Panel = Color3.fromRGB(31, 31, 46), Accent = Color3.fromRGB(155, 110, 255), AccentLight = Color3.fromRGB(45, 38, 70), Select = Color3.fromRGB(118, 92, 255), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 60), Outline = Color3.fromRGB(60, 60, 80) },
+    ["Dark Purple"] = { Main = Color3.fromRGB(12, 13, 18), Sidebar = Color3.fromRGB(16, 17, 25), Content = Color3.fromRGB(12, 13, 18), Panel = Color3.fromRGB(22, 24, 38), Accent = Color3.fromRGB(124, 92, 255), AccentLight = Color3.fromRGB(42, 37, 64), Select = Color3.fromRGB(124, 92, 255), Text = Color3.fromRGB(233, 235, 245), Stroke = Color3.fromRGB(37, 40, 58), Outline = Color3.fromRGB(37, 40, 58) },
 
     ["Dark Red"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 95, 95), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
 
@@ -3568,6 +3568,7 @@ do
     Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 10)
     do
         local sq = Instance.new("Frame")
+        sq.Name = "_topbarFill"
         sq.Size = UDim2.new(1, 0, 0, 16)
         sq.Position = UDim2.new(0, 0, 1, -16)
         sq.BackgroundColor3 = themes[state.Current].Panel
@@ -3587,6 +3588,7 @@ do
     tsep.Parent = tb
     table.insert(state.Elements, { type = "line", label = tsep })
     local mark = Instance.new("Frame")
+    mark.Name = "_novaLogoMark"
     mark.Size = UDim2.fromOffset(24, 24)
     mark.Position = UDim2.new(0, 12, 0.5, -12)
     mark.BackgroundColor3 = themes[state.Current].Accent
@@ -4136,14 +4138,14 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
     local container = Instance.new("Frame")
     container.Size = UDim2.new(0, 44, 0, 24)
     container.Position = UDim2.new(1, -52, 0.5, -12)
-        container.BackgroundColor3 = val and _tabSelectColor or Color3.fromRGB(82, 82, 94)
+        container.BackgroundColor3 = val and themes[state.Current].Accent or Color3.fromRGB(42, 45, 66)
     container.BackgroundTransparency = val and 0 or 0.35
     container.BorderSizePixel = 0
     container.Parent = row
     Instance.new("UICorner", container).CornerRadius = UDim.new(1, 0)
     -- v201: accent ring around the switch (bright when ON, faint when OFF)
     local cstroke = Instance.new("UIStroke")
-    cstroke.Color = _tabSelectColor
+    cstroke.Color = themes[state.Current].Accent
     cstroke.Thickness = 1
     cstroke.Transparency = val and 0.2 or 0.8
     cstroke.Parent = container
@@ -4161,7 +4163,7 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
 
     local function anim(t)
         services.TweenService:Create(container, TweenInfo.new(0.2), {
-            BackgroundColor3 = t and _tabSelectColor or Color3.fromRGB(82, 82, 94),
+            BackgroundColor3 = t and themes[state.Current].Accent or Color3.fromRGB(42, 45, 66),
             BackgroundTransparency = t and 0 or 0.35
         }):Play()
         services.TweenService:Create(thumb, TweenInfo.new(0.2), {
@@ -5077,7 +5079,7 @@ local function _makeSlider(parent, y, text, key, val, min, max, step, cb)
     local track = Instance.new("Frame")
     track.Size = UDim2.new(1, 0, 0.3, 0)
     track.Position = UDim2.new(0, 0, 0.5, -0.15)
-    track.BackgroundColor3 = Color3.fromRGB(82, 82, 94)
+    track.BackgroundColor3 = Color3.fromRGB(42, 45, 66)
     track.BackgroundTransparency = 0.65
     track.BorderSizePixel = 0
     track.Active = true
@@ -6232,7 +6234,7 @@ local function _updateUITheme()
         if e.type == "toggle" then
             e.label.TextColor3 = t.Text
             local ltT = t.Light == true
-            e.container.BackgroundColor3 = e.isOn and (ltT and t.Accent or _tabSelectColor) or (ltT and Color3.fromRGB(172, 170, 146) or Color3.fromRGB(82, 82, 94))
+            e.container.BackgroundColor3 = e.isOn and t.Accent or (ltT and Color3.fromRGB(172, 170, 146) or Color3.fromRGB(42, 45, 66))
             e.container.BackgroundTransparency = e.isOn and 0 or (ltT and 0 or 0.35)
         elseif e.type == "check" then
             e.label.TextColor3 = t.Text
@@ -11118,12 +11120,12 @@ _applyTheme = function(name)
     _title.TextColor3 = t.Text
     _footerName.TextColor3 = t.Text
     local lightT = t.Light == true
-    local selBg = lightT and t.Accent or Color3.fromRGB(115, 115, 125)
-    local selTxt = lightT and Color3.fromRGB(232, 234, 214) or Color3.fromRGB(198, 200, 206)
+    local selBg = t.AccentLight
+    local selTxt = t.Text
     for tabName, btn in pairs(state.Buttons) do
         local selected = state.Pages[tabName] and state.Pages[tabName].Visible
-        btn.BackgroundColor3 = selected and selBg or (lightT and t.Panel or Color3.fromRGB(38, 38, 46))
-        btn.BackgroundTransparency = selected and 0 or (lightT and 0 or 0.25)
+        btn.BackgroundColor3 = selected and selBg or Color3.fromRGB(22, 24, 36)
+        btn.BackgroundTransparency = selected and 0 or 0.15
         btn.TextColor3 = selected and selTxt or t.Text
         local lbl = btn:FindFirstChild("_lbl")
         if lbl then lbl.TextColor3 = selected and selTxt or t.Text end
@@ -11208,6 +11210,7 @@ _applyTheme = function(name)
         _brandTag.TextColor3 = conTxt or t.Text
         if state._applyThemeFont then pcall(state._applyThemeFont) end
     end
+    pcall(function() if state._novaRefresh then state._novaRefresh() end end)
 end
 
 local function _showPage(name)
@@ -11299,18 +11302,20 @@ local function _showPage(name)
     for n, btn in pairs(state.Buttons) do
         local sel = (n == name)
         services.TweenService:Create(btn, TweenInfo.new(0.2), {
-            BackgroundColor3 = sel and Color3.fromRGB(115, 115, 125) or Color3.fromRGB(38, 38, 46),
-            BackgroundTransparency = sel and 0 or 0.25
+            BackgroundColor3 = sel and themes[state.Current].AccentLight or Color3.fromRGB(22, 24, 36),
+            BackgroundTransparency = sel and 0 or 0.15
         }):Play()
-        btn.TextColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text
+        btn.TextColor3 = themes[state.Current].Text
         local icon = btn:FindFirstChildOfClass("ImageLabel")
-        if icon then icon.ImageColor3 = sel and Color3.fromRGB(198, 200, 206) or themes[state.Current].Text end
+        if icon then icon.ImageColor3 = sel and themes[state.Current].Accent or themes[state.Current].Text end
         local tbar = btn:FindFirstChild("_tabbar")
         if tbar then services.TweenService:Create(tbar, TweenInfo.new(0.2), { BackgroundTransparency = sel and 0.1 or 1 }):Play() end
         local stb = btn:FindFirstChildOfClass("UIStroke")
         if stb then services.TweenService:Create(stb, TweenInfo.new(0.2), { Thickness = sel and 2 or 1, Color = Color3.fromRGB(12, 12, 14) }):Play() end
     end
     pcall(function() if state._railTabSync then state._railTabSync() end end)
+    pcall(function() if state._novaStylePage then state._novaStylePage(newPage, name) end end)
+    pcall(function() if state._novaStyleTabs then state._novaStyleTabs() end end)
 end
 
 _configFile = "vavilon_config.json"
@@ -12324,7 +12329,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
         _playHover()
         pcall(function()
             if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15, BackgroundColor3 = Color3.fromRGB(70, 70, 80) }):Play()
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.1, BackgroundColor3 = themes[state.Current].AccentLight }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(255, 255, 255) }):Play()
             services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = state.CurrentTab == tabName and 1.5 or 1.3 }):Play()
@@ -12341,7 +12346,7 @@ for _tabIdx, tabName in ipairs(_tabList) do
     btn.MouseLeave:Connect(function()
         pcall(function()
             if state.CurrentTab == tabName then return end
-            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.25, BackgroundColor3 = Color3.fromRGB(38, 38, 46) }):Play()
+            services.TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.15, BackgroundColor3 = Color3.fromRGB(22, 24, 36) }):Play()
             services.TweenService:Create(_btnLbl, TweenInfo.new(0.15), { TextColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnIcon, TweenInfo.new(0.15), { ImageColor3 = themes[state.Current].Text }):Play()
             services.TweenService:Create(_btnStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(12, 12, 14), Thickness = 1 }):Play()
@@ -12500,6 +12505,566 @@ end
 table.insert(state.Connections, _main:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
     pcall(function() state._syncTabIconScale() end)
 end))
+state._novaStyleTabs = function()
+    local t = themes[state.Current]
+    for tabName, btn in pairs(state.Buttons) do
+        if btn and btn.Parent then
+            local selected = state.CurrentTab == tabName or (state.Pages[tabName] and state.Pages[tabName].Visible)
+            btn.BackgroundColor3 = selected and t.AccentLight or Color3.fromRGB(22, 24, 36)
+            btn.BackgroundTransparency = selected and 0 or 0.15
+            btn.BorderSizePixel = 0
+            btn.AutoButtonColor = false
+            local corner = btn:FindFirstChildOfClass("UICorner")
+            if corner then corner.CornerRadius = UDim.new(0, 10) end
+            local stroke = btn:FindFirstChildOfClass("UIStroke")
+            if stroke then
+                stroke.Color = selected and t.Accent or t.Outline
+                stroke.Thickness = 1
+                stroke.Transparency = selected and 0.25 or 0.65
+            end
+            local label = btn:FindFirstChild("_lbl")
+            if label then
+                label.Text = tabName
+                label.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(141, 146, 174)
+                label.Font = Enum.Font.Gotham
+                label.TextSize = 13
+                label.Visible = true
+            end
+            local icon = btn:FindFirstChildOfClass("ImageLabel")
+            if icon then
+                icon.ImageColor3 = selected and t.Accent or Color3.fromRGB(141, 146, 174)
+                icon.Size = UDim2.fromOffset(18, 18)
+            end
+            local bar = btn:FindFirstChild("_tabbar")
+            if bar then
+                bar.Visible = true
+                bar.Size = UDim2.new(0, 3, 0, 18)
+                bar.Position = UDim2.new(0, 0, 0.5, -9)
+                bar.BackgroundColor3 = t.Accent
+                bar.BackgroundTransparency = selected and 0 or 1
+            end
+        end
+    end
+end
+
+state._novaStylePage = function(page, tabName)
+    if not page then return end
+    local t = themes[state.Current]
+    local title = page:FindFirstChild("_pageTitle")
+    if title then
+        title.Text = tabName
+        title.TextColor3 = t.Text
+        title.Font = Enum.Font.GothamBold
+        title.TextSize = 20
+        title.Position = UDim2.new(0, 0, 0, 0)
+    end
+    local desc = page:FindFirstChild("_pageDesc")
+    if desc then
+        desc.TextColor3 = Color3.fromRGB(141, 146, 174)
+        desc.Font = Enum.Font.Gotham
+        desc.TextSize = 12
+        desc.Position = UDim2.new(0, 0, 0, 28)
+    end
+    local underline = page:FindFirstChild("_pageUnder")
+    if underline then
+        underline.BackgroundColor3 = t.Accent
+        underline.BackgroundTransparency = 0.35
+        underline.Size = UDim2.new(0, 36, 0, 2)
+        underline.Position = UDim2.new(0, 0, 0, 50)
+    end
+
+    local function belongs(obj)
+        if not obj or not obj.Parent then return false end
+        local ok, result = pcall(function() return obj == page or obj:IsDescendantOf(page) end)
+        return ok and result
+    end
+
+    for _, e in ipairs(state.Elements) do
+        if e and e.type then
+            local obj = e.label or e.box or e.btn or e.container or e.main
+            if belongs(obj) then
+                if e.type == "toggle" then
+                    local on = e.isOn == true
+                    e.container.BackgroundColor3 = on and t.Accent or Color3.fromRGB(42, 45, 66)
+                    e.container.BackgroundTransparency = 0
+                    e.thumb.BackgroundColor3 = on and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(141, 146, 174)
+                    e.label.TextColor3 = t.Text
+                    local cs = e.container:FindFirstChildOfClass("UIStroke")
+                    if cs then
+                        cs.Color = on and t.Accent or t.Outline
+                        cs.Transparency = on and 0.1 or 0.5
+                    end
+                elseif e.type == "check" then
+                    e.box.BackgroundColor3 = e.isOn and t.Accent or Color3.fromRGB(28, 30, 46)
+                    e.label.TextColor3 = t.Text
+                elseif e.type == "slider" then
+                    e.label.TextColor3 = t.Text
+                    e.label.Font = Enum.Font.Gotham
+                    e.fill.BackgroundColor3 = t.Accent
+                    e.track.BackgroundColor3 = Color3.fromRGB(42, 45, 66)
+                    e.thumb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                    local ts = e.thumb:FindFirstChildOfClass("UIStroke")
+                    if ts then
+                        ts.Color = t.Accent
+                        ts.Thickness = 2
+                        ts.Transparency = 0.2
+                    end
+                    e.valBox.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
+                    e.valBox.TextColor3 = t.Accent
+                elseif e.type == "dropdown" then
+                    e.label.TextColor3 = t.Text
+                    e.label.Font = Enum.Font.Gotham
+                    e.main.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
+                    e.main.TextColor3 = t.Text
+                    local mc = e.main:FindFirstChildOfClass("UICorner")
+                    if mc then mc.CornerRadius = UDim.new(0, 8) end
+                    if e.scroll then
+                        e.scroll.BackgroundColor3 = t.Panel
+                        e.scroll.ScrollBarImageColor3 = t.Accent
+                    end
+                    if e.items then
+                        for _, item in ipairs(e.items) do
+                            if type(item) == "table" and item.btn then item = item.btn end
+                            if typeof(item) == "Instance" then
+                                item.BackgroundColor3 = t.Panel
+                                item.TextColor3 = t.Text
+                            end
+                        end
+                    end
+                elseif e.type == "keybind" then
+                    e.label.TextColor3 = t.Text
+                    e.btn.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
+                    e.btn.TextColor3 = t.Text
+                elseif e.type == "textbox" then
+                    if e.label:IsA("TextLabel") then e.label.TextColor3 = t.Text end
+                    e.box.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
+                    e.box.TextColor3 = t.Text
+                elseif e.type == "button" then
+                    local txt = string.lower(tostring(e.btn.Text or ""))
+                    local danger = txt:find("reset", 1, true) or txt:find("eject", 1, true) or txt:find("delete", 1, true) or txt:find("remove", 1, true)
+                    local primary = txt:find("save", 1, true) or txt:find("apply", 1, true) or txt:find("load", 1, true) or txt:find("play", 1, true) or txt:find("primary", 1, true)
+                    if danger then
+                        e.btn.BackgroundColor3 = Color3.fromRGB(55, 25, 35)
+                        e.btn.TextColor3 = Color3.fromRGB(255, 120, 130)
+                    elseif primary then
+                        e.btn.BackgroundColor3 = t.Accent
+                        e.btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+                    else
+                        e.btn.BackgroundColor3 = Color3.fromRGB(28, 30, 46)
+                        e.btn.TextColor3 = t.Text
+                    end
+                    e.btn.BackgroundTransparency = 0
+                    local bc = e.btn:FindFirstChildOfClass("UICorner")
+                    if bc then bc.CornerRadius = UDim.new(0, 8) end
+                elseif e.type == "text" then
+                    if e.label:IsA("TextLabel") and e.label.Name ~= "_pageTitle" and e.label.Name ~= "_pageDesc" and e.label.Name ~= "_hideBtn" then
+                        e.label.TextColor3 = t.Text
+                    end
+                elseif e.type == "line" then
+                    e.label.BackgroundColor3 = t.Outline
+                elseif e.type == "accentline" then
+                    e.label.BackgroundColor3 = t.Accent
+                elseif e.type == "panelbg" then
+                    e.label.BackgroundColor3 = t.Panel
+                end
+            end
+        end
+    end
+
+    for _, panelName in ipairs({ "_panel", "_panelR" }) do
+        local panel = page:FindFirstChild(panelName, true)
+        if panel then
+            for _, child in ipairs(panel:GetChildren()) do
+                if child.Name == "_novaCard" then child:Destroy() end
+            end
+            panel.BackgroundColor3 = t.Content
+            panel.BackgroundTransparency = 0.2
+            panel.ScrollBarThickness = 4
+            panel.ScrollBarImageColor3 = t.Accent
+            panel.ScrollBarImageTransparency = 0.35
+            local pc = panel:FindFirstChildOfClass("UICorner")
+            if pc then pc.CornerRadius = UDim.new(0, 12) end
+            local ps = panel:FindFirstChildOfClass("UIStroke")
+            if ps then
+                ps.Color = t.Outline
+                ps.Thickness = 1
+                ps.Transparency = 0.45
+            end
+            local padding = panel:FindFirstChildOfClass("UIPadding")
+            if padding then
+                padding.PaddingTop = UDim.new(0, 12)
+                padding.PaddingBottom = UDim.new(0, 12)
+                padding.PaddingLeft = UDim.new(0, 12)
+                padding.PaddingRight = UDim.new(0, 12)
+            end
+            if panelName == "_panelR" and panel.CanvasSize.Y.Offset <= 0 then
+                local maxY = 0
+                for _, child in ipairs(panel:GetChildren()) do
+                    if child:IsA("GuiObject") and child.Name ~= "_novaCard" then
+                        local bottom = child.Position.Y.Offset + child.Size.Y.Offset
+                        if bottom > maxY then maxY = bottom end
+                    end
+                end
+                panel.CanvasSize = UDim2.new(0, 0, 0, maxY + 20)
+            end
+            local headers = {}
+            for _, child in ipairs(panel:GetChildren()) do
+                if child.Name == "_vSecHdr" then table.insert(headers, child) end
+            end
+            table.sort(headers, function(a, b) return a.Position.Y.Offset < b.Position.Y.Offset end)
+            if #headers == 0 then
+                local card = Instance.new("Frame")
+                card.Name = "_novaCard"
+                card.Position = UDim2.new(0, 6, 0, 0)
+                card.Size = UDim2.new(1, -12, 0, math.max(80, panel.CanvasSize.Y.Offset - 8))
+                card.BackgroundColor3 = t.Panel
+                card.BackgroundTransparency = 0.05
+                card.BorderSizePixel = 0
+                card.ZIndex = 0
+                card.Parent = panel
+                local cc = Instance.new("UICorner")
+                cc.CornerRadius = UDim.new(0, 12)
+                cc.Parent = card
+                local cs = Instance.new("UIStroke")
+                cs.Color = t.Outline
+                cs.Thickness = 1
+                cs.Transparency = 0.45
+                cs.Parent = card
+            else
+                for i, header in ipairs(headers) do
+                    local startY = math.max(0, header.Position.Y.Offset - 8)
+                    local finishY = i < #headers and (headers[i + 1].Position.Y.Offset - 8) or (panel.CanvasSize.Y.Offset - 8)
+                    local card = Instance.new("Frame")
+                    card.Name = "_novaCard"
+                    card.Position = UDim2.new(0, 6, 0, startY)
+                    card.Size = UDim2.new(1, -12, 0, math.max(56, finishY - startY))
+                    card.BackgroundColor3 = t.Panel
+                    card.BackgroundTransparency = 0.05
+                    card.BorderSizePixel = 0
+                    card.ZIndex = 0
+                    card.Parent = panel
+                    local cc = Instance.new("UICorner")
+                    cc.CornerRadius = UDim.new(0, 12)
+                    cc.Parent = card
+                    local cs = Instance.new("UIStroke")
+                    cs.Color = t.Outline
+                    cs.Thickness = 1
+                    cs.Transparency = 0.45
+                    cs.Parent = card
+                end
+            end
+        end
+    end
+
+    for _, obj in ipairs(page:GetDescendants()) do
+        if obj.Name == "_vSecHdr" then
+            obj.TextColor3 = Color3.fromRGB(141, 146, 174)
+            obj.Font = Enum.Font.GothamBold
+            obj.TextSize = 11
+        elseif obj.Name == "_vSecBar" then
+            obj.BackgroundColor3 = t.Accent
+            obj.Size = UDim2.fromOffset(4, 4)
+            obj.BackgroundTransparency = 0
+            local bc = obj:FindFirstChildOfClass("UICorner")
+            if bc then bc.CornerRadius = UDim.new(1, 0) end
+        elseif obj.Name == "_vSecLine" then
+            obj.Visible = false
+        elseif obj.Name == "_kill" then
+            obj.BackgroundColor3 = Color3.fromRGB(55, 25, 35)
+            obj.TextColor3 = Color3.fromRGB(255, 120, 130)
+            obj.BackgroundTransparency = 0
+        end
+    end
+end
+
+state._novaChrome = function(top)
+    local t = themes[state.Current]
+    local tb = state._topbar
+    if tb then
+        tb.Position = UDim2.new(0, 0, 0, 0)
+        tb.Size = UDim2.new(1, 0, 0, 64)
+        tb.BackgroundColor3 = t.Main
+        tb.BackgroundTransparency = 1
+        local fill = tb:FindFirstChild("_topbarFill")
+        if fill then fill.Visible = false end
+        local separator = tb:FindFirstChild("_topbarSep")
+        if separator then separator.Visible = false end
+        local mark = tb:FindFirstChild("_novaLogoMark")
+        if mark then
+            mark.Position = UDim2.new(0, 16, 0, 14)
+            mark.Size = UDim2.fromOffset(36, 36)
+            mark.BackgroundColor3 = t.Accent
+            local mc = mark:FindFirstChildOfClass("UICorner")
+            if mc then mc.CornerRadius = UDim.new(0, 10) end
+            local mt = mark:FindFirstChildOfClass("TextLabel")
+            if mt then
+                mt.Text = "V"
+                mt.TextColor3 = Color3.fromRGB(12, 13, 18)
+                mt.Font = Enum.Font.GothamBold
+                mt.TextSize = 18
+            end
+        end
+        local hide = tb:FindFirstChild("_hideBtn")
+        if hide then
+            hide.Position = UDim2.new(1, -44, 0, 18)
+            hide.Size = UDim2.fromOffset(26, 26)
+            hide.Text = "×"
+            hide.TextColor3 = t.Text
+        end
+        local min = tb:FindFirstChild("_novaMinBtn")
+        if not min then
+            min = Instance.new("TextButton")
+            min.Name = "_novaMinBtn"
+            min.BackgroundTransparency = 1
+            min.Text = "–"
+            min.TextColor3 = t.Text
+            min.Font = Enum.Font.GothamBold
+            min.TextSize = 18
+            min.ZIndex = 10
+            min.MouseButton1Click:Connect(function()
+                _playClick()
+                pcall(function() _main.Visible = false end)
+            end)
+            min.Parent = tb
+        end
+        min.Position = UDim2.new(1, -76, 0, 18)
+        min.Size = UDim2.fromOffset(26, 26)
+        min.TextColor3 = t.Text
+    end
+    if _title then
+        _title.Text = "Vavilon"
+        _title.Position = UDim2.new(0, 64, 0, 10)
+        _title.Size = UDim2.new(0, 160, 0, 26)
+        _title.TextColor3 = t.Text
+        _title.Font = Enum.Font.GothamBold
+        _title.TextSize = 17
+        _title.TextXAlignment = Enum.TextXAlignment.Left
+        _title.TextYAlignment = Enum.TextYAlignment.Center
+    end
+    if _brandTag then
+        _brandTag.Text = "V 1.0.0"
+        _brandTag.Position = UDim2.new(0, 64, 0, 36)
+        _brandTag.Size = UDim2.new(0, 160, 0, 14)
+        _brandTag.TextColor3 = Color3.fromRGB(141, 146, 174)
+        _brandTag.TextTransparency = 0
+        _brandTag.Visible = true
+    end
+    if state._searchBtn then
+        state._searchBtn.Parent = tb
+        state._searchBtn.Position = UDim2.new(1, -112, 0, 18)
+        state._searchBtn.Size = UDim2.fromOffset(28, 28)
+        state._searchBtn.ImageColor3 = t.Text
+    end
+    if _footerAvatar then
+        _footerAvatar.Parent = tb
+        _footerAvatar.Position = UDim2.new(1, -148, 0, 18)
+        _footerAvatar.Size = UDim2.fromOffset(28, 28)
+        _footerAvatar.Visible = true
+    end
+    if _footerName then _footerName.Visible = false end
+    if _hint then _hint.Visible = false end
+
+    _sidebar.BackgroundColor3 = t.Sidebar
+    _sidebar.BackgroundTransparency = 0
+    local sbStroke = _sidebar:FindFirstChildOfClass("UIStroke")
+    if sbStroke then
+        sbStroke.Color = t.Outline
+        sbStroke.Transparency = 0.4
+    end
+    local sbCorner = _sidebar:FindFirstChildOfClass("UICorner")
+    if sbCorner then sbCorner.CornerRadius = UDim.new(0, 0) end
+    _sidebarLine.Visible = false
+    _content.BackgroundColor3 = t.Content
+    _content.BackgroundTransparency = 0.15
+    local contentCorner = _content:FindFirstChildOfClass("UICorner")
+    if contentCorner then contentCorner.CornerRadius = UDim.new(0, 12) end
+
+    local status = _sidebar:FindFirstChild("_novaStatus")
+    if not status then
+        status = Instance.new("Frame")
+        status.Name = "_novaStatus"
+        status.BorderSizePixel = 0
+        status.ZIndex = 5
+        status.Parent = _sidebar
+        local sc = Instance.new("UICorner")
+        sc.CornerRadius = UDim.new(0, 10)
+        sc.Parent = status
+        local ss = Instance.new("UIStroke")
+        ss.Name = "_novaStatusStroke"
+        ss.Thickness = 1
+        ss.Transparency = 0.45
+        ss.Parent = status
+        local dot = Instance.new("Frame")
+        dot.Name = "_novaStatusDot"
+        dot.Size = UDim2.fromOffset(8, 8)
+        dot.Position = UDim2.new(0, 12, 0, 20)
+        dot.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
+        dot.BorderSizePixel = 0
+        dot.Parent = status
+        local dc = Instance.new("UICorner")
+        dc.CornerRadius = UDim.new(1, 0)
+        dc.Parent = dot
+        local ready = Instance.new("TextLabel")
+        ready.Name = "_novaStatusTitle"
+        ready.Size = UDim2.new(1, -36, 0, 16)
+        ready.Position = UDim2.new(0, 28, 0, 6)
+        ready.BackgroundTransparency = 1
+        ready.Text = "Ready"
+        ready.Font = Enum.Font.Gotham
+        ready.TextSize = 12
+        ready.TextXAlignment = Enum.TextXAlignment.Left
+        ready.Parent = status
+    end
+    status.Position = UDim2.new(0, 12, 1, -60)
+    status.Size = UDim2.new(1, -24, 0, 48)
+    status.BackgroundColor3 = t.Panel
+    status.BackgroundTransparency = 0
+    status.Visible = not top
+    local statusStroke = status:FindFirstChild("_novaStatusStroke")
+    if statusStroke then statusStroke.Color = t.Outline end
+    local statusTitle = status:FindFirstChild("_novaStatusTitle")
+    if statusTitle then statusTitle.TextColor3 = t.Text end
+    if state._statsLineRef then
+        local stats = state._statsLineRef
+        stats.Parent = status
+        stats.Position = UDim2.new(0, 28, 0, 26)
+        stats.Size = UDim2.new(1, -38, 0, 12)
+        stats.TextColor3 = Color3.fromRGB(141, 146, 174)
+        stats.TextSize = 9
+        stats.TextXAlignment = Enum.TextXAlignment.Left
+        stats.TextTruncate = Enum.TextTruncate.AtEnd
+        stats.Visible = not top
+    end
+    if state._kbHud then
+        state._kbHud.BackgroundColor3 = t.Sidebar
+        state._kbHud.BackgroundTransparency = 0.15
+        local hc = state._kbHud:FindFirstChildOfClass("UICorner")
+        if hc then hc.CornerRadius = UDim.new(0, 10) end
+    end
+end
+
+state._novaStyleGameSelect = function()
+    local gs = ScreenGui:FindFirstChild("_gameSelect")
+    if not gs then return end
+    local t = themes[state.Current]
+    gs.BackgroundColor3 = Color3.fromRGB(12, 13, 18)
+    gs.BackgroundTransparency = 0.1
+    for _, obj in ipairs(gs:GetDescendants()) do
+        if obj:IsA("TextButton") then
+            obj.BackgroundColor3 = t.Panel
+            obj.BackgroundTransparency = 0
+            local corner = obj:FindFirstChildOfClass("UICorner")
+            if corner then corner.CornerRadius = UDim.new(0, 12) end
+            local stroke = obj:FindFirstChildOfClass("UIStroke")
+            if stroke then
+                stroke.Color = t.Accent
+                stroke.Transparency = 0.45
+            end
+        elseif obj:IsA("TextLabel") then
+            if obj.TextSize <= 11 then
+                obj.TextColor3 = Color3.fromRGB(141, 146, 174)
+            elseif obj.TextColor3 ~= t.Accent then
+                obj.TextColor3 = t.Text
+            end
+        end
+    end
+end
+
+state._novaRefresh = function()
+    state._novaStyleTabs()
+    state._novaChrome(state._novaTop == true)
+    for tabName, page in pairs(state.Pages) do
+        state._novaStylePage(page, tabName)
+    end
+end
+
+state._novaLayout = function(mode)
+    local top = mode == "Top"
+    state._novaTop = top
+    state._railMode = false
+    _dragBar.Size = UDim2.new(1, 0, 0, 64)
+    if top then
+        _sidebar.Position = UDim2.new(0, 12, 0, 64)
+        _sidebar.Size = UDim2.new(1, -24, 0, 54)
+        _tabRow.Position = UDim2.new(0, 6, 0, 6)
+        _tabRow.Size = UDim2.new(1, -12, 0, 42)
+        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
+        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
+        _tabRow.ScrollingDirection = Enum.ScrollingDirection.X
+        _tabRow.ScrollBarThickness = 0
+        _tabLayout.FillDirection = Enum.FillDirection.Horizontal
+        _tabLayout.Padding = UDim.new(0, 6)
+        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+        _tabRowPad.PaddingBottom = UDim.new(0, 0)
+        _content.Position = UDim2.new(0, 12, 0, 126)
+        _content.Size = UDim2.new(1, -24, 1, -138)
+    else
+        _sidebar.Position = UDim2.new(0, 0, 0, 64)
+        _sidebar.Size = UDim2.new(0, 220, 1, -64)
+        _tabRow.Position = UDim2.new(0, 12, 0, 12)
+        _tabRow.Size = UDim2.new(1, -24, 1, -84)
+        _tabRow.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        _tabRow.CanvasSize = UDim2.new(0, 0, 0, 0)
+        _tabRow.ScrollingDirection = Enum.ScrollingDirection.Y
+        _tabRow.ScrollBarThickness = 2
+        _tabLayout.FillDirection = Enum.FillDirection.Vertical
+        _tabLayout.Padding = UDim.new(0, 6)
+        _tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+        _tabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+        _tabRowPad.PaddingBottom = UDim.new(0, 6)
+        _content.Position = UDim2.new(0, 232, 0, 64)
+        _content.Size = UDim2.new(1, -244, 1, -76)
+    end
+    for tabName, btn in pairs(state.Buttons) do
+        if btn then
+            local label = btn:FindFirstChild("_lbl")
+            local icon = btn:FindFirstChildOfClass("ImageLabel")
+            local layout = btn:FindFirstChildWhichIsA("UIListLayout")
+            local padding = btn:FindFirstChildOfClass("UIPadding")
+            if top then
+                btn.AutomaticSize = Enum.AutomaticSize.X
+                btn.Size = UDim2.new(0, 0, 0, 40)
+                if padding then
+                    padding.PaddingLeft = UDim.new(0, 10)
+                    padding.PaddingRight = UDim.new(0, 10)
+                end
+                if layout then
+                    layout.FillDirection = Enum.FillDirection.Horizontal
+                    layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+                    layout.VerticalAlignment = Enum.VerticalAlignment.Center
+                    layout.Padding = UDim.new(0, 8)
+                end
+            else
+                btn.AutomaticSize = Enum.AutomaticSize.None
+                btn.Size = UDim2.new(1, 0, 0, 40)
+                if padding then
+                    padding.PaddingLeft = UDim.new(0, 12)
+                    padding.PaddingRight = UDim.new(0, 12)
+                end
+                if layout then
+                    layout.FillDirection = Enum.FillDirection.Horizontal
+                    layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+                    layout.VerticalAlignment = Enum.VerticalAlignment.Center
+                    layout.Padding = UDim.new(0, 10)
+                end
+            end
+            if label then label.Visible = true end
+            if icon then icon.Size = UDim2.fromOffset(18, 18) end
+        end
+    end
+    state._novaRefresh()
+end
+
+state._legacyNovaTabLayout = state._applyTabLayout
+state._applyTabLayout = function(mode)
+    if state._novaLayout then
+        state._novaLayout(mode)
+    else
+        state._legacyNovaTabLayout(mode)
+    end
+end
+
 pcall(function() state._applyTabLayout(settings.Misc.TabsLayout == "Top" and "Top" or "Side") end)
 
 -- =====================================================================
@@ -12801,6 +13366,7 @@ do
         pcall(function() state._loadHcLayer() end)
     end
 end
+pcall(function() if state._novaStyleGameSelect then state._novaStyleGameSelect() end end)
 
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     if settings.Silent.Enabled then pcall(_silentTrack) end
