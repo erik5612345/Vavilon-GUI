@@ -3074,7 +3074,13 @@ function Nova:CreateKeybindHUD(options)
 				local okActive, value = pcall(activeFn)
 				active = okActive and value == true
 			end
-			local filter = options.OnlyActive and options.OnlyActive() or false
+			local filter = false
+			if type(options.OnlyActive) == "function" then
+				local okFilter, value = pcall(options.OnlyActive)
+				if okFilter then
+					filter = value
+				end
+			end
 			if not always then
 				row.Visible = filter == false or active
 			end
