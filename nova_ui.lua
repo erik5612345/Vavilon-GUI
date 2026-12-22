@@ -385,16 +385,37 @@ local function makeTextButton(parent, name, size, position, text)
 	return object
 end
 
+local ACTIVE_TWEENS = setmetatable({}, { __mode = "k" })
+
 local function tweenTo(object, goals, duration)
-	return TweenService:Create(
+	local tween = TweenService:Create(
 		object,
 		TweenInfo.new(duration or 0.2, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out),
 		goals
 	)
+	ACTIVE_TWEENS[tween] = true
+	tween.Completed:Connect(function()
+		ACTIVE_TWEENS[tween] = nil
+	end)
+	return tween
 end
 
 local function cancelTween(tween)
 	if tween then
+		ACTIVE_TWEENS[tween] = nil
+		pcall(function()
+			tween:Cancel()
+		end)
+	end
+end
+
+local function cancelAllTweens()
+	local tweens = {}
+	for tween in pairs(ACTIVE_TWEENS) do
+		table.insert(tweens, tween)
+	end
+	ACTIVE_TWEENS = setmetatable({}, { __mode = "k" })
+	for _, tween in ipairs(tweens) do
 		pcall(function()
 			tween:Cancel()
 		end)
@@ -830,6 +851,7 @@ function Window:_removeListeners(owned)
 	owned = owned or {}
 	removeOwnedEntries(self._accentListeners, self._accentOwners, owned)
 	removeOwnedEntries(self._resetCallbacks, self._resetOwners, owned)
+	removeOwnedEntries(self._visibilityCallbacks, self._visibilityOwners, owned)
 	removeOwnedEntries(self._fpsCallbacks, self._fpsOwners, owned)
 	removeOwnedEntries(self._tabCallbacks, self._tabOwners, owned)
 	removeOwnedEntries(self._sessionCallbacks, self._sessionOwners, owned)
@@ -854,6 +876,26 @@ function Window:_registerAccent(callback, owner)
 	callback(self.Accent)
 end
 
+function Window:IsVisible()
+	return not self._closed
+		and self.Frame ~= nil
+		and self.Frame.Visible == true
+		and (self.ScreenGui == nil or self.ScreenGui.Enabled ~= false)
+end
+
+function Window:_registerVisibilityCallback(callback, owner)
+	owner = owner or false
+	table.insert(self._visibilityCallbacks, callback)
+	table.insert(self._visibilityOwners, owner)
+	pcall(callback, self:IsVisible())
+end
+
+function Window:_notifyVisibilityChanged()
+	for _, callback in ipairs(self._visibilityCallbacks) do
+		pcall(callback, self:IsVisible())
+	end
+end
+
 function Window:_registerFPSCallback(callback, owner)
 	owner = owner or false
 	table.insert(self._fpsCallbacks, callback)
@@ -865,7 +907,7 @@ function Window:_updateFPS()
 	local elapsed = self._fpsElapsed
 	self._fpsFrames = 0
 	self._fpsElapsed = 0
-	if self._closed or frames == 0 or elapsed <= 0 then
+	if self._closed or not self:IsVisible() or frames == 0 or elapsed <= 0 then
 		return
 	end
 	local measuredFPS = frames / elapsed
@@ -878,11 +920,13 @@ function Window:_updateFPS()
 end
 
 function Window:_scheduleFPSUpdate()
-	if self._closed then
+	if self._closed or self._fpsUpdateScheduled then
 		return
 	end
+	self._fpsUpdateScheduled = true
 	task.delay(0.25, function()
-		if self._closed then
+		self._fpsUpdateScheduled = false
+		if self._closed or not self:IsVisible() then
 			return
 		end
 		self:_updateFPS()
@@ -1072,6 +1116,9 @@ function Window:_positionActiveTabMarker(instant)
 	if not self.ActivePill or not self.ActiveStripe or not self.CurrentTab or not self.TabScroll then
 		return
 	end
+	if not self:IsVisible() then
+		instant = true
+	end
 	local y = (self.CurrentTab.Index - 1) * 40
 	local pillPosition = UDim2.fromOffset(0, y)
 	local stripePosition = UDim2.fromOffset(0, y + 6)
@@ -1135,7 +1182,14 @@ function Window:SetVisible(visible)
 	if self._closed then
 		return
 	end
-	self.Frame.Visible = not not visible
+	local nextVisible = not not visible
+	self.Frame.Visible = nextVisible
+	if not nextVisible then
+		self._fpsFrames = 0
+		self._fpsElapsed = 0
+		cancelAllTweens()
+	end
+	self:_notifyVisibilityChanged()
 end
 
 function Window:ToggleVisible()
@@ -1151,6 +1205,10 @@ function Window:ToggleMinimize()
 	self.Workspace.Visible = not self._minimized
 	self.MinimizeButton.Text = ""
 	local height = self._minimized and HEADER_HEIGHT or DESIGN_HEIGHT
+	if not self:IsVisible() then
+		self.Frame.Size = UDim2.fromOffset(DESIGN_WIDTH, height)
+		return
+	end
 	local tween = tweenTo(self.Frame, { Size = UDim2.fromOffset(DESIGN_WIDTH, height) }, 0.22)
 	tween:Play()
 end
@@ -1191,7 +1249,7 @@ function Window:PlayTestSound()
 end
 
 function Window:Toast(text, color)
-	if self._closed then
+	if self._closed or not self:IsVisible() then
 		return
 	end
 	color = color and resolveAccent(color) or self.Accent
@@ -1219,6 +1277,10 @@ function Window:Toast(text, color)
 		if not toast.Parent then
 			return
 		end
+		if not self:IsVisible() then
+			toast:Destroy()
+			return
+		end
 		local exit = tweenTo(toast, { Position = hiddenPosition }, 0.35)
 		exit:Play()
 		task.delay(0.35, function()
@@ -1227,11 +1289,63 @@ function Window:Toast(text, color)
 	end)
 end
 
+function Window:_stopVisualLoops()
+	for _, connection in ipairs(self._visualConnections) do
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+	self._visualConnections = {}
+	self._fpsFrames = 0
+	self._fpsElapsed = 0
+end
+
+function Window:_startVisualLoops()
+	if self._closed or not self:IsVisible() or #self._visualConnections > 0 then
+		return
+	end
+	table.insert(self._visualConnections, RunService.RenderStepped:Connect(function(deltaTime)
+		if self._closed or not self:IsVisible() or deltaTime <= 0 then
+			return
+		end
+		self._fpsFrames = self._fpsFrames + 1
+		self._fpsElapsed = self._fpsElapsed + deltaTime
+	end))
+	table.insert(self._visualConnections, RunService.Heartbeat:Connect(function()
+		if self._closed or not self:IsVisible() then
+			return
+		end
+		local second = math.floor(math.max(0, os.clock() - self._sessionStartedAt))
+		if second ~= self._lastSessionSecond then
+			self._lastSessionSecond = second
+			local sessionTime = self:GetSessionTime()
+			for _, callback in ipairs(self._sessionCallbacks) do
+				callback(sessionTime)
+			end
+		end
+		local currentViewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+		if currentViewport and currentViewport ~= self._viewport and not self._dragging then
+			self._viewport = currentViewport
+			local nextScale = math.min(1, currentViewport.X / DESIGN_WIDTH, currentViewport.Y / DESIGN_HEIGHT)
+			if nextScale <= 0 then
+				nextScale = 1
+			end
+			self._scale = nextScale
+			self.UIScale.Scale = nextScale
+			self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+			self.Frame.Position = UDim2.fromScale(0.5, 0.5)
+		end
+	end))
+	self:_scheduleFPSUpdate()
+end
+
 function Window:Destroy()
 	if self._closed then
 		return
 	end
 	self._closed = true
+	self:_stopVisualLoops()
+	cancelAllTweens()
 	for _, tab in ipairs(self.Tabs) do
 		for _, card in ipairs(tab.Cards) do
 			for _, keybind in ipairs(card._keybinds or {}) do
@@ -1276,6 +1390,10 @@ function Nova:CreateWindow(options)
 		_moduleOwners = {},
 		_resetCallbacks = {},
 		_resetOwners = {},
+		_visibilityCallbacks = {},
+		_visibilityOwners = {},
+		_visualConnections = {},
+		_fpsUpdateScheduled = false,
 		_sessionStartedAt = os.clock(),
 		_lastSessionSecond = -1,
 		_fpsValue = 60,
@@ -1599,40 +1717,13 @@ function Nova:CreateWindow(options)
 	self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	self.Frame.Position = UDim2.fromScale(0.5, 0.5)
 
-	self:_own(RunService.RenderStepped:Connect(function(deltaTime)
-		if self._closed or deltaTime <= 0 then
-			return
+	self:_registerVisibilityCallback(function(visible)
+		if visible then
+			self:_startVisualLoops()
+		else
+			self:_stopVisualLoops()
 		end
-		self._fpsFrames = self._fpsFrames + 1
-		self._fpsElapsed = self._fpsElapsed + deltaTime
-	end))
-	self:_scheduleFPSUpdate()
-
-	self:_own(RunService.Heartbeat:Connect(function()
-		if self._closed then
-			return
-		end
-		local second = math.floor(math.max(0, os.clock() - self._sessionStartedAt))
-		if second ~= self._lastSessionSecond then
-			self._lastSessionSecond = second
-			local sessionTime = string.format("%02d:%02d", math.floor(second / 60), second % 60)
-			for _, callback in ipairs(self._sessionCallbacks) do
-				callback(sessionTime)
-			end
-		end
-		local currentViewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
-		if currentViewport and currentViewport ~= self._viewport and not self._dragging then
-			self._viewport = currentViewport
-			local nextScale = math.min(1, currentViewport.X / DESIGN_WIDTH, currentViewport.Y / DESIGN_HEIGHT)
-			if nextScale <= 0 then
-				nextScale = 1
-			end
-			self._scale = nextScale
-			self.UIScale.Scale = nextScale
-			self.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
-			self.Frame.Position = UDim2.fromScale(0.5, 0.5)
-		end
-	end))
+	end)
 
 	return self
 end
@@ -1926,7 +2017,7 @@ function Card:AddFPSGraph()
 	end
 
 	function graph:_render()
-		if self.Window.CurrentTab ~= self.Tab then
+		if not self.Window:IsVisible() or self.Window.CurrentTab ~= self.Tab then
 			return
 		end
 		local points = self.Points
@@ -1990,6 +2081,9 @@ function Card:AddFPSGraph()
 	end
 
 	function graph:Push(fps, frameMs)
+		if not self.Window:IsVisible() then
+			return
+		end
 		table.insert(self.History, fps)
 		table.insert(self.MsHistory, frameMs)
 		if #self.History > self.PointCount then
@@ -2031,6 +2125,12 @@ function Card:AddFPSGraph()
 	end, self)
 	self.Window:_registerFPSCallback(function(fps, frameMs)
 		graph:Push(fps, frameMs)
+	end, self)
+	self.Window:_registerVisibilityCallback(function(visible)
+		if visible and self.Window.CurrentTab == self.Tab then
+			graph:_render()
+			graph:_updateStats()
+		end
 	end, self)
 	return graph
 end
@@ -3089,6 +3189,7 @@ function Card:AddHitboxPreview()
 	local width = self.Width - CARD_PADDING_X * 2
 	local height = 250
 	local container = makeFrame(self.Frame, "HitboxPreview", UDim2.fromOffset(width, height), UDim2.fromOffset(0, 0), C.frame, 0, 10, C.border, 1)
+	container.ClipsDescendants = true
 	for i = 0, 4 do
 		local y = 25 + i * 50
 		if y < height - 15 then
@@ -3208,15 +3309,25 @@ function Card:AddHitboxPreview()
 		ShowBox = true,
 	}
 	function preview:_render()
-		if self.Window.CurrentTab ~= self.Tab then
+		if not self.Window:IsVisible() or self.Window.CurrentTab ~= self.Tab then
 			return
 		end
-		boxWidth = clamp(20 * self.SizeX, 20, width * 0.55)
-		boxHeight = clamp(20 * self.SizeY, 20, height * 0.62)
-		offset = clamp(4.8 * self.SizeZ, 4.8, 48)
-		bodyScale = math.max(1, math.min(20, boxWidth / 4, boxHeight / 5))
-		bodyCenterX = centerX + offset / 2
-		bodyCenterY = centerY + 20 - offset / 2
+		local minSize = 1
+		local maxSize = 30
+		local growthX = (clamp(self.SizeX, minSize, maxSize) - minSize) / (maxSize - minSize)
+		local growthY = (clamp(self.SizeY, minSize, maxSize) - minSize) / (maxSize - minSize)
+		local growthZ = (clamp(self.SizeZ, minSize, maxSize) - minSize) / (maxSize - minSize)
+		bodyScale = math.min(22, (height - 70) / 5)
+		local minCubeWidth = bodyScale * 4.8
+		local minCubeHeight = bodyScale * 5.6
+		local maxDepth = bodyScale * 2.5
+		local maxCubeWidth = math.max(minCubeWidth, width - maxDepth - 16)
+		local maxCubeHeight = math.max(minCubeHeight, height - maxDepth - 16)
+		boxWidth = minCubeWidth + (maxCubeWidth - minCubeWidth) * growthX
+		boxHeight = minCubeHeight + (maxCubeHeight - minCubeHeight) * growthY
+		offset = bodyScale * 0.6 + (maxDepth * 0.5 - bodyScale * 0.6) * growthZ
+		bodyCenterX = centerX
+		bodyCenterY = centerY
 		renderBody()
 		if not self.ShowBox or self.Opacity <= 0 then
 			for _, line in ipairs(cubeLines) do
@@ -3227,12 +3338,14 @@ function Card:AddHitboxPreview()
 			end
 			return
 		end
-		front[1][1] = centerX - boxWidth / 2
-		front[1][2] = centerY - boxHeight / 2 + 20
-		front[2][1] = centerX + boxWidth / 2
+		local frontCenterX = centerX - offset * 0.5
+		local frontCenterY = centerY + offset * 0.5
+		front[1][1] = frontCenterX - boxWidth / 2
+		front[1][2] = frontCenterY - boxHeight / 2
+		front[2][1] = frontCenterX + boxWidth / 2
 		front[2][2] = front[1][2]
 		front[3][1] = front[2][1]
-		front[3][2] = centerY + boxHeight / 2 + 20
+		front[3][2] = frontCenterY + boxHeight / 2
 		front[4][1] = front[1][1]
 		front[4][2] = front[3][2]
 		for index = 1, 4 do
@@ -3249,8 +3362,9 @@ function Card:AddHitboxPreview()
 			positionLine(cubeLines[lineIndex], front[index][1], front[index][2], back[index][1], back[index][2], 1.2)
 			lineIndex = lineIndex + 1
 		end
-		local transparency = 1 - clamp(self.Opacity / 100, 0, 1)
-		local faceTransparency = 1 - clamp(self.Opacity / 100, 0, 1) * 0.14
+		local opacity = clamp(self.Opacity / 100, 0, 1)
+		local transparency = 1 - opacity * 0.85
+		local faceTransparency = 0.82 - opacity * 0.55
 		frontFace.Position = UDim2.fromOffset(front[1][1], front[1][2])
 		frontFace.Size = UDim2.fromOffset(boxWidth, boxHeight)
 		backFace.Position = UDim2.fromOffset(back[1][1], back[1][2])
@@ -3267,9 +3381,9 @@ function Card:AddHitboxPreview()
 		end
 	end
 	function preview:SetDimensions(x, y, z, opacity, showBox)
-		self.SizeX = clamp(tonumber(x) or self.SizeX, 1, 20)
-		self.SizeY = clamp(tonumber(y) or self.SizeY, 1, 20)
-		self.SizeZ = clamp(tonumber(z) or self.SizeZ, 1, 20)
+		self.SizeX = clamp(tonumber(x) or self.SizeX, 1, 30)
+		self.SizeY = clamp(tonumber(y) or self.SizeY, 1, 30)
+		self.SizeZ = clamp(tonumber(z) or self.SizeZ, 1, 30)
 		if opacity ~= nil then
 			self.Opacity = clamp(tonumber(opacity) or self.Opacity, 0, 100)
 		end
@@ -3296,109 +3410,19 @@ function Card:AddHitboxPreview()
 	preview.Color = self.Window.Accent
 	preview.UseAccent = true
 	local render2d = preview._render
-	local viewport3d, world3d, cube3d, r6Parts
-	local function build3d()
-		local ok = pcall(function()
-			viewport3d = Instance.new("ViewportFrame")
-			viewport3d.Name = "R6Viewport"
-			viewport3d.Size = UDim2.fromScale(1, 1)
-			viewport3d.Position = UDim2.fromOffset(0, 0)
-			viewport3d.BackgroundColor3 = C.frame
-			viewport3d.BackgroundTransparency = 0
-			viewport3d.BorderSizePixel = 0
-			viewport3d.ClipsDescendants = true
-			viewport3d.Active = false
-			viewport3d.ZIndex = 1
-			viewport3d.LightColor = Color3.new(1, 1, 1)
-			viewport3d.LightDirection = Vector3.new(-1, -1, -1)
-			viewport3d.Parent = container
-			world3d = Instance.new("WorldModel")
-			world3d.Parent = viewport3d
-			local camera = Instance.new("Camera")
-			camera.Parent = world3d
-			viewport3d.CurrentCamera = camera
-			camera.CFrame = CFrame.lookAt(Vector3.new(4, 3.5, 8), Vector3.new(0, 2.5, 0))
-			camera.FieldOfView = math.rad(45)
-			local function part(size, position, color, transparency)
-				local object = Instance.new("Part")
-				object.Size = size
-				object.Position = position
-				object.Color = color
-				object.Transparency = transparency
-				object.Anchored = true
-				object.CanCollide = false
-				object.CanQuery = false
-				object.CanTouch = false
-				object.CastShadow = false
-				object.Material = Enum.Material.Neon
-				object.Parent = world3d
-				return object
-			end
-			cube3d = part(Vector3.new(6, 6, 6), Vector3.new(0, 3, 0), self.Window.Accent, 0.6)
-			cube3d.Name = "HitboxCube3D"
-			r6Parts = {
-				part(Vector3.new(1, 1, 1), Vector3.new(0, 5, 0), C.dim, 0.18),
-				part(Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), C.dim, 0.18),
-				part(Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0), C.dim, 0.18),
-				part(Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0), C.dim, 0.18),
-				part(Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0), C.dim, 0.18),
-				part(Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0), C.dim, 0.18),
-			}
-			local r6Names = { "R6Head", "R6Torso", "R6LeftArm", "R6RightArm", "R6LeftLeg", "R6RightLeg" }
-			for index, object in ipairs(r6Parts) do
-				object.Name = r6Names[index]
-			end
-		end)
-		if not ok then
-			if world3d then pcall(function() world3d:Destroy() end) end
-			if viewport3d then pcall(function() viewport3d:Destroy() end) end
-			viewport3d = nil
-			world3d = nil
-			cube3d = nil
-			r6Parts = nil
-		end
-	end
-	build3d()
-	if viewport3d and cube3d then
-		function preview:_render3d(color)
-			if self.Window.CurrentTab ~= self.Tab or not cube3d then
-				return
-			end
-			cube3d.Size = Vector3.new(
-				math.max(2, clamp(self.SizeX, 1, 20) * 1.2),
-				math.max(2, clamp(self.SizeY, 1, 20) * 1.2),
-				math.max(2, clamp(self.SizeZ, 1, 20) * 1.2)
-			)
-			cube3d.Position = Vector3.new(0, 3, 0)
-			cube3d.Color = color
-			local visible = self.Enabled and self.ShowBox and self.Opacity > 0
-			cube3d.Transparency = visible and clamp(0.92 - (self.Opacity / 100) * 0.75, 0.05, 0.95) or 1
-			for _, object in ipairs(r6Parts or {}) do
-				object.Transparency = self.Enabled and 0.18 or 0.65
-			end
-		end
-	end
 	function preview:_render()
 		render2d(self)
+		if not self.Window:IsVisible() or self.Window.CurrentTab ~= self.Tab then
+			return
+		end
 		local color = self.UseAccent and self.Window.Accent or self.Color
-		if viewport3d and cube3d then
-			for _, child in ipairs(container:GetChildren()) do
-				if child:IsA("GuiObject") then
-					if child ~= viewport3d then
-						child.Visible = false
-					end
-				end
-			end
-			self:_render3d(color)
-		else
-			for _, line in ipairs(cubeLines) do
-				line.BackgroundColor3 = color
-				if not self.Enabled then line.Visible = false end
-			end
-			for _, face in ipairs(cubeFaces) do
-				face.BackgroundColor3 = color
-				if not self.Enabled then face.Visible = false end
-			end
+		for _, line in ipairs(cubeLines) do
+			line.BackgroundColor3 = color
+			if not self.Enabled then line.Visible = false end
+		end
+		for _, face in ipairs(cubeFaces) do
+			face.BackgroundColor3 = color
+			if not self.Enabled then face.Visible = false end
 		end
 	end
 	function preview:SetColor(value)
@@ -3415,6 +3439,11 @@ function Card:AddHitboxPreview()
 		self:_render()
 	end
 	preview:_render()
+	self.Window:_registerVisibilityCallback(function(visible)
+		if visible then
+			preview:_render()
+		end
+	end, self)
 	return preview
 end
 
@@ -3451,7 +3480,7 @@ function Card:AddFovPreview(radius, circleVisible)
 		UseAccent = true,
 	}
 	function preview:_render(animated)
-		if self.Window.CurrentTab ~= self.Tab then
+		if not self.Window:IsVisible() or self.Window.CurrentTab ~= self.Tab then
 			return
 		end
 		local diameter = 2 * math.sqrt(clamp(self.Radius / 1000, 0, 1)) * (self.Height / 2 - 5)
@@ -3507,6 +3536,11 @@ function Card:AddFovPreview(radius, circleVisible)
 	end, self)
 	preview:_render(false)
 	self:_addControl(container, height)
+	self.Window:_registerVisibilityCallback(function(visible)
+		if visible then
+			preview:_render(false)
+		end
+	end, self)
 	return preview
 end
 

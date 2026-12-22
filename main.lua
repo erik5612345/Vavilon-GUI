@@ -1664,7 +1664,7 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Fly = { Enabled = false, Active = false, Speed = 60, Bind = "F" },
-    Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
+    Hitbox = { HeadSize = 5, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     Godmode = { Enabled = false, Ghost = false },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
@@ -3848,6 +3848,7 @@ state._statsLineRef = _statsLine
 do
     local _stFrames, _stLast = 0, os.clock()
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if state._novaWindow and not state._novaWindow:IsVisible() then return end
         _stFrames = _stFrames + 1
         local nowS = os.clock()
         if nowS - _stLast >= 0.5 then
@@ -4608,7 +4609,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/fd0a3852e5fbc326475f1439852e2a291e3f0a6b/nova_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/5f600f431f631ea2cfd694619fd00a88608ed268/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -4662,6 +4663,7 @@ do
     -- shared 4Hz refresher for HUD rows + visibility
     local _hudNext = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if state._novaWindow and not state._novaWindow:IsVisible() then return end
         local nowH = os.clock()
         if nowH < _hudNext then return end
         _hudNext = nowH + 0.25
@@ -4766,6 +4768,7 @@ do
     end
     local _dfLabels = {}
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+        if state._novaWindow and not state._novaWindow:IsVisible() then return end
         local nowF = os.clock()
         while #state._dmgFeedRows > 0 and (nowF - state._dmgFeedRows[#state._dmgFeedRows].at) > 6 do
             table.remove(state._dmgFeedRows)
@@ -6755,6 +6758,7 @@ local function _killAll()
             root2.Transparency = 1
             root2.Material = Enum.Material.Plastic
             root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
+            root2.Massless = c2.oml == true
             root2.CanQuery = true
             local ol = root2:FindFirstChild("_vavilonOutline")
             if ol then ol:Destroy() end
@@ -9000,7 +9004,7 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 35
             if settings.Hitbox.Enabled then
-            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 1, 30, 0.1, function(v) settings.Hitbox.HeadSize = math.clamp(v, 1, 30) end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 42
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
@@ -10912,6 +10916,7 @@ local function _buildPageContent(page, tabName)
                 local _sfFrames, _sfLast = 0, os.clock()
                 state._sessionConn = services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
                     pcall(function()
+                        if state._novaWindow and not state._novaWindow:IsVisible() then return end
                         local sc = state._sessionCards
                         if not sc then return end
                         _sfFrames = _sfFrames + 1
@@ -12032,7 +12037,7 @@ _loadConfig = function(name)
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
             if data.Hitbox.Targets ~= nil then settings.Hitbox.Targets = tostring(data.Hitbox.Targets) end
-            if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
+            if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = math.clamp(data.Hitbox.HeadSize, 1, 30) end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
         end
@@ -12651,7 +12656,7 @@ do
     end
     local window = nova:CreateWindow({ Accent = themes[state.Current].Accent })
     if state._gameSelectOpen then
-        window.Frame.Visible = false
+        window:SetVisible(false)
     end
     window.ScreenGui.DisplayOrder = 999
     local novaSetVisible = window.SetVisible
@@ -12919,8 +12924,8 @@ do
         state._novaHitboxPreview = nil
         local previewCard = novaTab:AddCard("PREVIEW", 0)
         local view = previewCard:AddHitboxPreview()
-        local sizeRow = previewCard:AddInfoRow("Size", "1.00 x 1.00 x 1.00")
-        local volumeRow = previewCard:AddInfoRow("Volume", "1.0")
+        local sizeRow = previewCard:AddInfoRow("Size", "5.00 x 5.00 x 5.00")
+        local volumeRow = previewCard:AddInfoRow("Volume", "125.0")
         local statusRow = previewCard:AddInfoRow("Status", settings.Hitbox.Enabled and "Enabled" or "Disabled")
         local settingsCard = novaTab:AddCard("HITBOX EXPANDER", 1)
         for _, entry in ipairs(legacy.Controls) do
@@ -12931,7 +12936,7 @@ do
         local function refresh()
             if not view then return end
             local enabled = settings.Hitbox.Enabled == true
-            local size = math.clamp(tonumber(settings.Hitbox.HeadSize) or 1, 0.01, 30)
+            local size = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
             local transparency = math.clamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
             view:SetDimensions(size, size, size, (1 - transparency) * 100, enabled)
             view:SetEnabled(enabled)
@@ -13092,6 +13097,7 @@ do
     legacy.Ready = true
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
         if not legacy.Ready or legacy.Building then return end
+        if not window:IsVisible() then return end
         local now = os.clock()
         if now < (state._novaDashboardNext or 0) then return end
         state._novaDashboardNext = now + 0.25
@@ -14895,6 +14901,7 @@ state._hbRestore = function(root, c, name)
         root.Transparency = 1
         root.Material = Enum.Material.Plastic
         root.CanCollide = (c.occ ~= nil) and c.occ or true
+        root.Massless = c.oml == true
         root.CanQuery = true
     end)
     if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
@@ -14977,16 +14984,18 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     local hko = hbe and (hbe:FindFirstChild("K.O") or hbe:FindFirstChild("KO"))
                     if hum and hum.Health > 0 and not (hko and hko.Value) then
                         if not c then
-                            c = { ors = nil, color = nil, ol = false, occ = nil }
+                            c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil }
                             state.HitboxCache[root] = c
                         end
                         if c.ors == nil then c.ors = root.Size end
                         if c.occ == nil then c.occ = root.CanCollide end
-                        local big = settings.Hitbox.HeadSize
+                        if c.oml == nil then c.oml = root.Massless end
+                        local big = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
                         if root.Size.X ~= big then
                             root.Size = Vector3.new(big, big, big)
                         end
-                        root.CanCollide = false
+                        if root.CanCollide then root.CanCollide = false end
+                        if not root.Massless then root.Massless = true end
                         if not root.CanQuery then root.CanQuery = true end
                         if root.Transparency ~= settings.Hitbox.Transparency then
                             root.Transparency = settings.Hitbox.Transparency
@@ -18178,6 +18187,7 @@ if type(getgenv) == "function" then
                 root2.Transparency = 1
                 root2.Material = Enum.Material.Plastic
                 root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
+                root2.Massless = c2.oml == true
                 root2.CanQuery = true
                 local ol = root2:FindFirstChild("_vavilonOutline")
                 if ol then ol:Destroy() end
