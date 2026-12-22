@@ -5647,6 +5647,11 @@ local function _buildPageContent(page, tabName)
         local rightTitle = tabName == "Combat" and "CAMLOCK PREDICTION" or "Extra"
         panelR = page:AddCard(rightTitle, 1)
     end
+    local triggerPanel, rapidPanel
+    if tabName == "Combat" then
+        triggerPanel = page:AddCard("TRIGGER BOT", 0)
+        rapidPanel = page:AddCard("RAPID FIRE", 0)
+    end
     local leftPanel = panel
     local leftYOff = 0
     local yOff = 0
@@ -6193,16 +6198,6 @@ end
     end, nil, 0.001)
 end)()
 end
-            do
-    (function()
-    local value = tostring("━━━ Trigger Bot ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
             -- v456: same check-circle + Always/Toggle/Hold control as Silent Aim and Camlock
             do
     (function()
@@ -6216,7 +6211,7 @@ end
                 end
             end
     local onMode = nil
-    control = (panel):AddToggle("Trigger Bot", settings.TriggerBot.Enabled, function(nextValue)
+    control = (triggerPanel):AddToggle("Trigger Bot", settings.TriggerBot.Enabled, function(nextValue)
         state.Values["trigger_enabled"] = control.Value
         _playClick()
         if callback then callback(control.Value, control.Mode) end
@@ -6236,7 +6231,7 @@ end
             do
     (function()
     local callback = function(v) settings.TriggerBot.Bind = v end
-    local control = (panel):AddKeybind("Trigger Keybind", settings.TriggerBot.Bind, function(key)
+    local control = (triggerPanel):AddKeybind("Trigger Keybind", settings.TriggerBot.Bind, function(key)
         _playClick()
         if callback then callback(key) end
         _novaPreviewChanged()
@@ -6259,7 +6254,7 @@ end
             do
     (function()
     local callback = function(v) settings.TriggerBot.FOV = v end
-    return (panel):AddSlider("Trigger FOV", 10, 500, settings.TriggerBot.FOV, function(value)
+    return (triggerPanel):AddSlider("Trigger FOV", 10, 500, settings.TriggerBot.FOV, function(value)
         state.Values["trigger_fov"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
@@ -6270,7 +6265,7 @@ end
             do
     (function()
     local callback = function(v) settings.TriggerBot.Delay = v end
-    return (panel):AddSlider("Trigger Delay", 0.05, 1, settings.TriggerBot.Delay, function(value)
+    return (triggerPanel):AddSlider("Trigger Delay", 0.05, 1, settings.TriggerBot.Delay, function(value)
         state.Values["trigger_delay"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
@@ -6282,23 +6277,13 @@ end
 
             do
     (function()
-    local value = tostring("━━━ Rapid Fire ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-    (function()
     local control
     local callback = function(v)
                 settings.RapidFire.Enabled = v
                 if _rfRearm then _rfRearm(v) end
             end
     local onMode = nil
-    control = (panel):AddToggle("Rapid Fire", settings.RapidFire.Enabled, function(nextValue)
+    control = (rapidPanel):AddToggle("Rapid Fire", settings.RapidFire.Enabled, function(nextValue)
         state.Values["rapid_enabled"] = control.Value
         _playClick()
         if callback then callback(control.Value, control.Mode) end
@@ -6318,7 +6303,7 @@ end
     local callback = function(v)
                 settings.RapidFire.Floor = v
             end
-    return (panel):AddSlider("Fire Rate Floor (s)", 0, 0.2, settings.RapidFire.Floor, function(value)
+    return (rapidPanel):AddSlider("Fire Rate Floor (s)", 0, 0.2, settings.RapidFire.Floor, function(value)
         state.Values["rapid_floor"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
