@@ -4608,7 +4608,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/41d8ca0bbfa06b0b9604f1853d57cf6b3b6b02c3/nova_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/75d051156aecbd503eef99fb1af5f8a06e64110c/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -12700,7 +12700,19 @@ do
         end
     end
 
-    local function addLegacyEntry(card, entry)
+    local function addLegacyEntry(card, entry, pairedEntry)
+        if pairedEntry and entry.Kind == "button" and pairedEntry.Kind == "dropdown" then
+            card:AddPlayerRow(entry.Label or "Player", pairedEntry.Items or {}, pairedEntry.GetIndex and pairedEntry.GetIndex() or pairedEntry.DefaultIndex or 1, function()
+                if type(entry.Callback) == "function" then entry.Callback() end
+                notifyLegacyChanged(entry)
+                queueRefresh()
+            end, function(index, value)
+                if type(pairedEntry.SetIndex) == "function" then pairedEntry.SetIndex(index, value) end
+                notifyLegacyChanged(pairedEntry)
+                queueRefresh()
+            end)
+            return
+        end
         if entry.Kind == "label" then
             card:AddLabel(entry.Text or "", 11)
         elseif entry.Kind == "toggle" or entry.Kind == "check" then
@@ -12928,8 +12940,17 @@ do
             buildThemeAccentCard(novaTab)
         end
         local cards = {}
-        for _, entry in ipairs(legacy.Controls) do
-            if entry.Tab == tabName and entry.Kind ~= "section" and not (tabName == "Rage" and isHitboxEntry(entry)) then
+        local pairedOrders = {}
+        for index, entry in ipairs(legacy.Controls) do
+            if not pairedOrders[entry.Order] and entry.Tab == tabName and entry.Kind ~= "section" and not (tabName == "Rage" and isHitboxEntry(entry)) then
+                local pairedEntry
+                if tabName == "Whitelist" and entry.Kind == "button" then
+                    local nextEntry = legacy.Controls[index + 1]
+                    if nextEntry and nextEntry.Kind == "dropdown" and nextEntry.Label == "Tag" and nextEntry.Order == entry.Order + 1 then
+                        pairedEntry = nextEntry
+                        pairedOrders[nextEntry.Order] = true
+                    end
+                end
                 local key = tostring(entry.Panel) .. "|" .. tostring(entry.Section) .. "|" .. tostring(entry.Column)
                 local card = cards[key]
                 if not card then
@@ -12938,7 +12959,7 @@ do
                     card = novaTab:AddCard(title, entry.Column)
                     cards[key] = card
                 end
-                addLegacyEntry(card, entry)
+                addLegacyEntry(card, entry, pairedEntry)
             end
         end
     end
