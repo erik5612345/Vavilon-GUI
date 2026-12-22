@@ -449,6 +449,47 @@ function Window:_registerFPSCallback(callback)
 	table.insert(self._fpsCallbacks, callback)
 end
 
+function Window:_updateFPS()
+	local frames = self._fpsFrames
+	local elapsed = self._fpsElapsed
+	self._fpsFrames = 0
+	self._fpsElapsed = 0
+	if self._closed or frames == 0 or elapsed <= 0 then
+		return
+	end
+	local measuredFPS = frames / elapsed
+	local frameMs = elapsed * 1000 / frames
+	self._fpsValue = measuredFPS
+	self.FPSLabel.Text = tostring(math.floor(measuredFPS + 0.5)) .. " FPS"
+	for _, callback in ipairs(self._fpsCallbacks) do
+		callback(measuredFPS, frameMs)
+	end
+end
+
+function Window:_scheduleFPSUpdate()
+	if self._closed then
+		return
+	end
+	task.delay(0.25, function()
+		if self._closed then
+			return
+		end
+		self:_updateFPS()
+		self:_scheduleFPSUpdate()
+	end)
+end
+
+function Window:_registerTabCallback(callback)
+	table.insert(self._tabCallbacks, callback)
+	callback(self.CurrentTab)
+end
+
+function Window:_notifyTabChanged()
+	for _, callback in ipairs(self._tabCallbacks) do
+		callback(self.CurrentTab)
+	end
+end
+
 function Window:GetSessionTime()
 	local elapsed = math.max(0, os.clock() - self._sessionStartedAt)
 	local totalSeconds = math.floor(elapsed)
@@ -532,6 +573,7 @@ function Window:SelectTab(tab, instant)
 		self._pillTween:Play()
 		self._stripeTween:Play()
 	end
+	self:_notifyTabChanged()
 end
 
 function Window:ToggleMinimize()
@@ -651,6 +693,7 @@ function Nova:CreateWindow(options)
 		_currentTab = nil,
 		_accentListeners = {},
 		_fpsCallbacks = {},
+		_tabCallbacks = {},
 		_sessionCallbacks = {},
 		_moduleCallbacks = {},
 		_resetCallbacks = {},
@@ -949,19 +992,8 @@ function Nova:CreateWindow(options)
 		end
 		self._fpsFrames = self._fpsFrames + 1
 		self._fpsElapsed = self._fpsElapsed + deltaTime
-		if self._fpsElapsed < 0.25 then
-			return
-		end
-		local measuredFPS = self._fpsFrames / self._fpsElapsed
-		local frameMs = self._fpsElapsed * 1000 / self._fpsFrames
-		self._fpsValue = measuredFPS
-		self.FPSLabel.Text = tostring(math.floor(measuredFPS + 0.5)) .. " FPS"
-		for _, callback in ipairs(self._fpsCallbacks) do
-			callback(measuredFPS, frameMs)
-		end
-		self._fpsFrames = 0
-		self._fpsElapsed = 0
 	end))
+	self:_scheduleFPSUpdate()
 
 	self:_own(RunService.Heartbeat:Connect(function()
 		if self._closed then
@@ -1238,7 +1270,9 @@ function Card:AddFPSGraph()
 	local graph = {
 		Frame = container,
 		Window = self.Window,
+		Tab = self.Tab,
 		History = {},
+		Points = {},
 		MsHistory = {},
 		GridLines = gridLines,
 		FillSegments = fillSegments,
@@ -1252,18 +1286,26 @@ function Card:AddFPSGraph()
 		SegmentWidth = segmentWidth,
 		MaxFPS = 144,
 	}
+	for i = 1, pointCount do
+		graph.Points[i] = { X = 0, Y = 0, Valid = false }
+	end
 
 	function graph:_render()
-		local points = {}
+		if self.Window.CurrentTab ~= self.Tab then
+			return
+		end
+		local points = self.Points
 		local offset = self.PointCount - #self.History
 		for i = 1, self.PointCount do
+			local point = points[i]
+			point.Valid = false
 			local historyIndex = i - offset
 			if historyIndex >= 1 then
 				local value = self.History[historyIndex] or 0
 				local ratio = clamp(value / self.MaxFPS, 0, 1)
-				local x = self.PlotX + (i - 1) * self.SegmentWidth
-				local y = self.BaseY - self.PlotHeight * ratio
-				points[i] = Vector2.new(x, y)
+				point.X = self.PlotX + (i - 1) * self.SegmentWidth
+				point.Y = self.BaseY - self.PlotHeight * ratio
+				point.Valid = true
 			end
 		end
 		for i = 1, self.PointCount - 1 do
@@ -1271,7 +1313,7 @@ function Card:AddFPSGraph()
 			local right = points[i + 1]
 			local fill = self.FillSegments[i]
 			local line = self.Lines[i]
-			if left and right then
+			if left.Valid and right.Valid then
 				local fillHeight = math.max(0, self.BaseY - math.min(left.Y, right.Y))
 				fill.Size = UDim2.fromOffset(self.SegmentWidth + 0.5, fillHeight)
 				fill.Position = UDim2.fromOffset(left.X, self.BaseY - fillHeight)
@@ -1321,8 +1363,10 @@ function Card:AddFPSGraph()
 		if #self.MsHistory > self.PointCount then
 			table.remove(self.MsHistory, 1)
 		end
-		self:_render()
-		self:_updateStats()
+		if self.Window.CurrentTab == self.Tab then
+			self:_render()
+			self:_updateStats()
+		end
 	end
 
 	self:_addControl(container, height)
@@ -1342,6 +1386,12 @@ function Card:AddFPSGraph()
 		end
 		for _, line in ipairs(lines) do
 			line.BackgroundColor3 = accent
+		end
+	end)
+	self.Window:_registerTabCallback(function(currentTab)
+		if currentTab == self.Tab then
+			graph:_render()
+			graph:_updateStats()
 		end
 	end)
 	self.Window:_registerFPSCallback(function(fps, frameMs)
@@ -2012,6 +2062,7 @@ function Card:AddHitboxPreview()
 	end
 	local function edge(a, b, color, thickness)
 		local line = makeLineFrame(container, a[1], a[2], b[1], b[2], color, thickness)
+		line.Name = "HitboxCubeLine"
 		table.insert(cubeLines, line)
 	end
 	for index = 1, 4 do
@@ -2051,12 +2102,80 @@ function Card:AddHitboxPreview()
 	bodyEdge({ bodyX - 7, hipY }, { bodyX - 7 + offset, hipY - offset }, 1)
 	bodyEdge({ bodyX + 7, hipY }, { bodyX + 7 + offset, hipY - offset }, 1)
 
-	local preview = { Frame = container, Window = self.Window }
-	self.Window:_registerAccent(function(accent)
+	local preview = {
+		Frame = container,
+		Window = self.Window,
+		Tab = self.Tab,
+		CubeLines = cubeLines,
+		SizeX = 5,
+		SizeY = 5,
+		SizeZ = 5,
+		Opacity = 45,
+		ShowBox = true,
+	}
+	function preview:_render()
+		if self.Window.CurrentTab ~= self.Tab then
+			return
+		end
+		if not self.ShowBox or self.Opacity <= 0 then
+			for _, line in ipairs(cubeLines) do
+				line.Visible = false
+			end
+			return
+		end
+		boxWidth = clamp(20 * self.SizeX, 20, width * 0.55)
+		boxHeight = clamp(20 * self.SizeY, 20, height * 0.62)
+		offset = clamp(4.8 * self.SizeZ, 4.8, 48)
+		front[1][1] = centerX - boxWidth / 2
+		front[1][2] = centerY - boxHeight / 2 + 20
+		front[2][1] = centerX + boxWidth / 2
+		front[2][2] = front[1][2]
+		front[3][1] = front[2][1]
+		front[3][2] = centerY + boxHeight / 2 + 20
+		front[4][1] = front[1][1]
+		front[4][2] = front[3][2]
+		for index = 1, 4 do
+			back[index][1] = front[index][1] + offset
+			back[index][2] = front[index][2] - offset
+		end
+		local lineIndex = 1
+		for index = 1, 4 do
+			local nextIndex = index % 4 + 1
+			positionLine(cubeLines[lineIndex], front[index][1], front[index][2], front[nextIndex][1], front[nextIndex][2], 1.5)
+			lineIndex = lineIndex + 1
+			positionLine(cubeLines[lineIndex], back[index][1], back[index][2], back[nextIndex][1], back[nextIndex][2], 1.5)
+			lineIndex = lineIndex + 1
+			positionLine(cubeLines[lineIndex], front[index][1], front[index][2], back[index][1], back[index][2], 1.2)
+			lineIndex = lineIndex + 1
+		end
+		local transparency = 1 - clamp(self.Opacity / 100, 0, 1)
 		for _, line in ipairs(cubeLines) do
-			line.BackgroundColor3 = accent
+			line.BackgroundColor3 = self.Window.Accent
+			line.BackgroundTransparency = transparency
+			line.Visible = true
+		end
+	end
+	function preview:SetDimensions(x, y, z, opacity, showBox)
+		self.SizeX = clamp(tonumber(x) or self.SizeX, 1, 20)
+		self.SizeY = clamp(tonumber(y) or self.SizeY, 1, 20)
+		self.SizeZ = clamp(tonumber(z) or self.SizeZ, 1, 20)
+		if opacity ~= nil then
+			self.Opacity = clamp(tonumber(opacity) or self.Opacity, 0, 100)
+		end
+		if showBox ~= nil then
+			self.ShowBox = not not showBox
+		end
+		self:_render()
+	end
+	self.Window:_registerAccent(function()
+		preview:_render()
+	end)
+	self.Window:_registerTabCallback(function(currentTab)
+		if currentTab == self.Tab then
+			preview:_render()
 		end
 	end)
+	preview:_render()
 	self:_addControl(container, height)
 	return preview
 end
@@ -2083,6 +2202,7 @@ function Card:AddFovPreview(radius, circleVisible)
 	local preview = {
 		Frame = container,
 		Window = self.Window,
+		Tab = self.Tab,
 		Circle = circle,
 		Radius = tonumber(radius) or 140,
 		CircleVisible = circleVisible ~= false,
@@ -2090,6 +2210,9 @@ function Card:AddFovPreview(radius, circleVisible)
 		Height = height,
 	}
 	function preview:_render(animated)
+		if self.Window.CurrentTab ~= self.Tab then
+			return
+		end
 		local diameter = 2 * math.sqrt(clamp(self.Radius, 0, 400) / 400) * (self.Height / 2 - 5)
 		local size = UDim2.fromOffset(diameter, diameter)
 		local position = UDim2.fromOffset((self.Width - diameter) / 2, (self.Height - diameter) / 2)
@@ -2121,6 +2244,11 @@ function Card:AddFovPreview(radius, circleVisible)
 	end
 	self.Window:_registerAccent(function()
 		preview:_render(false)
+	end)
+	self.Window:_registerTabCallback(function(currentTab)
+		if currentTab == self.Tab then
+			preview:_render(false)
+		end
 	end)
 	preview:_render(false)
 	self:_addControl(container, height)
@@ -2249,19 +2377,45 @@ function Nova:CreateDemo()
 	filters:AddToggle("Visibility check", true)
 
 	local hitboxPreview = hitbox:AddCard("PREVIEW", 0)
-	hitboxPreview:AddHitboxPreview()
-	hitboxPreview:AddInfoRow("Size", "5 x 5 x 5")
-	hitboxPreview:AddInfoRow("Volume", "125 studs^3")
+	local hitboxView = hitboxPreview:AddHitboxPreview()
+	local hitboxSizeRow = hitboxPreview:AddInfoRow("Size", "5 x 5 x 5")
+	local hitboxVolumeRow = hitboxPreview:AddInfoRow("Volume", "125 studs^3")
 	local dimensions = hitbox:AddCard("DIMENSIONS", 1)
 	dimensions:AddToggle("Enabled", false, function(value)
 		hitbox:SetModuleEnabled(value)
 	end, "Master switch for this module")
-	dimensions:AddSlider("Size X", 1, 20, 5, nil, "%.0f studs")
-	dimensions:AddSlider("Size Y", 1, 20, 5, nil, "%.0f studs")
-	dimensions:AddSlider("Size Z", 1, 20, 5, nil, "%.0f studs")
+	local sizeXSlider, sizeYSlider, sizeZSlider, showBoxToggle, boxOpacitySlider
+	local function refreshHitboxPreview()
+		local x = sizeXSlider and sizeXSlider:GetValue() or 5
+		local y = sizeYSlider and sizeYSlider:GetValue() or 5
+		local z = sizeZSlider and sizeZSlider:GetValue() or 5
+		local opacity = boxOpacitySlider and boxOpacitySlider:GetValue() or 45
+		local showBox = true
+		if showBoxToggle then
+			showBox = showBoxToggle:GetValue()
+		end
+		hitboxView:SetDimensions(x, y, z, opacity, showBox)
+		hitboxSizeRow:SetValue(string.format("%.0f x %.0f x %.0f", x, y, z))
+		hitboxVolumeRow:SetValue(string.format("%.0f studs^3", x * y * z))
+	end
+	sizeXSlider = dimensions:AddSlider("Size X", 1, 20, 5, function()
+		refreshHitboxPreview()
+	end, "%.0f studs")
+	sizeYSlider = dimensions:AddSlider("Size Y", 1, 20, 5, function()
+		refreshHitboxPreview()
+	end, "%.0f studs")
+	sizeZSlider = dimensions:AddSlider("Size Z", 1, 20, 5, function()
+		refreshHitboxPreview()
+	end, "%.0f studs")
 	dimensions:AddDropdown("Mode", { "Set", "Multiply", "Add" }, 1)
-	dimensions:AddToggle("Show box", true)
-	dimensions:AddSlider("Box opacity", 0, 100, 45, nil, "%.0f%%")
+	showBoxToggle = dimensions:AddToggle("Show box", true, function()
+		refreshHitboxPreview()
+	end)
+	boxOpacitySlider = dimensions:AddSlider("Box opacity", 0, 100, 45, function()
+		refreshHitboxPreview()
+	end, "%.0f%%")
+	window:_registerResetCallback(refreshHitboxPreview)
+	refreshHitboxPreview()
 
 	local speed = movement:AddCard("SPEED", 0)
 	speed:AddToggle("Enabled", false, function(value)
