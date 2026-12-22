@@ -11228,6 +11228,8 @@ local function _showPage(name)
         local _stPg = __ctnEnv.CTN_STORM_GET()
         if _stPg and newPage and os.clock() < (_stPg.t or 0) and newPage:FindFirstChild("_panel", true) then
             newPage.Visible = true
+            pcall(function() if state._novaStylePage then state._novaStylePage(newPage, name) end end)
+            pcall(function() if state._novaStyleTabs then state._novaStyleTabs() end end)
             return
         end
     end
@@ -13013,7 +13015,9 @@ state._novaRefresh = function()
     state._novaChrome(state._novaTop == true)
     state._novaStyleTabs()
     for tabName, page in pairs(state.Pages) do
-        state._novaStylePage(page, tabName)
+        if page.Visible or tabName == state.CurrentTab then
+            state._novaStylePage(page, tabName)
+        end
     end
 end
 
