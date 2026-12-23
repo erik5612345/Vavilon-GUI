@@ -5840,7 +5840,7 @@ end
     control = (panel):AddToggle("Silent Aim", settings.Silent.Enabled, function(nextValue)
         state.Values["silent_enabled"] = control.Value
         _playClick()
-        if callback then callback(control.Value, control.Mode) end
+        if callback then callback(nextValue, nil) end
         _novaPreviewChanged()
         if true then _novaRequestRefresh() end
     end, nil, { "Always", "Toggle", "Hold" }, settings.Silent.Mode, function(value)
@@ -6111,7 +6111,7 @@ end
     control = (panel):AddToggle("Camlock", settings.Camlock.Enabled, function(nextValue)
         state.Values["cam_enabled"] = control.Value
         _playClick()
-        if callback then callback(control.Value, control.Mode) end
+        if callback then callback(nextValue, nil) end
         _novaPreviewChanged()
         if true then _novaRequestRefresh() end
     end, nil, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(value)
@@ -6305,7 +6305,7 @@ end
     control = (triggerPanel):AddToggle("Trigger Bot", settings.TriggerBot.Enabled, function(nextValue)
         state.Values["trigger_enabled"] = control.Value
         _playClick()
-        if callback then callback(control.Value, control.Mode) end
+        if callback then callback(nextValue, nil) end
         _novaPreviewChanged()
         if true then _novaRequestRefresh() end
     end, nil, { "Always", "Toggle", "Hold" }, settings.TriggerBot.Mode, function(value)
@@ -8641,6 +8641,7 @@ end
             end
             state._anDeadIds = state._anDeadIds or {}
             local _anList = state._anCatalogCache or {}
+            local _anHasCatalog = state._anCatalogCache ~= nil and #state._anCatalogCache > 0
             local _initialSeen = {}
             for _, d in ipairs(_anList) do _initialSeen[tostring(d[2])] = true end
             for _, d in ipairs(_anFallback) do
@@ -8709,6 +8710,9 @@ end
                             end
                         end
                         rb = panel:AddButton((state._animSelId == d[2] and "●  " or "▶  ") .. d[1], "Secondary", state._novaRawCallback, _anHolder)
+                        rb.ZIndex = 10
+                        rb.TextTransparency = 0
+                        rb.BackgroundTransparency = 0
                         rb.Size = UDim2.new(1, -12, 0, 30)
                         rb.Position = UDim2.new(0, 6, 0, ry)
                         _anRows[#_anRows + 1] = { aid = d[2], name = d[1], btn = rb }
@@ -8717,7 +8721,8 @@ end
                     end
                 end
                 if #_anRows == 0 then
-                    panel:AddLabel((_anList and #_anList == 0) and "Catalog failed to load - save your own ID below." or "No dances match the search.", 12, nil, _anHolder)
+                    local emptyLabel = panel:AddLabel((_anList and #_anList == 0) and "Catalog failed to load - save your own ID below." or "No dances match the search.", 12, nil, _anHolder)
+                    if emptyLabel then emptyLabel.ZIndex = 10 end
                     ry = ry + 30
                 end
                 _anHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
@@ -8766,7 +8771,7 @@ end
                     end)
                 end
             end
-            if not state._anCatalogCache or #state._anCatalogCache == 0 then
+            if not _anHasCatalog then
                 task.spawn(function()
                     local got = {}
                     local seen = {}
@@ -10319,7 +10324,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/68884c6e68c092e90534a9280393d3e59c6255d8/nova_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/f03ddd0a7beb57d9c68716975ba34bae51c05e9f/nova_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -10372,9 +10377,16 @@ do
 
     -- shared 4Hz refresher for HUD rows + visibility
     local _hudNext = 0
+    local _hudFrames = 0
+    local _hudFpsLast = services._osClock()
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        if state._novaWindow and not state._novaWindow:IsVisible() then return end
-        local nowH = os.clock()
+        _hudFrames = _hudFrames + 1
+        local nowH = services._osClock()
+        if nowH - _hudFpsLast >= 0.5 then
+            state._fpsVal = services._tostring(services._mathFloor(_hudFrames / (nowH - _hudFpsLast) + 0.5))
+            _hudFrames = 0
+            _hudFpsLast = nowH
+        end
         if nowH < _hudNext then return end
         _hudNext = nowH + 0.25
         pcall(function()
@@ -10419,13 +10431,12 @@ do
     do
         local _lastPing = 0
         table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-            if not window:IsVisible() then return end
-            local _now = os.clock()
+            local _now = services._osClock()
             if _now - _lastPing < 0.5 then return end
             _lastPing = _now
             local _ping = "--"
             pcall(function()
-                _ping = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5)) .. "ms"
+                _ping = services._tostring(services._mathFloor(LocalPlayer:GetNetworkPing() * 1000 + 0.5)) .. "ms"
             end)
             state._pingVal = _ping
         end)))
