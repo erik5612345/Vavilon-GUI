@@ -7287,7 +7287,7 @@ pcall(function()
         end
     end
     if t1.HasFeature("SkinChanger") then
-        ;(function()
+        (function()
             local t13 = {
                 value1 = function() return shared.Saved.GunModifiers.SkinChanger end,
                 value2 = {}, value3 = {}, value4 = {},
