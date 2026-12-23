@@ -3049,8 +3049,10 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 	local rowHeight = 36
 	local tagWidth = 120
 	local gap = 8
+	local rowInset = 8
+	local tagX = width - tagWidth - rowInset
 	local container = makeFrame(parent or self.Frame, "PlayerRow", _udim2FromOffset(width, rowHeight), _udim2FromOffset(0, 0), C.frame, 0, 8, C.border, 1)
-	local nameButton = makeTextButton(container, "Player", _udim2FromOffset(_mathMax(1, width - tagWidth - gap), rowHeight), _udim2FromOffset(0, 0), _tostring(playerName or ""))
+	local nameButton = makeTextButton(container, "Player", _udim2FromOffset(_mathMax(1, width - tagWidth - gap - rowInset), rowHeight), _udim2FromOffset(0, 0), _tostring(playerName or ""))
 	nameButton.BackgroundTransparency = 1
 	nameButton.TextColor3 = C.text
 	nameButton.TextTransparency = 0
@@ -3073,7 +3075,7 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 		avatar.Parent = container
 		addCircleCorner(avatar)
 		nameButton.Position = _udim2FromOffset(40, 0)
-		nameButton.Size = _udim2FromOffset(_mathMax(1, width - tagWidth - gap - 40), rowHeight)
+		nameButton.Size = _udim2FromOffset(_mathMax(1, width - tagWidth - gap - rowInset - 40), rowHeight)
 		task.spawn(function()
 			if not avatar.Parent then return end
 			local ok, url = _pcall(function()
@@ -3085,7 +3087,7 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 		end)
 	end
 
-	local tagButton = makeTextButton(container, "Tag", _udim2FromOffset(tagWidth, 28), _udim2FromOffset(width - tagWidth, 4), "")
+	local tagButton = makeTextButton(container, "Tag", _udim2FromOffset(tagWidth, 28), _udim2FromOffset(tagX, 4), "")
 	tagButton.BackgroundColor3 = C.card
 	tagButton.BackgroundTransparency = 0
 	tagButton.TextTransparency = 0
@@ -3098,7 +3100,7 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 	local arrow = makeLabel(tagButton, "Arrow", "v", _udim2FromOffset(20, 28), _udim2FromOffset(tagWidth - 24, 0), 12, C.dim, FONT_REGULAR, Enum.TextXAlignment.Center)
 	arrow.ZIndex = 5
 
-	local popup = makeFrame(container, "Popup", _udim2FromOffset(tagWidth, #list * 28 + 8), _udim2FromOffset(width - tagWidth, rowHeight), C.popup, 0, 8, C.border, 1)
+	local popup = makeFrame(container, "Popup", _udim2FromOffset(tagWidth, #list * 28 + 8), _udim2FromOffset(tagX, rowHeight), C.popup, 0, 8, C.border, 1)
 	popup.Visible = false
 	popup.ZIndex = 1000
 	local itemButtons = {}
@@ -3200,9 +3202,9 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 		local above = (anchorTop - boundsTop) / scale
 		local below = (boundsBottom - anchorBottom) / scale
 		if popupHeight > below and above > below then
-			popup.Position = _udim2FromOffset(width - tagWidth, -popupHeight)
+			popup.Position = _udim2FromOffset(tagX, -popupHeight)
 		else
-			popup.Position = _udim2FromOffset(width - tagWidth, rowHeight)
+			popup.Position = _udim2FromOffset(tagX, rowHeight)
 		end
 		popup.Visible = true
 	end)
@@ -4373,9 +4375,7 @@ function Nova:CreateKeybindHUD(options)
 					filter = value
 				end
 			end
-			if not always then
-				row.Visible = filter == false or active
-			end
+			row.Visible = always or filter == false or active
 			if not row.Visible then
 				return
 			end

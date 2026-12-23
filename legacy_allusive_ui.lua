@@ -3932,23 +3932,23 @@ _statsLine.Parent = _main
 table.insert(state.Elements, { type = "text", label = _statsLine })
 state._statsLineRef = _statsLine
 do
-    local _stFrames, _stLast = 0, os.clock()
+    local _stFrames, _stLast = 0, services._osClock()
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
         _stFrames = _stFrames + 1
-        local nowS = os.clock()
+        local nowS = services._osClock()
         if nowS - _stLast >= 0.5 then
-            local fps = math.floor(_stFrames / (nowS - _stLast) + 0.5)
+            local fps = services._mathFloor(_stFrames / (nowS - _stLast) + 0.5)
             _stFrames = 0
             _stLast = nowS
             local pingTxt = "--"
-            pcall(function()
+            services._pcall(function()
                 local ms = LocalPlayer:GetNetworkPing() * 1000
                 pingTxt = tostring(math.floor(ms + 0.5)) .. "ms"
             end)
             -- v278: values now shown in the Keybinds HUD; the footer line stays hidden
-            state._fpsVal = tostring(fps)
+            state._fpsVal = services._tostring(fps)
             state._pingVal = pingTxt
-            pcall(function() _statsLine.Text = "FPS " .. tostring(fps) .. "   PING " .. pingTxt end)
+            services._pcall(function() _statsLine.Text = "FPS " .. services._tostring(fps) .. "   PING " .. pingTxt end)
         end
     end)))
 end
@@ -4743,9 +4743,7 @@ do
                 act = okA and a == true
             end
             -- v207: "only active binds" mode hides rows whose feature is off
-            if not always then
-                r.Visible = (settings.Misc.KeybindsHUDActive == false) or act
-            end
+            r.Visible = always or (settings.Misc.KeybindsHUDActive == false) or act
             if not r.Visible then return end
             btxt = tostring(btxt)
             if btxt == "nil" or btxt == "" then btxt = "None" end
@@ -4775,11 +4773,11 @@ do
     -- shared 4Hz refresher for HUD rows + visibility
     local _hudNext = 0
     table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
-        local nowH = os.clock()
+        local nowH = services._osClock()
         if nowH < _hudNext then return end
         _hudNext = nowH + 0.25
         pcall(function()
-            hud.Visible = settings.Misc.KeybindsHUD ~= false
+            hud.Visible = settings.Misc.KeybindsHUD ~= false and not state._gameSelectOpen
             if hud.Visible then
                 -- v207: configurable panel opacity (0 = solid, 0.9 = almost invisible)
                 local _tr = tonumber(settings.Misc.KeybindsHUDTransparency)
@@ -10193,7 +10191,24 @@ local function _buildPageContent(page, tabName)
                 for _, d in ipairs(_cyPack) do table.insert(_anFallback, d) end
             end
             state._anDeadIds = state._anDeadIds or {}
-            local _anList = state._anCatalogCache
+            local _anList = state._anCatalogCache or {}
+            local _anHasCatalog = state._anCatalogCache ~= nil and #state._anCatalogCache > 0
+            local _initialSeen = {}
+            for _, d in ipairs(_anList) do _initialSeen[tostring(d[2])] = true end
+            for _, d in ipairs(_anFallback) do
+                local _key = tostring(d[2])
+                if not _initialSeen[_key] then
+                    _initialSeen[_key] = true
+                    table.insert(_anList, d)
+                end
+            end
+            for _, d in ipairs(_anSaved()) do
+                local _key = tostring(d[2])
+                if not _initialSeen[_key] then
+                    _initialSeen[_key] = true
+                    table.insert(_anList, d)
+                end
+            end
             local _anRows = {}
             local function _anSyncSel()
                 for _, r in ipairs(_anRows) do
@@ -10343,7 +10358,7 @@ local function _buildPageContent(page, tabName)
                     end)
                 end
             end
-            if not _anList then
+            if not _anHasCatalog then
                 task.spawn(function()
                     local got = {}
                     local seen = {}
