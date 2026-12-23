@@ -244,6 +244,19 @@ local state = {
     AccT = setmetatable({}, { __mode = "k" }),
 }
 
+state._hbDestroyVisual = function(c)
+    if not c then return end
+    if c.part then
+        pcall(function() c.part:Destroy() end)
+        c.part = nil
+    end
+    if c.ol and c.ol ~= true then
+        pcall(function() c.ol:Destroy() end)
+        c.ol = nil
+    end
+    c.size = nil
+end
+
 -- v225: C stack overflow storm guard for UI/event callbacks. The v205/v206
 -- storm gate covered the game-loop features only - the raw "C stack overflow"
 -- v484 (LuaProtect): getgenv() is a slow C call there - the storm env table
@@ -1681,7 +1694,7 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Fly = { Enabled = false, Active = false, Speed = 60, Bind = "F" },
-    Hitbox = { HeadSize = 1, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
+    Hitbox = { HeadSize = 5, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     Godmode = { Enabled = false, Ghost = false },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
@@ -2719,7 +2732,8 @@ __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
     for root, c in pairs(state.HitboxCache) do
         if c and root.Parent then
             local off = pos - root.Position
-            local bx, by, bz = root.Size.X * 0.5 + 0.5, root.Size.Y * 0.5 + 0.5, root.Size.Z * 0.5 + 0.5
+            local hbSize = c.size or root.Size.X
+            local bx, by, bz = hbSize * 0.5 + 0.5, hbSize * 0.5 + 0.5, hbSize * 0.5 + 0.5
             if math.abs(off.X) <= bx and math.abs(off.Y) <= by and math.abs(off.Z) <= bz then
                 local char = root.Parent
                 local best, bestD = nil, nil
@@ -6665,11 +6679,7 @@ local function _killAll()
         pcall(function() state._releaseGrabs() end)
         local _hbRestored, _hbSkipped, _hbDeferred = 0, 0, 0
         local function _ejRestore(root2, c2)
-            root2.Size = c2.ors or Vector3.new(2, 2, 1)
-            root2.Transparency = 1
-            root2.Material = Enum.Material.Plastic
-            root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
-            root2.CanQuery = true
+            state._hbDestroyVisual(c2)
             local ol = root2:FindFirstChild("_vavilonOutline")
             if ol then ol:Destroy() end
         end
@@ -6685,6 +6695,7 @@ local function _killAll()
                             pcall(function() _ejRestore(root, c) end)
                         else
                             _hbDeferred = _hbDeferred + 1
+                            state._hbDestroyVisual(c)
                             pcall(function()
                                 local ol = root:FindFirstChild("_vavilonOutline")
                                 if ol then ol:Destroy() end
@@ -6792,6 +6803,9 @@ local function _killAll()
             for _, _dw in pairs(_reg) do pcall(function() _collectDeep(_dw, 0) end) end
         end
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
+    end
+    for _, _hbCache in pairs(state.HitboxCache) do
+        state._hbDestroyVisual(_hbCache)
     end
     state.HitboxCache = setmetatable({}, { __mode = "k" })
     if _customSky then pcall(function() _customSky:Destroy() end) end
@@ -8886,7 +8900,7 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ Hitbox Expander ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Hitbox Expander", "hitbox_enabled", settings.Hitbox.Enabled, function(v) settings.Hitbox.Enabled = v end, true) yOff = yOff + 35
             if settings.Hitbox.Enabled then
-            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 0.01, 30, 0.01, function(v) settings.Hitbox.HeadSize = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Hitbox Size", "hitbox_size", settings.Hitbox.HeadSize, 1, 30, 0.1, function(v) settings.Hitbox.HeadSize = math.clamp(v, 1, 30) end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Transparency", "hitbox_trans", settings.Hitbox.Transparency, 0, 1, 0.01, function(v) settings.Hitbox.Transparency = v end) yOff = yOff + 42
             _makeColorPicker(panel, yOff, "Hitbox Color", settings.Hitbox.Color, function(color)
                 settings.Hitbox.Color = color
@@ -11824,7 +11838,7 @@ _loadConfig = function(name)
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
             if data.Hitbox.Targets ~= nil then settings.Hitbox.Targets = tostring(data.Hitbox.Targets) end
-            if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = data.Hitbox.HeadSize end
+            if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = math.clamp(data.Hitbox.HeadSize, 1, 30) end
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
         end
@@ -13719,14 +13733,7 @@ local _hbFrame = 0
 -- v173: kept on state (not a local) - the main function was already at the 200-local limit
 state._hbRestore = function(root, c, name)
     state.HitboxCache[root] = nil
-    pcall(function()
-        root.Size = c.ors or Vector3.new(2, 2, 1)
-        root.Transparency = 1
-        root.Material = Enum.Material.Plastic
-        root.CanCollide = (c.occ ~= nil) and c.occ or true
-        root.CanQuery = true
-    end)
-    if c.ol and c.ol ~= true then pcall(function() c.ol:Destroy() end) end
+    state._hbDestroyVisual(c)
     if name and os.clock() - (state._hbLastLog or 0) >= 5 then
         state._hbLastLog = os.clock()
         VAVILON_LOG("[Vavilon] Hitbox: restored " .. name)
@@ -13806,24 +13813,39 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     local hko = hbe and (hbe:FindFirstChild("K.O") or hbe:FindFirstChild("KO"))
                     if hum and hum.Health > 0 and not (hko and hko.Value) then
                         if not c then
-                            c = { ors = nil, color = nil, ol = false, occ = nil }
+                            c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil, part = nil, size = nil }
                             state.HitboxCache[root] = c
                         end
-                        if c.ors == nil then c.ors = root.Size end
-                        if c.occ == nil then c.occ = root.CanCollide end
-                        local big = settings.Hitbox.HeadSize
-                        if root.Size.X ~= big then
-                            root.Size = Vector3.new(big, big, big)
+                        local big = services._mathClamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
+                        local hbTransparency = services._mathClamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
+                        local hbColor = settings.Hitbox.Color or root.Color
+                        if not c.part or not c.part.Parent or c.size ~= big then
+                            state._hbDestroyVisual(c)
+                            local hbPart = Instance.new("Part")
+                            hbPart.Name = "_vavilonHitbox"
+                            hbPart.Size = services._vector3New(big, big, big)
+                            hbPart.CFrame = root.CFrame
+                            hbPart.Anchored = true
+                            hbPart.CanCollide = false
+                            hbPart.CanQuery = false
+                            hbPart.CanTouch = false
+                            hbPart.Massless = true
+                            hbPart.Transparency = hbTransparency
+                            hbPart.Color = hbColor
+                            hbPart.Material = Enum.Material.Neon
+                            hbPart.Parent = root.Parent or root
+                            c.part = hbPart
+                            c.size = big
                         end
-                        root.CanCollide = false
-                        if not root.CanQuery then root.CanQuery = true end
-                        if root.Transparency ~= settings.Hitbox.Transparency then
-                            root.Transparency = settings.Hitbox.Transparency
+                        local hbPart = c.part
+                        hbPart.CFrame = root.CFrame
+                        if hbPart.Transparency ~= hbTransparency then
+                            hbPart.Transparency = hbTransparency
                         end
-                        if c.color ~= settings.Hitbox.Color or root.Color ~= settings.Hitbox.Color then
-                            c.color = settings.Hitbox.Color
-                            root.Color = settings.Hitbox.Color
-                            root.Material = Enum.Material.Neon
+                        if c.color ~= hbColor or hbPart.Color ~= hbColor then
+                            c.color = hbColor
+                            hbPart.Color = hbColor
+                            hbPart.Material = Enum.Material.Neon
                         end
                         c.ol = true
                     else
@@ -13839,11 +13861,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                         if c then state._hbRestore(root, c, v.Name) end
                     end
                 elseif c then
-                    if grabbed then
-                        -- v173: carried player - keep the cache, restore on release
-                    else
-                        state._hbRestore(root, c, v.Name)
-                    end
+                    state._hbRestore(root, c, v.Name)
                 end
             end
         end
@@ -17272,11 +17290,7 @@ if type(getgenv) == "function" then
             -- (knocked bodies are skipped - the v173 loop already restored them).
             local _unRestored, _unDeferred = 0, 0
             local function _unRestore(root2, c2)
-                root2.Size = c2.ors or Vector3.new(2, 2, 1)
-                root2.Transparency = 1
-                root2.Material = Enum.Material.Plastic
-                root2.CanCollide = (c2.occ ~= nil) and c2.occ or true
-                root2.CanQuery = true
+                state._hbDestroyVisual(c2)
                 local ol = root2:FindFirstChild("_vavilonOutline")
                 if ol then ol:Destroy() end
             end
@@ -17292,6 +17306,7 @@ if type(getgenv) == "function" then
                                 pcall(function() _unRestore(_rt, _c) end)
                             else
                                 _unDeferred = _unDeferred + 1
+                                state._hbDestroyVisual(_c)
                                 pcall(function()
                                     local _ol = _rt:FindFirstChild("_vavilonOutline")
                                     if _ol then _ol:Destroy() end
@@ -17319,6 +17334,9 @@ if type(getgenv) == "function" then
             end
             VAVILON_LOG("[Vavilon] Unload: hitbox restored " .. _unRestored .. ", deferred " .. _unDeferred)
             pcall(function() state._diagProbe("unload") end)
+            for _, _hbCache in pairs(state.HitboxCache) do
+                state._hbDestroyVisual(_hbCache)
+            end
             state.HitboxCache = setmetatable({}, { __mode = "k" })
         end
         pcall(function() if state._sc2Restore then state._sc2Restore() end end)
