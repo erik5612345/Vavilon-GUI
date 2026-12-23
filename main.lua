@@ -3608,6 +3608,7 @@ local function _killAll()
         settings.RapidFire.Enabled = false
         pcall(function() if _rfRearm then _rfRearm(false) end end)
         settings.ESP.Enabled = false settings.ESP.Active = false
+        if state._espStopRender then state._espStopRender() end
         settings.Avatar.Headless = false
         settings.Avatar.Korblox = false
         settings.Avatar.NoAccessories = false
@@ -7583,6 +7584,7 @@ end
     local callback = function(v)
                 settings.ESP.Enabled = v
                 settings.ESP.Active = v
+                if state._espSyncRender then state._espSyncRender() end
             end
     local onMode = nil
     control = (panel):AddToggle("ESP", settings.ESP.Enabled, function(nextValue)
@@ -7744,7 +7746,7 @@ end
             do
     (function()
     local control
-    local callback = function(v) settings.ESP.Skeleton = v end
+    local callback = function(v) settings.ESP.Skeleton = v state.EspForceRebuild = true end
     local onMode = nil
     control = (panel):AddToggle("ESP Skeleton (stickman)", settings.ESP.Skeleton, function(nextValue)
         state.Values["esp_skeleton"] = control.Value
@@ -9932,6 +9934,7 @@ _loadConfig = function(name)
             settings.ESP.Color = col2(data.ESP.Color, settings.ESP.Color)
             settings.ESP.DmgColor = col2(data.ESP.DmgColor, settings.ESP.DmgColor)
         end
+        if type(data.ESP) == "table" then state.EspForceRebuild = true end
         if type(data.Speed) == "table" then
             if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
@@ -11745,11 +11748,22 @@ function services._esp.setTextTransparency(object, value)
 end
 
 function services._esp.remove(object)
-    if state.ESPDrawApi then
-        object:Remove()
-    else
-        object:Destroy()
-        services._esp.frameLines[object] = nil
+    if not object then return end
+    services._pcall(function()
+        if type(object.Remove) == "function" then
+            object:Remove()
+        elseif type(object.Destroy) == "function" then
+            object:Destroy()
+        end
+    end)
+    services._esp.frameLines[object] = nil
+    if type(getgenv) == "function" then
+        local reg = getgenv().VAVILON_DRAWINGS
+        if type(reg) == "table" then
+            for i = #reg, 1, -1 do
+                if reg[i] == object then table.remove(reg, i) end
+            end
+        end
     end
 end
 
@@ -11820,9 +11834,8 @@ function services._esp.cacheBones(o, char, now)
         local lt = char:FindFirstChild("LowerTorso")
         bn[1] = { o.head, ut }
         bn[2] = { ut, lt }
-        local sides = { "Left", "Right" }
         for si = 1, 2 do
-            local sfx = sides[si]
+            local sfx = si == 1 and "Left" or "Right"
             local ua = char:FindFirstChild(sfx .. "UpperArm")
             local la2 = char:FindFirstChild(sfx .. "LowerArm")
             local hd2 = char:FindFirstChild(sfx .. "Hand")
@@ -11921,7 +11934,7 @@ local function _espNewText()
 end
 
 local _espHideDraw; _espHideDraw = CTN_NO_VIRTUALIZE(function(o)
-    if o._espHidden then return end
+    if not o or o._espHidden then return end
     local d = o.d
     if not d then
         o._espHidden = true
@@ -11953,54 +11966,281 @@ local _espHideDraw; _espHideDraw = CTN_NO_VIRTUALIZE(function(o)
 end)
 
 local function _espDestroy(o)
-    if o.d then
-        services._pcall(function()
-            -- v198: never Remove - hide only (Remove correlates with the
-            -- replication drop, both at eject and on respawn pool swaps)
-            for i = 1, 8 do
-                o.d.c[i].Visible = false
-            end
-            for _, k in services._ipairs({ "hb", "hf", "ab", "af", "tr", "ll", "tx", "ix" }) do
-                o.d[k].Visible = false
-            end
-            if o.d.dmg then
-                for _, e in services._ipairs(o.d.dmg) do e.tx.Visible = false end
-            end
-            if o.d.sk then
-                for _, l in services._ipairs(o.d.sk) do l.Visible = false end
-            end
-            if o.d.hd then o.d.hd.Visible = false end
-            if o.d.hdG then o.d.hdG.Visible = false end
-        end)
-        o.d = nil
-        o._espHidden = true
+    if not o then return end
+    if o._connections then
+        for _, connection in ipairs(o._connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        o._connections = nil
     end
+    local d = o.d
+    if d then
+        if d.c then
+            for i = 1, 8 do services._esp.remove(d.c[i]) end
+        end
+        services._esp.remove(d.hb)
+        services._esp.remove(d.hf)
+        services._esp.remove(d.ab)
+        services._esp.remove(d.af)
+        services._esp.remove(d.tr)
+        services._esp.remove(d.ll)
+        services._esp.remove(d.tx)
+        services._esp.remove(d.ix)
+        if d.dmgPool then
+            for _, e in ipairs(d.dmgPool) do services._esp.remove(e.tx) end
+        elseif d.dmg then
+            for _, e in ipairs(d.dmg) do services._esp.remove(e.tx) end
+        end
+        d.dmg = nil
+        if d.sk then
+            for _, line in ipairs(d.sk) do services._esp.remove(line) end
+        end
+        services._esp.remove(d.hd)
+        services._esp.remove(d.hdG)
+        o.d = nil
+    end
+    if o.highlight then services._esp.remove(o.highlight) o.highlight = nil end
+    if o.billboard then services._esp.remove(o.billboard) o.billboard = nil end
+    if o.billboardGui then services._esp.remove(o.billboardGui) o.billboardGui = nil end
+    if o.gui then services._esp.remove(o.gui) o.gui = nil end
+    o.root = nil
+    o.char = nil
+    o.head = nil
+    o.hum = nil
+    o.be = nil
+    o.hvN = nil
+    o.hcN = nil
+    o.mvN = nil
+    o.arN = nil
+    o.bones = nil
+    o.skChar = nil
+    o._espHidden = true
 end
 
 local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showArmor, showDist, myRoot, root, o)
-    local parts = {}
+    local txt = ""
     if showHp then
-        -- v410: same BodyEffects.Health source as the bar - humanoid Health
-        -- sits at 100 in Hood Customs even mid-fight
         local hv5 = o and o.hvN
         local hc5 = o and o.hcN
         local _hpT = (hv5 and hv5.Value) or (hum and hum.Health or 0)
         if hc5 and hc5.Value < _hpT then _hpT = hc5.Value end
-        parts[#parts + 1] = tostring(math.round(_hpT)) .. "hp"
+        txt = tostring(math.round(_hpT)) .. "hp"
     end
     if showArmor and state.GameProfile ~= "HoodCustoms" then
         local ar = o and o.arN
         if ar then
-            parts[#parts + 1] = tostring(math.round(ar.Value)) .. "ar"
+            if txt ~= "" then txt = txt .. " | " end
+            txt = txt .. tostring(math.round(ar.Value)) .. "ar"
         end
     end
     if showDist and myRoot then
-        parts[#parts + 1] = tostring(services._mathFloor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "st"
+        if txt ~= "" then txt = txt .. " | " end
+        txt = txt .. tostring(services._mathFloor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "st"
     end
-    return table.concat(parts, " | ")
+    return txt
 end)
 
-table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
+(function()
+    state.ESPPlayerConnections = state.ESPPlayerConnections or {}
+    state.ESPDeadCharacters = state.ESPDeadCharacters or {}
+    state._espCreateQueued = state._espCreateQueued or {}
+    local _espBindCharacter
+    local _espWatchPlayer
+
+    local function _espDisconnectDeath(uid)
+        local entry = state.ESPPlayerConnections[uid]
+        if entry and entry.Died then
+            pcall(function() entry.Died:Disconnect() end)
+            entry.Died = nil
+        end
+    end
+
+    _espBindCharacter = function(plr, char)
+        local uid = plr.UserId
+        local entry = state.ESPPlayerConnections[uid]
+        if not entry then
+            _espWatchPlayer(plr)
+            return
+        end
+        if entry.Character == char then return end
+        _espDisconnectDeath(uid)
+        entry.Character = char
+        state.ESPDeadCharacters[uid] = nil
+        local old = state.ESPPool[uid]
+        if old then
+            _espDestroy(old)
+            state.ESPPool[uid] = nil
+        end
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
+            entry.Died = hum.Died:Connect(function()
+                if entry.Character ~= char then return end
+                state.ESPDeadCharacters[uid] = char
+                _espDisconnectDeath(uid)
+                local current = state.ESPPool[uid]
+                if current then
+                    _espDestroy(current)
+                    state.ESPPool[uid] = nil
+                end
+            end)
+        elseif hum then
+            state.ESPDeadCharacters[uid] = char
+        end
+        state._espPlAt = 0
+    end
+
+    _espWatchPlayer = function(plr)
+        if plr == LocalPlayer then return end
+        local uid = plr.UserId
+        local existing = state.ESPPlayerConnections[uid]
+        if existing then
+            if plr.Character and existing.Character ~= plr.Character then
+                _espBindCharacter(plr, plr.Character)
+            end
+            return
+        end
+        local entry = {}
+        state.ESPPlayerConnections[uid] = entry
+        entry.CharacterAdded = plr.CharacterAdded:Connect(function(char)
+            _espBindCharacter(plr, char)
+        end)
+        if plr.Character then _espBindCharacter(plr, plr.Character) end
+    end
+
+    state._espWatchPlayer = _espWatchPlayer
+
+    state._espCreatePlayer = function(v, char, root, o)
+        o = o or {}
+        if o.d then _espDestroy(o) end
+        o.char = nil
+        o.partsRefreshAt = 0
+        o.bonesChar = nil
+        o.beChar = nil
+        o._espHidden = true
+        o.root = root
+        o.lastText = nil
+        o.lastInfo = nil
+        o.lastColor = nil
+        o.nextText = 0
+        o.nextInfo = 0
+        o.lastHpKey = -1
+        o.lastHpRaw = nil
+        o.skChar = nil
+        o.bones = nil
+        local d = { c = {}, dmg = {}, sk = {} }
+        d.dmgPool = {}
+        for i = 1, 4 do
+            local tx = _espNewText()
+            services._esp.setTextSize(tx, 16)
+            tx.Visible = false
+            d.dmgPool[i] = { tx = tx, active = false, t0 = 0, val = 0, dx = 0 }
+        end
+        d.hdG = _espNewSquare(true, 0.35)
+        d.hd = _espNewSquare(true, 1)
+        if settings.ESP.Skeleton then
+            for i = 1, 14 do
+                d.sk[i] = _espNewLine()
+                services._esp.setThickness(d.sk[i], 2)
+            end
+        end
+        for i = 1, 8 do d.c[i] = _espNewLine() end
+        for i = 1, 8 do services._esp.setThickness(d.c[i], 3) end
+        for i = 1, 8 do services._esp.setLineFrom(d.c[i], services._vector2New(-50, -50)) services._esp.setLineTo(d.c[i], services._vector2New(-50, -50)) end
+        d.hb = _espNewSquare(true, 0.6)
+        services._esp.setColor(d.hb, _espBlack)
+        d.hf = _espNewSquare(true, 1)
+        d.ab = _espNewSquare(true, 0.6)
+        services._esp.setColor(d.ab, _espBlack)
+        d.af = _espNewSquare(true, 1)
+        services._esp.setColor(d.af, services._color3FromRGB(52, 131, 235))
+        d.tr = _espNewLine()
+        services._esp.setThickness(d.tr, 1)
+        services._esp.setTransparency(d.tr, 0.25)
+        d.ll = _espNewLine()
+        services._esp.setThickness(d.ll, 1)
+        services._esp.setLineFrom(d.tr, services._vector2New(-50, -50))
+        services._esp.setLineTo(d.tr, services._vector2New(-50, -50))
+        services._esp.setLineFrom(d.ll, services._vector2New(-50, -50))
+        services._esp.setLineTo(d.ll, services._vector2New(-50, -50))
+        d.tx = _espNewText()
+        d.ix = _espNewText()
+        services._esp.setPosition(d.tx, services._vector2New(-50, -50))
+        services._esp.setPosition(d.ix, services._vector2New(-50, -50))
+        o.d = d
+        state.ESPPool[v.UserId] = o
+    end
+
+    state._espSpawnDamage = function(o, d, amount, now, x, y)
+        if not d.dmgPool then return end
+        local entry
+        if #d.dmg >= #d.dmgPool then
+            entry = table.remove(d.dmg, 1)
+        else
+            for i = 1, #d.dmgPool do
+                if not d.dmgPool[i].active then
+                    entry = d.dmgPool[i]
+                    break
+                end
+            end
+        end
+        if not entry then return end
+        entry.active = true
+        entry.t0 = now
+        entry.val = amount
+        entry.dx = (math.random() * 2 - 1) * 18
+        entry.tx.Text = "-" .. tostring(amount)
+        services._esp.setColor(entry.tx, settings.ESP.DmgColor or services._color3FromRGB(255, 80, 80))
+        services._esp.setTextSize(entry.tx, 16)
+        services._esp.setTextTransparency(entry.tx, 0)
+        services._esp.setPosition(entry.tx, services._vector2New(x + entry.dx, y))
+        d.dmg[#d.dmg + 1] = entry
+    end
+
+    local function _espRemovePlayer(plr)
+        local uid = plr.UserId
+        local entry = state.ESPPlayerConnections[uid]
+        if entry then
+            if entry.CharacterAdded then pcall(function() entry.CharacterAdded:Disconnect() end) end
+            if entry.Died then pcall(function() entry.Died:Disconnect() end) end
+            state.ESPPlayerConnections[uid] = nil
+        end
+        state.ESPDeadCharacters[uid] = nil
+        state._espCreateQueued[uid] = nil
+        local o = state.ESPPool[uid]
+        if o then
+            _espDestroy(o)
+            state.ESPPool[uid] = nil
+        end
+    end
+
+    state._espRefreshPlayers = function()
+        state._espPl = services.Players:GetPlayers()
+    end
+
+    state._espResetCharacters = function()
+        for uid, entry in pairs(state.ESPPlayerConnections) do
+            if entry.CharacterAdded then pcall(function() entry.CharacterAdded:Disconnect() end) end
+            if entry.Died then pcall(function() entry.Died:Disconnect() end) end
+        end
+        state.ESPPlayerConnections = {}
+        state.ESPDeadCharacters = {}
+    end
+
+    for _, plr in ipairs(services.Players:GetPlayers()) do
+        _espWatchPlayer(plr)
+    end
+    state._espRefreshPlayers()
+    table.insert(state.Connections, services.Players.PlayerAdded:Connect(function(plr)
+        _espWatchPlayer(plr)
+        state._espRefreshPlayers()
+    end))
+    table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
+        _espRemovePlayer(plr)
+        state._espRefreshPlayers()
+    end))
+end)()
+
+state._espRender = CTN_NO_VIRTUALIZE(function()
     local okESP, espErr = services._pcall(function()
     local _mathFloor = math.floor
     local _mathClamp = math.clamp
@@ -12030,21 +12270,17 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local _espRemove = services._esp.remove
     local espOn = settings.ESP.Enabled and settings.ESP.Active
     if not espOn then
-        if _espWasOn then
-            _espWasOn = false
-            state.EspWasOnMirror = false
-            for _, o in _pairs(state.ESPPool) do
-                _espHideDraw(o)
-            end
-        end
+        if state._espStopRender then state._espStopRender() end
         return
     end
     _espWasOn = true
     if state.EspForceRebuild then
         state.EspForceRebuild = nil
         state.EspPoolRebuild = 0
-        for _, o in _pairs(state.ESPPool) do _espDestroy(o) end
-        state.ESPPool = {}
+        for uid, o in _pairs(state.ESPPool) do
+            _espDestroy(o)
+            state.ESPPool[uid] = nil
+        end
     end
     if not state.EspWasOnMirror then
         state.EspWasOnMirror = true
@@ -12064,8 +12300,10 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         -- rebuilt when a player respawns (o.root ~= root) or leaves.
         if state.ESPDrawApi == false and _nowR >= (state.EspPoolRebuild or 0) then
             state.EspPoolRebuild = _nowR + 60
-            for _, o in _pairs(state.ESPPool) do _espDestroy(o) end
-            state.ESPPool = {}
+            for uid, o in _pairs(state.ESPPool) do
+                _espDestroy(o)
+                state.ESPPool[uid] = nil
+            end
         end
     end
     local espBox = settings.ESP.Box
@@ -12088,21 +12326,17 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         _espInsetY = gi.Y
     end
     local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    -- v485: GetPlayers() allocates a table every frame - refresh at 2Hz
     local _nowPL = _osClock()
-    if _nowPL >= (state._espPlAt or 0) then
-        state._espPlAt = _nowPL + 0.5
-        state._espPl = _players:GetPlayers()
-    end
     for _, v in _pairs(state._espPl or {}) do
         if v ~= LocalPlayer then
             local o = state.ESPPool[v.UserId]
-            if v.Character then
+            if v.Character and state.ESPDeadCharacters[v.UserId] == v.Character then
+                if o then _espHideDraw(o) end
+            elseif v.Character then
                 local char = v.Character
-                if not o then o = {} end
-                local previousRoot = o.root
-                services._esp.cacheParts(o, char, _nowPL)
-                local root = o.root
+                local previousRoot = o and o.root
+                if o then services._esp.cacheParts(o, char, _nowPL) end
+                local root = (o and o.root) or char:FindFirstChild("HumanoidRootPart")
                 if root then
                     local tag = _tagOf(v)
                     local espColor = settings.ESP.Color
@@ -12115,45 +12349,18 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                     elseif tag == "autotarget" then
                         espColor = _color3FromRGB(255, 90, 90)
                     end
-                    if not o.d or previousRoot ~= root then
-                        if o.d then _espDestroy(o) end
-                        o.root = root
-                        o.lastText = nil
-                        o.lastInfo = nil
-                        o.lastColor = nil
-                        o.nextText = 0
-                        o.nextInfo = 0
-                        o.lastHpKey = -1
-                        o.lastHpRaw = nil
-                        o.skChar = nil
-                        o.bones = nil
-                        local d = { c = {}, dmg = {}, sk = {} }
-                        for i = 1, 8 do d.c[i] = _espNewLine() end
-                        for i = 1, 8 do _espSetThickness(d.c[i], 3) end
-                        for i = 1, 8 do _espSetLineFrom(d.c[i], _vector2New(-50, -50)) _espSetLineTo(d.c[i], _vector2New(-50, -50)) end
-                        d.hb = _espNewSquare(true, 0.6)
-                        _espSetColor(d.hb, _espBlack)
-                        d.hf = _espNewSquare(true, 1)
-                        d.ab = _espNewSquare(true, 0.6)
-                        _espSetColor(d.ab, _espBlack)
-                        d.af = _espNewSquare(true, 1)
-                        _espSetColor(d.af, _color3FromRGB(52, 131, 235))
-                        d.tr = _espNewLine()
-                        _espSetThickness(d.tr, 1)
-                        _espSetTransparency(d.tr, 0.25)
-                        d.ll = _espNewLine()
-                        _espSetThickness(d.ll, 1)
-                        _espSetLineFrom(d.tr, _vector2New(-50, -50))
-                        _espSetLineTo(d.tr, _vector2New(-50, -50))
-                        _espSetLineFrom(d.ll, _vector2New(-50, -50))
-                        _espSetLineTo(d.ll, _vector2New(-50, -50))
-                        d.tx = _espNewText()
-                        d.ix = _espNewText()
-                        _espSetPosition(d.tx, _vector2New(-50, -50))
-                        _espSetPosition(d.ix, _vector2New(-50, -50))
-                        o.d = d
-                        state.ESPPool[v.UserId] = o
-                    end
+                    if not o or not o.d or previousRoot ~= root then
+                        if o then _espHideDraw(o) end
+                        if not state._espCreateQueued[v.UserId] then
+                            state._espCreateQueued[v.UserId] = true
+                            task.defer(function()
+                                state._espCreateQueued[v.UserId] = nil
+                                if v.Parent == services.Players and v.Character == char and settings.ESP.Enabled and settings.ESP.Active and state.ESPDeadCharacters[v.UserId] ~= char then
+                                    state._espCreatePlayer(v, char, root, o)
+                                end
+                            end)
+                        end
+                    else
                     local hum = o.hum
                     local alive = not hum or hum.Health > 0
                     local pos2d, onScr = cam:WorldToViewportPoint(root.Position)
@@ -12185,22 +12392,15 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             if o.hcN and o.hcN.Value < _hpN then _hpN = o.hcN.Value end
                             if o.lastHpRaw == nil then o.lastHpRaw = _hpN end
                             if _hpN < o.lastHpRaw - 0.5 and alive then
-                                local e = { tx = _espNewText(), t0 = _nowD, val = _mathFloor(o.lastHpRaw - _hpN + 0.5), dx = (_mathRandom() * 2 - 1) * 18 }
-                                e.tx.Text = "-" .. tostring(e.val)
-                                _espSetColor(e.tx, settings.ESP.DmgColor or _color3FromRGB(255, 80, 80))
-                                _espSetTextSize(e.tx, 16)
-                                d.dmg[#d.dmg + 1] = e
-                                if #d.dmg > 4 then
-                                    local old = table.remove(d.dmg, 1)
-                                    _espRemove(old.tx)
-                                end
+                                state._espSpawnDamage(o, d, _mathFloor(o.lastHpRaw - _hpN + 0.5), _nowD, pos2d.X, y0 - 6)
                             end
                             o.lastHpRaw = _hpN
                             for i = #d.dmg, 1, -1 do
                                 local e = d.dmg[i]
                                 local age = _nowD - e.t0
                                 if age > 1.1 then
-                                    _espRemove(e.tx)
+                                    e.active = false
+                                    e.tx.Visible = false
                                     table.remove(d.dmg, i)
                                 else
                                     _espSetPosition(e.tx, _vector2New(pos2d.X + e.dx, y0 - 6 - age * 42))
@@ -12209,8 +12409,11 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                 end
                             end
                         elseif #d.dmg > 0 then
-                            for _, e in _ipairs(d.dmg) do _espRemove(e.tx) end
-                            d.dmg = {}
+                            for i = #d.dmg, 1, -1 do
+                                d.dmg[i].active = false
+                                d.dmg[i].tx.Visible = false
+                                table.remove(d.dmg, i)
+                            end
                         end
                         if espBox then
                             local c = d.c
@@ -12280,10 +12483,12 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             d.ab.Visible = false
                             d.af.Visible = false
                         end
-                        if espSkel then
+                        if espSkel and #d.sk == 0 then
+                            state.EspForceRebuild = true
+                        end
+                        if espSkel and #d.sk > 0 then
                             -- v556: Matcha-style skeleton ESP - Drawing lines
                             -- between the rig bones, resolved once per character
-                            d.sk = d.sk or {}
                             services._esp.cacheBones(o, char, _nowPL)
                             local bn = o.bones
                             if bn then
@@ -12295,10 +12500,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                                         local pb, okb = cam:WorldToViewportPoint(bp[2].Position)
                                         if oka and okb then
                                             nSk = nSk + 1
-                                            if not d.sk[nSk] then
-                                                d.sk[nSk] = _espNewLine()
-                                                _espSetThickness(d.sk[nSk], 2)
-                                            end
                                             local sl = d.sk[nSk]
                                             _espSetLineFrom(sl, _vector2New(pa.X, pa.Y))
                                             _espSetLineTo(sl, _vector2New(pb.X, pb.Y))
@@ -12321,10 +12522,6 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             if headHd then
                                 local ph, okh = cam:WorldToViewportPoint(headHd.Position)
                                 if okh then
-                                    if not d.hdG then
-                                        d.hdG = _espNewSquare(true, 0.35)
-                                        d.hd = _espNewSquare(true, 1)
-                                    end
                                     _espSetPosition(d.hdG, _vector2New(ph.X - 6, ph.Y - 6))
                                     _espSetSize(d.hdG, _vector2New(12, 12))
                                     _espSetColor(d.hdG, espColor)
@@ -12412,6 +12609,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
                             d.ix.Visible = false
                         end
                     end
+                    end
                 elseif o then
                     _espHideDraw(o)
                 end
@@ -12440,22 +12638,48 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
             VAVILON_LOG("[Vavilon] ESP error: " .. tostring(espErr))
         end
     end
-end)))
+end)
 
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-    if not settings.ESP.Enabled or not _espWasOn then return end
-    if os.clock() - (_espFrame or 0) > 1 then
-        for _, o in pairs(state.ESPPool) do _espHideDraw(o) end
+(function()
+    local function _espStopRender()
+        if state._espRenderConnection then
+            pcall(function() state._espRenderConnection:Disconnect() end)
+            state._espRenderConnection = nil
+        end
+        _espWasOn = false
+        state.EspWasOnMirror = false
+        for _, o in services._pairs(state.ESPPool) do
+            _espDestroy(o)
+        end
+        state.ESPPool = {}
+        if state._espResetCharacters then state._espResetCharacters() end
+        state._espStopped = true
     end
-end))
 
-table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
-    local o = state.ESPPool[plr.UserId]
-    if o then
-        _espDestroy(o)
-        state.ESPPool[plr.UserId] = nil
+    local function _espSyncRender()
+        local enabled = not state._killed and settings.ESP.Enabled and settings.ESP.Active
+        if not enabled then
+            if not state._espStopped or state._espRenderConnection or next(state.ESPPool) then
+                _espStopRender()
+            end
+            return
+        end
+        state._espStopped = false
+        if state._espRenderConnection and state._espRenderConnection.Connected ~= false then return end
+        if state._espRefreshPlayers then state._espRefreshPlayers() end
+        if state._espWatchPlayer then
+            for _, plr in ipairs(state._espPl or {}) do state._espWatchPlayer(plr) end
+        end
+        state._espRenderConnection = services.RunService.RenderStepped:Connect(state._espRender)
     end
-end))
+
+    state._espStopRender = _espStopRender
+    state._espSyncRender = _espSyncRender
+    table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
+        _espSyncRender()
+    end))
+    _espSyncRender()
+end)()
 
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.AutoArmor.Enabled then return end
@@ -14499,6 +14723,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
                 settings.ESP.Active = not settings.ESP.Active
+                if state._espSyncRender then state._espSyncRender() end
             end
         end
         if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
@@ -14664,6 +14889,7 @@ if type(getgenv) == "function" then
     getgenv().VAVILON_UNLOAD = function()
         _keybindCapture = false
         state._killed = true
+        if state._espStopRender then state._espStopRender() end
         -- v156: kill every v156+ hook layer (namecall/index/getAim all check this flag)
         if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
         -- v239: UNLOAD never removed the metamethod hooks (only eject did),

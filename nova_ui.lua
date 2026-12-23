@@ -2950,7 +2950,34 @@ function Card:AddDropdown(label, items, selectedIndex, callback)
 		return self.Items[self.Index]
 	end
 	button.Activated:Connect(function()
-		popup.Visible = not popup.Visible
+		if popup.Visible then
+			popup.Visible = false
+			return
+		end
+		local bounds = container.Parent
+		while bounds and (not bounds:IsA("GuiObject") or not bounds.ClipsDescendants) and bounds.Parent do
+			bounds = bounds.Parent
+		end
+		if not bounds or not bounds:IsA("GuiObject") then
+			bounds = self.Window.Frame
+		end
+		local scale = self.Window._scale or 1
+		if scale <= 0 then
+			scale = 1
+		end
+		local popupHeight = #list * 32 + 8
+		local anchorTop = button.AbsolutePosition.Y
+		local anchorBottom = anchorTop + button.AbsoluteSize.Y
+		local boundsTop = bounds.AbsolutePosition.Y
+		local boundsBottom = boundsTop + bounds.AbsoluteSize.Y
+		local above = (anchorTop - boundsTop) / scale
+		local below = (boundsBottom - anchorBottom) / scale
+		if popupHeight > below and above > below then
+			popup.Position = UDim2.fromOffset(0, 18 - popupHeight)
+		else
+			popup.Position = UDim2.fromOffset(0, 58)
+		end
+		popup.Visible = true
 	end)
 	self.Window:_watchClickTarget(button)
 	button.MouseEnter:Connect(function()
@@ -3125,7 +3152,34 @@ function Card:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, pl
 	end)
 	self.Window:_watchClickTarget(nameButton)
 	tagButton.Activated:Connect(function()
-		popup.Visible = not popup.Visible
+		if popup.Visible then
+			popup.Visible = false
+			return
+		end
+		local bounds = container.Parent
+		while bounds and (not bounds:IsA("GuiObject") or not bounds.ClipsDescendants) and bounds.Parent do
+			bounds = bounds.Parent
+		end
+		if not bounds or not bounds:IsA("GuiObject") then
+			bounds = self.Window.Frame
+		end
+		local scale = self.Window._scale or 1
+		if scale <= 0 then
+			scale = 1
+		end
+		local popupHeight = #list * 28 + 8
+		local anchorTop = tagButton.AbsolutePosition.Y
+		local anchorBottom = anchorTop + tagButton.AbsoluteSize.Y
+		local boundsTop = bounds.AbsolutePosition.Y
+		local boundsBottom = boundsTop + bounds.AbsoluteSize.Y
+		local above = (anchorTop - boundsTop) / scale
+		local below = (boundsBottom - anchorBottom) / scale
+		if popupHeight > below and above > below then
+			popup.Position = UDim2.fromOffset(width - tagWidth, -popupHeight)
+		else
+			popup.Position = UDim2.fromOffset(width - tagWidth, rowHeight)
+		end
+		popup.Visible = true
 	end)
 	self.Window:_watchClickTarget(tagButton)
 	self.Window:_registerAccent(function()
