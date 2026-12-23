@@ -2786,15 +2786,21 @@ end
 __ctnEnv.HB_PARTS = { "Head", "UpperTorso", "Torso", "LowerTorso", "LeftArm", "LeftUpperArm", "RightArm", "RightUpperArm", "LeftLeg", "LeftUpperLeg", "RightLeg", "RightUpperLeg" }
 __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
     if typeof(pos) ~= "Vector3" or pos.X ~= pos.X or not settings.Hitbox.Enabled then return pos end
-    for root, c in pairs(state.HitboxCache) do
+    for root, c in services._pairs(state.HitboxCache) do
         if c and root.Parent then
-            local off = pos - root.Position
+            local hbPart = c.part
             local hbSize = c.size or root.Size.X
-            local bx, by, bz = hbSize * 0.5 + 0.5, hbSize * 0.5 + 0.5, hbSize * 0.5 + 0.5
-            if math.abs(off.X) <= bx and math.abs(off.Y) <= by and math.abs(off.Z) <= bz then
+            local hbCFrame = hbPart and hbPart.Parent and hbPart.CFrame or root.CFrame
+            local localPos = hbCFrame:PointToObjectSpace(pos)
+            local sx, sy, sz = hbSize, hbSize, hbSize
+            if hbPart and hbPart.Parent then
+                sx, sy, sz = hbPart.Size.X, hbPart.Size.Y, hbPart.Size.Z
+            end
+            local bx, by, bz = sx * 0.5 + 0.5, sy * 0.5 + 0.5, sz * 0.5 + 0.5
+            if services._mathAbs(localPos.X) <= bx and services._mathAbs(localPos.Y) <= by and services._mathAbs(localPos.Z) <= bz then
                 local char = root.Parent
                 local best, bestD = nil, nil
-                for _, nm in ipairs(__ctnEnv.HB_PARTS) do
+                for _, nm in services._ipairs(__ctnEnv.HB_PARTS) do
                     local p = char:FindFirstChild(nm)
                     if p then
                         local d = (p.Position - pos).Magnitude
@@ -2933,6 +2939,13 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 if (state._shotSeenN or 0) < 5 then
                     state._shotSeenN = (state._shotSeenN or 0) + 1
                     pcall(function() VAVILON_LOG("[Vavilon] hitdiag: shot packet cmd=Shoot tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
+                end
+            end
+            if settings.Hitbox.Enabled and args[1] == "Shoot" then
+                if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
+                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM)
+                elseif typeof(args[2]) == "Vector3" then
+                    args[2] = __ctnEnv.HB_CLAMP(args[2])
                 end
             end
             if _silentOn() then
@@ -13910,7 +13923,7 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                             hbPart.CFrame = root.CFrame
                             hbPart.Anchored = true
                             hbPart.CanCollide = false
-                            hbPart.CanQuery = false
+                            hbPart.CanQuery = true
                             hbPart.CanTouch = false
                             hbPart.Massless = true
                             hbPart.Transparency = hbTransparency
