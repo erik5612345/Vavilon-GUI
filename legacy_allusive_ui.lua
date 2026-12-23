@@ -314,6 +314,19 @@ state._hbDestroyVisual = function(c)
     c.size = nil
 end
 
+state._hbPurgeVisuals = function()
+    for _, pl in services._ipairs(services._players:GetPlayers()) do
+        local char = pl.Character
+        if char then
+            local old = char:FindFirstChild(services._strHitbox)
+            if old then pcall(function() old:Destroy() end) end
+            local outline = char:FindFirstChild("_vavilonOutline")
+            if outline then pcall(function() outline:Destroy() end) end
+        end
+    end
+end
+state._hbPurgeVisuals()
+
 state._hbRestoreRoot = function(root, c)
     if not (root and c) then return end
     if c.ors then root.Size = c.ors end
@@ -355,6 +368,7 @@ state._hbCleanupCache = function()
         end
         state._hbDestroyVisual(c)
     end
+    state._hbPurgeVisuals()
     state.HitboxCache = setmetatable({}, { __mode = "k" })
 end
 
@@ -13804,8 +13818,7 @@ state._hbRestore = function(root, c, name)
         VAVILON_LOG("[Vavilon] Hitbox: restored " .. name)
     end
 end
--- v174: a body is only expanded when it is STABLE: alive, standing,
--- not grabbed, not knocked and not mid-ragdoll. Cached bodies are restored when
+-- v174: grabbed bodies are left untouched. Cached bodies are restored when
 -- they leave the eligible set; eject/unload use the shared delayed cleanup.
 state._hbStable = function(pl, root)
     local char = pl and pl.Character
@@ -13854,8 +13867,6 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
     end
     local _hbEnabled = settings.Hitbox.Enabled
     local _hbBig = services._mathClamp(services._tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
-    local _hbTransparency = services._mathClamp(services._tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
-    local _hbColor = settings.Hitbox.Color
     for _, v in services._pairs(state._hbPl or {}) do
         if v ~= LocalPlayer and v.Character then
             local root = v.Character:FindFirstChild(services._strHRP)
@@ -13885,36 +13896,22 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                     local hum = v.Character:FindFirstChildOfClass(services._strHumanoid)
                     local hbe = v.Character:FindFirstChild(services._strBodyEffects)
                     local hko = hbe and (hbe:FindFirstChild(services._strKO) or hbe:FindFirstChild(services._strKOAlt))
-                    if hum and hum.Health > 0 and not (hko and hko.Value) and (not state._hbStable or state._hbStable(v, root)) then
+                    local canExpand = hum and hum.Health > 0 and not (hko and hko.Value)
+                    if canExpand and not c and state._hbStable and not state._hbStable(v, root) then
+                        canExpand = false
+                    end
+                    if canExpand then
                         if not c then
                             c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil, oq = nil, otr = nil, omat = nil, ocol = nil, part = nil, size = nil }
                             state.HitboxCache[root] = c
                         end
                         if c.ors == nil then c.ors = root.Size end
-                        if c.occ == nil then c.occ = root.CanCollide end
-                        if c.oml == nil then c.oml = root.Massless end
-                        if c.oq == nil then c.oq = root.CanQuery end
-                        if c.otr == nil then c.otr = root.Transparency end
-                        if c.omat == nil then c.omat = root.Material end
-                        if c.ocol == nil then c.ocol = root.Color end
                         if c.part then state._hbDestroyVisual(c) end
                         local big = _hbBig
-                        local hbTransparency = _hbTransparency
-                        local hbColor = _hbColor or root.Color
-                        if root.Size.X ~= big or root.Size.Y ~= big or root.Size.Z ~= big then
+                        if c.size ~= big then
                             root.Size = services._vector3New(big, big, big)
+                            c.size = big
                         end
-                        c.size = big
-                        if root.CanCollide then root.CanCollide = false end
-                        if not root.Massless then root.Massless = true end
-                        if not root.CanQuery then root.CanQuery = true end
-                        if root.Transparency ~= hbTransparency then root.Transparency = hbTransparency end
-                        if c.color ~= hbColor or root.Color ~= hbColor then
-                            c.color = hbColor
-                            root.Color = hbColor
-                            root.Material = Enum.Material.Neon
-                        end
-                        c.ol = true
                     else
                         -- v173: dead/knocked - RESTORE the original HRP immediately
                         -- instead of the v164 drop-only. Leaving the GIANT expanded
