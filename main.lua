@@ -2844,6 +2844,18 @@ if _ok then
         end
         local fdir, fdist = _old(origin, maxDist)
         if fdir then
+            if settings.Hitbox.Enabled and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
+                local aimPos = origin + fdir * fdist
+                local clamped = __ctnEnv.HB_CLAMP(aimPos)
+                if clamped ~= aimPos then
+                    local off = clamped - origin
+                    local mag = off.Magnitude
+                    if mag >= 1 and mag == mag then
+                        fdir = off.Unit
+                        fdist = maxDist and math.min(mag, maxDist) or mag
+                    end
+                end
+            end
             fdir = _avoidWhitelist(origin, fdir, fdist)
         end
         return fdir, fdist
