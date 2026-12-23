@@ -12040,7 +12040,7 @@ local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showA
     return txt
 end)
 
-(function()
+;(function()
     state.ESPPlayerConnections = state.ESPPlayerConnections or {}
     state.ESPDeadCharacters = state.ESPDeadCharacters or {}
     state._espCreateQueued = state._espCreateQueued or {}
@@ -12640,7 +12640,7 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
     end
 end)
 
-(function()
+;(function()
     local function _espStopRender()
         if state._espRenderConnection then
             pcall(function() state._espRenderConnection:Disconnect() end)

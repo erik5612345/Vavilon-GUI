@@ -13870,7 +13870,7 @@ table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
     end
 end))
 
-(function()
+;(function()
     local _timer = { Connected = true }
     function _timer:Disconnect()
         self.Connected = false
@@ -14359,7 +14359,7 @@ local _espText; _espText = CTN_NO_VIRTUALIZE(function(v, tag, hum, showHp, showA
     return txt
 end)
 
-(function()
+;(function()
     state.ESPPlayerConnections = state.ESPPlayerConnections or {}
     state.ESPDeadCharacters = state.ESPDeadCharacters or {}
     state._espCreateQueued = state._espCreateQueued or {}
@@ -14920,7 +14920,7 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
     end
 end)
 
-(function()
+;(function()
     local function _espStopRender()
         if state._espRenderConnection then
             pcall(function() state._espRenderConnection:Disconnect() end)
@@ -17115,7 +17115,7 @@ end))
 -- v415: headless persistence - the game (or a knock/revive without a new
 -- CharacterAdded) re-shows the head after a couple of deaths; re-apply every
 -- second while the toggle is on
-(function()
+;(function()
     local _timer = { Connected = true }
     function _timer:Disconnect()
         self.Connected = false
