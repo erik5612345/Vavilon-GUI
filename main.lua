@@ -310,6 +310,50 @@ state._hbDestroyVisual = function(c)
     c.size = nil
 end
 
+state._hbRestoreRoot = function(root, c)
+    if not (root and c) then return end
+    if c.ors then root.Size = c.ors end
+    if c.occ ~= nil then root.CanCollide = c.occ end
+    if c.oml ~= nil then root.Massless = c.oml end
+    if c.oq ~= nil then root.CanQuery = c.oq end
+    if c.otr ~= nil then root.Transparency = c.otr end
+    if c.omat then root.Material = c.omat end
+    if c.ocol then root.Color = c.ocol end
+end
+
+state._hbScheduleRestore = function(root, c)
+    task.spawn(function()
+        local function finish()
+            if root.Parent then pcall(function() state._hbRestoreRoot(root, c) end) end
+            if state.HitboxCache[root] == c then state.HitboxCache[root] = nil end
+            state._hbDestroyVisual(c)
+        end
+        for _ = 1, 6 do
+            task.wait(2)
+            if not root.Parent then finish() return end
+            local pl = services._players:GetPlayerFromCharacter(root.Parent)
+            if not (pl and state._hbStable and not state._hbStable(pl, root)) then
+                finish()
+                return
+            end
+        end
+        finish()
+    end)
+end
+
+state._hbCleanupCache = function()
+    for root, c in services._pairs(state.HitboxCache) do
+        local pl = root.Parent and services._players:GetPlayerFromCharacter(root.Parent)
+        if pl and state._hbStable and not state._hbStable(pl, root) then
+            state._hbScheduleRestore(root, c)
+        else
+            pcall(function() state._hbRestoreRoot(root, c) end)
+        end
+        state._hbDestroyVisual(c)
+    end
+    state.HitboxCache = setmetatable({}, { __mode = "k" })
+end
+
 -- v225: C stack overflow storm guard for UI/event callbacks. The v205/v206
 -- storm gate covered the game-loop features only - the raw "C stack overflow"
 -- v484 (LuaProtect): getgenv() is a slow C call there - the storm env table
@@ -2763,45 +2807,6 @@ local function _silentAimPos()
     return pos
 end
 
--- v504: the expander inflates the HumanoidRootPart CLIENT-side only - the
--- server still sees the real body, so any shot that ends on the fake shell
--- (manual aim on the expanded box, or a prediction lead pulling the point
--- back toward the shooter) stops the server ray short of the real body:
--- the shot fires but zero damage registers. Outgoing aim positions that
--- land inside an expanded box are snapped to the nearest REAL body part,
--- so the server ray always ends inside actual flesh. Whitelisted players
--- are never expanded, so they never enter HitboxCache and are untouched.
-__ctnEnv.HB_PARTS = { "Head", "UpperTorso", "Torso", "LowerTorso", "LeftArm", "LeftUpperArm", "RightArm", "RightUpperArm", "LeftLeg", "LeftUpperLeg", "RightLeg", "RightUpperLeg" }
-__ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
-    if typeof(pos) ~= "Vector3" or pos.X ~= pos.X or not settings.Hitbox.Enabled then return pos end
-    for root, c in services._pairs(state.HitboxCache) do
-        if c and root.Parent then
-            local hbPart = c.part
-            local hbSize = c.size or root.Size.X
-            local hbCFrame = hbPart and hbPart.Parent and hbPart.CFrame or root.CFrame
-            local localPos = hbCFrame:PointToObjectSpace(pos)
-            local sx, sy, sz = hbSize, hbSize, hbSize
-            if hbPart and hbPart.Parent then
-                sx, sy, sz = hbPart.Size.X, hbPart.Size.Y, hbPart.Size.Z
-            end
-            local bx, by, bz = sx * 0.5 + 0.5, sy * 0.5 + 0.5, sz * 0.5 + 0.5
-            if services._mathAbs(localPos.X) <= bx and services._mathAbs(localPos.Y) <= by and services._mathAbs(localPos.Z) <= bz then
-                local char = root.Parent
-                local best, bestD = nil, nil
-                for _, nm in services._ipairs(__ctnEnv.HB_PARTS) do
-                    local p = char:FindFirstChild(nm)
-                    if p then
-                        local d = (p.Position - pos).Magnitude
-                        if not bestD or d < bestD then best, bestD = p, d end
-                    end
-                end
-                if best then return best.Position end
-            end
-        end
-    end
-    return pos
-end)
-
 local _gh, _old
 -- v522: copy lite - a hostile GunHandler module could kill the whole load
 local _ok, _res = false, nil
@@ -2830,7 +2835,7 @@ if _ok then
         if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist) end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
-                local aimPos = __ctnEnv.HB_CLAMP(_silentAimPos())
+                local aimPos = _silentAimPos()
                 if not aimPos then return nil end
                 local off = aimPos - origin
                 local mag = off.Magnitude
@@ -2844,18 +2849,6 @@ if _ok then
         end
         local fdir, fdist = _old(origin, maxDist)
         if fdir then
-            if settings.Hitbox.Enabled and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
-                local aimPos = origin + fdir * fdist
-                local clamped = __ctnEnv.HB_CLAMP(aimPos)
-                if clamped ~= aimPos then
-                    local off = clamped - origin
-                    local mag = off.Magnitude
-                    if mag >= 1 and mag == mag then
-                        fdir = off.Unit
-                        fdist = maxDist and math.min(mag, maxDist) or mag
-                    end
-                end
-            end
             fdir = _avoidWhitelist(origin, fdir, fdist)
         end
         return fdir, fdist
@@ -2941,28 +2934,18 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                     pcall(function() VAVILON_LOG("[Vavilon] hitdiag: shot packet cmd=Shoot tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
                 end
             end
-            if settings.Hitbox.Enabled and args[1] == "Shoot" then
-                if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
-                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM)
-                elseif typeof(args[2]) == "Vector3" then
-                    args[2] = __ctnEnv.HB_CLAMP(args[2])
-                end
-            end
             if _silentOn() then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
-                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
+                    local npos = _silentAimPos()
                     if npos then args[2] = npos end
                 elseif state.GameProfile == "HoodCustoms" and args[1] == "GetMousePos" then
                     -- v305: Hood Customs path - its client reports the aim point
                     -- through a separate GetMousePos packet; Da Hood never sends
                     -- this command, so the Da Hood branch above is untouched
-                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
+                    local npos = _silentAimPos()
                     if npos then args[2] = npos end
                 end
-            elseif settings.Hitbox.Enabled and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" or args[1] == "GetMousePos") then
-                -- v504: manual shots into the fake expander shell clamp too
-                if typeof(args[2]) == "Vector3" then args[2] = __ctnEnv.HB_CLAMP(args[2]) end
             end
             return _namecall(self, _unpack(args, 1, _n))
         end
@@ -3747,12 +3730,11 @@ local function _killAll()
         -- cached body at once - including ones mid-ragdoll (just thrown/knocked,
         -- K.O not replicated yet) - which mangled the ragdoll into "plasticine".
         -- Stable bodies restore immediately; unstable ones get their outline
-        -- removed now and a re-checked delayed restore instead (never writing into
-        -- a moving ragdoll; knocked bodies are skipped - the v173 loop already
-        -- restored them at knock time).
+        -- removed now and a re-checked delayed restore through the shared cleanup.
         pcall(function() state._releaseGrabs() end)
         local _hbRestored, _hbSkipped, _hbDeferred = 0, 0, 0
         local function _ejRestore(root2, c2)
+            state._hbRestoreRoot(root2, c2)
             state._hbDestroyVisual(c2)
             local ol = root2:FindFirstChild("_vavilonOutline")
             if ol then ol:Destroy() end
@@ -3774,22 +3756,7 @@ local function _killAll()
                                 local ol = root:FindFirstChild("_vavilonOutline")
                                 if ol then ol:Destroy() end
                             end)
-                            task.spawn(function()
-                                for _i = 1, 6 do
-                                    task.wait(2)
-                                    local ch2 = pl.Character
-                                    local rt2 = ch2 and ch2:FindFirstChild("HumanoidRootPart")
-                                    if not (ch2 and rt2) then return end
-                                    local be2 = ch2:FindFirstChild("BodyEffects")
-                                    local ko2 = be2 and (be2:FindFirstChild("K.O") or be2:FindFirstChild("KO"))
-                                    if ko2 and ko2.Value then _hbSkipped = _hbSkipped + 1 return end
-                                    if state._hbStable and state._hbStable(pl, rt2) then
-                                        _hbRestored = _hbRestored + 1
-                                        pcall(function() _ejRestore(rt2, c) end)
-                                        return
-                                    end
-                                end
-                            end)
+                            state._hbScheduleRestore(root, c)
                         end
                     end
                 end)
@@ -3878,10 +3845,7 @@ local function _killAll()
         end
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
     end
-    for _, _hbCache in pairs(state.HitboxCache) do
-        state._hbDestroyVisual(_hbCache)
-    end
-    state.HitboxCache = setmetatable({}, { __mode = "k" })
+    state._hbCleanupCache()
     if _customSky then pcall(function() _customSky:Destroy() end) end
     _customSky = nil
     state._diagProbe("eject+b4", true)
@@ -10823,11 +10787,10 @@ if state._isCopy then
         end
         if posHL then
             local _cmdHL = state._hooklessCmd or "UpdateMousePos"
-            local _clHL = __ctnEnv.HB_CLAMP(posHL)
-            pcall(function() state.GameRemote:FireServer(_cmdHL, _clHL) end)
+            pcall(function() state.GameRemote:FireServer(_cmdHL, posHL) end)
             if (state._hooklessN or 0) < 3 then
                 state._hooklessN = state._hooklessN + 1
-                pcall(function() VAVILON_LOG("[Vavilon] hookless: " .. _cmdHL .. " sent " .. tostring(_clHL)) end)
+                pcall(function() VAVILON_LOG("[Vavilon] hookless: " .. _cmdHL .. " sent " .. tostring(posHL)) end)
             end
         end
     end)))
@@ -10840,7 +10803,7 @@ if state._isCopy then
             task.delay(_bi * 0.02, function()
                 local okB, pB = pcall(_silentAimData)
                 if okB and pB and pB.X == pB.X then
-                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", __ctnEnv.HB_CLAMP(pB)) end)
+                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", pB) end)
                 end
             end)
         end
@@ -11491,6 +11454,11 @@ end)))
 local _hbFrame = 0
 -- v173: kept on state (not a local) - the main function was already at the 200-local limit
 state._hbRestore = function(root, c, name)
+    if root and c and c.ors then
+        local pl = root.Parent and services._players:GetPlayerFromCharacter(root.Parent)
+        if pl and _camIsGrabbed(pl) then return end
+        pcall(function() state._hbRestoreRoot(root, c) end)
+    end
     state.HitboxCache[root] = nil
     state._hbDestroyVisual(c)
     if name and services._osClock() - (state._hbLastLog or 0) >= 5 then
@@ -11498,11 +11466,9 @@ state._hbRestore = function(root, c, name)
         VAVILON_LOG("[Vavilon] Hitbox: restored " .. name)
     end
 end
--- v174: a body is only safe to Size-restore when it is STABLE: alive, standing,
--- not grabbed, not knocked and not mid-ragdoll. Writing HRP Size into an actively
--- ragdolling assembly (a body that was just thrown or knocked before the K.O flag
--- replicates) mangles it into "plasticine" - the eject path used to do exactly
--- that to every cached body at once.
+-- v174: a body is only expanded when it is STABLE: alive, standing,
+-- not grabbed, not knocked and not mid-ragdoll. Cached bodies are restored when
+-- they leave the eligible set; eject/unload use the shared delayed cleanup.
 state._hbStable = function(pl, root)
     local char = pl and pl.Character
     if not (char and root and root.Parent == char) then return false end
@@ -11581,41 +11547,34 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                     local hum = v.Character:FindFirstChildOfClass(services._strHumanoid)
                     local hbe = v.Character:FindFirstChild(services._strBodyEffects)
                     local hko = hbe and (hbe:FindFirstChild(services._strKO) or hbe:FindFirstChild(services._strKOAlt))
-                    if hum and hum.Health > 0 and not (hko and hko.Value) then
+                    if hum and hum.Health > 0 and not (hko and hko.Value) and (not state._hbStable or state._hbStable(v, root)) then
                         if not c then
-                            c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil, part = nil, size = nil }
+                            c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil, oq = nil, otr = nil, omat = nil, ocol = nil, part = nil, size = nil }
                             state.HitboxCache[root] = c
                         end
+                        if c.ors == nil then c.ors = root.Size end
+                        if c.occ == nil then c.occ = root.CanCollide end
+                        if c.oml == nil then c.oml = root.Massless end
+                        if c.oq == nil then c.oq = root.CanQuery end
+                        if c.otr == nil then c.otr = root.Transparency end
+                        if c.omat == nil then c.omat = root.Material end
+                        if c.ocol == nil then c.ocol = root.Color end
+                        if c.part then state._hbDestroyVisual(c) end
                         local big = _hbBig
                         local hbTransparency = _hbTransparency
                         local hbColor = _hbColor or root.Color
-                        if not c.part or not c.part.Parent or c.size ~= big then
-                            state._hbDestroyVisual(c)
-                            local hbPart = services._instanceNew(services._strPart)
-                            hbPart.Name = services._strHitbox
-                            hbPart.Size = services._vector3New(big, big, big)
-                            hbPart.CFrame = root.CFrame
-                            hbPart.Anchored = true
-                            hbPart.CanCollide = false
-                            hbPart.CanQuery = true
-                            hbPart.CanTouch = false
-                            hbPart.Massless = true
-                            hbPart.Transparency = hbTransparency
-                            hbPart.Color = hbColor
-                            hbPart.Material = Enum.Material.Neon
-                            hbPart.Parent = root.Parent or root
-                            c.part = hbPart
-                            c.size = big
+                        if root.Size.X ~= big or root.Size.Y ~= big or root.Size.Z ~= big then
+                            root.Size = services._vector3New(big, big, big)
                         end
-                        local hbPart = c.part
-                        hbPart.CFrame = root.CFrame
-                        if hbPart.Transparency ~= hbTransparency then
-                            hbPart.Transparency = hbTransparency
-                        end
-                        if c.color ~= hbColor or hbPart.Color ~= hbColor then
+                        c.size = big
+                        if root.CanCollide then root.CanCollide = false end
+                        if not root.Massless then root.Massless = true end
+                        if not root.CanQuery then root.CanQuery = true end
+                        if root.Transparency ~= hbTransparency then root.Transparency = hbTransparency end
+                        if c.color ~= hbColor or root.Color ~= hbColor then
                             c.color = hbColor
-                            hbPart.Color = hbColor
-                            hbPart.Material = Enum.Material.Neon
+                            root.Color = hbColor
+                            root.Material = Enum.Material.Neon
                         end
                         c.ol = true
                     else
@@ -11631,7 +11590,7 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                         if c then state._hbRestore(root, c, v.Name) end
                     end
                 elseif c then
-                    state._hbRestore(root, c, v.Name)
+                    if not grabbed then state._hbRestore(root, c, v.Name) end
                 end
             end
         end
@@ -15079,9 +15038,10 @@ if type(getgenv) == "function" then
             -- ones mid-ragdoll (just thrown, K.O not replicated yet), mangling
             -- them into plasticine. Stable bodies restore immediately; unstable
             -- ones get the outline removed now and a re-checked delayed restore
-            -- (knocked bodies are skipped - the v173 loop already restored them).
+            -- through the shared cleanup.
             local _unRestored, _unDeferred = 0, 0
             local function _unRestore(root2, c2)
+                state._hbRestoreRoot(root2, c2)
                 state._hbDestroyVisual(c2)
                 local ol = root2:FindFirstChild("_vavilonOutline")
                 if ol then ol:Destroy() end
@@ -15103,22 +15063,7 @@ if type(getgenv) == "function" then
                                     local _ol = _rt:FindFirstChild("_vavilonOutline")
                                     if _ol then _ol:Destroy() end
                                 end)
-                                task.spawn(function()
-                                    for _i = 1, 6 do
-                                        task.wait(2)
-                                        local _ch2 = _pl.Character
-                                        local _rt2 = _ch2 and _ch2:FindFirstChild("HumanoidRootPart")
-                                        if not (_ch2 and _rt2) then return end
-                                        local _be2 = _ch2:FindFirstChild("BodyEffects")
-                                        local _ko2 = _be2 and (_be2:FindFirstChild("K.O") or _be2:FindFirstChild("KO"))
-                                        if _ko2 and _ko2.Value then return end
-                                        if state._hbStable and state._hbStable(_pl, _rt2) then
-                                            _unRestored = _unRestored + 1
-                                            pcall(function() _unRestore(_rt2, _c) end)
-                                            return
-                                        end
-                                    end
-                                end)
+                                state._hbScheduleRestore(_rt, _c)
                             end
                         end
                     end)
@@ -15126,10 +15071,7 @@ if type(getgenv) == "function" then
             end
             VAVILON_LOG("[Vavilon] Unload: hitbox restored " .. _unRestored .. ", deferred " .. _unDeferred)
             pcall(function() state._diagProbe("unload") end)
-            for _, _hbCache in pairs(state.HitboxCache) do
-                state._hbDestroyVisual(_hbCache)
-            end
-            state.HitboxCache = setmetatable({}, { __mode = "k" })
+            state._hbCleanupCache()
         end
         pcall(function() if state._sc2Restore then state._sc2Restore() end end)
         pcall(function()
