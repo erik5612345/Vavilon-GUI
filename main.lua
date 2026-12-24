@@ -18,6 +18,9 @@ if not LPH_OBFUSCATED or LPH_OBFUSCATED == nil then
     function LPH_JIT_MAX(...) return ... end
     function LPH_NO_VIRTUALIZE(...) return ... end
 end
+if type(CTN_NO_VIRTUALIZE) ~= "function" then
+    CTN_NO_VIRTUALIZE = function(fn) return fn end
+end
 local __ctnEnv = _G
 if type(getfenv) == "function" then
     local __okCtn, __envCtn = pcall(getfenv)
@@ -268,6 +271,11 @@ local LocalPlayer = services.Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local mouse = LocalPlayer:GetMouse()
 local camera = workspace.CurrentCamera
+local function _mouseViewportPosition()
+    local m = services.UIS:GetMouseLocation()
+    local gi = services.GuiService:GetGuiInset()
+    return Vector2.new(m.X - gi.X, m.Y - gi.Y)
+end
 
 local DAHOOD_DEFAULT_FOG = {
     FogColor = Color3.fromRGB(194, 194, 194),
@@ -300,13 +308,13 @@ local state = {
 state._hbDestroyVisual = function(c)
     if not c then return end
     if c.part then
-        if c.part.Parent then c.part:Destroy() end
+        pcall(function() c.part:Destroy() end)
         c.part = nil
     end
     if c.ol and c.ol ~= true then
-        if c.ol.Parent then c.ol:Destroy() end
-        c.ol = nil
+        pcall(function() c.ol:Destroy() end)
     end
+    c.ol = nil
     c.size = nil
 end
 
@@ -1779,7 +1787,7 @@ local function _defaultSettings()
         MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
-    TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, Delay = 0.25, Bind = "V" },
+    TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, Delay = 0.25, MaxDistance = 500, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
     Resolver = { Enabled = true, Forgiveness = 10, Refresh = 1.5 },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false, RandBind = "H", RandSelect = 3000, RandRadius = 45, RandSpeed = 60 },
@@ -2033,7 +2041,7 @@ local function _camIsPartVisible(origin, targetPart, ignoreList)
 end
 
 local function _camGetClosestPartToMouse(char)
-    local m = services._uis:GetMouseLocation()
+    local m = _mouseViewportPosition()
     local nearestPart, nearestDist = nil, math.huge
     local parts = { "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot", "HumanoidRootPart" }
     for _, name in services._ipairs(parts) do
@@ -2053,7 +2061,7 @@ local function _camGetClosestPointOnPart(Part, Scale)
     local PartCFrame = Part.CFrame
     local PartSize = Part.Size
     local PartSizeTransformed = PartSize * (Scale / 2)
-    local MousePosition = services._uis:GetMouseLocation()
+    local MousePosition = _mouseViewportPosition()
     local CurrentCamera = services._workspace.CurrentCamera
     local MouseRay = CurrentCamera:ViewportPointToRay(MousePosition.X, MousePosition.Y)
     local Transformed = PartCFrame:PointToObjectSpace(MouseRay.Origin + (MouseRay.Direction * MouseRay.Direction:Dot(PartCFrame.Position - MouseRay.Origin)))
@@ -2116,7 +2124,7 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     local Distance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local pClosest = nil
     local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
-    local MousePosition = services._uis:GetMouseLocation()
+    local MousePosition = _mouseViewportPosition()
     -- v575: my root was re-resolved twice per candidate; it is loop-invariant
     local _myChar = LocalPlayer.Character
     local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart") or nil
@@ -2291,12 +2299,12 @@ end)
 local function _getPart(char)
     local closest = nil
     local shortest = math.huge
-    local mpos = services._vector2New(mouse.X, mouse.Y)
+    local mpos = _mouseViewportPosition()
     local parts = {"Head", "HumanoidRootPart", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand"}
     for _, pName in services._ipairs(parts) do
         local p = char:FindFirstChild(pName)
         if p then
-            local pos, on = camera:WorldToScreenPoint(p.Position)
+            local pos, on = camera:WorldToViewportPoint(p.Position)
             if on then
                 local dist = (services._vector2New(pos.X, pos.Y) - mpos).Magnitude
                 if dist < shortest then shortest = dist closest = p end
@@ -2499,7 +2507,7 @@ local function _voidLike(part)
 end
 
 local function _getTarget(fov, forceScan)
-    local mpos = services._vector2New(mouse.X, mouse.Y)
+    local mpos = _mouseViewportPosition()
     -- v150: Auto Target forces silent aim onto its target, cursor position is irrelevant
     if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget and not _Camlock.Active then
         local schar = _strafeTarget and _strafeTarget.Character
@@ -2556,7 +2564,7 @@ local function _getTarget(fov, forceScan)
             if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
                 local _lpart = _aimPartOf(_lc)
                 if _lpart then
-                    local _lpos, _lon = camera:WorldToScreenPoint(_lpart.Position)
+                    local _lpos, _lon = camera:WorldToViewportPoint(_lpart.Position)
                     if _lon then
                         local _ld = (services._vector2New(_lpos.X, _lpos.Y) - mpos).Magnitude
                         if _ld <= (fov or settings.Silent.FOV) * 1.2
@@ -2573,7 +2581,7 @@ local function _getTarget(fov, forceScan)
                                         local _pc2 = _pv.Character
                                         local _pp2 = _pc2 and _aimPartOf(_pc2)
                                         if _pp2 then
-                                            local _ppos, _pon = camera:WorldToScreenPoint(_pp2.Position)
+                                            local _ppos, _pon = camera:WorldToViewportPoint(_pp2.Position)
                                             if _pon and (services._vector2New(_ppos.X, _ppos.Y) - mpos).Magnitude <= (fov or settings.Silent.FOV) then
                                                 _priNow = true
                                                 break
@@ -2602,7 +2610,7 @@ local function _getTarget(fov, forceScan)
                 if closestPartMode then
                     local hrp = v.Character:FindFirstChild("HumanoidRootPart")
                     if hrp then
-                        local rpos, ron = camera:WorldToScreenPoint(hrp.Position)
+                        local rpos, ron = camera:WorldToViewportPoint(hrp.Position)
                         if not ron or (services._vector2New(rpos.X, rpos.Y) - mpos).Magnitude > (lim + 160) then
                             nearEnough = false
                         end
@@ -2611,7 +2619,7 @@ local function _getTarget(fov, forceScan)
                 if nearEnough then
                     local part = _aimPartOf(v.Character)
                     if part then
-                        local pos, on = camera:WorldToScreenPoint(part.Position)
+                        local pos, on = camera:WorldToViewportPoint(part.Position)
                         local vec = services._vector2New(pos.X, pos.Y)
                         local dist = (vec - mpos).Magnitude
                         local isVoid = settings.Silent.VoidTarget and _voidLike(part)
@@ -2638,7 +2646,7 @@ local function _getTarget(fov, forceScan)
 end
 
 local function _strafePick(selRadius)
-    local mpos = services._vector2New(mouse.X, mouse.Y)
+    local mpos = _mouseViewportPosition()
     local best, bestDist = nil, selRadius or settings.Strafe.SelectRadius
     for _, v in services._ipairs(services._players:GetPlayers()) do
         if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" and v.Character then
@@ -2646,7 +2654,7 @@ local function _strafePick(selRadius)
             local hum = ch:FindFirstChildOfClass("Humanoid")
             local hrp = ch:FindFirstChild("HumanoidRootPart")
             if hum and hum.Health > 0 and hrp and not _checkKnock(ch) then
-                local spos, on = camera:WorldToScreenPoint(hrp.Position)
+                local spos, on = camera:WorldToViewportPoint(hrp.Position)
                 if on then
                     local d = (services._vector2New(spos.X, spos.Y) - mpos).Magnitude
                     if d < bestDist then best = v bestDist = d end
@@ -2817,6 +2825,33 @@ local function _silentAimPos()
     return pos
 end
 
+__ctnEnv.HB_PARTS = { "Head", "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart", "LeftArm", "LeftUpperArm", "RightArm", "RightUpperArm", "LeftLeg", "LeftUpperLeg", "RightLeg", "RightUpperLeg" }
+__ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
+    if typeof(pos) ~= "Vector3" or pos.X ~= pos.X or not settings.Hitbox.Enabled then return pos end
+    for root, c in services._pairs(state.HitboxCache) do
+        local hbPart = c and c.part
+        if hbPart and hbPart.Parent and root.Parent then
+            local localPos = hbPart.CFrame:PointToObjectSpace(pos)
+            local bx = hbPart.Size.X * 0.5 + 0.5
+            local by = hbPart.Size.Y * 0.5 + 0.5
+            local bz = hbPart.Size.Z * 0.5 + 0.5
+            if services._mathAbs(localPos.X) <= bx and services._mathAbs(localPos.Y) <= by and services._mathAbs(localPos.Z) <= bz then
+                local char = root.Parent
+                local best, bestD = nil, nil
+                for _, nm in services._ipairs(__ctnEnv.HB_PARTS) do
+                    local p = char:FindFirstChild(nm)
+                    if p then
+                        local d = (p.Position - pos).Magnitude
+                        if not bestD or d < bestD then best, bestD = p, d end
+                    end
+                end
+                if best then return best.Position end
+            end
+        end
+    end
+    return pos
+end)
+
 local _gh, _old
 -- v522: copy lite - a hostile GunHandler module could kill the whole load
 local _ok, _res = false, nil
@@ -2845,19 +2880,31 @@ if _ok then
         if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist) end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
-                local aimPos = _silentAimPos()
+                local aimPos = __ctnEnv.HB_CLAMP(_silentAimPos())
                 if not aimPos then return nil end
                 local off = aimPos - origin
                 local mag = off.Magnitude
                 if mag < 1 or mag ~= mag then return nil end
                 local dir = off.Unit
                 if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
-                local _ad = maxDist and math.min(mag, maxDist) or mag
+                local _ad = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
                 return _avoidWhitelist(origin, dir, _ad), _ad
             end)
             if okAim and sdir and sdist and sdir.X == sdir.X and sdist == sdist then return sdir, sdist end
         end
         local fdir, fdist = _old(origin, maxDist)
+        if settings.Hitbox.Enabled and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
+            local aimPos = origin + fdir * fdist
+            local clamped = __ctnEnv.HB_CLAMP(aimPos)
+            if clamped ~= aimPos then
+                local off = clamped - origin
+                local mag = off.Magnitude
+                if mag >= 1 and mag == mag then
+                    fdir = off.Unit
+                    fdist = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
+                end
+            end
+        end
         if fdir then
             fdir = _avoidWhitelist(origin, fdir, fdist)
         end
@@ -2947,14 +2994,24 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
             if _silentOn() and not (_gh and _old and not state._isCopy and state.GameProfile == "DaHood") then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
-                    local npos = _silentAimPos()
+                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
                     if npos then args[2] = npos end
                 elseif state.GameProfile == "HoodCustoms" and args[1] == "GetMousePos" then
                     -- v305: Hood Customs path - its client reports the aim point
                     -- through a separate GetMousePos packet; Da Hood never sends
                     -- this command, so the Da Hood branch above is untouched
-                    local npos = _silentAimPos()
+                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
                     if npos then args[2] = npos end
+                end
+            end
+            if settings.Hitbox.Enabled and not _silentOn() and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" or args[1] == "GetMousePos") and typeof(args[2]) == "Vector3" then
+                args[2] = __ctnEnv.HB_CLAMP(args[2])
+            end
+            if settings.Hitbox.Enabled and args[1] == "Shoot" then
+                if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
+                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM)
+                elseif typeof(args[2]) == "Vector3" then
+                    args[2] = __ctnEnv.HB_CLAMP(args[2])
                 end
             end
             return _namecall(self, _unpack(args, 1, _n))
@@ -3469,26 +3526,24 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
         if visible then
             if not _fovCircle then _fovCircle = _makeFrameCircle() _fcR = nil _fcC = nil end
             if not _fovCircle.Visible then _fovCircle.Visible = true end
-            local r = math.min(settings.Silent.FOV, 900)
+            local r = math.max(0, settings.Silent.FOV or 0)
             if _fcR ~= r then _fcR = r _fovCircle.Radius = r end
             local col = settings.ESP.Color
             if _fcC ~= col then _fcC = col _fovCircle.Color = col end
-            local m = services.UIS:GetMouseLocation()
-            local gi = services.GuiService:GetGuiInset()
-            _fovCircle.Position = Vector2.new(m.X - gi.X, m.Y - gi.Y)
+            local m = _mouseViewportPosition()
+            _fovCircle.Position = m
         elseif _fovCircle and _fovCircle.Visible then
             _fovCircle.Visible = false
         end
         if camVisible then
             if not _camCircle then _camCircle = _makeFrameCircle() _ccR = nil _ccC = nil end
             if not _camCircle.Visible then _camCircle.Visible = true end
-            local r2 = math.min(settings.Camlock.FOVRadius, 900)
+            local r2 = math.max(0, settings.Camlock.FOVRadius or 0)
             if _ccR ~= r2 then _ccR = r2 _camCircle.Radius = r2 end
             local col2 = Color3.fromRGB(255, 170, 80)
             if _ccC ~= col2 then _ccC = col2 _camCircle.Color = col2 end
-            local m2 = services.UIS:GetMouseLocation()
-            local gi2 = services.GuiService:GetGuiInset()
-            _camCircle.Position = Vector2.new(m2.X - gi2.X, m2.Y - gi2.Y)
+            local m2 = _mouseViewportPosition()
+            _camCircle.Position = m2
         elseif _camCircle and _camCircle.Visible then
             _camCircle.Visible = false
         end
@@ -6346,6 +6401,17 @@ end
     local callback = function(v) settings.TriggerBot.FOV = v end
     return (triggerPanel):AddSlider("Trigger FOV", 10, 500, settings.TriggerBot.FOV, function(value)
         state.Values["trigger_fov"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v) settings.TriggerBot.MaxDistance = v end
+    return (triggerPanel):AddSlider("Trigger Max Distance", 0, 5000, settings.TriggerBot.MaxDistance or 500, function(value)
+        state.Values["trigger_max_distance"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
     end, nil, 1)
@@ -9776,7 +9842,7 @@ _saveConfig = function(name)
                 PredictionZ = settings.Camlock.PredictionZ, MaxDistance = settings.Camlock.MaxDistance,
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
-            TriggerBot = { Enabled = settings.TriggerBot.Enabled, Mode = settings.TriggerBot.Mode, Active = settings.TriggerBot.Active, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, Bind = settings.TriggerBot.Bind },
+            TriggerBot = { Enabled = settings.TriggerBot.Enabled, Mode = settings.TriggerBot.Mode, Active = settings.TriggerBot.Active, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, MaxDistance = settings.TriggerBot.MaxDistance, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
             Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
             Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
@@ -10115,6 +10181,7 @@ _loadConfig = function(name)
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
+            if type(data.TriggerBot.MaxDistance) == "number" then settings.TriggerBot.MaxDistance = data.TriggerBot.MaxDistance end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
             if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
             -- v456: mode and hold/toggle state persist too
@@ -10797,10 +10864,11 @@ if state._isCopy then
         end
         if posHL then
             local _cmdHL = state._hooklessCmd or "UpdateMousePos"
-            pcall(function() state.GameRemote:FireServer(_cmdHL, posHL) end)
+            local _clHL = __ctnEnv.HB_CLAMP(posHL)
+            pcall(function() state.GameRemote:FireServer(_cmdHL, _clHL) end)
             if (state._hooklessN or 0) < 3 then
                 state._hooklessN = state._hooklessN + 1
-                pcall(function() VAVILON_LOG("[Vavilon] hookless: " .. _cmdHL .. " sent " .. tostring(posHL)) end)
+                pcall(function() VAVILON_LOG("[Vavilon] hookless: " .. _cmdHL .. " sent " .. tostring(_clHL)) end)
             end
         end
     end)))
@@ -10813,7 +10881,7 @@ if state._isCopy then
             task.delay(_bi * 0.02, function()
                 local okB, pB = pcall(_silentAimData)
                 if okB and pB and pB.X == pB.X then
-                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", pB) end)
+                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", __ctnEnv.HB_CLAMP(pB)) end)
                 end
             end)
         end
@@ -11557,62 +11625,62 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                     local hbe = v.Character:FindFirstChild(services._strBodyEffects)
                     local hko = hbe and (hbe:FindFirstChild(services._strKO) or hbe:FindFirstChild(services._strKOAlt))
                     local canExpand = hum and hum.Health > 0 and not (hko and hko.Value)
-                    if canExpand and not c and state._hbStable and not state._hbStable(v, root) then
+                    if canExpand and state._hbStable and not state._hbStable(v, root) then
                         canExpand = false
                     end
                     if canExpand then
                         if not c then
-                            c = { ors = nil, color = nil, ol = false, occ = nil, oml = nil, oq = nil, otr = nil, omat = nil, ocol = nil, part = nil, size = nil }
+                            c = { color = nil, ol = false, part = nil, size = nil }
                             state.HitboxCache[root] = c
                         end
-                        if c.ors == nil then c.ors = root.Size end
-                        if c.otr == nil then c.otr = root.Transparency end
-                        if c.omat == nil then c.omat = root.Material end
-                        if c.ocol == nil then c.ocol = root.Color end
-                        if c.part then state._hbDestroyVisual(c) end
                         local big = _hbBig
-                        if c.size ~= big then
-                            root.Size = services._vector3New(big, big, big)
-                            c.size = big
-                        end
                         local hbTransparency = _hbTransparency
-                        local hbColor = _hbColor or c.ocol or root.Color
-                        if c.transparency ~= hbTransparency or root.Transparency ~= hbTransparency then
-                            root.Transparency = hbTransparency
-                            c.transparency = hbTransparency
-                        end
-                        if c.color ~= hbColor or c.material ~= Enum.Material.Neon or root.Color ~= hbColor or root.Material ~= Enum.Material.Neon then
-                            root.Color = hbColor
-                            root.Material = Enum.Material.Neon
-                            c.color = hbColor
-                            c.material = Enum.Material.Neon
-                        end
-                        local outline = (c.ol and c.ol ~= true and c.ol.Parent) and c.ol or root:FindFirstChild("_vavilonOutline")
-                        if not outline then
-                            outline = services._instanceNew("SelectionBox")
+                        local hbColor = _hbColor or root.Color
+                        if not c.part or not c.part.Parent or c.size ~= big then
+                            state._hbDestroyVisual(c)
+                            local hbPart = services._instanceNew(services._strPart)
+                            hbPart.Name = services._strHitbox
+                            hbPart.Size = services._vector3New(big, big, big)
+                            hbPart.CFrame = root.CFrame
+                            hbPart.Anchored = true
+                            hbPart.CanCollide = false
+                            hbPart.CanQuery = true
+                            hbPart.CanTouch = false
+                            hbPart.Massless = true
+                            hbPart.Transparency = hbTransparency
+                            hbPart.Color = hbColor
+                            hbPart.Material = Enum.Material.Neon
+                            hbPart.Parent = root.Parent or root
+                            c.part = hbPart
+                            c.size = big
+                            local outline = services._instanceNew("SelectionBox")
                             outline.Name = "_vavilonOutline"
-                            outline.Adornee = root
+                            outline.Adornee = hbPart
                             outline.LineThickness = 0.05
                             outline.Color3 = services._color3FromRGB(0, 0, 0)
-                            outline.Parent = root
+                            outline.Parent = hbPart
+                            c.ol = outline
                         end
-                        c.ol = outline
-                        if outline.Adornee ~= root then outline.Adornee = root end
-                        if outline.Transparency ~= hbTransparency then
-                            services._pcall(function() outline.Transparency = hbTransparency end)
+                        local hbPart = c.part
+                        hbPart.CFrame = root.CFrame
+                        if hbPart.Transparency ~= hbTransparency then
+                            hbPart.Transparency = hbTransparency
                         end
-                        local outlineVisible = hbTransparency < 1
-                        if outline.Visible ~= outlineVisible then outline.Visible = outlineVisible end
+                        if c.color ~= hbColor or hbPart.Color ~= hbColor then
+                            c.color = hbColor
+                            hbPart.Color = hbColor
+                            hbPart.Material = Enum.Material.Neon
+                        end
+                        local outline = c.ol
+                        if outline then
+                            if outline.Adornee ~= hbPart then outline.Adornee = hbPart end
+                            if outline.Transparency ~= hbTransparency then
+                                services._pcall(function() outline.Transparency = hbTransparency end)
+                            end
+                            local outlineVisible = hbTransparency < 1
+                            if outline.Visible ~= outlineVisible then outline.Visible = outlineVisible end
+                        end
                     else
-                        -- v173: dead/knocked - RESTORE the original HRP immediately
-                        -- instead of the v164 drop-only. Leaving the GIANT expanded
-                        -- HRP inside the ragdoll assembly made every knock ragdoll
-                        -- form around a huge invisible box - the "plasticine" look
-                        -- with parts flying off (v150). Restoring returns our local
-                        -- geometry to the size the server ALWAYS used, which repairs
-                        -- the assembly instead of mangling it; the v164 no-write rule
-                        -- was concluded while the grab-restore bug above and the
-                        -- broken anti-stomp variants were still active (confounded).
                         if c then state._hbRestore(root, c, v.Name) end
                     end
                 elseif c then
@@ -11857,7 +11925,8 @@ end
 
 function services._esp.cacheParts(o, char, now)
     now = now or services._osClock()
-    if o.char ~= char or now >= (o.partsRefreshAt or 0) then
+    local charChanged = o.char ~= char
+    if charChanged or now >= (o.partsRefreshAt or 0) then
         o.char = char
         o.root = char:FindFirstChild(services._strHRP)
         o.head = char:FindFirstChild(services._strHead)
@@ -11872,9 +11941,11 @@ function services._esp.cacheParts(o, char, now)
             o.hvN, o.hcN, o.mvN, o.arN = nil, nil, nil, nil
         end
         o.partsRefreshAt = now + 1
-        o.skChar = nil
-        o.bones = nil
-        o.bonesRefreshAt = 0
+        if charChanged then
+            o.skChar = nil
+            o.bones = nil
+            o.bonesRefreshAt = 0
+        end
         return
     end
     if o.root and o.root.Parent ~= char then
@@ -11909,22 +11980,29 @@ function services._esp.cacheBones(o, char, now)
     if o.bonesChar ~= char then
         o.bonesChar = char
         o.bonesRefreshAt = 0
+        o.skChar = nil
+        o.bones = nil
     end
-    if o.skChar == char or now < (o.bonesRefreshAt or 0) then return end
+    if now < (o.bonesRefreshAt or 0) then return end
     o.bonesRefreshAt = now + 1
+    o.head = char:FindFirstChild(services._strHead)
     local bn = {}
     local r6 = char:FindFirstChild(services._strTorso)
     local ut = char:FindFirstChild(services._strUpperTorso)
     if r6 then
-        bn[1] = { o.head, r6 }
-        bn[2] = { r6, char:FindFirstChild(services._strLeftArm) }
-        bn[3] = { r6, char:FindFirstChild(services._strRightArm) }
-        bn[4] = { r6, char:FindFirstChild(services._strLeftLeg) }
-        bn[5] = { r6, char:FindFirstChild(services._strRightLeg) }
+        local leftArm = char:FindFirstChild(services._strLeftArm)
+        local rightArm = char:FindFirstChild(services._strRightArm)
+        local leftLeg = char:FindFirstChild(services._strLeftLeg)
+        local rightLeg = char:FindFirstChild(services._strRightLeg)
+        if o.head then bn[#bn + 1] = { o.head, r6 } end
+        if leftArm then bn[#bn + 1] = { r6, leftArm } end
+        if rightArm then bn[#bn + 1] = { r6, rightArm } end
+        if leftLeg then bn[#bn + 1] = { r6, leftLeg } end
+        if rightLeg then bn[#bn + 1] = { r6, rightLeg } end
     elseif ut then
         local lt = char:FindFirstChild(services._strLowerTorso)
-        bn[1] = { o.head, ut }
-        bn[2] = { ut, lt }
+        if o.head then bn[#bn + 1] = { o.head, ut } end
+        if lt then bn[#bn + 1] = { ut, lt } end
         for si = 1, 2 do
             local ua = char:FindFirstChild(si == 1 and services._strLeftUpperArm or services._strRightUpperArm)
             local la2 = char:FindFirstChild(si == 1 and services._strLeftLowerArm or services._strRightLowerArm)
@@ -11932,7 +12010,7 @@ function services._esp.cacheBones(o, char, now)
             local ul = char:FindFirstChild(si == 1 and services._strLeftUpperLeg or services._strRightUpperLeg)
             local ll2 = char:FindFirstChild(si == 1 and services._strLeftLowerLeg or services._strRightLowerLeg)
             local ft = char:FindFirstChild(si == 1 and services._strLeftFoot or services._strRightFoot)
-            if ut and ua then bn[#bn + 1] = { ut, ua } end
+            if ua then bn[#bn + 1] = { ut, ua } end
             if ua and la2 then bn[#bn + 1] = { ua, la2 } end
             if la2 and hd2 then bn[#bn + 1] = { la2, hd2 } end
             if lt and ul then bn[#bn + 1] = { lt, ul } end
@@ -11943,9 +12021,8 @@ function services._esp.cacheBones(o, char, now)
     if #bn > 0 then
         o.skChar = char
         o.bones = bn
-    else
+    elseif not o.bones then
         o.skChar = nil
-        o.bones = nil
     end
 end
 
@@ -13688,15 +13765,40 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     end)
 end))
 
-state._triggerFindTarget = function()
+state._triggerToolRange = function(tool)
+    if not tool then return 0 end
+    local names = { "Range", "MaxDistance", "ShootDistance", "FireDistance" }
+    for _, name in services._ipairs(names) do
+        local ok, value = pcall(function() return tool:GetAttribute(name) end)
+        if ok and type(value) == "number" and value > 0 then return value end
+        local child = tool:FindFirstChild(name)
+        if child then
+            local okValue, childValue = pcall(function() return child.Value end)
+            if okValue and type(childValue) == "number" and childValue > 0 then return childValue end
+        end
+    end
+    return 0
+end
+
+state._triggerCanFire = function(part, tool)
+    if not part or not part.Parent then return false end
+    local tb = settings.TriggerBot
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild(services._strHRP)
+    local origin = root and root.Position or camera.CFrame.Position
+    local maxDistance = tb.MaxDistance or 0
+    if maxDistance <= 0 then maxDistance = state._triggerToolRange(tool) end
+    if maxDistance > 0 and (part.Position - origin).Magnitude > maxDistance then return false end
+    return _silentWallClear(part)
+end
+
+state._triggerFindTarget = function(tool)
     local now = os.clock()
     if now < (state._triggerScanAt or 0) then return state._triggerPart end
     state._triggerScanAt = now + 0.05
     state._triggerPart = nil
     local tb = settings.TriggerBot
-    local gi = services.GuiService:GetGuiInset()
-    local m = services.UIS:GetMouseLocation()
-    local mousePos = services._vector2New(m.X - gi.X, m.Y - gi.Y)
+    local mousePos = _mouseViewportPosition()
     local bestDist = tb.FOV
     for _, plr in services._ipairs(services._players:GetPlayers()) do
         if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" and plr.Character then
@@ -13704,10 +13806,10 @@ state._triggerFindTarget = function()
             local hum = c:FindFirstChildOfClass("Humanoid")
             local part = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Head")
             if hum and hum.Health > 0 and part then
-                local pos, on = camera:WorldToScreenPoint(part.Position)
+                local pos, on = camera:WorldToViewportPoint(part.Position)
                 if on then
                     local d = (services._vector2New(pos.X, pos.Y) - mousePos).Magnitude
-                    if d <= bestDist and _silentWallClear(part) then
+                    if d <= bestDist and state._triggerCanFire(part, tool) then
                         bestDist = d
                         state._triggerPart = part
                     end
@@ -13736,24 +13838,22 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local hum = tmodel and tmodel:FindFirstChildOfClass("Humanoid")
     local ready = tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" and hum and hum.Health > 0 and tpart
     if ready then
-        local pos, on = camera:WorldToScreenPoint(tpart.Position)
+        local pos, on = camera:WorldToViewportPoint(tpart.Position)
         if on then
-            local gi = services.GuiService:GetGuiInset()
-            local m = services.UIS:GetMouseLocation()
-            local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
+            local d = (Vector2.new(pos.X, pos.Y) - _mouseViewportPosition()).Magnitude
             ready = d <= tb.FOV and _silentWallClear(tpart)
         else
             ready = false
         end
     end
     if not ready then
-        tpart = state._triggerFindTarget()
+        tpart = state._triggerFindTarget(tool)
         tmodel = tpart and tpart.Parent
         tplr = tmodel and services.Players:GetPlayerFromCharacter(tmodel)
         hum = tmodel and tmodel:FindFirstChildOfClass("Humanoid")
         ready = tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" and hum and hum.Health > 0 and tpart
     end
-    if ready then
+    if ready and state._triggerCanFire(tpart, tool) then
         _triggerNext = os.clock() + math.max(tb.Delay, 0.05)
         pcall(function() tool:Activate() end)
     end
