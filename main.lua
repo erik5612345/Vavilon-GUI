@@ -1966,12 +1966,12 @@ local function _camGetKeyCode(keyName)
     return keyMap[keyName] or Enum.KeyCode[keyName] or Enum.KeyCode.C
 end
 
-local function _camIsKnocked(character)
+local function _camIsKnocked(character, allowAirborne)
     if not character then return false end
     local bodyEffects = character:FindFirstChild("BodyEffects")
     if bodyEffects then
         local ko = bodyEffects:FindFirstChild("K.O")
-        if ko then return ko.Value == true end
+        if ko and ko.Value == true then return true end
     end
     -- v539: copies rename or omit the K.O flag - fall back to universal
     -- down signals: a dead humanoid or a ragdolled body (how downed
@@ -1979,7 +1979,7 @@ local function _camIsKnocked(character)
     local humC = character:FindFirstChildOfClass("Humanoid")
     if humC then
         if humC.Health <= 0 then return true end
-        if humC.PlatformStand or humC:GetState() == Enum.HumanoidStateType.Physics then return true end
+        if not allowAirborne and (humC.PlatformStand or humC:GetState() == Enum.HumanoidStateType.Physics) then return true end
     end
     return false
 end
@@ -2025,19 +2025,43 @@ end
 local _camRayParams = RaycastParams.new()
 _camRayParams.FilterType = Enum.RaycastFilterType.Blacklist
 _camRayParams.IgnoreWater = true
+_camRayParams.RespectCanCollide = true
 
 local function _camIsPartVisible(origin, targetPart, ignoreList)
-    if not origin or not targetPart then return false end
-    local direction = (targetPart.Position - origin).Unit
-    local distance = (targetPart.Position - origin).Magnitude
-    local filter = {LocalPlayer.Character}
+    if not origin or not targetPart or not targetPart.Parent then return false end
+    local offset = targetPart.Position - origin
+    if offset.Magnitude <= 0.001 then return true end
+    local cache = state._camVisibleCache
+    if not cache then cache = setmetatable({}, { __mode = "k" }) state._camVisibleCache = cache end
+    local now = services._osClock()
+    local cached = cache[targetPart]
+    if cached and cached.at and cached.origin and cached.target and now - cached.at < 0.1 and (cached.origin - origin).Magnitude < 1 and (cached.target - targetPart.Position).Magnitude < 1 then
+        return cached.visible
+    end
+    local filter = {}
+    if LocalPlayer.Character then table.insert(filter, LocalPlayer.Character) end
+    table.insert(filter, targetPart.Parent)
+    for _, plr in services._ipairs(services._players:GetPlayers()) do
+        if plr.Character then table.insert(filter, plr.Character) end
+    end
     if ignoreList then
         for _, v in services._ipairs(ignoreList) do table.insert(filter, v) end
     end
     _camRayParams.FilterDescendantsInstances = filter
-    local result = workspace:Raycast(origin, direction * distance, _camRayParams)
-    if not result then return true end
-    return result.Instance == targetPart or result.Instance:IsDescendantOf(targetPart.Parent)
+    local result = workspace:Raycast(origin, offset, _camRayParams)
+    local visible = result == nil
+    cache[targetPart] = { at = now, origin = origin, target = targetPart.Position, visible = visible }
+    return visible
+end
+
+state._camTargetVisible = function(Character)
+    if not Character then return false end
+    local partName = settings.Camlock.HitPart
+    local part = partName and Character:FindFirstChild(partName)
+    if not part or partName == "Closest Point" or partName == "Closest Part" then
+        part = Character:FindFirstChild("HumanoidRootPart")
+    end
+    return part and _camIsPartVisible(camera.CFrame.Position, part) or false
 end
 
 local function _camGetClosestPartToMouse(char)
@@ -2128,13 +2152,14 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     -- v575: my root was re-resolved twice per candidate; it is loop-invariant
     local _myChar = LocalPlayer.Character
     local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart") or nil
+    local allowAirborne = settings.Hitbox.Enabled and not settings.Camlock.Conditions.Knocked
     for _, plr in services._ipairs(services._players:GetPlayers()) do
         if plr ~= LocalPlayer and plr ~= excludePlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
             local Character = plr.Character
             local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
             if HumanoidRootPart and aliveOnly then
                 local hum = Character:FindFirstChildOfClass("Humanoid")
-                if not hum or hum.Health <= 0 or _camIsKnocked(Character) then HumanoidRootPart = nil end
+                if not hum or hum.Health <= 0 or _camIsKnocked(Character, allowAirborne) then HumanoidRootPart = nil end
             end
             if HumanoidRootPart then
                 local Position, OnScreen = camera:WorldToViewportPoint(HumanoidRootPart.Position)
@@ -2147,6 +2172,7 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                     if not skip and settings.Camlock.MaxDistance > 0 and _myRoot then
                         if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
                     end
+                    if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
                     if not skip then
                         local Magnitude
                         if OnScreen then
@@ -2192,7 +2218,8 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         local tHum = Character:FindFirstChildOfClass("Humanoid")
         local tDead = (not tHum) or tHum.Health <= 0
         local tKnocked = _camIsKnocked(Character)
-        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) then
+        local tHidden = settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character)
+        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) or tHidden then
             local nextTarget = _camGetBestTarget(_Camlock.Target, true)
             if nextTarget and nextTarget.Character and nextTarget.Character:FindFirstChild("HumanoidRootPart") then
                 _Camlock.Target = nextTarget
@@ -2208,6 +2235,7 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
     if settings.Camlock.Conditions.Carried and _camIsGrabbed(_Camlock.Target) then return end
+    if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
     local HitPosition = _camGetHitPosition(_Camlock.Target)
     if not HitPosition then return end
     local Smoothing = settings.Camlock.Smooth
@@ -2272,10 +2300,10 @@ local _checkKnock = CTN_NO_VIRTUALIZE(function(char)
     if not (rec and rec.be and rec.be.Parent == char) then
         local effects = char:FindFirstChild("Bodyeffects") or char:FindFirstChild("BodyEffects")
         if not effects then
-            cache[char] = { be = nil, at = nowK }
-            return false
+            rec = { be = nil, at = nowK }
+        else
+            rec = { be = effects, ko = effects:FindFirstChild("K.O") or effects:FindFirstChild("KO"), dead = effects:FindFirstChild("Dead"), at = nowK }
         end
-        rec = { be = effects, ko = effects:FindFirstChild("K.O") or effects:FindFirstChild("KO"), dead = effects:FindFirstChild("Dead"), at = nowK }
         cache[char] = rec
     elseif rec.ko == nil and rec.dead == nil and nowK - (rec.at or 0) > 1 then
         rec.at = nowK
@@ -2288,10 +2316,11 @@ local _checkKnock = CTN_NO_VIRTUALIZE(function(char)
     -- lock downed bodies again. Universal "this body is down" signals: a
     -- dead humanoid, or a ragdolled one - Da Hood downed bodies sit in
     -- Physics/PlatformStand until they get up.
+    local allowAirborne = settings.Hitbox.Enabled and not settings.Silent.Knock
     local humK = char:FindFirstChildOfClass("Humanoid")
     if humK then
         if humK.Health <= 0 then return true end
-        if humK.PlatformStand or humK:GetState() == Enum.HumanoidStateType.Physics then return true end
+        if not allowAirborne and (humK.PlatformStand or humK:GetState() == Enum.HumanoidStateType.Physics) then return true end
     end
     return false
 end)
@@ -2872,7 +2901,10 @@ __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos, preferredPart, origin)
         local char = preferredPart.Parent
         local root = char:FindFirstChild("HumanoidRootPart")
         local c = root and state.HitboxCache[root]
-        if not c or not c.part or not c.part.Parent then return preferredPart.Position end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local humState = hum and hum:GetState()
+        local airborne = hum and (hum.PlatformStand or humState == Enum.HumanoidStateType.Physics or humState == Enum.HumanoidStateType.Ragdoll or humState == Enum.HumanoidStateType.FallingDown or humState == Enum.HumanoidStateType.GettingUp)
+        if not c or not c.part or not c.part.Parent or airborne then return preferredPart.Position end
         if _hbSegmentIntersectsBox(origin, pos, c.part) then return preferredPart.Position end
         return pos
     end
@@ -6334,6 +6366,26 @@ end
         if callback then callback(value) end
         _novaPreviewChanged()
     end, nil, 0.001)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v) settings.Camlock.Conditions.Visible = v end
+    local onMode = nil
+    control = (panel):AddToggle("Wall Check", settings.Camlock.Conditions.Visible, function(nextValue)
+        state.Values["cam_wall"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
 end)()
 end
  yOff = yOff + 35
@@ -11718,10 +11770,8 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                     local hum = v.Character:FindFirstChildOfClass(services._strHumanoid)
                     local hbe = v.Character:FindFirstChild(services._strBodyEffects)
                     local hko = hbe and (hbe:FindFirstChild(services._strKO) or hbe:FindFirstChild(services._strKOAlt))
-                    local canExpand = hum and hum.Health > 0 and not (hko and hko.Value)
-                    if canExpand and state._hbStable and not state._hbStable(v, root) then
-                        canExpand = false
-                    end
+                    local hdead = hbe and hbe:FindFirstChild("Dead")
+                    local canExpand = hum and hum.Health > 0 and not (hko and hko.Value) and not (hdead and hdead.Value)
                     if canExpand then
                         if not c then
                             c = { color = nil, ol = false, part = nil, size = nil }
