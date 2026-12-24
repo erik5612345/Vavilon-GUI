@@ -2519,7 +2519,7 @@ local _strafeTarget = nil
 
 local function _voidLike(part)
     -- v131: adaptive hidden detection - off-screen, behind camera, or far outside the normal Y band
-    local okP, sp = services._pcall(function() return camera:WorldToScreenPoint(part.Position) end)
+    local okP, sp = services._pcall(function() return camera:WorldToViewportPoint(part.Position) end)
     if not okP or not sp then return true end
     if not sp.Z or sp.Z <= 0 then return true end
     return part.Position.Y < -50 or part.Position.Y > 400
@@ -2844,31 +2844,75 @@ local function _silentAimPos()
 end
 
 __ctnEnv.HB_PARTS = { "Head", "HumanoidRootPart", "UpperTorso", "Torso", "LowerTorso", "LeftArm", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightArm", "RightUpperArm", "RightLowerArm", "RightHand", "LeftLeg", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightLeg", "RightUpperLeg", "RightLowerLeg", "RightFoot" }
-__ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos, preferredPart)
-    if typeof(pos) ~= "Vector3" or pos.X ~= pos.X or not settings.Hitbox.Enabled then return pos end
-    if preferredPart and preferredPart.Parent then return preferredPart.Position end
-    local function contains(r, c)
-        local hbPart = c and c.part
-        if not (hbPart and hbPart.Parent and r.Parent) then return false end
-        local localPos = hbPart.CFrame:PointToObjectSpace(pos)
-        local bx = hbPart.Size.X * 0.5 + 0.5
-        local by = hbPart.Size.Y * 0.5 + 0.5
-        local bz = hbPart.Size.Z * 0.5 + 0.5
-        return services._mathAbs(localPos.X) <= bx and services._mathAbs(localPos.Y) <= by and services._mathAbs(localPos.Z) <= bz
+local function _hbSlab(start, finish, half, tMin, tMax)
+    local d = finish - start
+    if math.abs(d) < 0.000001 then
+        if start < -half or start > half then return nil end
+        return tMin, tMax
     end
+    local a = (-half - start) / d
+    local b = (half - start) / d
+    if a > b then a, b = b, a end
+    if a > tMin then tMin = a end
+    if b < tMax then tMax = b end
+    if tMin > tMax then return nil end
+    return tMin, tMax
+end
+
+local function _hbSegmentIntersectsBox(origin, target, hbPart)
+    if not (origin and target and hbPart and hbPart.Parent) then return false end
+    local cf = hbPart.CFrame
+    local o = cf:PointToObjectSpace(origin)
+    local t = cf:PointToObjectSpace(target)
+    local tMin, tMax = 0, 1
+    tMin, tMax = _hbSlab(o.X, t.X, hbPart.Size.X * 0.5 + 0.5, tMin, tMax)
+    if not tMin then return false end
+    tMin, tMax = _hbSlab(o.Y, t.Y, hbPart.Size.Y * 0.5 + 0.5, tMin, tMax)
+    if not tMin then return false end
+    tMin, tMax = _hbSlab(o.Z, t.Z, hbPart.Size.Z * 0.5 + 0.5, tMin, tMax)
+    return tMin ~= nil
+end
+
+local function _aimDirection(origin, pos, maxDist)
+    if typeof(origin) ~= "Vector3" or typeof(pos) ~= "Vector3" then return nil end
+    local off = pos - origin
+    local mag = off.Magnitude
+    if mag <= 0.0001 or mag ~= mag then return nil end
+    local dir = off.Unit
+    if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
+    local dist = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
+    return _avoidWhitelist(origin, dir, dist), dist
+end
+
+__ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos, preferredPart, origin)
+    if typeof(pos) ~= "Vector3" or pos.X ~= pos.X or not settings.Hitbox.Enabled then return pos end
+    if typeof(origin) ~= "Vector3" then origin = camera.CFrame.Position end
+    if preferredPart and preferredPart.Parent then
+        local char = preferredPart.Parent
+        local root = char:FindFirstChild("HumanoidRootPart")
+        local c = root and state.HitboxCache[root]
+        if not c or not c.part or not c.part.Parent then return preferredPart.Position end
+        if _hbSegmentIntersectsBox(origin, pos, c.part) then return preferredPart.Position end
+        return pos
+    end
+    local bestRoot, bestD = nil, nil
     for root, c in services._pairs(state.HitboxCache) do
-        if contains(root, c) then
-            local char = root.Parent
-            local best, bestD = nil, nil
-            for _, nm in services._ipairs(__ctnEnv.HB_PARTS) do
-                local p = char:FindFirstChild(nm)
-                if p then
-                    local d = (p.Position - pos).Magnitude
-                    if not bestD or d < bestD then best, bestD = p, d end
-                end
-            end
-            if best then return best.Position end
+        if root.Parent and c and _hbSegmentIntersectsBox(origin, pos, c.part) then
+            local d = (root.Position - pos).Magnitude
+            if not bestD or d < bestD then bestRoot, bestD = root, d end
         end
+    end
+    if bestRoot then
+        local char = bestRoot.Parent
+        local best, bestPartD = nil, nil
+        for _, nm in services._ipairs(__ctnEnv.HB_PARTS) do
+            local p = char:FindFirstChild(nm)
+            if p then
+                local d = (p.Position - pos).Magnitude
+                if not bestPartD or d < bestPartD then best, bestPartD = p, d end
+            end
+        end
+        if best then return best.Position end
     end
     return pos
 end)
@@ -2899,26 +2943,27 @@ if _ok then
     _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist)
         -- v156: pass through untouched after eject - a stale hook layer broke all shooting
         if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist) end
+        local silentPart
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos, aimPart = _silentAimPos()
-                aimPos = __ctnEnv.HB_CLAMP(aimPos, aimPart)
-                if not aimPos then return nil end
-                local off = aimPos - origin
-                local mag = off.Magnitude
-                if mag <= 0.0001 or mag ~= mag then return nil end
-                local dir = off.Unit
-                if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
-                local _ad = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
-                return _avoidWhitelist(origin, dir, _ad), _ad
+                silentPart = aimPart
+                aimPos = __ctnEnv.HB_CLAMP(aimPos, aimPart, origin)
+                return _aimDirection(origin, aimPos, maxDist)
             end)
             if okAim and sdir and sdist and sdir.X == sdir.X and sdist == sdist then return sdir, sdist end
+            if settings.Hitbox.Enabled and silentPart and silentPart.Parent then
+                local okFallback, fallbackDir, fallbackDist = pcall(_aimDirection, origin, silentPart.Position, maxDist)
+                if okFallback and fallbackDir and fallbackDist and fallbackDir.X == fallbackDir.X and fallbackDist == fallbackDist then
+                    return fallbackDir, fallbackDist
+                end
+            end
         end
         local fdir, fdist = _old(origin, maxDist)
         if settings.Hitbox.Enabled and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
             local aimPos = origin + fdir * fdist
             local fallbackPart = _silentOn() and _aimPartCache or nil
-            local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart)
+            local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart, origin)
             if clamped ~= aimPos then
                 local off = clamped - origin
                 local mag = off.Magnitude
@@ -6556,6 +6601,8 @@ local function _makeFrameCircle()
 end
 
 
+local _camCircleColor = Color3.fromRGB(255, 170, 80)
+local _triggerCircleColor = Color3.fromRGB(80, 255, 140)
 local _fcR, _fcC, _ccR, _ccC, _trR, _trC
 _updateFovCircle = CTN_NO_VIRTUALIZE(function()
     local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
@@ -6582,7 +6629,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if not _camCircle.Visible then _camCircle.Visible = true end
             local r2 = math.max(0, settings.Camlock.FOVRadius or 0)
             if _ccR ~= r2 then _ccR = r2 _camCircle.Radius = r2 end
-            local col2 = Color3.fromRGB(255, 170, 80)
+            local col2 = _camCircleColor
             if _ccC ~= col2 then _ccC = col2 _camCircle.Color = col2 end
             local m2 = _mouseViewportPosition()
             _camCircle.Position = m2
@@ -6594,7 +6641,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if not _triggerCircle.Visible then _triggerCircle.Visible = true end
             local r3 = math.max(0, settings.TriggerBot.FOV or 0)
             if _trR ~= r3 then _trR = r3 _triggerCircle.Radius = r3 end
-            local col3 = Color3.fromRGB(80, 255, 140)
+            local col3 = _triggerCircleColor
             if _trC ~= col3 then _trC = col3 _triggerCircle.Color = col3 end
             _triggerCircle.Position = _mouseViewportPosition()
         elseif _triggerCircle and _triggerCircle.Visible then
@@ -13153,9 +13200,10 @@ if state._isCopy then
                 local _ok2, _pos2 = pcall(_silentAimData)
                 local _cam2 = workspace.CurrentCamera
                 if _ok2 and _pos2 and _pos2.X == _pos2.X and _cam2 then
-                    local _ok3, _sp = pcall(function() return _cam2:WorldToScreenPoint(_pos2) end)
+                    local _ok3, _sp = pcall(function() return _cam2:WorldToViewportPoint(_pos2) end)
                     if _ok3 and _sp then
-                        return Vector2.new(_sp.X, _sp.Y)
+                        local _gi = services.GuiService:GetGuiInset()
+                        return Vector2.new(_sp.X + _gi.X, _sp.Y + _gi.Y)
                     end
                 end
             end
@@ -17267,7 +17315,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             if hrp then
                 pcall(function()
                     local cam = workspace.CurrentCamera
-                    local mloc = services.UIS:GetMouseLocation()
+                    local mloc = _mouseViewportPosition()
                     local ray = cam:ViewportPointToRay(mloc.X, mloc.Y)
                     local params = RaycastParams.new()
                     params.FilterType = Enum.RaycastFilterType.Exclude
