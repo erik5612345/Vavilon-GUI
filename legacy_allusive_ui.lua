@@ -320,7 +320,8 @@ state._hbPurgeVisuals = function()
         if char then
             local old = char:FindFirstChild(services._strHitbox)
             if old then pcall(function() old:Destroy() end) end
-            local outline = char:FindFirstChild("_vavilonOutline")
+            local root = char:FindFirstChild(services._strHRP)
+            local outline = (root and root:FindFirstChild("_vavilonOutline")) or char:FindFirstChild("_vavilonOutline")
             if outline then pcall(function() outline:Destroy() end) end
         end
     end
@@ -13867,6 +13868,8 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
     end
     local _hbEnabled = settings.Hitbox.Enabled
     local _hbBig = services._mathClamp(services._tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
+    local _hbTransparency = services._mathClamp(services._tonumber(settings.Hitbox.Transparency) or 0.5, 0, 1)
+    local _hbColor = settings.Hitbox.Color
     for _, v in services._pairs(state._hbPl or {}) do
         if v ~= LocalPlayer and v.Character then
             local root = v.Character:FindFirstChild(services._strHRP)
@@ -13906,12 +13909,43 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                             state.HitboxCache[root] = c
                         end
                         if c.ors == nil then c.ors = root.Size end
+                        if c.otr == nil then c.otr = root.Transparency end
+                        if c.omat == nil then c.omat = root.Material end
+                        if c.ocol == nil then c.ocol = root.Color end
                         if c.part then state._hbDestroyVisual(c) end
                         local big = _hbBig
                         if c.size ~= big then
                             root.Size = services._vector3New(big, big, big)
                             c.size = big
                         end
+                        local hbTransparency = _hbTransparency
+                        local hbColor = _hbColor or c.ocol or root.Color
+                        if c.transparency ~= hbTransparency or root.Transparency ~= hbTransparency then
+                            root.Transparency = hbTransparency
+                            c.transparency = hbTransparency
+                        end
+                        if c.color ~= hbColor or c.material ~= Enum.Material.Neon or root.Color ~= hbColor or root.Material ~= Enum.Material.Neon then
+                            root.Color = hbColor
+                            root.Material = Enum.Material.Neon
+                            c.color = hbColor
+                            c.material = Enum.Material.Neon
+                        end
+                        local outline = (c.ol and c.ol ~= true and c.ol.Parent) and c.ol or root:FindFirstChild("_vavilonOutline")
+                        if not outline then
+                            outline = services._instanceNew("SelectionBox")
+                            outline.Name = "_vavilonOutline"
+                            outline.Adornee = root
+                            outline.LineThickness = 0.05
+                            outline.Color3 = services._color3FromRGB(0, 0, 0)
+                            outline.Parent = root
+                        end
+                        c.ol = outline
+                        if outline.Adornee ~= root then outline.Adornee = root end
+                        if outline.Transparency ~= hbTransparency then
+                            services._pcall(function() outline.Transparency = hbTransparency end)
+                        end
+                        local outlineVisible = hbTransparency < 1
+                        if outline.Visible ~= outlineVisible then outline.Visible = outlineVisible end
                     else
                         -- v173: dead/knocked - RESTORE the original HRP immediately
                         -- instead of the v164 drop-only. Leaving the GIANT expanded
@@ -14009,7 +14043,6 @@ end
 
 local _espBlack = services._color3FromRGB(0, 0, 0)
 local _espWasOn = false
-local _espFrame = 0
 local _espInsetY = 0
 
 services._esp = services._esp or {}
@@ -14292,6 +14325,17 @@ local function _espNewLine()
     return d
 end
 
+services._esp.ensureSkeletonLines = function(d)
+    if #d.sk >= 14 then return end
+    for i = 1, 14 do
+        if not d.sk[i] then
+            local line = _espNewLine()
+            services._esp.setThickness(line, 2)
+            d.sk[i] = line
+        end
+    end
+end
+
 local function _espNewSquare(filled, transp)
     if not services._esp.ensureDrawApi() then
         return _frameSquare(transp)
@@ -14446,7 +14490,6 @@ end)
 ;(function()
     state.ESPPlayerConnections = state.ESPPlayerConnections or {}
     state.ESPDeadCharacters = state.ESPDeadCharacters or {}
-    state._espCreateQueued = state._espCreateQueued or {}
     local _espBindCharacter
     local _espWatchPlayer
 
@@ -14516,6 +14559,7 @@ end)
         o = o or {}
         if o then _espDestroy(o) end
         o = { root = root, lastText = nil, lastInfo = nil, lastColor = nil, nextText = 0, nextInfo = 0, lastHpKey = -1 }
+        o.skColor = nil
         local d = { c = {}, dmg = {}, sk = {} }
         d.dmgPool = {}
         for i = 1, 4 do
@@ -14594,7 +14638,6 @@ end)
             state.ESPPlayerConnections[uid] = nil
         end
         state.ESPDeadCharacters[uid] = nil
-        state._espCreateQueued[uid] = nil
         local o = state.ESPPool[uid]
         if o then
             _espDestroy(o)
@@ -14648,11 +14691,6 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
     if not state.EspWasOnMirror then
         state.EspWasOnMirror = true
         state.EspPoolRebuild = 0
-    end
-    do
-        local _nowE = services._osClock()
-        if _nowE - _espFrame < 0.03 then return end
-        _espFrame = _nowE
     end
     do
         local _nowR = services._osClock()
@@ -14718,16 +14756,11 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
                     end
                     if not o or not o.d or previousRoot ~= root then
                         if o then _espHideDraw(o) end
-                        if not state._espCreateQueued[v.UserId] then
-                            state._espCreateQueued[v.UserId] = true
-                            task.defer(function()
-                                state._espCreateQueued[v.UserId] = nil
-                                if v.Parent == services.Players and v.Character == char and settings.ESP.Enabled and settings.ESP.Active and state.ESPDeadCharacters[v.UserId] ~= char then
-                                    state._espCreatePlayer(v, char, root, o)
-                                end
-                            end)
-                        end
-                    else
+                        state._espCreatePlayer(v, char, root, o)
+                        o = state.ESPPool[v.UserId]
+                        if o then services._esp.cacheParts(o, char, _nowPL) end
+                    end
+                    if o and o.d then
                     o.root = root
                     local hum = o.hum
                     if o.lastColor ~= espColor then
@@ -14849,10 +14882,14 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
                             d.ab.Visible = false
                             d.af.Visible = false
                         end
-                        if espSkel and #d.sk == 0 then
-                            state.EspForceRebuild = true
-                        end
-                        if espSkel and #d.sk > 0 then
+                        if espSkel then
+                            services._esp.ensureSkeletonLines(d)
+                            if o.skColor ~= espColor then
+                                o.skColor = espColor
+                                for _, sl in services._ipairs(d.sk) do
+                                    services._esp.setColor(sl, espColor)
+                                end
+                            end
                             -- v556: Matcha-style skeleton ESP - Drawing lines
                             -- between the rig bones, resolved once per character
                             services._esp.cacheBones(o, char, _nowPL)
@@ -14869,13 +14906,16 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
                                             local sl = d.sk[nSk]
                                             services._esp.setLineFrom(sl, services._vector2New(pa.X, pa.Y))
                                             services._esp.setLineTo(sl, services._vector2New(pb.X, pb.Y))
-                                            services._esp.setColor(sl, espColor)
-                                            sl.Visible = true
+                                            if not sl.Visible then sl.Visible = true end
                                         end
                                     end
                                 end
                                 for si = nSk + 1, #d.sk do
                                     if d.sk[si].Visible then d.sk[si].Visible = false end
+                                end
+                            else
+                                for _, l in services._ipairs(d.sk) do
+                                    l.Visible = false
                                 end
                             end
                         elseif #d.sk > 0 then
@@ -15009,10 +15049,15 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
 end)
 
 ;(function()
+    local _espRenderStepName = "VavilonESP_" .. tostring(state)
     local function _espStopRender()
         if state._espRenderConnection then
             services._pcall(function() state._espRenderConnection:Disconnect() end)
             state._espRenderConnection = nil
+        end
+        if state._espRenderBound then
+            services._pcall(function() services._runService:UnbindFromRenderStep(_espRenderStepName) end)
+            state._espRenderBound = false
         end
         _espWasOn = false
         state.EspWasOnMirror = false
@@ -15027,18 +15072,26 @@ end)
     local function _espSyncRender()
         local enabled = not state._killed and settings.ESP.Enabled and settings.ESP.Active
         if not enabled then
-            if not state._espStopped or state._espRenderConnection or services._next(state.ESPPool) then
+            if not state._espStopped or state._espRenderConnection or state._espRenderBound or services._next(state.ESPPool) then
                 _espStopRender()
             end
             return
         end
         state._espStopped = false
+        if state._espRenderBound then return end
         if state._espRenderConnection and state._espRenderConnection.Connected ~= false then return end
         if state._espRefreshPlayers then state._espRefreshPlayers() end
         if state._espWatchPlayer then
             for _, plr in services._ipairs(state._espPl or {}) do state._espWatchPlayer(plr) end
         end
-        state._espRenderConnection = services._runService.RenderStepped:Connect(state._espRender)
+        local bound = services._pcall(function()
+            services._runService:BindToRenderStep(_espRenderStepName, Enum.RenderPriority.Camera.Value + 1, state._espRender)
+        end)
+        if bound then
+            state._espRenderBound = true
+        else
+            state._espRenderConnection = services._runService.RenderStepped:Connect(state._espRender)
+        end
     end
 
     state._espStopRender = _espStopRender
