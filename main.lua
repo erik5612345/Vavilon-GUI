@@ -2375,6 +2375,8 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
     -- v301: Refresh 0 (user-set) cleared the history EVERY call - the resolver
     -- never had 10 samples and silently did nothing. Clamp to a 0.1s minimum.
     local _refr = math.max(tonumber(settings.Resolver.Refresh) or 1.5, 0.1)
+    local entries = rec.entries
+    local times = rec.times
     if nowT - rec.refresh >= _refr then
         -- v516: trim instead of clearing - the global sampler keeps the
         -- history warm, a hard clear wiped it on the first aim call and the
@@ -2387,8 +2389,6 @@ state._resolvePos = CTN_NO_VIRTUALIZE(function(root, fallback)
         rec.pattern = nil
     end
     local cur = root.Position
-    local entries = rec.entries
-    local times = rec.times
     -- v516: the global sampler may have just recorded this root - do not
     -- double-push the same instant
     if not times[#times] or nowT - times[#times] >= 0.012 then
@@ -2704,7 +2704,8 @@ end
 local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
-    if (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent) then
+    local camTarget = _Camlock.Active and _Camlock.Target or nil
+    if (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent) and state._aimCacheCamTarget == camTarget then
         return _aimCache, _aimPartCache
     end
     local pos, tgtPart = nil, nil
@@ -2712,13 +2713,6 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
         local target = _getTarget()
         if not target or not target.Parent then return end
         tgtPart = target
-        if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character == target.Parent then
-            local camPos = _camGetHitPosition(_Camlock.Target)
-            if camPos then
-                pos = camPos
-                return
-            end
-        end
         local pred = _silentPrediction()
         if pred ~= 0 then
             local tchar = target.Parent
@@ -2815,6 +2809,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     _aimCache = pos
     _aimPartCache = tgtPart
     _aimCacheTime = now
+    state._aimCacheCamTarget = camTarget
     return pos, tgtPart
 end)
 local function _silentAimPos()
@@ -11879,17 +11874,20 @@ function services._esp.cacheParts(o, char, now)
         o.partsRefreshAt = now + 1
         o.skChar = nil
         o.bones = nil
+        o.bonesRefreshAt = 0
         return
     end
     if o.root and o.root.Parent ~= char then
         o.root = char:FindFirstChild(services._strHRP)
         o.skChar = nil
         o.bones = nil
+        o.bonesRefreshAt = 0
     end
     if o.head and o.head.Parent ~= char then
         o.head = char:FindFirstChild(services._strHead)
         o.skChar = nil
         o.bones = nil
+        o.bonesRefreshAt = 0
     end
     if o.hum and o.hum.Parent ~= char then
         o.hum = char:FindFirstChildOfClass(services._strHumanoid)
@@ -12391,21 +12389,6 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
         state.EspWasOnMirror = true
         state.EspPoolRebuild = 0
     end
-    do
-        local _nowR = _osClock()
-        -- v197: the 15s periodic rebuild is GONE for Drawing mode - it
-        -- destroyed and recreated 16*N drawings in one frame every 15s
-        -- mid-session (the ESP 12->11->1 decay in the v196 log) and grew
-        -- the eject drain to 1026 objects. Pool entries are now only
-        -- rebuilt when a player respawns (o.root ~= root) or leaves.
-        if state.ESPDrawApi == false and _nowR >= (state.EspPoolRebuild or 0) then
-            state.EspPoolRebuild = _nowR + 60
-            for uid, o in _pairs(state.ESPPool) do
-                _espDestroy(o)
-                state.ESPPool[uid] = nil
-            end
-        end
-    end
     local espBox = settings.ESP.Box
     local espName = settings.ESP.Name
     local espHealth = settings.ESP.Health
@@ -12595,23 +12578,23 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
                             services._esp.cacheBones(o, char, _nowPL)
                             local bn = o.bones
                             if bn then
-                                local nSk = 0
                                 for bi = 1, #bn do
+                                    local sl = d.sk[bi]
                                     local bp = bn[bi]
-                                    if bp[1] and bp[2] then
+                                    local show = false
+                                    if sl and bp and bp[1] and bp[2] then
                                         local pa, oka = cam:WorldToViewportPoint(bp[1].Position)
                                         local pb, okb = cam:WorldToViewportPoint(bp[2].Position)
                                         if oka and okb then
-                                            nSk = nSk + 1
-                                            local sl = d.sk[nSk]
                                             _espSetLineFrom(sl, _vector2New(pa.X, pa.Y))
                                             _espSetLineTo(sl, _vector2New(pb.X, pb.Y))
-                                            if not sl.Visible then sl.Visible = true end
+                                            show = true
                                         end
                                     end
+                                    if sl and sl.Visible ~= show then sl.Visible = show end
                                 end
-                                for si = nSk + 1, #d.sk do
-                                    if d.sk[si].Visible then d.sk[si].Visible = false end
+                                for si = #bn + 1, #d.sk do
+                                    if d.sk[si] and d.sk[si].Visible then d.sk[si].Visible = false end
                                 end
                             else
                                 for _, l in _ipairs(d.sk) do
@@ -13705,6 +13688,36 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function()
     end)
 end))
 
+state._triggerFindTarget = function()
+    local now = os.clock()
+    if now < (state._triggerScanAt or 0) then return state._triggerPart end
+    state._triggerScanAt = now + 0.05
+    state._triggerPart = nil
+    local tb = settings.TriggerBot
+    local gi = services.GuiService:GetGuiInset()
+    local m = services.UIS:GetMouseLocation()
+    local mousePos = services._vector2New(m.X - gi.X, m.Y - gi.Y)
+    local bestDist = tb.FOV
+    for _, plr in services._ipairs(services._players:GetPlayers()) do
+        if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" and plr.Character then
+            local c = plr.Character
+            local hum = c:FindFirstChildOfClass("Humanoid")
+            local part = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Head")
+            if hum and hum.Health > 0 and part then
+                local pos, on = camera:WorldToScreenPoint(part.Position)
+                if on then
+                    local d = (services._vector2New(pos.X, pos.Y) - mousePos).Magnitude
+                    if d <= bestDist and _silentWallClear(part) then
+                        bestDist = d
+                        state._triggerPart = part
+                    end
+                end
+            end
+        end
+    end
+    return state._triggerPart
+end
+
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
     -- v456: Always fires by itself; Toggle/Hold need the bind to arm it
@@ -13720,20 +13733,29 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local tpart = mouse.Target
     local tmodel = tpart and tpart:FindFirstAncestorOfClass("Model")
     local tplr = tmodel and services.Players:GetPlayerFromCharacter(tmodel)
-    if tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" then
-        local hum = tmodel:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health > 0 and tpart then
-            local pos, on = camera:WorldToScreenPoint(tpart.Position)
-            if on then
-                local gi = services.GuiService:GetGuiInset()
-                local m = services.UIS:GetMouseLocation()
-                local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
-                if d <= tb.FOV then
-                    _triggerNext = os.clock() + math.max(tb.Delay, 0.05)
-                    pcall(function() tool:Activate() end)
-                end
-            end
+    local hum = tmodel and tmodel:FindFirstChildOfClass("Humanoid")
+    local ready = tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" and hum and hum.Health > 0 and tpart
+    if ready then
+        local pos, on = camera:WorldToScreenPoint(tpart.Position)
+        if on then
+            local gi = services.GuiService:GetGuiInset()
+            local m = services.UIS:GetMouseLocation()
+            local d = (Vector2.new(pos.X, pos.Y) - Vector2.new(m.X - gi.X, m.Y - gi.Y)).Magnitude
+            ready = d <= tb.FOV and _silentWallClear(tpart)
+        else
+            ready = false
         end
+    end
+    if not ready then
+        tpart = state._triggerFindTarget()
+        tmodel = tpart and tpart.Parent
+        tplr = tmodel and services.Players:GetPlayerFromCharacter(tmodel)
+        hum = tmodel and tmodel:FindFirstChildOfClass("Humanoid")
+        ready = tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" and hum and hum.Health > 0 and tpart
+    end
+    if ready then
+        _triggerNext = os.clock() + math.max(tb.Delay, 0.05)
+        pcall(function() tool:Activate() end)
     end
 end)))
 
