@@ -2949,7 +2949,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                     pcall(function() VAVILON_LOG("[Vavilon] hitdiag: shot packet cmd=Shoot tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
                 end
             end
-            if _silentOn() then
+            if _silentOn() and not (_gh and _old and not state._isCopy and state.GameProfile == "DaHood") then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
                     local npos = _silentAimPos()
@@ -3015,7 +3015,7 @@ state._installIndexHook = CTN_NO_VIRTUALIZE(function()
             if t == mouse and (k == "Hit" or k == "Target") then
                 -- v156: a dead layer (after eject) must pass through instantly
                 if state._killed or __ctnEnv.CTN_DEAD() then return _oldIndex(t, k) end
-                if settings.Silent.Enabled and _silentOn() then
+                if settings.Silent.Enabled and _silentOn() and not (_gh and _old and not state._isCopy and state.GameProfile == "DaHood") then
                     local pos, part = _silentAimData()
                     if part and part.Parent then
                         if k == "Target" then return part end
@@ -3054,7 +3054,7 @@ if state._isCopy then
         end
     end))
 else
-    task.spawn(state._installIndexHook)
+    if not (_gh and _old and not state._isCopy and state.GameProfile == "DaHood") then task.spawn(state._installIndexHook) end
 end
 
 local _spreadLib, _originalRoll
