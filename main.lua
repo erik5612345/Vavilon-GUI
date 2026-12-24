@@ -1787,7 +1787,7 @@ local function _defaultSettings()
         MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
-    TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, Delay = 0.25, MaxDistance = 500, Bind = "V" },
+    TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, ShowCircle = false, Delay = 0.25, MaxDistance = 500, Bind = "V" },
     RapidFire = { Enabled = false, Floor = 0.05 },
     Resolver = { Enabled = true, Forgiveness = 10, Refresh = 1.5 },
     Strafe = { Enabled = false, Bind = "G", Radius = 45, Height = 10, Speed = 40, SelectRadius = 400, Random = false, RandBind = "H", RandSelect = 3000, RandRadius = 45, RandSpeed = 60 },
@@ -2821,32 +2821,34 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     return pos, tgtPart
 end)
 local function _silentAimPos()
-    local pos = _silentAimData()
-    return pos
+    return _silentAimData()
 end
 
-__ctnEnv.HB_PARTS = { "Head", "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart", "LeftArm", "LeftUpperArm", "RightArm", "RightUpperArm", "LeftLeg", "LeftUpperLeg", "RightLeg", "RightUpperLeg" }
-__ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos)
+__ctnEnv.HB_PARTS = { "Head", "HumanoidRootPart", "UpperTorso", "Torso", "LowerTorso", "LeftArm", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightArm", "RightUpperArm", "RightLowerArm", "RightHand", "LeftLeg", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightLeg", "RightUpperLeg", "RightLowerLeg", "RightFoot" }
+__ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos, preferredPart)
     if typeof(pos) ~= "Vector3" or pos.X ~= pos.X or not settings.Hitbox.Enabled then return pos end
-    for root, c in services._pairs(state.HitboxCache) do
+    if preferredPart and preferredPart.Parent then return preferredPart.Position end
+    local function contains(r, c)
         local hbPart = c and c.part
-        if hbPart and hbPart.Parent and root.Parent then
-            local localPos = hbPart.CFrame:PointToObjectSpace(pos)
-            local bx = hbPart.Size.X * 0.5 + 0.5
-            local by = hbPart.Size.Y * 0.5 + 0.5
-            local bz = hbPart.Size.Z * 0.5 + 0.5
-            if services._mathAbs(localPos.X) <= bx and services._mathAbs(localPos.Y) <= by and services._mathAbs(localPos.Z) <= bz then
-                local char = root.Parent
-                local best, bestD = nil, nil
-                for _, nm in services._ipairs(__ctnEnv.HB_PARTS) do
-                    local p = char:FindFirstChild(nm)
-                    if p then
-                        local d = (p.Position - pos).Magnitude
-                        if not bestD or d < bestD then best, bestD = p, d end
-                    end
+        if not (hbPart and hbPart.Parent and r.Parent) then return false end
+        local localPos = hbPart.CFrame:PointToObjectSpace(pos)
+        local bx = hbPart.Size.X * 0.5 + 0.5
+        local by = hbPart.Size.Y * 0.5 + 0.5
+        local bz = hbPart.Size.Z * 0.5 + 0.5
+        return services._mathAbs(localPos.X) <= bx and services._mathAbs(localPos.Y) <= by and services._mathAbs(localPos.Z) <= bz
+    end
+    for root, c in services._pairs(state.HitboxCache) do
+        if contains(root, c) then
+            local char = root.Parent
+            local best, bestD = nil, nil
+            for _, nm in services._ipairs(__ctnEnv.HB_PARTS) do
+                local p = char:FindFirstChild(nm)
+                if p then
+                    local d = (p.Position - pos).Magnitude
+                    if not bestD or d < bestD then best, bestD = p, d end
                 end
-                if best then return best.Position end
             end
+            if best then return best.Position end
         end
     end
     return pos
@@ -2880,11 +2882,12 @@ if _ok then
         if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist) end
         if _silentOn() then
             local okAim, sdir, sdist = pcall(function()
-                local aimPos = __ctnEnv.HB_CLAMP(_silentAimPos())
+                local aimPos, aimPart = _silentAimPos()
+                aimPos = __ctnEnv.HB_CLAMP(aimPos, aimPart)
                 if not aimPos then return nil end
                 local off = aimPos - origin
                 local mag = off.Magnitude
-                if mag < 1 or mag ~= mag then return nil end
+                if mag <= 0.0001 or mag ~= mag then return nil end
                 local dir = off.Unit
                 if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
                 local _ad = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
@@ -2895,11 +2898,12 @@ if _ok then
         local fdir, fdist = _old(origin, maxDist)
         if settings.Hitbox.Enabled and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
             local aimPos = origin + fdir * fdist
-            local clamped = __ctnEnv.HB_CLAMP(aimPos)
+            local fallbackPart = _silentOn() and _aimPartCache or nil
+            local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart)
             if clamped ~= aimPos then
                 local off = clamped - origin
                 local mag = off.Magnitude
-                if mag >= 1 and mag == mag then
+                if mag > 0.0001 and mag == mag then
                     fdir = off.Unit
                     fdist = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
                 end
@@ -2991,16 +2995,18 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                     pcall(function() VAVILON_LOG("[Vavilon] hitdiag: shot packet cmd=Shoot tgt=" .. tostring(state._myShotTgt and state._myShotTgt.Name or "none")) end)
                 end
             end
-            if _silentOn() and not (_gh and _old and not state._isCopy and state.GameProfile == "DaHood") then
+            if _silentOn() and (not (_gh and _old and not state._isCopy and state.GameProfile == "DaHood") or settings.Hitbox.Enabled) then
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
-                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
+                    local npos, npart = _silentAimPos()
+                    npos = __ctnEnv.HB_CLAMP(npos, npart)
                     if npos then args[2] = npos end
                 elseif state.GameProfile == "HoodCustoms" and args[1] == "GetMousePos" then
                     -- v305: Hood Customs path - its client reports the aim point
                     -- through a separate GetMousePos packet; Da Hood never sends
                     -- this command, so the Da Hood branch above is untouched
-                    local npos = __ctnEnv.HB_CLAMP(_silentAimPos())
+                    local npos, npart = _silentAimPos()
+                    npos = __ctnEnv.HB_CLAMP(npos, npart)
                     if npos then args[2] = npos end
                 end
             end
@@ -3008,10 +3014,11 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 args[2] = __ctnEnv.HB_CLAMP(args[2])
             end
             if settings.Hitbox.Enabled and args[1] == "Shoot" then
+                local shotPart = _silentOn() and _aimPartCache or nil
                 if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
-                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM)
+                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM, shotPart)
                 elseif typeof(args[2]) == "Vector3" then
-                    args[2] = __ctnEnv.HB_CLAMP(args[2])
+                    args[2] = __ctnEnv.HB_CLAMP(args[2], shotPart)
                 end
             end
             return _namecall(self, _unpack(args, 1, _n))
@@ -3071,7 +3078,8 @@ state._installIndexHook = CTN_NO_VIRTUALIZE(function()
                     local pos, part = _silentAimData()
                     if part and part.Parent then
                         if k == "Target" then return part end
-                        if pos and pos.X == pos.X then return CFrame.new(pos) end
+                        local clampedPos = __ctnEnv.HB_CLAMP(pos, part)
+                        if clampedPos and clampedPos.X == clampedPos.X then return CFrame.new(clampedPos) end
                     end
                 end
             end
@@ -3477,7 +3485,7 @@ local function _makeNovaTheme(t, accent)
     }
 end
 
-local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _updateFovCircle, _skyStash, _applyBackground, _vis
+local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _triggerCircle, _updateFovCircle, _skyStash, _applyBackground, _vis
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
 
 local function _makeFrameCircle()
@@ -3515,11 +3523,12 @@ local function _makeFrameCircle()
 end
 
 
-local _fcR, _fcC, _ccR, _ccC
+local _fcR, _fcC, _ccR, _ccC, _trR, _trC
 _updateFovCircle = CTN_NO_VIRTUALIZE(function()
     local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
     local camVisible = settings.Camlock.Enabled and settings.Camlock.ShowCircle and settings.Camlock.FOVRadius > 0
-    if not visible and not camVisible and not (_fovCircle and _fovCircle.Visible) and not (_camCircle and _camCircle.Visible) then
+    local triggerVisible = settings.TriggerBot.Enabled and settings.TriggerBot.ShowCircle and (settings.TriggerBot.Mode == "Always" or settings.TriggerBot.Active) and (settings.TriggerBot.FOV or 0) > 0
+    if not visible and not camVisible and not triggerVisible and not (_fovCircle and _fovCircle.Visible) and not (_camCircle and _camCircle.Visible) and not (_triggerCircle and _triggerCircle.Visible) then
         return
     end
     pcall(function()
@@ -3546,6 +3555,17 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             _camCircle.Position = m2
         elseif _camCircle and _camCircle.Visible then
             _camCircle.Visible = false
+        end
+        if triggerVisible then
+            if not _triggerCircle then _triggerCircle = _makeFrameCircle() _trR = nil _trC = nil end
+            if not _triggerCircle.Visible then _triggerCircle.Visible = true end
+            local r3 = math.max(0, settings.TriggerBot.FOV or 0)
+            if _trR ~= r3 then _trR = r3 _triggerCircle.Radius = r3 end
+            local col3 = Color3.fromRGB(80, 255, 140)
+            if _trC ~= col3 then _trC = col3 _triggerCircle.Color = col3 end
+            _triggerCircle.Position = _mouseViewportPosition()
+        elseif _triggerCircle and _triggerCircle.Visible then
+            _triggerCircle.Visible = false
         end
     end)
 end)
@@ -3769,6 +3789,7 @@ local function _killAll()
         settings.Silent.ShowCircle = false
         if _fovCircle then pcall(function() _fovCircle.Visible = false end) _fovCircle = nil end
         if _camCircle then pcall(function() _camCircle.Visible = false end) _camCircle = nil end
+        if _triggerCircle then pcall(function() _triggerCircle.Visible = false end) _triggerCircle = nil end
         pcall(function() if mouse1release then mouse1release() end end)
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
@@ -6404,6 +6425,29 @@ end
         if callback then callback(value) end
         _novaPreviewChanged()
     end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local control
+    local callback = function(v)
+                settings.TriggerBot.ShowCircle = v
+                if _updateFovCircle then _updateFovCircle() end
+            end
+    local onMode = nil
+    control = (triggerPanel):AddToggle("Show FOV Circle", settings.TriggerBot.ShowCircle, function(nextValue)
+        state.Values["trigger_showcircle"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if nil then _novaRequestRefresh() end
+    end)
+    return control
 end)()
 end
  yOff = yOff + 35
@@ -9842,7 +9886,7 @@ _saveConfig = function(name)
                 PredictionZ = settings.Camlock.PredictionZ, MaxDistance = settings.Camlock.MaxDistance,
                 Conditions = { ForceField = settings.Camlock.Conditions.ForceField, Visible = settings.Camlock.Conditions.Visible, Carried = settings.Camlock.Conditions.Carried, Knocked = settings.Camlock.Conditions.Knocked, SelfKnocked = settings.Camlock.Conditions.SelfKnocked },
             },
-            TriggerBot = { Enabled = settings.TriggerBot.Enabled, Mode = settings.TriggerBot.Mode, Active = settings.TriggerBot.Active, FOV = settings.TriggerBot.FOV, Delay = settings.TriggerBot.Delay, MaxDistance = settings.TriggerBot.MaxDistance, Bind = settings.TriggerBot.Bind },
+            TriggerBot = { Enabled = settings.TriggerBot.Enabled, Mode = settings.TriggerBot.Mode, Active = settings.TriggerBot.Active, FOV = settings.TriggerBot.FOV, ShowCircle = settings.TriggerBot.ShowCircle, Delay = settings.TriggerBot.Delay, MaxDistance = settings.TriggerBot.MaxDistance, Bind = settings.TriggerBot.Bind },
             RapidFire = { Enabled = settings.RapidFire.Enabled, Floor = settings.RapidFire.Floor },
             Resolver = { Enabled = settings.Resolver.Enabled, Forgiveness = settings.Resolver.Forgiveness, Refresh = settings.Resolver.Refresh },
             Strafe = { Enabled = settings.Strafe.Enabled, Bind = settings.Strafe.Bind, Radius = settings.Strafe.Radius, Height = settings.Strafe.Height, Speed = settings.Strafe.Speed, SelectRadius = settings.Strafe.SelectRadius },
@@ -10181,6 +10225,7 @@ _loadConfig = function(name)
         end
         if type(data.TriggerBot) == "table" then
             if type(data.TriggerBot.FOV) == "number" then settings.TriggerBot.FOV = data.TriggerBot.FOV end
+            if type(data.TriggerBot.ShowCircle) == "boolean" then settings.TriggerBot.ShowCircle = data.TriggerBot.ShowCircle end
             if type(data.TriggerBot.MaxDistance) == "number" then settings.TriggerBot.MaxDistance = data.TriggerBot.MaxDistance end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
             if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
@@ -10852,9 +10897,10 @@ if state._isCopy then
         local nowHL = os.clock()
         if nowHL < state._hooklessNext then return end
         state._hooklessNext = nowHL + 0.016
-        local posHL = nil
+        local posHL, partHL = nil, nil
         if _silentOn() then
-            local okHL, pHL = pcall(_silentAimData)
+            local okHL, pHL
+            okHL, pHL, partHL = pcall(_silentAimData)
             if okHL and pHL and pHL.X == pHL.X then posHL = pHL end
         elseif _Camlock.Active and _Camlock.Target then
             -- v527: camlock without hooks - feed the server the camlock aim
@@ -10864,7 +10910,7 @@ if state._isCopy then
         end
         if posHL then
             local _cmdHL = state._hooklessCmd or "UpdateMousePos"
-            local _clHL = __ctnEnv.HB_CLAMP(posHL)
+            local _clHL = __ctnEnv.HB_CLAMP(posHL, partHL)
             pcall(function() state.GameRemote:FireServer(_cmdHL, _clHL) end)
             if (state._hooklessN or 0) < 3 then
                 state._hooklessN = state._hooklessN + 1
@@ -10879,9 +10925,9 @@ if state._isCopy then
         if not state.GameRemote then return end
         for _bi = 0, 2 do
             task.delay(_bi * 0.02, function()
-                local okB, pB = pcall(_silentAimData)
+                local okB, pB, partB = pcall(_silentAimData)
                 if okB and pB and pB.X == pB.X then
-                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", __ctnEnv.HB_CLAMP(pB)) end)
+                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", __ctnEnv.HB_CLAMP(pB, partB)) end)
                 end
             end)
         end
