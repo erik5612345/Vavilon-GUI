@@ -2017,7 +2017,9 @@ local function _camIsKnocked(character, allowAirborne)
     local humC = character:FindFirstChildOfClass("Humanoid")
     if humC then
         if humC.Health <= 0 then return true end
-        if not allowAirborne and (humC.PlatformStand or humC:GetState() == Enum.HumanoidStateType.Physics) then return true end
+        local humState = humC:GetState()
+        local seated = humC.Seated or humState == Enum.HumanoidStateType.Seated
+        if not allowAirborne and not seated and (humC.PlatformStand or humState == Enum.HumanoidStateType.Physics) then return true end
     end
     return false
 end
@@ -2359,7 +2361,9 @@ local _checkKnock = CTN_NO_VIRTUALIZE(function(char)
     local humK = char:FindFirstChildOfClass("Humanoid")
     if humK then
         if humK.Health <= 0 then return true end
-        if not allowAirborne and (humK.PlatformStand or humK:GetState() == Enum.HumanoidStateType.Physics) then return true end
+        local humState = humK:GetState()
+        local seated = humK.Seated or humState == Enum.HumanoidStateType.Seated
+        if not allowAirborne and not seated and (humK.PlatformStand or humState == Enum.HumanoidStateType.Physics) then return true end
     end
     return false
 end)
