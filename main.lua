@@ -1826,6 +1826,22 @@ local function _defaultSettings()
 end
 
 settings = _defaultSettings()
+
+state._setHeadless = function(char, enabled)
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    local face = char:FindFirstChild("Face")
+    if head then
+        head.Transparency = enabled and 1 or 0
+        head.LocalTransparencyModifier = enabled and 1 or 0
+    end
+    if face then
+        face.Transparency = enabled and 1 or 0
+        if face:IsA("BasePart") then
+            face.LocalTransparencyModifier = enabled and 1 or 0
+        end
+    end
+end
 -- v539: copies - camlock must not lock downed bodies by default; the
 -- universal knock check (works even when the copy renames the K.O flag)
 -- is ON here. A loaded config can still change it deliberately.
@@ -3868,10 +3884,7 @@ local function _killAll()
         settings.Avatar.NoAccessories = false
         if LocalPlayer.Character then
             pcall(function()
-                local head = LocalPlayer.Character:FindFirstChild("Head")
-                local face = LocalPlayer.Character:FindFirstChild("Face")
-                if head then head.Transparency = 0 end
-                if face then face.Transparency = 0 end
+                state._setHeadless(LocalPlayer.Character, false)
             end)
             -- v152: bring hidden accessories (hair/hats) back on eject
             state._accSetHidden(LocalPlayer.Character, false)
@@ -3961,10 +3974,7 @@ local function _killAll()
         VAVILON_LOG("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
         if LocalPlayer.Character then
             local char = LocalPlayer.Character
-            local head = char:FindFirstChild("Head")
-            local face = char:FindFirstChild("Face")
-            if head then head.Transparency = 0 end
-            if face then face.Transparency = 0 end
+            state._setHeadless(char, false)
             -- v126: Korblox hides the RIGHT leg, so restore the RIGHT leg (from cache values)
             for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
                 local part = char:FindFirstChild(pn)
@@ -6769,10 +6779,7 @@ end
     local callback = function(v)
                 settings.Avatar.Headless = v
                 if LocalPlayer.Character then
-                    local head = LocalPlayer.Character:FindFirstChild("Head")
-                    local face = LocalPlayer.Character:FindFirstChild("Face")
-                    if head then head.Transparency = v and 1 or 0 end
-                    if face then face.Transparency = v and 1 or 0 end
+                    state._setHeadless(LocalPlayer.Character, v)
                 end
             end
     local onMode = nil
@@ -10174,10 +10181,7 @@ _loadConfig = function(name)
             if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
             if LocalPlayer.Character then
                 pcall(function()
-                    local head = LocalPlayer.Character:FindFirstChild("Head")
-                    local face = LocalPlayer.Character:FindFirstChild("Face")
-                    if head then head.Transparency = settings.Avatar.Headless and 1 or 0 end
-                    if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
+                    state._setHeadless(LocalPlayer.Character, settings.Avatar.Headless)
                     if settings.Avatar.NoAccessories then
                         state._accSetHidden(LocalPlayer.Character, true)
                     else
@@ -10473,10 +10477,7 @@ _resetToDefaults = function()
     end
     if LocalPlayer.Character then
         pcall(function()
-            local head = LocalPlayer.Character:FindFirstChild("Head")
-            local face = LocalPlayer.Character:FindFirstChild("Face")
-            if head then head.Transparency = 0 end
-            if face then face.Transparency = 0 end
+            state._setHeadless(LocalPlayer.Character, false)
         end)
     end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
@@ -11795,7 +11796,7 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                     local _ldisp = string.lower(v.DisplayName or v.Name)
                     for _ti = 1, #_hbToks do
                         local _tok = _hbToks[_ti]
-                        if _lname == _tok or _ldisp == _tok or _lname:find(_tok, 1, true) or _ldisp:find(_tok, 1, true) then
+                        if _lname == _tok or _ldisp == _tok then
                             _hbMatch = true
                             break
                         end
@@ -15229,14 +15230,12 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
             task.wait(0.25)
             if state._killed then return end
             pcall(function()
-                local head = char:FindFirstChild("Head")
-                local face = char:FindFirstChild("Face")
-                if head and not settings.Hitbox.Enabled then head.Transparency = settings.Avatar.Headless and 1 or 0 end
-                if face then face.Transparency = settings.Avatar.Headless and 1 or 0 end
+                state._setHeadless(char, settings.Avatar.Headless)
                 state._accSetHidden(char, settings.Avatar.NoAccessories)
             end)
         end
     end)
+    state._setHeadless(char, settings.Avatar.Headless)
     state._accSetHidden(char, settings.Avatar.NoAccessories)
     _camDisable()
 end))
@@ -15252,23 +15251,7 @@ end))
     table.insert(state.Connections, _timer)
     local _tick = CTN_NO_VIRTUALIZE(function()
         if not settings.Avatar.Headless then return end
-        -- v488: 1s ticks let the head fade back in - the engine re-asserts
-        -- LocalTransparencyModifier every frame, so it is cleared here too
-        local ch = LocalPlayer.Character
-        local head = ch and ch:FindFirstChild("Head")
-        local face = ch and ch:FindFirstChild("Face")
-        if settings.Hitbox.Enabled and head and head.Transparency < 1 and not state._hdHbWarned then
-            state._hdHbWarned = true
-            VAVILON_LOG("[Vavilon] Headless paused while Hitbox Expander is on - the expander owns the head part; turn Hitbox off if you want headless")
-        end
-        if head and not settings.Hitbox.Enabled then
-            if head.Transparency < 1 then head.Transparency = 1 end
-            head.LocalTransparencyModifier = 1
-        end
-        if face then
-            if face.Transparency < 1 then face.Transparency = 1 end
-            if face:IsA("BasePart") then face.LocalTransparencyModifier = 1 end
-        end
+        state._setHeadless(LocalPlayer.Character, true)
     end)
     task.spawn(function()
         while _timer.Connected and not state._killed do
@@ -15376,10 +15359,7 @@ if type(getgenv) == "function" then
             local _lch = LocalPlayer.Character
             if _lch then
                 pcall(function()
-                    local _h = _lch:FindFirstChild("Head")
-                    local _f = _lch:FindFirstChild("Face")
-                    if _h then _h.Transparency = 0 end
-                    if _f then _f.Transparency = 0 end
+                    state._setHeadless(_lch, false)
                 end)
                 pcall(function() state._accSetHidden(_lch, false) end)
                 for _, _pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
