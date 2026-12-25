@@ -1934,9 +1934,6 @@ local function createParticles(window)
 end
 
 -------------------------------------------------------------------------------
--- Жнец. Задний слой (под окном): капюшон, лицо, балахон, коса, пясть.
--- Передний слой (над окном): костяные пальцы на правом крае рамки.
--------------------------------------------------------------------------------
 local REAPER = {
 	clothLight = _color3FromRGB(36, 34, 42),
 	cloth = _color3FromRGB(22, 21, 28),
@@ -1947,11 +1944,11 @@ local REAPER = {
 	bone = _color3FromRGB(112, 108, 102),
 	boneDark = _color3FromRGB(62, 60, 58),
 	boneLine = _color3FromRGB(28, 28, 30),
-	steelLight = _color3FromRGB(226, 232, 244),
-	steel = _color3FromRGB(146, 154, 176),
-	steelDark = _color3FromRGB(52, 56, 76),
-	wood = _color3FromRGB(84, 60, 50),
-	woodDark = _color3FromRGB(34, 24, 25),
+	steelLight = _color3FromRGB(176, 184, 198),
+	steel = _color3FromRGB(110, 118, 138),
+	steelDark = _color3FromRGB(38, 42, 58),
+	wood = _color3FromRGB(58, 44, 40),
+	woodDark = _color3FromRGB(24, 20, 22),
 }
 
 local function reaperGradient(object, top, bottom, rotation)
@@ -1984,7 +1981,7 @@ end
 local function reaperBone(parent, name, x1, y1, x2, y2, thickness, zindex, color)
 	local dx, dy = x2 - x1, y2 - y1
 	local length = _mathSqrt(dx * dx + dy * dy)
-	return reaperShape(parent, name, (x1 + x2) / 2, (y1 + y2) / 2, length + thickness * 0.6, thickness, true, segmentAngle(dx, dy), zindex, color)
+	return reaperShape(parent, name, (x1 + x2) / 2, (y1 + y2) / 2, length + thickness * 0.35, thickness, math.max(1, thickness * 0.28), segmentAngle(dx, dy), zindex, color)
 end
 
 local function buildReaper(window, root)
@@ -2000,12 +1997,13 @@ local function buildReaper(window, root)
 		return makeFrame(parent, name, _udim2FromScale(1, 1), _udim2FromOffset(0, 0), _color3New(1, 1, 1), 1)
 	end
 
-	local back, backScale = layer("ReaperBack", 1) -- окно имеет ZIndex 2
+	local back, backScale = layer("ReaperBack", 1)
 	local front, frontScale = layer("ReaperHand", 3)
 	local slide = group(back, "Slide")
 	local body = group(slide, "Body")
 	local grip = group(front, "Grip")
 	local accentParts, glowParts = {}, {}
+	local black = _color3New(0, 0, 0)
 
 	local function accentPart(object, whiten)
 		_tableInsert(accentParts, { object, whiten or 0 })
@@ -2017,26 +2015,48 @@ local function buildReaper(window, root)
 		return object
 	end
 
-	---- древко косы
-	local topX, topY, botX, botY = 938, 10, 896, 536
-	local shaft = reaperBone(body, "Shaft", botX, botY, topX, topY, 11, 2)
+	local function boneSegment(parent, name, a, b, w1, w2, zindex)
+		local dx, dy = b[1] - a[1], b[2] - a[2]
+		for i = 0, 1 do
+			local t0, t1 = i / 2, (i + 1) / 2
+			local x1, y1 = a[1] + dx * t0, a[2] + dy * t0
+			local x2, y2 = a[1] + dx * t1, a[2] + dy * t1
+			local width = w1 + (w2 - w1) * ((i + 0.5) / 2)
+			local part = reaperBone(parent, name, x1, y1, x2, y2, width, zindex)
+			reaperGradient(part, REAPER.boneLight, REAPER.boneDark)
+			addStroke(part, REAPER.boneLine, 0.8, 0.5)
+		end
+	end
+
+	local function drawFinger(parent, points, widths, zbase)
+		for i = 1, #points - 1 do
+			local a, b = points[i], points[i + 1]
+			local w1 = widths[i] or widths[#widths]
+			local w2 = widths[i + 1] or w1
+			local shadow = reaperBone(parent, "FingerShadow", a[1] + 5, a[2] + 7, b[1] + 5, b[2] + 7, (w1 + w2) * 0.5 + 4, zbase - 1, black)
+			shadow.BackgroundTransparency = 0.78
+			boneSegment(parent, "Finger", a, b, w1, w2, zbase + i)
+		end
+	end
+
+	local topX, topY, botX, botY = 900, 20, 940, 520
+	local shaft = reaperBone(body, "Shaft", botX, botY, topX, topY, 10, 2)
 	reaperGradient(shaft, REAPER.wood, REAPER.woodDark)
-	addStroke(shaft, REAPER.clothDark, 1, 0.3)
+	addStroke(shaft, REAPER.clothDark, 1, 0.35)
 	local function shaftX(y)
 		return topX + (botX - topX) * (y - topY) / (botY - topY)
 	end
-	for _, y in _ipairs({ 84, 93, 432, 441, 450 }) do
-		reaperShape(body, "Wrap", shaftX(y), y, 16, 5, 2, 5, 3, REAPER.clothLight)
+	for _, y in _ipairs({ 40, 52, 400, 412, 424 }) do
+		reaperShape(body, "Wrap", shaftX(y), y, 15, 5, 2, 5, 3, REAPER.clothLight)
 	end
-	reaperGradient(reaperShape(body, "Pommel", botX, botY + 6, 13, 13, 2, 45, 3), REAPER.steelLight, REAPER.steelDark, 45)
+	reaperGradient(reaperShape(body, "Pommel", botX, botY + 6, 12, 12, 2, 45, 3), REAPER.steelLight, REAPER.steelDark, 45)
 
-	---- изогнутое лезвие: сегменты вдоль кривой Безье
-	local p0x, p0y, p1x, p1y, p2x, p2y = 936, 18, 874, -80, 730, -8
+	local p0x, p0y, p1x, p1y, p2x, p2y = 900, 20, 820, -35, 700, -10
 	local function curve(t)
 		local u = 1 - t
 		return u * u * p0x + 2 * u * t * p1x + t * t * p2x, u * u * p0y + 2 * u * t * p1y + t * t * p2y
 	end
-	local segments = 18
+	local segments = 20
 	local points = {}
 	for i = 0, segments do
 		local t = i / segments
@@ -2045,8 +2065,8 @@ local function buildReaper(window, root)
 		local bx, by = curve(_mathMin(1, t + 0.02))
 		local dx, dy = bx - ax, by - ay
 		local len = _mathSqrt(dx * dx + dy * dy)
-		local nx, ny = dy / len, -dx / len -- нормаль внутрь дуги (вниз)
-		local width = 36 * (1 - t) ^ 0.85 + 1.5
+		local nx, ny = dy / len, -dx / len
+		local width = 34 * (1 - t) ^ 0.85 + 1.5
 		points[i] = { x, y, x + nx * width, y + ny * width, width }
 	end
 	for i = 1, segments do
@@ -2057,126 +2077,82 @@ local function buildReaper(window, root)
 		local piece = reaperShape(body, "Blade", (x1 + x2) / 2, (y1 + y2) / 2, _mathSqrt(dx * dx + dy * dy) + 3,
 			(a[5] + b[5]) / 2, 1, segmentAngle(dx, dy), 4)
 		reaperGradient(piece, REAPER.steelDark, REAPER.steel)
-		reaperBone(body, "Spine", a[1], a[2], b[1], b[2], 2.5, 5, REAPER.steelLight)
-		local q = 0.42
-		reaperBone(body, "Fuller", a[1] + (a[3] - a[1]) * q, a[2] + (a[4] - a[2]) * q,
-			b[1] + (b[3] - b[1]) * q, b[2] + (b[4] - b[2]) * q, 1.4, 5, REAPER.steelLight).BackgroundTransparency = 0.55
-		glowPart(accentPart(reaperBone(body, "EdgeGlow", a[3], a[4], b[3], b[4], 10, 3)), 0.8)
-		accentPart(reaperBone(body, "Edge", a[3], a[4], b[3], b[4], 2.4, 6), 0.2)
+		local spine = reaperBone(body, "Spine", a[1], a[2], b[1], b[2], 1.8, 5, REAPER.steelLight)
+		spine.BackgroundTransparency = 0.35
+		accentPart(reaperBone(body, "Edge", a[3], a[4], b[3], b[4], 1.6, 6), 0.1)
 	end
-	local collar = reaperShape(body, "Collar", 935, 20, 26, 26, true, 0, 7)
+	local collar = reaperShape(body, "Collar", 900, 20, 24, 24, 6, 0, 7)
 	reaperGradient(collar, REAPER.steelLight, REAPER.steelDark, 60)
-	addStroke(collar, REAPER.clothDark, 1, 0.2)
-	glowPart(accentPart(reaperShape(body, "GemGlow", 935, 20, 17, 17, true, 0, 8)), 0.65)
-	accentPart(reaperShape(body, "Gem", 935, 20, 7, 7, true, 0, 9), 0.35)
+	addStroke(collar, REAPER.clothDark, 1, 0.25)
 
-	---- балахон
-	local robe = reaperShape(body, "Robe", 848, 398, 112, 318, 22, 4, 10)
-	reaperGradient(robe, REAPER.cloth, REAPER.clothDark)
-	addStroke(robe, REAPER.rim, 1.2, 0.7)
-	local shoulders = reaperShape(body, "Shoulders", 862, 270, 116, 86, 18, 9, 11)
-	reaperGradient(shoulders, REAPER.clothLight, REAPER.cloth)
-	addStroke(shoulders, REAPER.rim, 1.2, 0.5)
-	for _, f in _ipairs({
-		{ 870, 292, 896, 508, 13, REAPER.clothDark }, { 844, 300, 852, 536, 9, REAPER.clothDark },
-		{ 890, 284, 908, 432, 7, REAPER.clothLight }, { 904, 300, 915, 384, 3, REAPER.rim },
-		{ 866, 330, 874, 470, 3, REAPER.clothLight },
-	}) do
-		reaperBone(body, "Fold", f[1], f[2], f[3], f[4], f[5], 12, f[6]).BackgroundTransparency = 0.2
-	end
-	for i = 0, 5 do
-		reaperShape(body, "Tatter", 804 + i * 21, 548 + (i % 2) * 9, 19, 19, 2, 45, 10, REAPER.clothDark)
-	end
+	local rightSleeve = reaperBone(body, "RightSleeve", 920, 250, 860, 320, 30, 12, REAPER.cloth)
+	reaperGradient(rightSleeve, REAPER.clothLight, REAPER.clothDark)
+	addStroke(rightSleeve, REAPER.rim, 1, 0.35)
+	local rightCuff = reaperShape(body, "RightCuff", 846, 324, 40, 64, 10, -12, 13)
+	reaperGradient(rightCuff, REAPER.clothLight, REAPER.clothDark)
+	addStroke(rightCuff, REAPER.rim, 1, 0.4)
+	local topSleeve = reaperBone(body, "TopSleeve", 700, -50, 700, -20, 30, 12, REAPER.cloth)
+	reaperGradient(topSleeve, REAPER.clothLight, REAPER.clothDark)
+	addStroke(topSleeve, REAPER.rim, 1, 0.35)
+	local topCuff = reaperShape(body, "TopCuff", 700, -30, 64, 36, 10, 6, 13)
+	reaperGradient(topCuff, REAPER.clothLight, REAPER.clothDark)
+	addStroke(topCuff, REAPER.rim, 1, 0.4)
 
-	---- рукав и вторая кисть на древке
-	reaperBone(body, "Sleeve", 884, 262, 908, 250, 30, 13, REAPER.cloth)
-	for i = 0, 3 do
-		local y = 232 + i * 8
-		reaperGradient(reaperBone(body, "HoldFinger", 908, y - 1, 928, y + 4, 4.5, 14), REAPER.boneLight, REAPER.boneDark)
-		reaperGradient(reaperShape(body, "HoldJoint", 928, y + 4, 7, 7, 2, 45, 15), REAPER.bone, REAPER.boneDark)
-	end
-
-	---- рука, цепляющаяся за рамку (часть за окном)
-	local cuff = reaperShape(body, "Cuff", 884, 340, 42, 80, 8, -12, 13)
-	reaperGradient(cuff, REAPER.clothLight, REAPER.clothDark)
-	addStroke(cuff, REAPER.rim, 1, 0.45)
-	for _, target in _ipairs({ { 846, 292 }, { 851, 319 }, { 849, 346 }, { 844, 372 } }) do
-		reaperGradient(reaperBone(body, "Metacarpal", target[1], target[2], 872, 340, 6, 14), REAPER.bone, REAPER.boneDark)
-	end
-	reaperGradient(reaperShape(body, "Carpal", 868, 341, 18, 24, 6, 0, 15), REAPER.boneLight, REAPER.boneDark)
-
-	---- капюшон
-	local peak = reaperShape(body, "HoodPeak", 884, 116, 50, 54, 4, 36, 20)
+	local peak = reaperShape(body, "HoodPeak", 880, 60, 56, 64, 6, 32, 20)
 	reaperGradient(peak, REAPER.clothLight, REAPER.cloth, 60)
 	addStroke(peak, REAPER.rim, 1.4, 0.35)
-	local hood = reaperShape(body, "Hood", 852, 172, 112, 156, 26, 9, 21)
+	local hood = reaperShape(body, "Hood", 850, 130, 170, 160, 36, 0, 21)
 	reaperGradient(hood, REAPER.clothLight, REAPER.clothDark, 100)
 	addStroke(hood, REAPER.rim, 1.6, 0.25)
-	local drape = reaperShape(body, "HoodDrape", 856, 236, 108, 56, 12, 5, 22)
-	reaperGradient(drape, REAPER.cloth, REAPER.clothDark)
-	for _, f in _ipairs({ { 880, 108, 908, 150, 4 }, { 908, 150, 912, 196, 4 }, { 906, 190, 892, 232, 3 }, { 868, 100, 894, 124, 2.5 } }) do
-		reaperBone(body, "HoodFold", f[1], f[2], f[3], f[4], f[5], 23, REAPER.rim).BackgroundTransparency = 0.45
+	local cavity = reaperShape(body, "HoodCavity", 850, 138, 116, 132, 40, 0, 22, REAPER.void)
+	reaperGradient(cavity, REAPER.void, _color3FromRGB(12, 10, 18))
+	local face = reaperShape(body, "Face", 850, 140, 88, 110, 30, 0, 23)
+	reaperGradient(face, REAPER.void, _color3FromRGB(14, 12, 20))
+	addStroke(face, REAPER.rim, 1, 0.35)
+	for _, f in _ipairs({ { 820, 70, 840, 130, 3 }, { 900, 70, 880, 130, 3 }, { 860, 60, 860, 110, 2 } }) do
+		local fold = reaperBone(body, "HoodFold", f[1], f[2], f[3], f[4], f[5], 23, REAPER.rim)
+		fold.BackgroundTransparency = 0.55
 	end
-	local face = reaperShape(body, "Face", 843, 185, 72, 108, 20, 7, 24)
-	reaperGradient(face, REAPER.void, _color3FromRGB(16, 13, 26))
-	addStroke(face, REAPER.rim, 1.4, 0.45)
-	reaperShape(body, "Cheek", 846, 196, 40, 38, 16, 0, 25, _color3FromRGB(21, 19, 29))
-	reaperShape(body, "Jaw", 846, 216, 28, 18, 8, 0, 25, _color3FromRGB(19, 17, 26))
-	reaperBone(body, "Nose", 843, 194, 846, 203, 2.5, 26, REAPER.void)
-	reaperBone(body, "Nose", 849, 194, 846, 203, 2.5, 26, REAPER.void)
+	local cheekL = reaperBone(body, "Cheek", 826, 140, 842, 172, 4, 24, REAPER.boneDark)
+	cheekL.BackgroundTransparency = 0.55
+	local cheekR = reaperBone(body, "Cheek", 880, 140, 864, 172, 4, 24, REAPER.boneDark)
+	cheekR.BackgroundTransparency = 0.55
+	reaperShape(body, "Nose", 850, 152, 10, 20, 4, 0, 25, REAPER.void)
 	for i = 0, 4 do
-		reaperBone(body, "Tooth", 838 + i * 4, 212, 838 + i * 4, 220, 1.6, 26, _color3FromRGB(56, 52, 68))
+		reaperBone(body, "Tooth", 838 + i * 6, 162, 838 + i * 6, 172, 2.2, 26, REAPER.boneDark)
 	end
-	for _, eye in _ipairs({ { 830, 179, 17 }, { 862, 177, -17 } }) do
-		glowPart(accentPart(reaperShape(body, "EyeHalo", eye[1], eye[2], 26, 7, 3, eye[3], 27)), 0.92)
-		glowPart(accentPart(reaperShape(body, "EyeGlow", eye[1], eye[2], 20, 4, 1, eye[3], 28)), 0.72)
-		accentPart(reaperShape(body, "Eye", eye[1], eye[2], 16, 2.5, 1, eye[3], 29), 0.2)
+	for _, eye in _ipairs({ { 838, 120, 12 }, { 872, 118, -12 } }) do
+		glowPart(accentPart(reaperShape(body, "EyeHalo", eye[1], eye[2], 30, 8, 4, eye[3], 27)), 0.94)
+		glowPart(accentPart(reaperShape(body, "EyeGlow", eye[1], eye[2], 22, 4, 2, eye[3], 28)), 0.78)
+		accentPart(reaperShape(body, "Eye", eye[1], eye[2], 18, 2, 1, eye[3], 29), 0.15)
 	end
 
-	---- передний слой: 4 пальца из фаланг, суставы, когти и мягкая тень
-	local fingers = {
-		{ { 846, 292 }, { 822, 284 }, { 804, 289 }, { 794, 303 } },
-		{ { 851, 319 }, { 823, 310 }, { 801, 315 }, { 789, 332 } },
-		{ { 849, 346 }, { 822, 339 }, { 803, 344 }, { 792, 359 } },
-		{ { 844, 372 }, { 825, 367 }, { 810, 371 }, { 801, 383 } },
+	local rightPalm = reaperShape(grip, "RightPalm", 856, 324, 52, 64, 12, -8, 10)
+	reaperGradient(rightPalm, REAPER.bone, REAPER.boneDark, 80)
+	addStroke(rightPalm, REAPER.boneLine, 1, 0.5)
+	local rightFingers = {
+		{ { 842, 290 }, { 818, 284 }, { 798, 290 }, { 786, 304 } },
+		{ { 844, 314 }, { 816, 310 }, { 796, 316 }, { 784, 330 } },
+		{ { 843, 338 }, { 818, 336 }, { 800, 342 }, { 790, 356 } },
+		{ { 840, 362 }, { 818, 362 }, { 804, 368 }, { 796, 380 } },
 	}
-	local black = _color3New(0, 0, 0)
-	for _, finger in _ipairs(fingers) do
-		local widths = { 7, 5.5, 4.5 }
-		for s = 1, 3 do
-			local a, b = finger[s], finger[s + 1]
-			reaperBone(grip, "Shadow", a[1] + 6, a[2] + 10, b[1] + 6, b[2] + 10, widths[s] + 5, 1, black).BackgroundTransparency = 0.86
-			reaperBone(grip, "Shadow", a[1] + 3, a[2] + 6, b[1] + 3, b[2] + 6, widths[s] + 1, 2, black).BackgroundTransparency = 0.72
-		end
-		for s = 1, 2 do
-			local a, b = finger[s], finger[s + 1]
-			local phalanx = reaperBone(grip, "Phalanx", a[1], a[2], b[1], b[2], widths[s], 4 + s)
-			reaperGradient(phalanx, REAPER.boneLight, REAPER.boneDark)
-			addStroke(phalanx, REAPER.boneLine, 1, 0.4)
-		end
-		-- острый коготь: сужающиеся отрезки
-		local a, b = finger[3], finger[4]
-		local function at(k)
-			return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k
-		end
-		local m1x, m1y = at(0.5)
-		local m2x, m2y = at(0.85)
-		local tx, ty = at(1.35)
-		local tip = reaperBone(grip, "Claw", a[1], a[2], m1x, m1y, 5.5, 7)
-		reaperGradient(tip, REAPER.boneLight, REAPER.boneDark)
-		addStroke(tip, REAPER.boneLine, 1, 0.45)
-		reaperGradient(reaperBone(grip, "Claw", m1x, m1y, m2x, m2y, 3.2, 8), REAPER.bone, REAPER.boneDark)
-		reaperBone(grip, "Claw", m2x, m2y, tx, ty, 1.2, 9, REAPER.boneDark)
-		for j = 1, 2 do
-			local size = ({ 9, 7 })[j]
-			local x, y = finger[j][1], finger[j][2]
-			local joint = reaperShape(grip, "Joint", x, y, size, size * 0.7, 2, 45, 10)
-			reaperGradient(joint, REAPER.bone, REAPER.boneDark, 60)
-			addStroke(joint, REAPER.boneLine, 1, 0.5)
-		end
+	for _, finger in _ipairs(rightFingers) do
+		drawFinger(grip, finger, { 8, 6, 3.5, 1 }, 12)
 	end
 
-	---- связь с темой, синхронизация с окном и анимации
+	local topPalm = reaperShape(grip, "TopPalm", 700, -32, 64, 42, 12, 6, 10)
+	reaperGradient(topPalm, REAPER.bone, REAPER.boneDark, 80)
+	addStroke(topPalm, REAPER.boneLine, 1, 0.5)
+	local topFingers = {
+		{ { 670, -12 }, { 666, 8 }, { 672, 24 }, { 684, 34 } },
+		{ { 695, -14 }, { 693, 8 }, { 698, 26 }, { 710, 36 } },
+		{ { 720, -12 }, { 720, 8 }, { 726, 24 }, { 738, 32 } },
+		{ { 744, -8 }, { 746, 10 }, { 752, 22 }, { 762, 28 } },
+	}
+	for _, finger in _ipairs(topFingers) do
+		drawFinger(grip, finger, { 8, 6, 3.5, 1 }, 12)
+	end
+
 	window:_registerAccent(function(accent)
 		for _, part in _ipairs(accentParts) do
 			part[1].BackgroundColor3 = part[2] > 0 and accent:Lerp(_color3New(1, 1, 1), part[2]) or accent
@@ -2216,7 +2192,6 @@ local function buildReaper(window, root)
 		back.Visible, front.Visible = false, false
 	end
 
-	-- Жнец выезжает из-за края, затем рука "хватает" рамку, дальше - дыхание.
 	function controller:Show()
 		if shown then
 			return
@@ -2227,25 +2202,25 @@ local function buildReaper(window, root)
 		self:Stop()
 		self:Sync()
 		back.Visible, front.Visible = true, true
-		slide.Position = _udim2FromOffset(-150, 12)
+		slide.Position = _udim2FromOffset(-180, 60)
 		body.Position = _udim2FromOffset(0, 0)
 		grip.Visible = false
-		grip.Position = _udim2FromOffset(34, -12)
-		local slideIn = run(slide, _tweenInfoNew(0.95 / ANIMATION_SPEED, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, 0.15), { Position = _udim2FromOffset(0, 0) })
+		grip.Position = _udim2FromOffset(26, -22)
+		local slideIn = run(slide, _tweenInfoNew(1.1 / ANIMATION_SPEED, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, 0.15), { Position = _udim2FromOffset(0, 0) })
 		slideIn.Completed:Connect(function()
 			if shown and current == generation then
-				run(body, _tweenInfoNew(2.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = _udim2FromOffset(3, -7) })
+				run(body, _tweenInfoNew(2.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = _udim2FromOffset(2, -5) })
 			end
 		end)
-		task.delay(0.65 / ANIMATION_SPEED, function()
+		task.delay(0.75 / ANIMATION_SPEED, function()
 			if shown and current == generation then
 				grip.Visible = true
-				run(grip, _tweenInfoNew(0.45 / ANIMATION_SPEED, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = _udim2FromOffset(0, 0) })
+				run(grip, _tweenInfoNew(0.5 / ANIMATION_SPEED, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = _udim2FromOffset(0, 0) })
 			end
 		end)
 		for _, glow in _ipairs(glowParts) do
 			glow[1].BackgroundTransparency = glow[2]
-			run(glow[1], _tweenInfoNew(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = _mathMin(0.95, glow[2] + 0.2) })
+			run(glow[1], _tweenInfoNew(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = _mathMin(0.98, glow[2] + 0.15) })
 		end
 	end
 
