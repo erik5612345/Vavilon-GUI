@@ -14105,7 +14105,7 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                             hbPart.CFrame = root.CFrame
                             hbPart.Anchored = true
                             hbPart.CanCollide = false
-                            hbPart.CanQuery = false
+                            hbPart.CanQuery = true
                             hbPart.CanTouch = false
                             hbPart.Massless = true
                             hbPart.Transparency = hbTransparency
