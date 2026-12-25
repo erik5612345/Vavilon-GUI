@@ -1982,31 +1982,17 @@ local function buildReaper(window, root)
 		local camera = _instanceNew("Camera")
 		camera.Name = "ReaperCamera"
 		camera.FieldOfView = 45
-		camera.CFrame = CFrame.lookAt(Vector3.new(0, 0, 10), Vector3.new(0, 0, 0))
-		camera.Parent = viewport
 		viewport.CurrentCamera = camera
+		camera.Parent = viewport
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, 0, 10), Vector3.new(0, 0, 0))
 		return camera
 	end
 
-	local backCamera = setupViewport(back, 1)
-	local frontCamera = setupViewport(front, 3)
+	setupViewport(back, 1)
+	setupViewport(front, 3)
 
-	local function sceneRoot(viewport)
-		local ok, world = _pcall(function()
-			return viewport.WorldModel
-		end)
-		if ok and world then
-			return world
-		end
-		return viewport
-	end
-
-	local backRoot = sceneRoot(back)
-	local frontRoot = sceneRoot(front)
-	backCamera.Parent = backRoot
-	frontCamera.Parent = frontRoot
-	back.CurrentCamera = backCamera
-	front.CurrentCamera = frontCamera
+	local backRoot = back
+	local frontRoot = front
 
 	local function sync()
 		if not back.Parent then
