@@ -1941,7 +1941,6 @@ local REAPER_COLORS = {
 	bone = _color3FromRGB(195, 188, 170),
 	boneDark = _color3FromRGB(112, 105, 92),
 	void = _color3FromRGB(2, 2, 4),
-	wood = _color3FromRGB(35, 25, 22),
 	metal = _color3FromRGB(75, 80, 95),
 }
 
@@ -2042,119 +2041,257 @@ local function buildReaper(window, root)
 		return part
 	end
 
-	local function boneBetween(parent, name, a, b, width, color, material, head, breathe, shape)
-		local direction = b - a
-		local length = direction.Magnitude
-		if length < 0.001 then
+	_pcall(function()
+		back.Ambient = _color3FromRGB(15, 15, 20)
+		back.LightColor = _color3FromRGB(180, 170, 200)
+		back.LightDirection = Vector3.new(-0.8, 0.45, -0.4)
+		back.LightIntensity = 1.15
+	end)
+	_pcall(function()
+		front.Ambient = _color3FromRGB(55, 55, 65)
+		front.LightColor = _color3FromRGB(200, 195, 215)
+		front.LightDirection = Vector3.new(-0.4, -0.8, -0.6)
+		front.LightIntensity = 1
+	end)
+
+	local insertService = game:GetService("InsertService")
+	local assetService
+	_pcall(function()
+		assetService = game:GetService("AssetService")
+	end)
+
+	local function registerMeshPart(parent, part, name, color, material, cframe, head, breathe)
+		part.Name = name
+		part.Color = color
+		part.Transparency = 0
+		_pcall(function()
+			part.Material = material
+		end)
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.Parent = parent
+		part.CFrame = cframe
+		_tableInsert(parts, {
+			Part = part,
+			Base = part.CFrame,
+			Head = not not head,
+			Breathe = not not breathe,
+		})
+		return part
+	end
+
+	local function getMeshBounds(sources)
+		local minX, minY, minZ = math.huge, math.huge, math.huge
+		local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+		for _, part in _ipairs(sources) do
+			local ok, bbCFrame, bbSize = _pcall(function()
+				return part:GetBoundingBox()
+			end)
+			if not ok or not bbCFrame or not bbSize then
+				bbCFrame, bbSize = part.CFrame, part.Size
+			end
+			local half = bbSize * 0.5
+			for x = -1, 1, 2 do
+				for y = -1, 1, 2 do
+					for z = -1, 1, 2 do
+						local point = bbCFrame:PointToWorldSpace(Vector3.new(x * half.X, y * half.Y, z * half.Z))
+						minX = math.min(minX, point.X)
+						minY = math.min(minY, point.Y)
+						minZ = math.min(minZ, point.Z)
+						maxX = math.max(maxX, point.X)
+						maxY = math.max(maxY, point.Y)
+						maxZ = math.max(maxZ, point.Z)
+					end
+				end
+			end
+		end
+		if minX == math.huge then
+			return Vector3.new(0, 0, 0), Vector3.new(1, 1, 1)
+		end
+		local minimum = Vector3.new(minX, minY, minZ)
+		local maximum = Vector3.new(maxX, maxY, maxZ)
+		return (minimum + maximum) / 2, maximum - minimum
+	end
+
+	local function loadMeshAsset(assetId)
+		local function request(id)
+			local ok, asset = _pcall(function()
+				return insertService:LoadAsset(id)
+			end)
+			if ok and asset then
+				return asset
+			end
+			if assetService and assetService.LoadAssetAsync and _type(id) == "number" then
+				local serviceOk, serviceAsset = _pcall(function()
+					return assetService:LoadAssetAsync(id)
+				end)
+				if serviceOk and serviceAsset then
+					return serviceAsset
+				end
+			end
 			return nil
 		end
-		local midpoint = (a + b) / 2
-		local cframe = CFrame.lookAt(midpoint, midpoint + direction)
-		return makePart(parent, name, shape or Enum.PartType.Block, Vector3.new(width, width, length), cframe, color, material, head, breathe)
-	end
-
-	local woodMaterial = Enum.Material.Slate
-	local okWood, wood = _pcall(function()
-		return Enum.Material.Wood
-	end)
-	if okWood and wood then
-		woodMaterial = wood
-	end
-
-	makePart(backRoot, "ScytheShaft", Enum.PartType.Cylinder, Vector3.new(0.12, 7.6, 0.12), CFrame.new(1.35, 0, -0.65), REAPER_COLORS.wood, woodMaterial, false, false)
-	for _, y in _ipairs({ -2.6, -1.4, 2.4 }) do
-		makePart(backRoot, "ShaftWrap", Enum.PartType.Cylinder, Vector3.new(0.16, 0.08, 0.16), CFrame.new(1.35, y, -0.65), REAPER_COLORS.clothLight, Enum.Material.Fabric, false, false)
-	end
-
-	local bladePoints = {}
-	for i = 0, 8 do
-		local t = i / 8
-		local u = 1 - t
-		local x = u * u * 1.35 + 2 * u * t * 0.9 + t * t * -0.45
-		local y = u * u * 3.6 + 2 * u * t * 4.8 + t * t * 4.0
-		bladePoints[i] = Vector3.new(x, y, -0.65)
-	end
-	for i = 1, 8 do
-		local a = bladePoints[i - 1]
-		local b = bladePoints[i]
-		local t = (i - 1) / 8
-		local width = 0.28 * (1 - t) + 0.06
-		boneBetween(backRoot, "Blade", a, b, width, REAPER_COLORS.metal, Enum.Material.Metal, false, false, Enum.PartType.Block)
-		local edgeA = a + Vector3.new(0, -0.10, 0.10)
-		local edgeB = b + Vector3.new(0, -0.10, 0.10)
-		local edge = boneBetween(backRoot, "BladeEdge", edgeA, edgeB, 0.035, REAPER_COLORS.metal, Enum.Material.Neon, false, false, Enum.PartType.Block)
-		if edge then
-			edge.Transparency = 0.2
-			_tableInsert(edgeParts, edge)
+		local asset = request(assetId)
+		if not asset then
+			asset = request("rbxassetid://" .. _tostring(assetId))
 		end
+		if not asset then
+			return nil
+		end
+		local sources = {}
+		local ok = _pcall(function()
+			if asset:IsA("MeshPart") or (asset:IsA("Part") and asset:FindFirstChildOfClass("SpecialMesh")) then
+				_tableInsert(sources, asset)
+			else
+				for _, object in _ipairs(asset:GetDescendants()) do
+					if object:IsA("MeshPart") or (object:IsA("Part") and object:FindFirstChildOfClass("SpecialMesh")) then
+						_tableInsert(sources, object)
+					end
+				end
+			end
+		end)
+		if not ok or #sources == 0 then
+			_pcall(function()
+				asset:Destroy()
+			end)
+			return nil
+		end
+		local center, bounds = getMeshBounds(sources)
+		local clones = {}
+		local cloneOk = _pcall(function()
+			for _, source in _ipairs(sources) do
+				local clone = source:Clone()
+				clone.Parent = nil
+				_tableInsert(clones, clone)
+			end
+		end)
+		_pcall(function()
+			asset:Destroy()
+		end)
+		if not cloneOk then
+			return nil
+		end
+		return clones, center, bounds
 	end
-	makePart(backRoot, "ScytheCollar", Enum.PartType.Ball, Vector3.new(0.24, 0.24, 0.24), CFrame.new(1.35, 3.1, -0.65), REAPER_COLORS.metal, Enum.Material.Metal, false, false)
 
-	makePart(backRoot, "Cloak", Enum.PartType.Wedge, Vector3.new(1.4, 3.4, 0.9), CFrame.new(0.95, -0.6, -0.45) * CFrame.Angles(0.05, -0.15, -0.12), REAPER_COLORS.cloth, Enum.Material.Fabric, false, true)
-	makePart(backRoot, "CloakShoulder", Enum.PartType.Block, Vector3.new(1.1, 0.45, 0.6), CFrame.new(0.75, 0.75, -0.2) * CFrame.Angles(0, 0, -0.1), REAPER_COLORS.clothLight, Enum.Material.Fabric, false, true)
-	makePart(backRoot, "CloakLapelLeft", Enum.PartType.Block, Vector3.new(0.35, 2.4, 0.5), CFrame.new(0.35, 0, -0.1) * CFrame.Angles(0, 0, 0.18), REAPER_COLORS.cloth, Enum.Material.Fabric, false, true)
-	makePart(backRoot, "CloakLapelRight", Enum.PartType.Block, Vector3.new(0.35, 2.4, 0.5), CFrame.new(1.25, 0, -0.2) * CFrame.Angles(0, 0, -0.18), REAPER_COLORS.clothDark, Enum.Material.Fabric, false, true)
-	for _, fold in _ipairs({
-		{ 0.65, -0.4, 0.05, 0.18, 1.5, 0.25, -0.12 },
-		{ 0.95, -0.7, 0, 0.14, 1.3, 0.22, 0.15 },
-		{ 1.2, -0.2, -0.1, 0.12, 1.1, 0.2, 0.22 },
-	}) do
-		makePart(backRoot, "CloakFold", Enum.PartType.Block, Vector3.new(fold[4], fold[5], fold[6]), CFrame.new(fold[1], fold[2], fold[3]) * CFrame.Angles(0, 0, fold[7]), REAPER_COLORS.clothLight, Enum.Material.Fabric, false, true)
+	local function addMeshAsset(parent, assetId, options)
+		local sources, center, bounds = loadMeshAsset(assetId)
+		if not sources and options.AltAssetId then
+			sources, center, bounds = loadMeshAsset(options.AltAssetId)
+		end
+		if not sources and options.MeshId then
+			local fallbackPart
+			local ok, part = _pcall(function()
+				fallbackPart = _instanceNew("Part")
+				fallbackPart.Size = Vector3.new(1, 1, 1)
+				local mesh = _instanceNew("SpecialMesh")
+				mesh.MeshId = "rbxassetid://" .. _tostring(options.MeshId)
+				mesh.Parent = fallbackPart
+				return fallbackPart
+			end)
+			if not ok and fallbackPart then
+				fallbackPart:Destroy()
+			end
+			if ok and part then
+				sources = { part }
+			end
+		end
+		if not sources or #sources == 0 then
+			return 0
+		end
+		if not center or not bounds then
+			center, bounds = getMeshBounds(sources)
+		end
+		local largest = math.max(bounds.X, bounds.Y, bounds.Z)
+		if largest <= 0.001 then
+			largest = 1
+		end
+		local scale = options.Size / largest
+		local rotation = options.Rotation or CFrame.new()
+		for index, part in _ipairs(sources) do
+			local oldCFrame = part.CFrame
+			local oldSize = part.Size
+			local relative = (oldCFrame.Position - center) * scale
+			local normalized = CFrame.new(relative) * oldCFrame.Rotation
+			local finalCFrame = CFrame.new(options.Position) * rotation * normalized
+			part.Size = oldSize * scale
+			registerMeshPart(parent, part, options.Name .. _tostring(index), options.Color, options.Material, finalCFrame, options.Head, options.Breathe)
+		end
+		return #sources
 	end
-	for i = 0, 5 do
-		local x = 0.35 + i * 0.18
-		local length = 0.75 + (i % 3) * 0.18
-		local tilt = (i % 2 == 0) and 0.18 or -0.18
-		makePart(backRoot, "CloakTatter", Enum.PartType.Wedge, Vector3.new(0.16, length, 0.18), CFrame.new(x, -2.25 - (i % 2) * 0.15, -0.2) * CFrame.Angles(0, 0, tilt), i % 2 == 0 and REAPER_COLORS.clothDark or REAPER_COLORS.cloth, Enum.Material.Fabric, false, true)
-	end
 
-	makePart(backRoot, "HoodShadow", Enum.PartType.Ball, Vector3.new(1.1, 1.4, 0.5), CFrame.new(0.25, 1.65, 0.1), REAPER_COLORS.void, Enum.Material.Fabric, true, true)
-	makePart(backRoot, "Hood", Enum.PartType.Wedge, Vector3.new(1.4, 1.8, 1.0), CFrame.new(0.45, 1.95, -0.25) * CFrame.Angles(0.1, 0.2, -0.15), REAPER_COLORS.cloth, Enum.Material.Fabric, true, true)
-	makePart(backRoot, "HoodPeak", Enum.PartType.Wedge, Vector3.new(0.8, 1.2, 0.7), CFrame.new(0.55, 2.85, -0.2) * CFrame.Angles(0.2, 0.1, 0.25), REAPER_COLORS.clothDark, Enum.Material.Fabric, true, true)
-	makePart(backRoot, "HoodSideLeft", Enum.PartType.Block, Vector3.new(0.25, 1.6, 0.7), CFrame.new(-0.05, 1.8, 0.1) * CFrame.Angles(0, 0, 0.18), REAPER_COLORS.clothDark, Enum.Material.Fabric, true, true)
-	makePart(backRoot, "HoodSideRight", Enum.PartType.Block, Vector3.new(0.25, 1.6, 0.7), CFrame.new(0.85, 1.8, 0.1) * CFrame.Angles(0, 0, -0.18), REAPER_COLORS.cloth, Enum.Material.Fabric, true, true)
-	makePart(backRoot, "HoodRimLeft", Enum.PartType.Block, Vector3.new(0.12, 1.1, 0.18), CFrame.new(-0.02, 1.55, 0.55) * CFrame.Angles(0, 0, 0.15), REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
-	makePart(backRoot, "HoodRimRight", Enum.PartType.Block, Vector3.new(0.12, 1.1, 0.18), CFrame.new(0.62, 1.55, 0.55) * CFrame.Angles(0, 0, -0.15), REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
-	makePart(backRoot, "HoodRimTop", Enum.PartType.Block, Vector3.new(0.65, 0.12, 0.18), CFrame.new(0.3, 2.05, 0.55) * CFrame.Angles(0, 0, 0.05), REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
-	boneBetween(backRoot, "HoodFoldLeft", Vector3.new(-0.1, 2.35, 0.15), Vector3.new(0.05, 1.25, 0.45), 0.07, REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
-	boneBetween(backRoot, "HoodFoldRight", Vector3.new(0.8, 2.35, 0.15), Vector3.new(0.55, 1.25, 0.45), 0.07, REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
+	addMeshAsset(backRoot, 535006109, {
+		Name = "ReaperBody",
+		Position = Vector3.new(0.85, -0.55, -0.45),
+		Size = 4.8,
+		Rotation = CFrame.Angles(0, 0, 0),
+		Color = REAPER_COLORS.cloth,
+		Material = Enum.Material.Fabric,
+		Head = false,
+		Breathe = true,
+		MeshId = 535005642,
+		AltAssetId = 431990287,
+	})
 
-	makePart(backRoot, "Skull", Enum.PartType.Ball, Vector3.new(0.75, 0.95, 0.65), CFrame.new(0.25, 1.65, 0.45), REAPER_COLORS.boneDark, Enum.Material.Slate, true, true)
-	makePart(backRoot, "EyeSocketLeft", Enum.PartType.Ball, Vector3.new(0.22, 0.16, 0.12), CFrame.new(0.05, 1.75, 0.75), REAPER_COLORS.void, Enum.Material.Slate, true, true)
-	makePart(backRoot, "EyeSocketRight", Enum.PartType.Ball, Vector3.new(0.22, 0.16, 0.12), CFrame.new(0.45, 1.75, 0.75), REAPER_COLORS.void, Enum.Material.Slate, true, true)
+	local skullCount = addMeshAsset(backRoot, 47529185, {
+		Name = "ReaperSkull",
+		Position = Vector3.new(0.25, 1.65, 0.45),
+		Size = 1.15,
+		Rotation = CFrame.Angles(0, 0, 0),
+		Color = REAPER_COLORS.boneDark,
+		Material = Enum.Material.Slate,
+		Head = true,
+		Breathe = true,
+		MeshId = 14068503590,
+		AltAssetId = 14068503590,
+	})
+
+	addMeshAsset(backRoot, 495214311, {
+		Name = "ReaperHood",
+		Position = Vector3.new(0.35, 1.85, 0.05),
+		Size = 1.75,
+		Rotation = CFrame.Angles(0, 0, 0),
+		Color = REAPER_COLORS.cloth,
+		Material = Enum.Material.Fabric,
+		Head = true,
+		Breathe = true,
+		MeshId = 495214258,
+		AltAssetId = 1200685753,
+	})
+
+	addMeshAsset(backRoot, 9389461032, {
+		Name = "ReaperScythe",
+		Position = Vector3.new(1.25, 0.2, -0.65),
+		Size = 7.4,
+		Rotation = CFrame.Angles(0, 0, 0),
+		Color = REAPER_COLORS.metal,
+		Material = Enum.Material.Metal,
+		Head = false,
+		Breathe = false,
+		MeshId = 9389461032,
+	})
+
+	addMeshAsset(frontRoot, 9441239206, {
+		Name = "ReaperHand",
+		Position = Vector3.new(0.25, -1.15, 0.85),
+		Size = 1.35,
+		Rotation = CFrame.Angles(0, 0, 0),
+		Color = REAPER_COLORS.bone,
+		Material = Enum.Material.SmoothPlastic,
+		Head = false,
+		Breathe = false,
+		MeshId = 431067983,
+		AltAssetId = 431067993,
+	})
+
 	local initialAccent = window.Accent or _color3FromRGB(124, 92, 255)
-	local eyeLeft = makePart(backRoot, "EyeLeft", Enum.PartType.Block, Vector3.new(0.16, 0.035, 0.04), CFrame.new(0.05, 1.75, 0.85) * CFrame.Angles(0, 0, 0.12), initialAccent, Enum.Material.Neon, true, true)
-	_tableInsert(eyeParts, eyeLeft)
-	local eyeRight = makePart(backRoot, "EyeRight", Enum.PartType.Block, Vector3.new(0.16, 0.035, 0.04), CFrame.new(0.45, 1.75, 0.85) * CFrame.Angles(0, 0, -0.12), initialAccent, Enum.Material.Neon, true, true)
-	_tableInsert(eyeParts, eyeRight)
-	makePart(backRoot, "NoseCavity", Enum.PartType.Wedge, Vector3.new(0.12, 0.25, 0.1), CFrame.new(0.25, 1.45, 0.85) * CFrame.Angles(0.2, 0, 0), REAPER_COLORS.void, Enum.Material.Slate, true, true)
-	boneBetween(backRoot, "CheekLeft", Vector3.new(-0.02, 1.35, 0.75), Vector3.new(0.18, 1.2, 0.82), 0.08, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, true, true)
-	boneBetween(backRoot, "CheekRight", Vector3.new(0.52, 1.35, 0.75), Vector3.new(0.32, 1.2, 0.82), 0.08, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, true, true)
-	makePart(backRoot, "Jaw", Enum.PartType.Block, Vector3.new(0.42, 0.18, 0.3), CFrame.new(0.25, 1.15, 0.65) * CFrame.Angles(0.1, 0, 0), REAPER_COLORS.boneDark, Enum.Material.Slate, true, true)
-	for i = 0, 3 do
-		makePart(backRoot, "Tooth", Enum.PartType.Block, Vector3.new(0.06, 0.14, 0.06), CFrame.new(0.1 + i * 0.1, 1.08, 0.82), REAPER_COLORS.bone, Enum.Material.SmoothPlastic, true, true)
-	end
-
-	makePart(frontRoot, "Palm", Enum.PartType.Ball, Vector3.new(0.55, 0.75, 0.35), CFrame.new(0.25, -1.15, 0.85) * CFrame.Angles(0, 0, -0.15), REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false)
-	boneBetween(frontRoot, "Wrist", Vector3.new(0.65, -1.75, 0.55), Vector3.new(0.32, -1.25, 0.75), 0.22, REAPER_COLORS.boneDark, Enum.Material.Slate, false, false, Enum.PartType.Ball)
-	makePart(frontRoot, "Cuff", Enum.PartType.Wedge, Vector3.new(0.65, 0.55, 0.55), CFrame.new(0.95, -2.1, 0.25) * CFrame.Angles(0, 0, -0.2), REAPER_COLORS.cloth, Enum.Material.Fabric, false, false)
-
-	local fingers = {
-		{ Vector3.new(0.05, -0.7, 0.95), Vector3.new(-0.22, -0.68, 1.05), Vector3.new(-0.45, -0.76, 1.0), Vector3.new(-0.6, -0.88, 0.95), Vector3.new(-0.72, -1.02, 0.88) },
-		{ Vector3.new(0.05, -1.0, 0.95), Vector3.new(-0.25, -1.0, 1.05), Vector3.new(-0.5, -1.1, 1.0), Vector3.new(-0.65, -1.25, 0.95), Vector3.new(-0.78, -1.4, 0.88) },
-		{ Vector3.new(0.05, -1.3, 0.95), Vector3.new(-0.22, -1.32, 1.05), Vector3.new(-0.45, -1.45, 1.0), Vector3.new(-0.58, -1.6, 0.95), Vector3.new(-0.68, -1.78, 0.88) },
-		{ Vector3.new(0.08, -1.58, 0.95), Vector3.new(-0.15, -1.62, 1.05), Vector3.new(-0.38, -1.75, 1.0), Vector3.new(-0.5, -1.9, 0.95), Vector3.new(-0.6, -2.05, 0.88) },
-	}
-	for _, finger in _ipairs(fingers) do
-		local base, joint1, joint2, joint3, tip = finger[1], finger[2], finger[3], finger[4], finger[5]
-		makePart(frontRoot, "Knuckle", Enum.PartType.Ball, Vector3.new(0.16, 0.16, 0.16), CFrame.new(base), REAPER_COLORS.bone, Enum.Material.Slate, false, false)
-		boneBetween(frontRoot, "Phalanx", base, joint1, 0.13, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false, Enum.PartType.Ball)
-		makePart(frontRoot, "Joint", Enum.PartType.Ball, Vector3.new(0.14, 0.14, 0.14), CFrame.new(joint1), REAPER_COLORS.boneDark, Enum.Material.Slate, false, false)
-		boneBetween(frontRoot, "Phalanx", joint1, joint2, 0.11, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false, Enum.PartType.Ball)
-		makePart(frontRoot, "Joint", Enum.PartType.Ball, Vector3.new(0.12, 0.12, 0.12), CFrame.new(joint2), REAPER_COLORS.boneDark, Enum.Material.Slate, false, false)
-		boneBetween(frontRoot, "Phalanx", joint2, joint3, 0.09, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false, Enum.PartType.Ball)
-		makePart(frontRoot, "Joint", Enum.PartType.Ball, Vector3.new(0.1, 0.1, 0.1), CFrame.new(joint3), REAPER_COLORS.boneDark, Enum.Material.Slate, false, false)
-		boneBetween(frontRoot, "Claw", joint3, tip, 0.07, REAPER_COLORS.void, Enum.Material.Slate, false, false, Enum.PartType.Wedge)
+	if skullCount > 0 then
+		local eyeLeft = makePart(backRoot, "EyeLeft", Enum.PartType.Ball, Vector3.new(0.13, 0.04, 0.035), CFrame.new(0.05, 1.75, 0.88) * CFrame.Angles(0, 0, 0.12), initialAccent, Enum.Material.Neon, true, true)
+		_tableInsert(eyeParts, eyeLeft)
+		local eyeRight = makePart(backRoot, "EyeRight", Enum.PartType.Ball, Vector3.new(0.13, 0.04, 0.035), CFrame.new(0.45, 1.75, 0.88) * CFrame.Angles(0, 0, -0.12), initialAccent, Enum.Material.Neon, true, true)
+		_tableInsert(eyeParts, eyeRight)
 	end
 
 	window:_registerAccent(function(accent)
