@@ -1934,262 +1934,336 @@ local function createParticles(window)
 end
 
 -------------------------------------------------------------------------------
-local REAPER = {
-	clothLight = _color3FromRGB(36, 34, 42),
-	cloth = _color3FromRGB(22, 21, 28),
-	clothDark = _color3FromRGB(8, 8, 11),
-	rim = _color3FromRGB(58, 54, 66),
-	void = _color3FromRGB(2, 2, 5),
-	boneLight = _color3FromRGB(148, 144, 138),
-	bone = _color3FromRGB(112, 108, 102),
-	boneDark = _color3FromRGB(62, 60, 58),
-	boneLine = _color3FromRGB(28, 28, 30),
-	steelLight = _color3FromRGB(176, 184, 198),
-	steel = _color3FromRGB(110, 118, 138),
-	steelDark = _color3FromRGB(38, 42, 58),
-	wood = _color3FromRGB(58, 44, 40),
-	woodDark = _color3FromRGB(24, 20, 22),
+local REAPER_COLORS = {
+	cloth = _color3FromRGB(11, 10, 16),
+	clothLight = _color3FromRGB(26, 22, 34),
+	clothDark = _color3FromRGB(5, 4, 8),
+	bone = _color3FromRGB(195, 188, 170),
+	boneDark = _color3FromRGB(112, 105, 92),
+	void = _color3FromRGB(2, 2, 4),
+	wood = _color3FromRGB(35, 25, 22),
+	metal = _color3FromRGB(75, 80, 95),
 }
 
-local function reaperGradient(object, top, bottom, rotation)
-	object.BackgroundColor3 = _color3New(1, 1, 1)
-	local gradient = _instanceNew("UIGradient")
-	gradient.Color = ColorSequence.new(top, bottom)
-	gradient.Rotation = rotation or 90
-	gradient.Parent = object
-	return gradient
-end
-
-local function reaperShape(parent, name, cx, cy, width, height, round, rotation, zindex, color)
-	local object = makeFrame(parent, name, _udim2FromOffset(width, height), _udim2FromOffset(cx, cy), color or _color3New(1, 1, 1), 0)
-	object.AnchorPoint = _v2New(0.5, 0.5)
-	object.Rotation = rotation or 0
-	object.ZIndex = zindex or 1
-	if round == true then
-		addCircleCorner(object)
-	elseif round then
-		addCorner(object, round)
-	end
-	return object
-end
-
-local function segmentAngle(dx, dy)
-	return dx == 0 and 90 or math.deg(math.atan(dy / dx))
-end
-
--- «кость»: капсула между двумя точками
-local function reaperBone(parent, name, x1, y1, x2, y2, thickness, zindex, color)
-	local dx, dy = x2 - x1, y2 - y1
-	local length = _mathSqrt(dx * dx + dy * dy)
-	return reaperShape(parent, name, (x1 + x2) / 2, (y1 + y2) / 2, length + thickness * 0.35, thickness, math.max(1, thickness * 0.28), segmentAngle(dx, dy), zindex, color)
-end
-
 local function buildReaper(window, root)
-	local function layer(name, zindex)
-		local frame = makeFrame(root, name, _udim2FromOffset(DESIGN_WIDTH, DESIGN_HEIGHT), _udim2FromScale(0.5, 0.5), _color3New(1, 1, 1), 1)
-		frame.AnchorPoint = _v2New(0.5, 0.5)
-		frame.ZIndex = zindex
-		local scale = _instanceNew("UIScale")
-		scale.Parent = frame
-		return frame, scale
-	end
-	local function group(parent, name)
-		return makeFrame(parent, name, _udim2FromScale(1, 1), _udim2FromOffset(0, 0), _color3New(1, 1, 1), 1)
+	local back = _instanceNew("ViewportFrame")
+	local front = _instanceNew("ViewportFrame")
+	local parts = {}
+	local eyeParts = {}
+	local edgeParts = {}
+	local renderConnection = nil
+	local shown = false
+	local entrance = 0
+	local yaw = 0
+	local pitch = 0
+
+	local function setupViewport(viewport, zindex)
+		viewport.Name = "ReaperViewport"
+		viewport.AnchorPoint = _v2New(0.5, 0.5)
+		viewport.BackgroundTransparency = 1
+		viewport.BorderSizePixel = 0
+		viewport.ZIndex = zindex
+		viewport.Visible = false
+		viewport.Parent = root
+		_pcall(function()
+			viewport.Active = false
+		end)
+		_pcall(function()
+			viewport.Selectable = false
+		end)
+		_pcall(function()
+			viewport.Ambient = _color3FromRGB(28, 28, 38)
+			viewport.LightColor = _color3FromRGB(180, 180, 200)
+			viewport.LightDirection = Vector3.new(-0.4, -1, -0.6)
+		end)
+		_pcall(function()
+			viewport.LightIntensity = 0.65
+		end)
+		local camera = _instanceNew("Camera")
+		camera.Name = "ReaperCamera"
+		camera.FieldOfView = 45
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, 0, 10), Vector3.new(0, 0, 0))
+		camera.Parent = viewport
+		viewport.CurrentCamera = camera
+		return camera
 	end
 
-	local back, backScale = layer("ReaperBack", 1)
-	local front, frontScale = layer("ReaperHand", 3)
-	local slide = group(back, "Slide")
-	local body = group(slide, "Body")
-	local grip = group(front, "Grip")
-	local accentParts, glowParts = {}, {}
-	local black = _color3New(0, 0, 0)
+	local backCamera = setupViewport(back, 1)
+	local frontCamera = setupViewport(front, 3)
 
-	local function accentPart(object, whiten)
-		_tableInsert(accentParts, { object, whiten or 0 })
-		return object
-	end
-	local function glowPart(object, transparency)
-		object.BackgroundTransparency = transparency
-		_tableInsert(glowParts, { object, transparency })
-		return object
-	end
-
-	local function boneSegment(parent, name, a, b, w1, w2, zindex)
-		local dx, dy = b[1] - a[1], b[2] - a[2]
-		for i = 0, 1 do
-			local t0, t1 = i / 2, (i + 1) / 2
-			local x1, y1 = a[1] + dx * t0, a[2] + dy * t0
-			local x2, y2 = a[1] + dx * t1, a[2] + dy * t1
-			local width = w1 + (w2 - w1) * ((i + 0.5) / 2)
-			local part = reaperBone(parent, name, x1, y1, x2, y2, width, zindex)
-			reaperGradient(part, REAPER.boneLight, REAPER.boneDark)
-			addStroke(part, REAPER.boneLine, 0.8, 0.5)
+	local function sceneRoot(viewport)
+		local ok, world = _pcall(function()
+			return viewport.WorldModel
+		end)
+		if ok and world then
+			return world
 		end
+		return viewport
 	end
 
-	local function drawFinger(parent, points, widths, zbase)
-		for i = 1, #points - 1 do
-			local a, b = points[i], points[i + 1]
-			local w1 = widths[i] or widths[#widths]
-			local w2 = widths[i + 1] or w1
-			local shadow = reaperBone(parent, "FingerShadow", a[1] + 5, a[2] + 7, b[1] + 5, b[2] + 7, (w1 + w2) * 0.5 + 4, zbase - 1, black)
-			shadow.BackgroundTransparency = 0.78
-			boneSegment(parent, "Finger", a, b, w1, w2, zbase + i)
+	local backRoot = sceneRoot(back)
+	local frontRoot = sceneRoot(front)
+	backCamera.Parent = backRoot
+	frontCamera.Parent = frontRoot
+	back.CurrentCamera = backCamera
+	front.CurrentCamera = frontCamera
+
+	local function sync()
+		if not back.Parent then
+			return
 		end
+		local frame = window.Frame
+		local frameAbs = frame.AbsolutePosition
+		local frameSize = frame.AbsoluteSize
+		local rootAbs = root.AbsolutePosition
+		local scale = window.UIScale.Scale or 1
+		if scale <= 0 then
+			scale = 1
+		end
+		local centerX = frameAbs.X + frameSize.X - rootAbs.X
+		local centerY = frameAbs.Y + frameSize.Y * 0.5 - rootAbs.Y
+		local position = _udim2FromOffset(centerX, centerY)
+		local size = _udim2FromOffset(REAPER_MARGIN * 2 * scale, (DESIGN_HEIGHT + 110) * scale)
+		back.Position = position
+		back.Size = size
+		front.Position = position
+		front.Size = size
 	end
 
-	local topX, topY, botX, botY = 900, 20, 940, 520
-	local shaft = reaperBone(body, "Shaft", botX, botY, topX, topY, 10, 2)
-	reaperGradient(shaft, REAPER.wood, REAPER.woodDark)
-	addStroke(shaft, REAPER.clothDark, 1, 0.35)
-	local function shaftX(y)
-		return topX + (botX - topX) * (y - topY) / (botY - topY)
+	local function makePart(parent, name, shape, size, cframe, color, material, head, breathe)
+		local part = _instanceNew("Part")
+		part.Name = name
+		part.Shape = shape
+		part.Size = size
+		part.Color = color
+		_pcall(function()
+			part.Material = material
+		end)
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = parent
+		part.CFrame = cframe
+		_tableInsert(parts, {
+			Part = part,
+			Base = part.CFrame,
+			Head = not not head,
+			Breathe = not not breathe,
+		})
+		return part
 	end
-	for _, y in _ipairs({ 40, 52, 400, 412, 424 }) do
-		reaperShape(body, "Wrap", shaftX(y), y, 15, 5, 2, 5, 3, REAPER.clothLight)
-	end
-	reaperGradient(reaperShape(body, "Pommel", botX, botY + 6, 12, 12, 2, 45, 3), REAPER.steelLight, REAPER.steelDark, 45)
 
-	local p0x, p0y, p1x, p1y, p2x, p2y = 900, 20, 820, -35, 700, -10
-	local function curve(t)
+	local function boneBetween(parent, name, a, b, width, color, material, head, breathe, shape)
+		local direction = b - a
+		local length = direction.Magnitude
+		if length < 0.001 then
+			return nil
+		end
+		local midpoint = (a + b) / 2
+		local cframe = CFrame.lookAt(midpoint, midpoint + direction)
+		return makePart(parent, name, shape or Enum.PartType.Block, Vector3.new(width, width, length), cframe, color, material, head, breathe)
+	end
+
+	local woodMaterial = Enum.Material.Slate
+	local okWood, wood = _pcall(function()
+		return Enum.Material.Wood
+	end)
+	if okWood and wood then
+		woodMaterial = wood
+	end
+
+	makePart(backRoot, "ScytheShaft", Enum.PartType.Cylinder, Vector3.new(0.12, 7.6, 0.12), CFrame.new(1.35, 0, -0.65), REAPER_COLORS.wood, woodMaterial, false, false)
+	for _, y in _ipairs({ -2.6, -1.4, 2.4 }) do
+		makePart(backRoot, "ShaftWrap", Enum.PartType.Cylinder, Vector3.new(0.16, 0.08, 0.16), CFrame.new(1.35, y, -0.65), REAPER_COLORS.clothLight, Enum.Material.Fabric, false, false)
+	end
+
+	local bladePoints = {}
+	for i = 0, 8 do
+		local t = i / 8
 		local u = 1 - t
-		return u * u * p0x + 2 * u * t * p1x + t * t * p2x, u * u * p0y + 2 * u * t * p1y + t * t * p2y
+		local x = u * u * 1.35 + 2 * u * t * 0.9 + t * t * -0.45
+		local y = u * u * 3.6 + 2 * u * t * 4.8 + t * t * 4.0
+		bladePoints[i] = Vector3.new(x, y, -0.65)
 	end
-	local segments = 20
-	local points = {}
-	for i = 0, segments do
-		local t = i / segments
-		local x, y = curve(t)
-		local ax, ay = curve(_mathMax(0, t - 0.02))
-		local bx, by = curve(_mathMin(1, t + 0.02))
-		local dx, dy = bx - ax, by - ay
-		local len = _mathSqrt(dx * dx + dy * dy)
-		local nx, ny = dy / len, -dx / len
-		local width = 34 * (1 - t) ^ 0.85 + 1.5
-		points[i] = { x, y, x + nx * width, y + ny * width, width }
+	for i = 1, 8 do
+		local a = bladePoints[i - 1]
+		local b = bladePoints[i]
+		local t = (i - 1) / 8
+		local width = 0.28 * (1 - t) + 0.06
+		boneBetween(backRoot, "Blade", a, b, width, REAPER_COLORS.metal, Enum.Material.Metal, false, false, Enum.PartType.Block)
+		local edgeA = a + Vector3.new(0, -0.10, 0.10)
+		local edgeB = b + Vector3.new(0, -0.10, 0.10)
+		local edge = boneBetween(backRoot, "BladeEdge", edgeA, edgeB, 0.035, REAPER_COLORS.metal, Enum.Material.Neon, false, false, Enum.PartType.Block)
+		if edge then
+			edge.Transparency = 0.2
+			_tableInsert(edgeParts, edge)
+		end
 	end
-	for i = 1, segments do
-		local a, b = points[i - 1], points[i]
-		local x1, y1 = (a[1] + a[3]) / 2, (a[2] + a[4]) / 2
-		local x2, y2 = (b[1] + b[3]) / 2, (b[2] + b[4]) / 2
-		local dx, dy = x2 - x1, y2 - y1
-		local piece = reaperShape(body, "Blade", (x1 + x2) / 2, (y1 + y2) / 2, _mathSqrt(dx * dx + dy * dy) + 3,
-			(a[5] + b[5]) / 2, 1, segmentAngle(dx, dy), 4)
-		reaperGradient(piece, REAPER.steelDark, REAPER.steel)
-		local spine = reaperBone(body, "Spine", a[1], a[2], b[1], b[2], 1.8, 5, REAPER.steelLight)
-		spine.BackgroundTransparency = 0.35
-		accentPart(reaperBone(body, "Edge", a[3], a[4], b[3], b[4], 1.6, 6), 0.1)
-	end
-	local collar = reaperShape(body, "Collar", 900, 20, 24, 24, 6, 0, 7)
-	reaperGradient(collar, REAPER.steelLight, REAPER.steelDark, 60)
-	addStroke(collar, REAPER.clothDark, 1, 0.25)
+	makePart(backRoot, "ScytheCollar", Enum.PartType.Ball, Vector3.new(0.24, 0.24, 0.24), CFrame.new(1.35, 3.1, -0.65), REAPER_COLORS.metal, Enum.Material.Metal, false, false)
 
-	local rightSleeve = reaperBone(body, "RightSleeve", 920, 250, 860, 320, 30, 12, REAPER.cloth)
-	reaperGradient(rightSleeve, REAPER.clothLight, REAPER.clothDark)
-	addStroke(rightSleeve, REAPER.rim, 1, 0.35)
-	local rightCuff = reaperShape(body, "RightCuff", 846, 324, 40, 64, 10, -12, 13)
-	reaperGradient(rightCuff, REAPER.clothLight, REAPER.clothDark)
-	addStroke(rightCuff, REAPER.rim, 1, 0.4)
-	local topSleeve = reaperBone(body, "TopSleeve", 700, -50, 700, -20, 30, 12, REAPER.cloth)
-	reaperGradient(topSleeve, REAPER.clothLight, REAPER.clothDark)
-	addStroke(topSleeve, REAPER.rim, 1, 0.35)
-	local topCuff = reaperShape(body, "TopCuff", 700, -30, 64, 36, 10, 6, 13)
-	reaperGradient(topCuff, REAPER.clothLight, REAPER.clothDark)
-	addStroke(topCuff, REAPER.rim, 1, 0.4)
-
-	local peak = reaperShape(body, "HoodPeak", 880, 60, 56, 64, 6, 32, 20)
-	reaperGradient(peak, REAPER.clothLight, REAPER.cloth, 60)
-	addStroke(peak, REAPER.rim, 1.4, 0.35)
-	local hood = reaperShape(body, "Hood", 850, 130, 170, 160, 36, 0, 21)
-	reaperGradient(hood, REAPER.clothLight, REAPER.clothDark, 100)
-	addStroke(hood, REAPER.rim, 1.6, 0.25)
-	local cavity = reaperShape(body, "HoodCavity", 850, 138, 116, 132, 40, 0, 22, REAPER.void)
-	reaperGradient(cavity, REAPER.void, _color3FromRGB(12, 10, 18))
-	local face = reaperShape(body, "Face", 850, 140, 88, 110, 30, 0, 23)
-	reaperGradient(face, REAPER.void, _color3FromRGB(14, 12, 20))
-	addStroke(face, REAPER.rim, 1, 0.35)
-	for _, f in _ipairs({ { 820, 70, 840, 130, 3 }, { 900, 70, 880, 130, 3 }, { 860, 60, 860, 110, 2 } }) do
-		local fold = reaperBone(body, "HoodFold", f[1], f[2], f[3], f[4], f[5], 23, REAPER.rim)
-		fold.BackgroundTransparency = 0.55
+	makePart(backRoot, "Cloak", Enum.PartType.Wedge, Vector3.new(1.4, 3.4, 0.9), CFrame.new(0.95, -0.6, -0.45) * CFrame.Angles(0.05, -0.15, -0.12), REAPER_COLORS.cloth, Enum.Material.Fabric, false, true)
+	makePart(backRoot, "CloakShoulder", Enum.PartType.Block, Vector3.new(1.1, 0.45, 0.6), CFrame.new(0.75, 0.75, -0.2) * CFrame.Angles(0, 0, -0.1), REAPER_COLORS.clothLight, Enum.Material.Fabric, false, true)
+	makePart(backRoot, "CloakLapelLeft", Enum.PartType.Block, Vector3.new(0.35, 2.4, 0.5), CFrame.new(0.35, 0, -0.1) * CFrame.Angles(0, 0, 0.18), REAPER_COLORS.cloth, Enum.Material.Fabric, false, true)
+	makePart(backRoot, "CloakLapelRight", Enum.PartType.Block, Vector3.new(0.35, 2.4, 0.5), CFrame.new(1.25, 0, -0.2) * CFrame.Angles(0, 0, -0.18), REAPER_COLORS.clothDark, Enum.Material.Fabric, false, true)
+	for _, fold in _ipairs({
+		{ 0.65, -0.4, 0.05, 0.18, 1.5, 0.25, -0.12 },
+		{ 0.95, -0.7, 0, 0.14, 1.3, 0.22, 0.15 },
+		{ 1.2, -0.2, -0.1, 0.12, 1.1, 0.2, 0.22 },
+	}) do
+		makePart(backRoot, "CloakFold", Enum.PartType.Block, Vector3.new(fold[4], fold[5], fold[6]), CFrame.new(fold[1], fold[2], fold[3]) * CFrame.Angles(0, 0, fold[7]), REAPER_COLORS.clothLight, Enum.Material.Fabric, false, true)
 	end
-	local cheekL = reaperBone(body, "Cheek", 826, 140, 842, 172, 4, 24, REAPER.boneDark)
-	cheekL.BackgroundTransparency = 0.55
-	local cheekR = reaperBone(body, "Cheek", 880, 140, 864, 172, 4, 24, REAPER.boneDark)
-	cheekR.BackgroundTransparency = 0.55
-	reaperShape(body, "Nose", 850, 152, 10, 20, 4, 0, 25, REAPER.void)
-	for i = 0, 4 do
-		reaperBone(body, "Tooth", 838 + i * 6, 162, 838 + i * 6, 172, 2.2, 26, REAPER.boneDark)
-	end
-	for _, eye in _ipairs({ { 838, 120, 12 }, { 872, 118, -12 } }) do
-		glowPart(accentPart(reaperShape(body, "EyeHalo", eye[1], eye[2], 30, 8, 4, eye[3], 27)), 0.94)
-		glowPart(accentPart(reaperShape(body, "EyeGlow", eye[1], eye[2], 22, 4, 2, eye[3], 28)), 0.78)
-		accentPart(reaperShape(body, "Eye", eye[1], eye[2], 18, 2, 1, eye[3], 29), 0.15)
+	for i = 0, 5 do
+		local x = 0.35 + i * 0.18
+		local length = 0.75 + (i % 3) * 0.18
+		local tilt = (i % 2 == 0) and 0.18 or -0.18
+		makePart(backRoot, "CloakTatter", Enum.PartType.Wedge, Vector3.new(0.16, length, 0.18), CFrame.new(x, -2.25 - (i % 2) * 0.15, -0.2) * CFrame.Angles(0, 0, tilt), i % 2 == 0 and REAPER_COLORS.clothDark or REAPER_COLORS.cloth, Enum.Material.Fabric, false, true)
 	end
 
-	local rightPalm = reaperShape(grip, "RightPalm", 856, 324, 52, 64, 12, -8, 10)
-	reaperGradient(rightPalm, REAPER.bone, REAPER.boneDark, 80)
-	addStroke(rightPalm, REAPER.boneLine, 1, 0.5)
-	local rightFingers = {
-		{ { 842, 290 }, { 818, 284 }, { 798, 290 }, { 786, 304 } },
-		{ { 844, 314 }, { 816, 310 }, { 796, 316 }, { 784, 330 } },
-		{ { 843, 338 }, { 818, 336 }, { 800, 342 }, { 790, 356 } },
-		{ { 840, 362 }, { 818, 362 }, { 804, 368 }, { 796, 380 } },
+	makePart(backRoot, "HoodShadow", Enum.PartType.Ball, Vector3.new(1.1, 1.4, 0.5), CFrame.new(0.25, 1.65, 0.1), REAPER_COLORS.void, Enum.Material.Fabric, true, true)
+	makePart(backRoot, "Hood", Enum.PartType.Wedge, Vector3.new(1.4, 1.8, 1.0), CFrame.new(0.45, 1.95, -0.25) * CFrame.Angles(0.1, 0.2, -0.15), REAPER_COLORS.cloth, Enum.Material.Fabric, true, true)
+	makePart(backRoot, "HoodPeak", Enum.PartType.Wedge, Vector3.new(0.8, 1.2, 0.7), CFrame.new(0.55, 2.85, -0.2) * CFrame.Angles(0.2, 0.1, 0.25), REAPER_COLORS.clothDark, Enum.Material.Fabric, true, true)
+	makePart(backRoot, "HoodSideLeft", Enum.PartType.Block, Vector3.new(0.25, 1.6, 0.7), CFrame.new(-0.05, 1.8, 0.1) * CFrame.Angles(0, 0, 0.18), REAPER_COLORS.clothDark, Enum.Material.Fabric, true, true)
+	makePart(backRoot, "HoodSideRight", Enum.PartType.Block, Vector3.new(0.25, 1.6, 0.7), CFrame.new(0.85, 1.8, 0.1) * CFrame.Angles(0, 0, -0.18), REAPER_COLORS.cloth, Enum.Material.Fabric, true, true)
+	makePart(backRoot, "HoodRimLeft", Enum.PartType.Block, Vector3.new(0.12, 1.1, 0.18), CFrame.new(-0.02, 1.55, 0.55) * CFrame.Angles(0, 0, 0.15), REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
+	makePart(backRoot, "HoodRimRight", Enum.PartType.Block, Vector3.new(0.12, 1.1, 0.18), CFrame.new(0.62, 1.55, 0.55) * CFrame.Angles(0, 0, -0.15), REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
+	makePart(backRoot, "HoodRimTop", Enum.PartType.Block, Vector3.new(0.65, 0.12, 0.18), CFrame.new(0.3, 2.05, 0.55) * CFrame.Angles(0, 0, 0.05), REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
+	boneBetween(backRoot, "HoodFoldLeft", Vector3.new(-0.1, 2.35, 0.15), Vector3.new(0.05, 1.25, 0.45), 0.07, REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
+	boneBetween(backRoot, "HoodFoldRight", Vector3.new(0.8, 2.35, 0.15), Vector3.new(0.55, 1.25, 0.45), 0.07, REAPER_COLORS.clothLight, Enum.Material.Fabric, true, true)
+
+	makePart(backRoot, "Skull", Enum.PartType.Ball, Vector3.new(0.75, 0.95, 0.65), CFrame.new(0.25, 1.65, 0.45), REAPER_COLORS.boneDark, Enum.Material.Slate, true, true)
+	makePart(backRoot, "EyeSocketLeft", Enum.PartType.Ball, Vector3.new(0.22, 0.16, 0.12), CFrame.new(0.05, 1.75, 0.75), REAPER_COLORS.void, Enum.Material.Slate, true, true)
+	makePart(backRoot, "EyeSocketRight", Enum.PartType.Ball, Vector3.new(0.22, 0.16, 0.12), CFrame.new(0.45, 1.75, 0.75), REAPER_COLORS.void, Enum.Material.Slate, true, true)
+	local initialAccent = window.Accent or _color3FromRGB(124, 92, 255)
+	local eyeLeft = makePart(backRoot, "EyeLeft", Enum.PartType.Block, Vector3.new(0.16, 0.035, 0.04), CFrame.new(0.05, 1.75, 0.85) * CFrame.Angles(0, 0, 0.12), initialAccent, Enum.Material.Neon, true, true)
+	_tableInsert(eyeParts, eyeLeft)
+	local eyeRight = makePart(backRoot, "EyeRight", Enum.PartType.Block, Vector3.new(0.16, 0.035, 0.04), CFrame.new(0.45, 1.75, 0.85) * CFrame.Angles(0, 0, -0.12), initialAccent, Enum.Material.Neon, true, true)
+	_tableInsert(eyeParts, eyeRight)
+	makePart(backRoot, "NoseCavity", Enum.PartType.Wedge, Vector3.new(0.12, 0.25, 0.1), CFrame.new(0.25, 1.45, 0.85) * CFrame.Angles(0.2, 0, 0), REAPER_COLORS.void, Enum.Material.Slate, true, true)
+	boneBetween(backRoot, "CheekLeft", Vector3.new(-0.02, 1.35, 0.75), Vector3.new(0.18, 1.2, 0.82), 0.08, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, true, true)
+	boneBetween(backRoot, "CheekRight", Vector3.new(0.52, 1.35, 0.75), Vector3.new(0.32, 1.2, 0.82), 0.08, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, true, true)
+	makePart(backRoot, "Jaw", Enum.PartType.Block, Vector3.new(0.42, 0.18, 0.3), CFrame.new(0.25, 1.15, 0.65) * CFrame.Angles(0.1, 0, 0), REAPER_COLORS.boneDark, Enum.Material.Slate, true, true)
+	for i = 0, 3 do
+		makePart(backRoot, "Tooth", Enum.PartType.Block, Vector3.new(0.06, 0.14, 0.06), CFrame.new(0.1 + i * 0.1, 1.08, 0.82), REAPER_COLORS.bone, Enum.Material.SmoothPlastic, true, true)
+	end
+
+	makePart(frontRoot, "Palm", Enum.PartType.Ball, Vector3.new(0.55, 0.75, 0.35), CFrame.new(0.25, -1.15, 0.85) * CFrame.Angles(0, 0, -0.15), REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false)
+	boneBetween(frontRoot, "Wrist", Vector3.new(0.65, -1.75, 0.55), Vector3.new(0.32, -1.25, 0.75), 0.22, REAPER_COLORS.boneDark, Enum.Material.Slate, false, false, Enum.PartType.Ball)
+	makePart(frontRoot, "Cuff", Enum.PartType.Wedge, Vector3.new(0.65, 0.55, 0.55), CFrame.new(0.95, -2.1, 0.25) * CFrame.Angles(0, 0, -0.2), REAPER_COLORS.cloth, Enum.Material.Fabric, false, false)
+
+	local fingers = {
+		{ Vector3.new(0.05, -0.7, 0.95), Vector3.new(-0.22, -0.68, 1.05), Vector3.new(-0.45, -0.76, 1.0), Vector3.new(-0.6, -0.88, 0.95), Vector3.new(-0.72, -1.02, 0.88) },
+		{ Vector3.new(0.05, -1.0, 0.95), Vector3.new(-0.25, -1.0, 1.05), Vector3.new(-0.5, -1.1, 1.0), Vector3.new(-0.65, -1.25, 0.95), Vector3.new(-0.78, -1.4, 0.88) },
+		{ Vector3.new(0.05, -1.3, 0.95), Vector3.new(-0.22, -1.32, 1.05), Vector3.new(-0.45, -1.45, 1.0), Vector3.new(-0.58, -1.6, 0.95), Vector3.new(-0.68, -1.78, 0.88) },
+		{ Vector3.new(0.08, -1.58, 0.95), Vector3.new(-0.15, -1.62, 1.05), Vector3.new(-0.38, -1.75, 1.0), Vector3.new(-0.5, -1.9, 0.95), Vector3.new(-0.6, -2.05, 0.88) },
 	}
-	for _, finger in _ipairs(rightFingers) do
-		drawFinger(grip, finger, { 8, 6, 3.5, 1 }, 12)
+	for _, finger in _ipairs(fingers) do
+		local base, joint1, joint2, joint3, tip = finger[1], finger[2], finger[3], finger[4], finger[5]
+		makePart(frontRoot, "Knuckle", Enum.PartType.Ball, Vector3.new(0.16, 0.16, 0.16), CFrame.new(base), REAPER_COLORS.bone, Enum.Material.Slate, false, false)
+		boneBetween(frontRoot, "Phalanx", base, joint1, 0.13, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false, Enum.PartType.Ball)
+		makePart(frontRoot, "Joint", Enum.PartType.Ball, Vector3.new(0.14, 0.14, 0.14), CFrame.new(joint1), REAPER_COLORS.boneDark, Enum.Material.Slate, false, false)
+		boneBetween(frontRoot, "Phalanx", joint1, joint2, 0.11, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false, Enum.PartType.Ball)
+		makePart(frontRoot, "Joint", Enum.PartType.Ball, Vector3.new(0.12, 0.12, 0.12), CFrame.new(joint2), REAPER_COLORS.boneDark, Enum.Material.Slate, false, false)
+		boneBetween(frontRoot, "Phalanx", joint2, joint3, 0.09, REAPER_COLORS.bone, Enum.Material.SmoothPlastic, false, false, Enum.PartType.Ball)
+		makePart(frontRoot, "Joint", Enum.PartType.Ball, Vector3.new(0.1, 0.1, 0.1), CFrame.new(joint3), REAPER_COLORS.boneDark, Enum.Material.Slate, false, false)
+		boneBetween(frontRoot, "Claw", joint3, tip, 0.07, REAPER_COLORS.void, Enum.Material.Slate, false, false, Enum.PartType.Wedge)
 	end
 
-	local topPalm = reaperShape(grip, "TopPalm", 700, -32, 64, 42, 12, 6, 10)
-	reaperGradient(topPalm, REAPER.bone, REAPER.boneDark, 80)
-	addStroke(topPalm, REAPER.boneLine, 1, 0.5)
-	local topFingers = {
-		{ { 670, -12 }, { 666, 8 }, { 672, 24 }, { 684, 34 } },
-		{ { 695, -14 }, { 693, 8 }, { 698, 26 }, { 710, 36 } },
-		{ { 720, -12 }, { 720, 8 }, { 726, 24 }, { 738, 32 } },
-		{ { 744, -8 }, { 746, 10 }, { 752, 22 }, { 762, 28 } },
-	}
-	for _, finger in _ipairs(topFingers) do
-		drawFinger(grip, finger, { 8, 6, 3.5, 1 }, 12)
-	end
+	local reaperLight = _instanceNew("PointLight")
+	reaperLight.Name = "ReaperLight"
+	reaperLight.Color = _color3FromRGB(90, 70, 130)
+	reaperLight.Brightness = 0.35
+	reaperLight.Range = 6
+	reaperLight.CFrame = CFrame.new(0.25, 1.65, 2)
+	reaperLight.Parent = backRoot
+	local handLight = _instanceNew("PointLight")
+	handLight.Name = "HandLight"
+	handLight.Color = _color3FromRGB(140, 140, 160)
+	handLight.Brightness = 0.25
+	handLight.Range = 5
+	handLight.CFrame = CFrame.new(0, -1, 2)
+	handLight.Parent = frontRoot
 
 	window:_registerAccent(function(accent)
-		for _, part in _ipairs(accentParts) do
-			part[1].BackgroundColor3 = part[2] > 0 and accent:Lerp(_color3New(1, 1, 1), part[2]) or accent
+		for _, part in _ipairs(eyeParts) do
+			part.Color = accent
+		end
+		for _, part in _ipairs(edgeParts) do
+			part.Color = accent:Lerp(_color3New(1, 1, 1), 0.25)
+		end
+		if reaperLight then
+			reaperLight.Color = accent:Lerp(_color3FromRGB(35, 30, 50), 0.65)
 		end
 	end)
 
 	local controller = { Back = back, Front = front, Tweens = {} }
-	local shown, generation = false, 0
-
-	local function run(object, info, goals)
-		local tween = TweenService:Create(object, info, goals)
-		_tableInsert(controller.Tweens, tween)
-		tween:Play()
-		return tween
-	end
+	local headPivot = Vector3.new(0.25, 1.65, 0.45)
+	local headPivotBack = CFrame.new(-headPivot.X, -headPivot.Y, -headPivot.Z)
 
 	function controller:Sync()
-		local frame = window.Frame
-		back.Position, front.Position = frame.Position, frame.Position
-		back.AnchorPoint, front.AnchorPoint = frame.AnchorPoint, frame.AnchorPoint
-		backScale.Scale, frontScale.Scale = window.UIScale.Scale, window.UIScale.Scale
+		sync()
 	end
 
 	function controller:Stop()
+		shown = false
+		if renderConnection then
+			_pcall(function()
+				renderConnection:Disconnect()
+			end)
+			renderConnection = nil
+		end
 		for _, tween in _ipairs(self.Tweens) do
 			_pcall(function()
 				tween:Cancel()
 			end)
 		end
 		self.Tweens = {}
+		back.Visible = false
+		front.Visible = false
 	end
 
-	function controller:Hide()
-		shown = false
-		generation = generation + 1
-		self:Stop()
-		back.Visible, front.Visible = false, false
+	local function startLoop()
+		if renderConnection then
+			return
+		end
+		renderConnection = RunService.RenderStepped:Connect(function(deltaTime)
+			if not shown or not back.Parent or deltaTime <= 0 then
+				return
+			end
+			sync()
+			deltaTime = math.min(deltaTime, 0.05)
+			entrance = math.min(1, entrance + deltaTime * 1.1 * ANIMATION_SPEED)
+			local eased = 1 - (1 - entrance) ^ 3
+			local mouse = UserInputService:GetMouseLocation()
+			local viewportAbs = back.AbsolutePosition
+			local viewportSize = back.AbsoluteSize
+			local nx = clamp((mouse.X - (viewportAbs.X + viewportSize.X * 0.5)) / math.max(viewportSize.X * 0.5, 1), -1, 1)
+			local ny = clamp((mouse.Y - (viewportAbs.Y + viewportSize.Y * 0.5)) / math.max(viewportSize.Y * 0.5, 1), -1, 1)
+			local smooth = math.min(1, deltaTime * 6)
+			yaw = yaw + (nx * 0.45 - yaw) * smooth
+			pitch = pitch + (ny * 0.25 - pitch) * smooth
+			local headTransform = CFrame.new(headPivot) * CFrame.Angles(pitch + 0.08, yaw - 0.12, 0) * headPivotBack
+			local breath = math.sin(_osClock() * 1.5) * 0.035 * entrance
+			local slide = CFrame.new((1 - eased) * 3, 0, 0)
+			for _, entry in _ipairs(parts) do
+				local cframe = entry.Base
+				if entry.Head then
+					cframe = headTransform * cframe
+				end
+				if entry.Breathe then
+					cframe = CFrame.new(0, breath, 0) * cframe
+				end
+				entry.Part.CFrame = slide * cframe
+			end
+			if reaperLight then
+				reaperLight.CFrame = CFrame.new((1 - eased) * 3 + 0.25, 1.65 + breath, 2)
+			end
+			if handLight then
+				handLight.CFrame = CFrame.new((1 - eased) * 3, -1, 2)
+			end
+		end)
 	end
 
 	function controller:Show()
@@ -2197,39 +2271,25 @@ local function buildReaper(window, root)
 			return
 		end
 		shown = true
-		generation = generation + 1
-		local current = generation
-		self:Stop()
+		entrance = 0
+		yaw = 0
+		pitch = 0
 		self:Sync()
-		back.Visible, front.Visible = true, true
-		slide.Position = _udim2FromOffset(-180, 60)
-		body.Position = _udim2FromOffset(0, 0)
-		grip.Visible = false
-		grip.Position = _udim2FromOffset(26, -22)
-		local slideIn = run(slide, _tweenInfoNew(1.1 / ANIMATION_SPEED, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, 0.15), { Position = _udim2FromOffset(0, 0) })
-		slideIn.Completed:Connect(function()
-			if shown and current == generation then
-				run(body, _tweenInfoNew(2.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = _udim2FromOffset(2, -5) })
-			end
-		end)
-		task.delay(0.75 / ANIMATION_SPEED, function()
-			if shown and current == generation then
-				grip.Visible = true
-				run(grip, _tweenInfoNew(0.5 / ANIMATION_SPEED, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = _udim2FromOffset(0, 0) })
-			end
-		end)
-		for _, glow in _ipairs(glowParts) do
-			glow[1].BackgroundTransparency = glow[2]
-			run(glow[1], _tweenInfoNew(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = _mathMin(0.98, glow[2] + 0.15) })
-		end
+		back.Visible = true
+		front.Visible = true
+		startLoop()
 	end
 
-	local function follow()
-		controller:Sync()
+	function controller:Hide()
+		self:Stop()
 	end
-	window:_own(window.Frame:GetPropertyChangedSignal("Position"):Connect(follow))
-	window:_own(window.Frame:GetPropertyChangedSignal("AnchorPoint"):Connect(follow))
-	window:_own(window.UIScale:GetPropertyChangedSignal("Scale"):Connect(follow))
+
+	controller:Sync()
+	back.Visible = false
+	front.Visible = false
+	window:_own(window.Frame:GetPropertyChangedSignal("Position"):Connect(sync))
+	window:_own(window.Frame:GetPropertyChangedSignal("AnchorPoint"):Connect(sync))
+	window:_own(window.UIScale:GetPropertyChangedSignal("Scale"):Connect(sync))
 	window:_own(window.Frame:GetPropertyChangedSignal("Visible"):Connect(function()
 		if window.Frame.Visible and window:IsVisible() and window._reaperEnabled then
 			controller:Show()
@@ -2237,7 +2297,6 @@ local function buildReaper(window, root)
 			controller:Hide()
 		end
 	end))
-	back.Visible, front.Visible = false, false
 	window:_registerVisibilityCallback(function(visible)
 		if visible and window._reaperEnabled then
 			controller:Show()
