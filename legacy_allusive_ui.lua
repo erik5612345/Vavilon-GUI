@@ -472,7 +472,7 @@ end
 -- v186: make the running build identifiable in F9 - several "it does not
 -- work" reports were actually stale/cached builds. This line MUST appear
 -- right after injection.
-state.Version = "v576"
+state.Version = "v577"
 state._bootClock = os.clock()
 -- v282: QUIET TERMINAL - the script no longer writes anything to F9 by
 -- default. Every log line (version banner, probes, shop/armor/ammo lines,
@@ -3178,7 +3178,8 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
             if settings.Hitbox.Enabled and args[1] == "Shoot" then
                 local shotPart = _silentOn() and _aimPartCache or nil
                 if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
-                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM, shotPart)
+                    local shotOrigin = typeof(args[2].ORIGIN) == "Vector3" and args[2].ORIGIN or nil
+                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM, shotPart, shotOrigin)
                 elseif typeof(args[2]) == "Vector3" then
                     args[2] = __ctnEnv.HB_CLAMP(args[2], shotPart)
                 end
@@ -14130,7 +14131,7 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                             hbPart.CFrame = root.CFrame
                             hbPart.Anchored = true
                             hbPart.CanCollide = false
-                            hbPart.CanQuery = true
+                            hbPart.CanQuery = false
                             hbPart.CanTouch = false
                             hbPart.Massless = true
                             hbPart.Transparency = hbTransparency
