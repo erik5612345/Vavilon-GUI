@@ -1138,6 +1138,10 @@ state._loadHcLayer = function()
                 end
                 return nil
             end
+            local _md = s.MaxDist or 0
+            if _md <= 0 then _md = 500 end
+            local _camHC = workspace.CurrentCamera
+            local _originHC = _camHC and _camHC.CFrame.Position
             if s.Mode == "Hold" and not s.Active then
                 local _nowI = os.clock()
                 if _nowI - (hcState._hcInertDbgAt or 0) > 5 then
@@ -1158,7 +1162,7 @@ state._loadHcLayer = function()
                     local _atag = hcState.PlayerTags and hcState.PlayerTags[_atPlr.UserId] or nil
                     if _ahum and _ahum.Health > 0 and _atag ~= "whitelist" and not isDowned(_achar) then
                         local _apart = aimPartOf(_achar)
-                        if _apart and (not s.Wall or _hcWallClear(_apart, _achar)) then
+                        if _apart and _originHC and (_apart.Position - _originHC).Magnitude <= _md and (not s.Wall or _hcWallClear(_apart, _achar)) then
                             _lastTarget = _atPlr
                             local _apos = _hcLeadPos(_apart, s)
                             if _apos.X ~= _apos.X or _apos.Y ~= _apos.Y or _apos.Z ~= _apos.Z then _lastTarget = nil return nil end
@@ -1212,7 +1216,7 @@ state._loadHcLayer = function()
                         local m0 = lp:GetMouse()
                         local d0 = m0 and math.sqrt((sp.X - m0.X) ^ 2 + (sp.Y - (m0.Y + (hcState._hcInsetY or 36))) ^ 2) or 0
                         local fov0 = s.FOV or 1000
-                        if d0 <= fov0 and ((s.MaxDist or 0) <= 0 or (part.Position - cam.CFrame.Position).Magnitude <= s.MaxDist) and (not s.Wall or _hcWallClear(part, c)) then
+                        if d0 <= fov0 and (part.Position - cam.CFrame.Position).Magnitude <= _md and (not s.Wall or _hcWallClear(part, c)) then
                             local pos = _hcLeadPos(part, s)
                             if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then _lastTarget = nil return nil end
                             if math.abs(pos.X) + math.abs(pos.Y) + math.abs(pos.Z) > 1e7 then _lastTarget = nil return nil end
@@ -1262,7 +1266,7 @@ state._loadHcLayer = function()
                         local part = aimPartOf(c)
                         if not part then return end
                         local sp, onScreen = cam:WorldToViewportPoint(part.Position)
-                        if not onScreen then return end
+                        if not onScreen or sp.Z <= 0 then return end
                         local d = math.sqrt((sp.X - mx) ^ 2 + (sp.Y - my) ^ 2)
                         if d > fov then return end
                         local _wd = (part.Position - cam.CFrame.Position).Magnitude
@@ -1279,8 +1283,7 @@ state._loadHcLayer = function()
                             end
                             return
                         end
-                        local _md = s.MaxDist or 0
-                        if _md > 0 and _wd > _md then return end
+                        if _wd > _md then return end
                         if s.Wall and not _hcWallClear(part, c) then
                             local _nowW = os.clock()
                             if _nowW - (hcState._hcWallDbgAt or 0) > 3 then
@@ -1796,7 +1799,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 0, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -2091,7 +2094,7 @@ local function _camGetClosestPartToMouse(char)
         local part = char:FindFirstChild(name)
         if part then
             local screenPos, onScreen = camera:WorldToViewportPoint(part.Position)
-            if onScreen then
+            if onScreen and screenPos.Z > 0 then
                 local dist = (services._vector2New(screenPos.X, screenPos.Y) - services._vector2New(m.X, m.Y)).Magnitude
                 if dist < nearestDist then nearestDist = dist nearestPart = part end
             end
@@ -2184,6 +2187,7 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                 local Position, OnScreen = camera:WorldToViewportPoint(HumanoidRootPart.Position)
                 do
                     local skip = false
+                    if not Position or Position.Z <= 0 then skip = true end
                     if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then skip = true end
                     if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
                     if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
@@ -2353,7 +2357,7 @@ local function _getPart(char)
         local p = char:FindFirstChild(pName)
         if p then
             local pos, on = camera:WorldToViewportPoint(p.Position)
-            if on then
+            if on and pos.Z > 0 then
                 local dist = (services._vector2New(pos.X, pos.Y) - mpos).Magnitude
                 if dist < shortest then shortest = dist closest = p end
             end
@@ -2393,14 +2397,24 @@ end)
 -- + FilterDescendantsInstances copy) on EVERY wall raycast - cached now,
 -- refreshed at 4Hz or when our own character respawns
 local _silentWallClear = CTN_NO_VIRTUALIZE(function(part)
+    if not part or not part.Parent then return false end
     local origin = camera.CFrame.Position
-    local mine = LocalPlayer.Character
     local nowW = services._osClock()
+    local cache = state._silentWallCache
+    if not cache then cache = setmetatable({}, { __mode = "k" }) state._silentWallCache = cache end
+    local cached = cache[part]
+    local ttl = cached and cached.visible and 0.08 or 0.25
+    if cached and cached.at and cached.origin and cached.target and nowW - cached.at < ttl
+        and (cached.origin - origin).Magnitude < 1 and (cached.target - part.Position).Magnitude < 1 then
+        return cached.visible
+    end
+    local mine = LocalPlayer.Character
     local params = state._dhWallParams
     if not params or nowW - (state._dhWallAt or 0) > 0.25 or state._dhWallMine ~= mine then
         state._dhWallAt = nowW
         state._dhWallMine = mine
-        local ignore = { mine }
+        local ignore = {}
+        if mine then ignore[#ignore + 1] = mine end
         for _, pl in services._ipairs(services._players:GetPlayers()) do
             if pl.Character then ignore[#ignore + 1] = pl.Character end
         end
@@ -2410,7 +2424,12 @@ local _silentWallClear = CTN_NO_VIRTUALIZE(function(part)
         params.FilterDescendantsInstances = ignore
         state._dhWallParams = params
     end
-    return workspace:Raycast(origin, part.Position - origin, params) == nil
+    local ok, result = pcall(function()
+        return workspace:Raycast(origin, part.Position - origin, params)
+    end)
+    local visible = ok and result == nil
+    cache[part] = { at = nowW, origin = origin, target = part.Position, visible = visible }
+    return visible
 end)
 
 -- v300 resolver: two techniques combined (the classic public Da Hood methods).
@@ -2556,6 +2575,11 @@ end
 
 local function _getTarget(fov, forceScan)
     local mpos = _mouseViewportPosition()
+    local _myChar = LocalPlayer.Character
+    local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart")
+    local _origin = _myRoot and _myRoot.Position or camera.CFrame.Position
+    local _maxDist = settings.Silent.MaxDist or 500
+    if _maxDist <= 0 then _maxDist = 500 end
     -- v150: Auto Target forces silent aim onto its target, cursor position is irrelevant
     if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget then
         local schar = _strafeTarget and _strafeTarget.Character
@@ -2563,7 +2587,7 @@ local function _getTarget(fov, forceScan)
         if shum and (not settings.Silent.Live or (shum.Health > 0 and not _checkKnock(schar)))
             and _tagOf(_strafeTarget) ~= "whitelist" then
             local spart = _aimPartOf(schar)
-            if spart and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
+            if spart and (spart.Position - _origin).Magnitude <= _maxDist and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
                 state._lastSilentPlr = _strafeTarget
                 return spart
             end
@@ -2576,7 +2600,7 @@ local function _getTarget(fov, forceScan)
             if chum and (not settings.Silent.Live or (chum.Health > 0 and not _checkKnock(cchar)))
                 and _tagOf(_Camlock.Target) ~= "whitelist" then
                 local cpart = _aimPartOf(cchar)
-                if cpart and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
+                if cpart and (cpart.Position - _origin).Magnitude <= _maxDist and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
                     state._lastSilentPlr = _Camlock.Target
                     return cpart
                 end
@@ -2611,11 +2635,12 @@ local function _getTarget(fov, forceScan)
             local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
             if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
                 local _lpart = _aimPartOf(_lc)
-                if _lpart then
+                if _lpart and (_lpart.Position - _origin).Magnitude <= _maxDist then
                     local _lpos, _lon = camera:WorldToViewportPoint(_lpart.Position)
-                    if _lon then
+                    if _lon and _lpos.Z > 0 then
                         local _ld = (services._vector2New(_lpos.X, _lpos.Y) - mpos).Magnitude
-                        if _ld <= (fov or settings.Silent.FOV) * 1.2
+                        local _stickyRadius = (fov or settings.Silent.FOV) * (_tagOf(_lp) == "priority" and 1 or 1.2)
+                    if _ld <= _stickyRadius
                             and ((not settings.Silent.Wall or _silentWallClear(_lpart)) or (settings.Silent.VoidTarget and _voidLike(_lpart))) then
                             -- v489: a non-priority sticky target yields the
                             -- moment a priority player is on screen inside the
@@ -2628,9 +2653,9 @@ local function _getTarget(fov, forceScan)
                                     if _pv ~= LocalPlayer and _tagOf(_pv) == "priority" then
                                         local _pc2 = _pv.Character
                                         local _pp2 = _pc2 and _aimPartOf(_pc2)
-                                        if _pp2 then
+                                        if _pp2 and (_pp2.Position - _origin).Magnitude <= _maxDist then
                                             local _ppos, _pon = camera:WorldToViewportPoint(_pp2.Position)
-                                            if _pon and (services._vector2New(_ppos.X, _ppos.Y) - mpos).Magnitude <= (fov or settings.Silent.FOV) then
+                                            if _pon and _ppos.Z > 0 and (services._vector2New(_ppos.X, _ppos.Y) - mpos).Magnitude <= (fov or settings.Silent.FOV) then
                                                 _priNow = true
                                                 break
                                             end
@@ -2659,26 +2684,26 @@ local function _getTarget(fov, forceScan)
                     local hrp = v.Character:FindFirstChild("HumanoidRootPart")
                     if hrp then
                         local rpos, ron = camera:WorldToViewportPoint(hrp.Position)
-                        if not ron or (services._vector2New(rpos.X, rpos.Y) - mpos).Magnitude > (lim + 160) then
+                        if not ron or rpos.Z <= 0 or (services._vector2New(rpos.X, rpos.Y) - mpos).Magnitude > (lim + 160) then
                             nearEnough = false
                         end
                     end
                 end
                 if nearEnough then
                     local part = _aimPartOf(v.Character)
-                    if part then
+                    if part and (part.Position - _origin).Magnitude <= _maxDist then
                         local pos, on = camera:WorldToViewportPoint(part.Position)
                         local vec = services._vector2New(pos.X, pos.Y)
                         local dist = (vec - mpos).Magnitude
                         local isVoid = settings.Silent.VoidTarget and _voidLike(part)
-                        if on then
+                        if on and pos.Z > 0 then
                             if dist < lim then
                                 local good = not settings.Silent.Wall or _silentWallClear(part)
                                 if good then
                                     if useP then pBestDist = dist pBest = part pBestPlr = v else bestDist = dist best = part bestPlr = v end
                                 end
                             end
-                        elseif isVoid and dist < (useP and pVBestDist or vBestDist) then
+                        elseif isVoid and pos.Z > 0 and dist <= (fov or settings.Silent.FOV) and dist < (useP and pVBestDist or vBestDist) then
                             if useP then pVBestDist = dist pVBest = part pVBestPlr = v else vBestDist = dist vBest = part vBestPlr = v end
                         end
                     end
@@ -2703,7 +2728,7 @@ local function _strafePick(selRadius)
             local hrp = ch:FindFirstChild("HumanoidRootPart")
             if hum and hum.Health > 0 and hrp and not _checkKnock(ch) then
                 local spos, on = camera:WorldToViewportPoint(hrp.Position)
-                if on then
+                if on and spos.Z > 0 then
                     local d = (services._vector2New(spos.X, spos.Y) - mpos).Magnitude
                     if d < bestDist then best = v bestDist = d end
                 end
@@ -4207,6 +4232,7 @@ state.Tips = {
     ["Live Check"] = "Skips downed and dead bodies - silent only aims at living players.",
     ["Knock Check"] = "Never locks onto knocked (downed) players.",
     ["Silent FOV Radius"] = "Lock-on radius in studs. 1000 covers the whole screen.",
+    ["Silent Max Distance"] = "Maximum Silent target distance in studs.",
 
     ["Show FOV Circle"] = "Draws the working radius as an on-screen circle.",
     ["Auto Prediction (ping)"] = "Predicts lead from your live ping instead of a fixed value.",
@@ -8984,7 +9010,7 @@ local function _buildPageContent(page, tabName)
             -- unconditional since v489, now it can be seen and turned off
             _makeToggle(panel, yOff, "Live Check", "silent_live", settings.Silent.Live, function(v) settings.Silent.Live = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Silent FOV Radius", "silent_fov", settings.Silent.FOV, 0, 1000, 1, function(v) settings.Silent.FOV = v end) yOff = yOff + 35
-            -- v390: the Max Distance slider is gone - silent targets without a distance cap, like before v369
+            _makeSlider(panel, yOff, "Silent Max Distance", "silent_max_dist", settings.Silent.MaxDist, 1, 5000, 1, function(v) settings.Silent.MaxDist = v end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Show FOV Circle", "silent_showcircle", settings.Silent.ShowCircle, function(v)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
@@ -11821,7 +11847,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 0, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -11912,7 +11938,7 @@ _loadConfig = function(name)
         if type(data.Silent) == "table" then
             if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
-            -- v390: MaxDist is no longer loaded from configs - always unlimited
+            if type(data.Silent.MaxDist) == "number" then settings.Silent.MaxDist = data.Silent.MaxDist > 0 and data.Silent.MaxDist or 500 end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
@@ -14085,7 +14111,7 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                             hbPart.CFrame = root.CFrame
                             hbPart.Anchored = true
                             hbPart.CanCollide = false
-                            hbPart.CanQuery = true
+                            hbPart.CanQuery = false
                             hbPart.CanTouch = false
                             hbPart.Massless = true
                             hbPart.Transparency = hbTransparency
@@ -17062,14 +17088,26 @@ table.insert(state.Connections, services.RunService.Stepped:Connect(CTN_NO_VIRTU
         state._ncNext = nowN + 0.5
     end
     local _partsN = state._ncParts or {}
-    if settings.Misc.NoClip and settings.Misc.NoClipActive then
-        for _, p in ipairs(_partsN) do p.CanCollide = false end
-        _noClipOn = true
-    elseif (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and (_strafeTarget or state._atOrbit) then
-        for _, p in ipairs(_partsN) do p.CanCollide = false end
+    local _collisionWanted = (settings.Misc.NoClip and settings.Misc.NoClipActive)
+        or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and (_strafeTarget or state._atOrbit))
+    if _collisionWanted then
+        local _collision = state._ncCollision
+        if not _collision then _collision = {} state._ncCollision = _collision end
+        for _, p in ipairs(_partsN) do
+            if p.Name ~= services._strHitbox then
+                if _collision[p] == nil then _collision[p] = p.CanCollide end
+                if p.CanCollide then p.CanCollide = false end
+            end
+        end
         _noClipOn = true
     elseif _noClipOn then
-        for _, p in ipairs(_partsN) do p.CanCollide = true end
+        local _collision = state._ncCollision
+        if _collision then
+            for p, original in pairs(_collision) do
+                if p.Parent then p.CanCollide = original end
+            end
+        end
+        state._ncCollision = {}
         _noClipOn = false
     end
 end)))
