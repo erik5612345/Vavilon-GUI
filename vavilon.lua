@@ -1972,12 +1972,12 @@ local function buildReaper(window, root)
 			viewport.Selectable = false
 		end)
 		_pcall(function()
-			viewport.Ambient = _color3FromRGB(28, 28, 38)
-			viewport.LightColor = _color3FromRGB(180, 180, 200)
+			viewport.Ambient = _color3FromRGB(65, 65, 80)
+			viewport.LightColor = _color3FromRGB(220, 220, 235)
 			viewport.LightDirection = Vector3.new(-0.4, -1, -0.6)
 		end)
 		_pcall(function()
-			viewport.LightIntensity = 0.65
+			viewport.LightIntensity = 1
 		end)
 		local camera = _instanceNew("Camera")
 		camera.Name = "ReaperCamera"
@@ -2157,30 +2157,12 @@ local function buildReaper(window, root)
 		boneBetween(frontRoot, "Claw", joint3, tip, 0.07, REAPER_COLORS.void, Enum.Material.Slate, false, false, Enum.PartType.Wedge)
 	end
 
-	local reaperLight = _instanceNew("PointLight")
-	reaperLight.Name = "ReaperLight"
-	reaperLight.Color = _color3FromRGB(90, 70, 130)
-	reaperLight.Brightness = 0.35
-	reaperLight.Range = 6
-	reaperLight.CFrame = CFrame.new(0.25, 1.65, 2)
-	reaperLight.Parent = backRoot
-	local handLight = _instanceNew("PointLight")
-	handLight.Name = "HandLight"
-	handLight.Color = _color3FromRGB(140, 140, 160)
-	handLight.Brightness = 0.25
-	handLight.Range = 5
-	handLight.CFrame = CFrame.new(0, -1, 2)
-	handLight.Parent = frontRoot
-
 	window:_registerAccent(function(accent)
 		for _, part in _ipairs(eyeParts) do
 			part.Color = accent
 		end
 		for _, part in _ipairs(edgeParts) do
 			part.Color = accent:Lerp(_color3New(1, 1, 1), 0.25)
-		end
-		if reaperLight then
-			reaperLight.Color = accent:Lerp(_color3FromRGB(35, 30, 50), 0.65)
 		end
 	end)
 
@@ -2242,12 +2224,6 @@ local function buildReaper(window, root)
 					cframe = CFrame.new(0, breath, 0) * cframe
 				end
 				entry.Part.CFrame = slide * cframe
-			end
-			if reaperLight then
-				reaperLight.CFrame = CFrame.new((1 - eased) * 3 + 0.25, 1.65 + breath, 2)
-			end
-			if handLight then
-				handLight.CFrame = CFrame.new((1 - eased) * 3, -1, 2)
 			end
 		end)
 	end
