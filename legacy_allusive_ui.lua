@@ -2307,13 +2307,36 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     camera.CFrame = camera.CFrame:Lerp(services._cframeNew(camera.CFrame.Position, HitPosition), EasedSmoothing)
 end)
 
+_Camlock.StepName = "VavilonCamlock_" .. tostring(state)
+_Camlock.Bound = false
+_Camlock.bind = function()
+    if _Camlock.Bound or _Camlock.Connection then return end
+    local ok = pcall(function()
+        services._runService:BindToRenderStep(_Camlock.StepName, Enum.RenderPriority.Camera.Value, _camUpdate)
+    end)
+    _Camlock.Bound = ok
+    if not ok then
+        _Camlock.Connection = services._runService.RenderStepped:Connect(_camUpdate)
+    end
+end
+_Camlock.unbind = function()
+    if _Camlock.Bound then
+        pcall(function() services._runService:UnbindFromRenderStep(_Camlock.StepName) end)
+        _Camlock.Bound = false
+    end
+    if _Camlock.Connection then
+        pcall(function() _Camlock.Connection:Disconnect() end)
+        _Camlock.Connection = nil
+    end
+end
+
 local function _camEnable()
     if not settings.Camlock.Enabled then return end
     local target = _camGetBestTarget()
     if target then
         _Camlock.Target = target
         _Camlock.Active = true
-        if not _Camlock.Connection then _Camlock.Connection = services.RunService.RenderStepped:Connect(_camUpdate) end
+        _Camlock.bind()
     end
 end
 
@@ -2322,9 +2345,7 @@ local function _camDisable()
     _Camlock.Target = nil
 end
 
-if not _Camlock.Connection then
-    _Camlock.Connection = services.RunService.RenderStepped:Connect(_camUpdate)
-end
+_Camlock.bind()
 
 -- v492 (LuaProtect): BodyEffects + K.O/Dead refs are cached per character
 -- (weak, parent-validated) - the old body did 2-4 FindFirstChild calls per
@@ -6913,7 +6934,7 @@ local function _killAll()
         pcall(function() if state._godStop then state._godStop() end end)
         state._dmgFeedRows = {}
         pcall(function() if state._dmgFeedGui then state._dmgFeedGui:Destroy() end end)
-        if _Camlock.Connection then pcall(function() _Camlock.Connection:Disconnect() end) _Camlock.Connection = nil end
+        _Camlock.unbind()
         settings.Silent.ShowCircle = false
         if _fovCircle then pcall(function() _fovCircle.Visible = false end) _fovCircle = nil end
         if _camCircle then pcall(function() _camCircle.Visible = false end) _camCircle = nil end
@@ -17572,6 +17593,7 @@ end
 if type(getgenv) == "function" then
     getgenv().VAVILON_UNLOAD = function()
         state._killed = true
+        if _Camlock.unbind then _Camlock.unbind() end
         if state._espStopRender then state._espStopRender() end
         -- v156: kill every v156+ hook layer (namecall/index/getAim all check this flag)
         if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
