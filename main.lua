@@ -8879,31 +8879,31 @@ end
                 -- through the same Animator and replicate to other players;
                 -- names are in click order - rename favorites freely
                 local _cyPack = {
-                    { "Cysense 1", 10921258489 },
-                    { "Cysense 2", 10921259953 },
-                    { "Cysense 3", 127750948928504 },
-                    { "Cysense 4", 15609995579 },
-                    { "Cysense 5", 129470135909814 },
-                    { "Cysense 6", 14618196485 },
-                    { "Cysense 7", 10370362157 },
-                    { "Cysense 8", 10713983178 },
-                    { "Cysense 9", 114872820353992 },
-                    { "Cysense 10", 139771007418981 },
-                    { "Cysense 11", 122884053950359 },
-                    { "Cysense 12", 82293338535013 },
-                    { "Cysense 13", 101944868952743 },
-                    { "Cysense 14", 128160283445749 },
-                    { "Cysense 15", 77840765435893 },
-                    { "Cysense 16", 122933004953259 },
-                    { "Cysense 17", 86357978981014 },
-                    { "Cysense 18", 79757971761739 },
-                    { "Cysense 19", 109873544976020 },
-                    { "Cysense 20", 78927657777256 },
-                    { "Cysense 21", 73130892183726 },
-                    { "Cysense 22", 121966805049108 },
-                    { "Cysense 23", 10714340543 },
-                    { "Cysense 24", 139658061151500 },
-                    { "Cysense 25", 85916053135662 },
+                    { "Vavilon 1", 10921258489 },
+                    { "Vavilon 2", 10921259953 },
+                    { "Vavilon 3", 127750948928504 },
+                    { "Vavilon 4", 15609995579 },
+                    { "Vavilon 5", 129470135909814 },
+                    { "Vavilon 6", 14618196485 },
+                    { "Vavilon 7", 10370362157 },
+                    { "Vavilon 8", 10713983178 },
+                    { "Vavilon 9", 114872820353992 },
+                    { "Vavilon 10", 139771007418981 },
+                    { "Vavilon 11", 122884053950359 },
+                    { "Vavilon 12", 82293338535013 },
+                    { "Vavilon 13", 101944868952743 },
+                    { "Vavilon 14", 128160283445749 },
+                    { "Vavilon 15", 77840765435893 },
+                    { "Vavilon 16", 122933004953259 },
+                    { "Vavilon 17", 86357978981014 },
+                    { "Vavilon 18", 79757971761739 },
+                    { "Vavilon 19", 109873544976020 },
+                    { "Vavilon 20", 78927657777256 },
+                    { "Vavilon 21", 73130892183726 },
+                    { "Vavilon 22", 121966805049108 },
+                    { "Vavilon 23", 10714340543 },
+                    { "Vavilon 24", 139658061151500 },
+                    { "Vavilon 25", 85916053135662 },
                 }
                 for _, d in ipairs(_cyPack) do table.insert(_anFallback, d) end
             end
@@ -9007,7 +9007,7 @@ end
                 if not okMS or not ms then return end
                 for _, d in ipairs(_anFallback) do
                     local aid = tostring(d[2])
-                    if tostring(d[1]):match("^Cysense %d+$") and not state._anDeadIds[aid] then
+                    if tostring(d[1]):match("^Vavilon %d+$") and not state._anDeadIds[aid] then
                         local okI, info = pcall(function() return ms:GetProductInfo(d[2]) end)
                         if okI and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
                             d[1] = info.Name
@@ -9016,7 +9016,7 @@ end
                     end
                 end
                 pcall(function() if _anHolder.Parent then _anRebuild() end end)
-                if _anStatus then _anStatus.Text = "Cysense dances renamed to real asset names" end
+                if _anStatus then _anStatus.Text = "Vavilon dances renamed to real asset names" end
             end)
             -- v420: scroll lock - scrolling the dance list also scrolled the
             -- whole menu page (wheel chained from the inner frame to the
