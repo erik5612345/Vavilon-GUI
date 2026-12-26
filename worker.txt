@@ -283,6 +283,14 @@ const ADMIN_HTML = `<!DOCTYPE html>
         <div><label style="font-size:12px;color:#9aa0b0">Legacy UI raw URL</label><input id="legacyUrl"></div>
         <div><label style="font-size:12px;color:#9aa0b0">Main UI raw URL</label><input id="mainUrl"></div>
       </div>
+      <div class="grid" style="margin-top:10px">
+        <div><label style="font-size:12px;color:#9aa0b0">Legacy UI raw Lua</label><textarea id="legacyCode" rows="4" style="width:100%;background:#0f1117;border:1px solid #2f3444;color:#fff;padding:10px;border-radius:8px;font-size:13px"></textarea></div>
+        <div><label style="font-size:12px;color:#9aa0b0">Main UI raw Lua</label><textarea id="mainCode" rows="4" style="width:100%;background:#0f1117;border:1px solid #2f3444;color:#fff;padding:10px;border-radius:8px;font-size:13px"></textarea></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="gray" onclick="saveCode()">Save Code</button>
+        <span style="font-size:12px;color:#9aa0b0">Blank = no change. Max 20 KB per script. Saving code clears its URL.</span>
+      </div>
       <div class="row" style="margin-top:10px">
         <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="legacyEnabled" style="width:18px;height:18px"> Legacy online</label>
         <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="mainEnabled" style="width:18px;height:18px"> Main online</label>
@@ -404,6 +412,15 @@ async function saveScriptCfg(){
     mainEnabled: document.getElementById("mainEnabled").checked
   }});
   toast("Script settings saved!");
+}
+async function saveCode(){
+  const legacyCode = document.getElementById("legacyCode").value;
+  const mainCode = document.getElementById("mainCode").value;
+  if (!legacyCode && !mainCode) return toast("Paste code first", true);
+  await api("saveCode", {legacyCode, mainCode});
+  document.getElementById("legacyCode").value = "";
+  document.getElementById("mainCode").value = "";
+  toast("Code saved!");
 }
 function renderStatusCfg(cfg){
   if(!cfg) return;
@@ -738,6 +755,18 @@ export default {
         if (!validHttpUrl(domain)) return new Response("Invalid domain", { status: 400 });
         if (domain) domain = new URL(domain).origin;
         await putOrDelete(env, "DOMAIN", domain);
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "saveCode") {
+        for (const [mod, field] of [["LegacyUI", "legacyCode"], ["SCRIPT_MAIN", "mainCode"]]) {
+          const code = body[field];
+          if (code === undefined || code === null || code === "") continue;
+          if (typeof code !== "string") return new Response("Invalid code", { status: 400 });
+          if (new TextEncoder().encode(code).length > 20000) return new Response(`${mod} code is too large for KV (max 20 KB). Use URL instead.`, { status: 400 });
+          await env.KEYS.put(mod, code);
+          await putOrDelete(env, `${mod}_URL`, "");
+        }
         return Response.json({ ok: true });
       }
 
