@@ -31,6 +31,12 @@ function generateKey() {
   return `VAV-${p()}-${p()}`;
 }
 
+function discordAvatarUrl(user) {
+  if (!user?.id) return "";
+  if (user.avatar) return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64`;
+  return "https://cdn.discordapp.com/embed/avatars/0.png";
+}
+
 async function checkGamepassOwnership(username, gamepassId) {
   const uRes = await fetch(ROBLOX_USERS_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usernames: [username], excludeBannedUsers: true }) });
   const uData = await uRes.json();
@@ -213,7 +219,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
       </div>
       <input type="text" id="searchInp" placeholder="Search by Roblox username, Key or HWID..." oninput="filterKeys()">
       <div class="tbl-wrap">
-        <table><thead><tr><th>Buyer (Roblox)</th><th>Key</th><th>HWID</th><th>Status</th><th>Actions</th></tr></thead><tbody id="keysBody"></tbody></table>
+        <table><thead><tr><th>Owner</th><th>Key</th><th>HWID</th><th>Status</th><th>Actions</th></tr></thead><tbody id="keysBody"></tbody></table>
       </div>
     </div>
   </div>
@@ -278,21 +284,37 @@ async function keyAct(type, key){
 function filterKeys(){
   var q = (document.getElementById("searchInp").value || "").toLowerCase().trim();
   var filtered = ALL_KEYS.filter(function(k){
-    return !q || (k.key && k.key.toLowerCase().includes(q)) || (k.robloxName && k.robloxName.toLowerCase().includes(q)) || (k.hwid && k.hwid.toLowerCase().includes(q));
+    return !q || (k.key && k.key.toLowerCase().includes(q)) || (k.robloxName && k.robloxName.toLowerCase().includes(q)) || (k.discordName && k.discordName.toLowerCase().includes(q)) || (k.hwid && k.hwid.toLowerCase().includes(q));
   });
   document.getElementById("keyCount").textContent = filtered.length + " / " + ALL_KEYS.length;
   renderKeys(filtered);
 }
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, function(c) {
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function avatarImg(url) {
+  return url ? '<img src="' + escapeHtml(url) + '" style="width:26px;height:26px;border-radius:50%;vertical-align:middle;margin-right:8px">' : '';
+}
+function ownerCell(k) {
+  if (k.robloxId) {
+    return avatarImg(k.avatar) + '<b>' + escapeHtml(k.robloxName || k.robloxId) + '</b> <span class="badge">Roblox</span>';
+  }
+  if (k.discordId) {
+    return avatarImg(k.discordAvatar) + '<b>' + escapeHtml(k.discordName || k.discordId) + '</b> <span class="badge">Discord</span>';
+  }
+  return '<span class="badge">Unassigned</span>';
+}
 function renderKeys(list){
   document.getElementById("keysBody").innerHTML = list.map(function(k){
-    var av = k.avatar ? '<img src="' + k.avatar + '" style="width:26px;height:26px;border-radius:50%;vertical-align:middle;margin-right:8px">' : '';
-    var buyer = k.robloxId ? (av + '<b>' + (k.robloxName || k.robloxId) + '</b>') : 'Manual Key';
+    var owner = ownerCell(k);
     var shortHwid = k.hwid ? ('<code title="' + k.hwid + '">' + k.hwid.slice(0, 10) + '...</code>') : '<span class="badge">Unbound</span>';
     var st = k.hwidBanned ? '<span class="badge bad">HWID Banned</span>' : (k.banned ? '<span class="badge bad">Key Banned</span>' : '<span class="badge ok">Active</span>');
     var bCls = k.banned ? 'green' : 'red';
     var bTxt = k.banned ? 'Unban' : 'Ban';
     var hBtn = k.hwid ? ('<button class="' + (k.hwidBanned ? 'green' : 'red') + '" data-act="banHwid" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + (k.hwidBanned ? 'Unban HWID' : 'Ban HWID') + '</button>') : '';
-    return '<tr><td>' + buyer + '</td><td><code>' + k.key + '</code></td><td>' + shortHwid + '</td><td>' + st + '</td><td class="row"><button class="gray" data-act="reset" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">Reset HWID</button><button class="' + bCls + '" data-act="ban" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + bTxt + '</button>' + hBtn + '<button class="gray" data-act="del" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">🗑</button></td></tr>';
+    return '<tr><td>' + owner + '</td><td><code>' + k.key + '</code></td><td>' + shortHwid + '</td><td>' + st + '</td><td class="row"><button class="gray" data-act="reset" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">Reset HWID</button><button class="' + bCls + '" data-act="ban" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + bTxt + '</button>' + hBtn + '<button class="gray" data-act="del" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">🗑</button></td></tr>';
   }).join("");
 }
 
@@ -332,18 +354,6 @@ async function savePanelCfg(){
     buttons: buttons
   }});
   toast("Panel config saved!");
-}
-  function renderKeys(list){
-  document.getElementById("keysBody").innerHTML = list.map(function(k){
-    var av = k.avatar ? '<img src="' + k.avatar + '" style="width:26px;height:26px;border-radius:50%;vertical-align:middle;margin-right:8px">' : '';
-    var buyer = k.robloxId ? (av + '<b>' + (k.robloxName || k.robloxId) + '</b>') : 'Manual Key';
-    var shortHwid = k.hwid ? ('<code title="' + k.hwid + '">' + k.hwid.slice(0, 10) + '...</code>') : '<span class="badge">Unbound</span>';
-    var st = k.hwidBanned ? '<span class="badge bad">HWID Banned</span>' : (k.banned ? '<span class="badge bad">Key Banned</span>' : '<span class="badge ok">Active</span>');
-    var bCls = k.banned ? 'green' : 'red';
-    var bTxt = k.banned ? 'Unban' : 'Ban';
-    var hBtn = k.hwid ? ('<button class="' + (k.hwidBanned ? 'green' : 'red') + '" data-act="banHwid" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + (k.hwidBanned ? 'Unban HWID' : 'Ban HWID') + '</button>') : '';
-    return '<tr><td>' + buyer + '</td><td><code>' + k.key + '</code></td><td>' + shortHwid + '</td><td>' + st + '</td><td class="row"><button class="gray" data-act="reset" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">Reset HWID</button><button class="' + bCls + '" data-act="ban" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + bTxt + '</button>' + hBtn + '<button class="gray" data-act="del" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">🗑</button></td></tr>';
-  }).join("");
 }
 </script>
 </body>
@@ -387,20 +397,38 @@ export default {
           cursor = res.list_complete ? null : res.cursor;
         } while (cursor);
         const keys = [];
-        const userIds = [];
-               for (const item of allItems) {
+        for (const item of allItems) {
           const val = JSON.parse(await env.KEYS.get(item.name));
           const hwidBanned = val.hwid ? Boolean(await env.KEYS.get(`banned_hwid:${val.hwid}`)) : false;
           keys.push({ key: item.name.replace("key:", ""), hwidBanned, ...val });
-          if (val.robloxId) userIds.push(val.robloxId);
         }
-        if (userIds.length > 0) {
+        const userIds = [...new Set(keys.filter(k => k.robloxId).map(k => String(k.robloxId)))];
+        const avMap = {};
+        for (let i = 0; i < userIds.length; i += 10) {
           try {
-            const tRes = await fetch(`${ROBLOX_THUMB_API}?userIds=${userIds.join(",")}&size=48x48&format=Png&isCircular=true`);
+            const batch = userIds.slice(i, i + 10);
+            const tRes = await fetch(`${ROBLOX_THUMB_API}?userIds=${batch.join(",")}&size=48x48&format=Png&isCircular=true`);
+            if (!tRes.ok) continue;
             const tData = await tRes.json();
-            const avMap = {};
             for (const t of (tData.data || [])) avMap[t.targetId] = t.imageUrl;
-            for (const k of keys) if (k.robloxId && avMap[k.robloxId]) k.avatar = avMap[k.robloxId];
+          } catch {}
+        }
+        for (const k of keys) {
+          if (k.robloxId && avMap[k.robloxId]) k.avatar = avMap[k.robloxId];
+          if (!k.discordId || (k.discordName && k.discordAvatar)) continue;
+          try {
+            const dRes = await fetch(`${DISCORD_API}/users/${k.discordId}`, { headers: botHeaders });
+            if (!dRes.ok) continue;
+            const dUser = await dRes.json();
+            k.discordName = dUser.global_name || dUser.username || k.discordId;
+            k.discordAvatar = discordAvatarUrl(dUser);
+            const raw = await env.KEYS.get(`key:${k.key}`);
+            if (raw) {
+              const val = JSON.parse(raw);
+              val.discordName = k.discordName;
+              val.discordAvatar = k.discordAvatar;
+              await env.KEYS.put(`key:${k.key}`, JSON.stringify(val));
+            }
           } catch {}
         }
 return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env) });
@@ -475,7 +503,10 @@ return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys,
       if (!await verifyDiscordRequest(request, bodyText, env.DISCORD_PUBLIC_KEY)) return new Response("Bad signature", { status: 401 });
       const i = JSON.parse(bodyText);
       if (i.type === 1) return Response.json({ type: 1 });
-      const uid = i.member?.user?.id || i.user?.id;
+      const discordUser = i.member?.user || i.user;
+      const uid = discordUser?.id;
+      const discordName = discordUser?.global_name || discordUser?.username || uid;
+      const discordAvatar = discordAvatarUrl(discordUser);
 
       if (i.type === 3) {
         const uKey = await env.KEYS.get(`discord:${uid}`);
@@ -547,6 +578,8 @@ return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys,
         }
 
         kData.discordId = uid;
+        kData.discordName = discordName;
+        kData.discordAvatar = discordAvatar;
         await env.KEYS.put(`key:${inputKey}`, JSON.stringify(kData));
         await env.KEYS.put(`discord:${uid}`, inputKey);
 
@@ -563,7 +596,7 @@ return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys,
         if (check.error) return Response.json({ type: 4, data: { flags: 64, content: check.error } });
         if (await env.KEYS.get(`roblox:${check.userId}`)) return Response.json({ type: 4, data: { flags: 64, content: `A key has already been claimed for **${check.exactName}**.` } });
         const newKey = generateKey();
-        await env.KEYS.put(`key:${newKey}`, JSON.stringify({ hwid: null, banned: false, discordId: uid, robloxId: check.userId, robloxName: check.exactName, lastReset: 0 }));
+        await env.KEYS.put(`key:${newKey}`, JSON.stringify({ hwid: null, banned: false, discordId: uid, discordName, discordAvatar, robloxId: check.userId, robloxName: check.exactName, lastReset: 0 }));
         await env.KEYS.put(`discord:${uid}`, newKey);
         await env.KEYS.put(`roblox:${check.userId}`, newKey);
         return Response.json({
