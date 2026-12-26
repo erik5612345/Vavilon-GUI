@@ -139,13 +139,6 @@ async function resolveRobloxUser(username) {
   return { userId, exactName };
 }
 
-async function getDiscordUser(env, id) {
-  const res = await fetch(`${DISCORD_API}/users/${id}`, { headers: { "Authorization": `Bot ${env.DISCORD_BOT_TOKEN}` } });
-  if (!res.ok) return { error: "Discord user not found." };
-  const user = await res.json();
-  return { id: user.id, name: user.global_name || user.username || user.id, avatar: discordAvatarUrl(user) };
-}
-
 async function checkGamepassOwnership(username, gamepassId) {
   const user = await resolveRobloxUser(username);
   if (user.error) return user;
@@ -374,15 +367,6 @@ const ADMIN_HTML = `<!DOCTYPE html>
       </div>
     </div>
     <div class="card">
-      <h3>👤 Assign Key Owner</h3>
-      <div class="grid">
-        <div><label style="font-size:12px;color:#9aa0b0">Key</label><input id="ownerKey" placeholder="VAV-..."></div>
-        <div><label style="font-size:12px;color:#9aa0b0">Roblox username</label><input id="ownerRoblox" placeholder="Leave blank to clear"></div>
-      </div>
-      <div style="margin-top:10px"><label style="font-size:12px;color:#9aa0b0">Discord ID</label><input id="ownerDiscord" placeholder="Leave blank to clear"></div>
-      <div class="row" style="margin-top:10px"><button onclick="assignOwner()">Assign Owner</button></div>
-    </div>
-    <div class="card">
       <h3>⚙️ Admin Settings</h3>
       <div class="grid">
         <div><label style="font-size:12px;color:#9aa0b0">Gamepass ID</label><input id="gamepassId"></div>
@@ -531,15 +515,6 @@ function exportKeys(){
   a.download = "vavilon-keys.json";
   a.click();
   URL.revokeObjectURL(a.href);
-}
-async function assignOwner(){
-  await api("assignOwner",{
-    key: document.getElementById("ownerKey").value.trim(),
-    robloxUsername: document.getElementById("ownerRoblox").value.trim(),
-    discordId: document.getElementById("ownerDiscord").value.trim()
-  });
-  toast("Owner assigned!");
-  await login();
 }
 async function editHwid(key){
   const current = ALL_KEYS.find(k => k.key === key);
@@ -895,41 +870,6 @@ export default {
         if (kData.discordId) await env.KEYS.put(`discord:${kData.discordId}`, newKey);
         if (kData.robloxId) await env.KEYS.put(`roblox:${kData.robloxId}`, newKey);
         await env.KEYS.delete(`key:${oldKey}`);
-        return Response.json({ ok: true });
-      }
-
-      if (body.action === "assignOwner") {
-        const key = String(body.key || "").trim();
-        const raw = await env.KEYS.get(`key:${key}`);
-        if (!raw) return new Response("Key not found", { status: 404 });
-        const kData = JSON.parse(raw);
-        const robloxUsername = String(body.robloxUsername || "").trim();
-        const discordId = String(body.discordId || "").trim();
-        if (!robloxUsername && !discordId) return new Response("Enter Roblox username or Discord ID", { status: 400 });
-        let roblox = null;
-        if (robloxUsername) {
-          roblox = await resolveRobloxUser(robloxUsername);
-          if (roblox.error) return new Response(roblox.error, { status: 400 });
-          const existing = await env.KEYS.get(`roblox:${roblox.userId}`);
-          if (existing && existing !== key) return new Response("Roblox user already owns another key", { status: 400 });
-        }
-        let discord = null;
-        if (discordId) {
-          discord = await getDiscordUser(env, discordId);
-          if (discord.error) return new Response(discord.error, { status: 400 });
-          const existing = await env.KEYS.get(`discord:${discord.id}`);
-          if (existing && existing !== key) return new Response("Discord user already owns another key", { status: 400 });
-        }
-        if (kData.robloxId && (!roblox || String(roblox.userId) !== String(kData.robloxId))) await env.KEYS.delete(`roblox:${kData.robloxId}`);
-        if (kData.discordId && (!discord || discord.id !== kData.discordId)) await env.KEYS.delete(`discord:${kData.discordId}`);
-        kData.robloxId = roblox ? roblox.userId : null;
-        kData.robloxName = roblox ? roblox.exactName : null;
-        kData.discordId = discord ? discord.id : null;
-        kData.discordName = discord ? discord.name : null;
-        kData.discordAvatar = discord ? discord.avatar : null;
-        await env.KEYS.put(`key:${key}`, JSON.stringify(kData));
-        if (roblox) await env.KEYS.put(`roblox:${roblox.userId}`, key);
-        if (discord) await env.KEYS.put(`discord:${discord.id}`, key);
         return Response.json({ ok: true });
       }
 
