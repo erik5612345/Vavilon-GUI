@@ -23,8 +23,8 @@ async function verifyDiscordRequest(request, bodyText, publicKeyHex) {
     const sig = request.headers.get("X-Signature-Ed25519");
     const ts = request.headers.get("X-Signature-Timestamp");
     if (!sig || !ts) return false;
-    const tsNumber = Number(ts);
-    if (!Number.isFinite(tsNumber) || Math.abs(Date.now() - tsNumber) > 300000) return false;
+    const tsSeconds = Number(ts);
+    if (!Number.isFinite(tsSeconds) || Math.abs(Date.now() / 1000 - tsSeconds) > 300) return false;
     const hex = (h) => new Uint8Array(h.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
     const key = await crypto.subtle.importKey("raw", hex(publicKeyHex), { name: "NODE-ED25519", namedCurve: "NODE-ED25519" }, false, ["verify"]);
     return await crypto.subtle.verify("NODE-ED25519", key, hex(sig), new TextEncoder().encode(ts + bodyText));
