@@ -14888,9 +14888,6 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if settings.AutoTarget.Enabled and state._atStomp then return end
     if state._shopBusy then return end
     local tgt = _strafeTarget
-    if not settings.AutoTarget.Enabled and _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
-        tgt = _Camlock.Target
-    end
     if not tgt then return end
     if not tgt.Parent then _strafeTarget = nil return end
     local schar = tgt.Character
@@ -15171,7 +15168,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 if _strafeTarget then
                     _strafeTarget = nil
                 else
-                    _strafeTarget = (_Camlock.Active and not settings.AutoTarget.Enabled and _Camlock.Target) or _strafePick()
+                    _strafeTarget = _strafePick()
                 end
                 if state.CurrentTab == "Rage" then
                     task.defer(function() if _showPageFn then _showPageFn("Rage") end end)
