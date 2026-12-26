@@ -2864,7 +2864,12 @@ local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
     local camTarget = _Camlock.Active and _Camlock.Target or nil
-    if (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent) and state._aimCacheCamTarget == camTarget then
+    local _cacheValid = (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent) and state._aimCacheCamTarget == camTarget
+    if _cacheValid and _aimPartCache and state._aimCachePos then
+        local _okMove, _move = pcall(function() return (_aimPartCache.Position - state._aimCachePos).Magnitude end)
+        if not _okMove or _move >= 1 then _cacheValid = false end
+    end
+    if _cacheValid then
         return _aimCache, _aimPartCache
     end
     local pos, tgtPart = nil, nil
@@ -2909,6 +2914,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
     _aimCache = pos
     _aimPartCache = tgtPart
+    state._aimCachePos = tgtPart and tgtPart.Position or nil
     _aimCacheTime = now
     state._aimCacheCamTarget = camTarget
     return pos, tgtPart
@@ -7289,11 +7295,13 @@ do
                     -- no shot packet needed, so this works in every game and
                     -- copy where health replicates.
                     local _sticky = _silentOn() and state._lastSilentPlr == plr
+                    local _locked = _sticky or (_Camlock.Active and _Camlock.Target == plr)
                     local _myHit
                     if state._myShotAt then
-                        _myHit = ((nowHS - state._myShotAt) <= 0.6
+                        local _shotWindow = state._myShotTgt == plr and 1.5 or 0.6
+                        _myHit = ((nowHS - state._myShotAt) <= _shotWindow
                             and (state._myShotTgt == nil or state._myShotTgt == plr))
-                            or _sticky
+                            or (_aimMatch and _locked)
                     else
                         _myHit = _aimMatch or _sticky
                     end
@@ -17119,6 +17127,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not settings.Strafe.Enabled and not settings.AutoTarget.Enabled then _strafeTarget = nil state._hcAutoTarget = nil return end
     if settings.AutoTarget.Enabled and state._atStomp then return end
     if state._shopBusy then return end
+    if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
+        _strafeTarget = _Camlock.Target
+    end
     local tgt = _strafeTarget
     if not tgt then return end
     local schar = tgt.Character
@@ -17418,7 +17429,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 if _strafeTarget then
                     _strafeTarget = nil
                 else
-                    _strafeTarget = _strafePick()
+                    _strafeTarget = (_Camlock.Active and _Camlock.Target) or _strafePick()
                 end
                 if state.CurrentTab == "Rage" then
                     task.defer(function() if _showPageFn then _showPageFn("Rage") end end)
