@@ -12992,7 +12992,7 @@ do
         _gttl.Parent = _gst
         local _gsub = Instance.new("TextLabel")
         _gsub.Size = UDim2.new(1, -28, 0, 16)
-        _gsub.Position = UDim2.new(0, 18, 0, 42)
+        _gsub.Position = UDim2.new(0, 18, 0, 50)
         _gsub.BackgroundTransparency = 1
         _gsub.Text = "Select your game - the profile adapts the remote setup"
         _gsub.TextColor3 = themes[state.Current].Text
