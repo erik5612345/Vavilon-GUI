@@ -124,29 +124,36 @@ const G = "<:GREEN1556650870077259826:1585608343689629826>";
 const Y = "<:YELLOW1556650853362831360:1585608395602272388>";
 const R = "<:RED1556650833624436786:1585608372730724393>";
 
+  let statusTitle = "⚡ Script Status";
+  let statusFooter = "Auto-updated by Vavilon Workers";
+  let customColor = 0;
+
   try {
     const maint = await env.KEYS.get("MAINTENANCE");
     const maintText = await env.KEYS.get("MAINTENANCE_TEXT");
+    statusTitle = await env.KEYS.get("STATUS_TITLE") || statusTitle;
+    statusFooter = await env.KEYS.get("STATUS_FOOTER") || statusFooter;
+    customColor = parseInt((await env.KEYS.get("STATUS_COLOR") || "").replace("#", ""), 16) || 0;
     const legacyCfg = await getScriptConfig(env, "LegacyUI");
     const mainCfg = await getScriptConfig(env, "SCRIPT_MAIN");
     const icon = (cfg) => maint === "1" ? Y : (cfg.enabled ? G : R);
     const maintenanceLine = maint === "1" && maintText ? "**Maintenance:** " + maintText + "\n\n" : "";
 
-    let color = 5763719;
+    let color = customColor || 5763719;
     if (maint === "1") color = 16776960;
     else if (!legacyCfg.enabled && !mainCfg.enabled) color = 15548997;
     else if (!legacyCfg.enabled || !mainCfg.enabled) color = 16753920;
 
     return {
-      title: "⚡ Script Status",
+      title: statusTitle,
       description: `${maintenanceLine}${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon(legacyCfg)} **old vavilon UI**\n\n${icon(mainCfg)} **new vavilon UI**\n\u200B\n\u200B\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0`,
       color,
       timestamp: new Date().toISOString(),
-      footer: { text: "Auto-updated by Vavilon Workers" }
+      footer: { text: statusFooter }
     };
   } catch {
     return {
-      title: "⚡ Script Status",
+      title: statusTitle,
       description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${Y} **old vavilon UI**\n\n${Y} **new vavilon UI**\n\u200B`,
       color: 16776960,
       timestamp: new Date().toISOString(),
@@ -271,6 +278,11 @@ const ADMIN_HTML = `<!DOCTYPE html>
         <button class="gray" onclick="saveMaint()">Apply Status</button>
       </div>
       <div style="margin-top:10px"><label style="font-size:12px;color:#9aa0b0">Maintenance text</label><input id="maintText"></div>
+      <div class="grid" style="margin-top:10px">
+        <div><label style="font-size:12px;color:#9aa0b0">Status title</label><input id="statusTitle"></div>
+        <div><label style="font-size:12px;color:#9aa0b0">Status color</label><input type="color" id="statusColor" style="height:40px;padding:2px"></div>
+      </div>
+      <div style="margin-top:10px"><label style="font-size:12px;color:#9aa0b0">Status footer</label><input id="statusFooter"></div>
       <div class="row" style="margin-top:10px">
         <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="statusAuto" style="width:18px;height:18px"> Auto-update status</label>
         <button class="gray" onclick="saveStatusCfg()">Save Status Settings</button>
@@ -425,6 +437,9 @@ async function saveCode(){
 function renderStatusCfg(cfg){
   if(!cfg) return;
   document.getElementById("maintText").value = cfg.maintenanceText || "";
+  document.getElementById("statusTitle").value = cfg.title || "⚡ Script Status";
+  document.getElementById("statusColor").value = cfg.color || "#57F287";
+  document.getElementById("statusFooter").value = cfg.footer || "Auto-updated by Vavilon Workers";
   document.getElementById("statusAuto").checked = cfg.auto === "1";
   const sel = document.getElementById("chanSel");
   if (cfg.channelId && Array.from(sel.options).some(o => o.value === cfg.channelId)) sel.value = cfg.channelId;
@@ -433,7 +448,10 @@ async function saveStatusCfg(){
   await api("saveStatusCfg",{cfg:{
     channelId: document.getElementById("chanSel").value,
     auto: document.getElementById("statusAuto").checked,
-    maintenanceText: document.getElementById("maintText").value
+    maintenanceText: document.getElementById("maintText").value,
+    title: document.getElementById("statusTitle").value,
+    color: document.getElementById("statusColor").value,
+    footer: document.getElementById("statusFooter").value
   }});
   toast("Status settings saved!");
 }
@@ -674,11 +692,14 @@ export default {
         const statusChannel = await env.KEYS.get("STATUS_CHANNEL") || "";
         const statusAuto = await env.KEYS.get("STATUS_AUTO") || "0";
         const maintenanceText = await env.KEYS.get("MAINTENANCE_TEXT") || "";
+        const statusTitle = await env.KEYS.get("STATUS_TITLE") || "⚡ Script Status";
+        const statusColor = await env.KEYS.get("STATUS_COLOR") || "#57F287";
+        const statusFooter = await env.KEYS.get("STATUS_FOOTER") || "Auto-updated by Vavilon Workers";
         const gamepass = await getGamepassConfig(env);
         return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), gamepass: { id: gamepass.id, url: gamepass.url }, domain, scriptCfg: {
           legacy: { url: legacyCfg.url || "", enabled: legacyCfg.enabled },
           main: { url: mainCfg.url || "", enabled: mainCfg.enabled }
-        }, statusCfg: { channelId: statusChannel, auto: statusAuto, maintenanceText } });
+        }, statusCfg: { channelId: statusChannel, auto: statusAuto, maintenanceText, title: statusTitle, color: statusColor, footer: statusFooter } });
       }
 
       if (body.action === "channels") {
@@ -727,9 +748,14 @@ export default {
 
       if (body.action === "saveStatusCfg") {
         const cfg = body.cfg || {};
+        if (cfg.color && !/^#[0-9a-fA-F]{6}$/.test(cfg.color)) return new Response("Invalid status color", { status: 400 });
         await putOrDelete(env, "STATUS_CHANNEL", cfg.channelId || "");
         await env.KEYS.put("STATUS_AUTO", cfg.auto ? "1" : "0");
         await putOrDelete(env, "MAINTENANCE_TEXT", cfg.maintenanceText || "");
+        await putOrDelete(env, "STATUS_TITLE", cfg.title || "");
+        await putOrDelete(env, "STATUS_FOOTER", cfg.footer || "");
+        if (cfg.color) await env.KEYS.put("STATUS_COLOR", cfg.color);
+        else await env.KEYS.delete("STATUS_COLOR");
         return Response.json({ ok: true });
       }
 
