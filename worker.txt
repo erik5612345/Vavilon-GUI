@@ -19,18 +19,34 @@ if ok and res and res:sub(1, #okMarker) == okMarker then loadstring(res)() else 
 `;
 
 async function verifyDiscordRequest(request, bodyText, publicKeyHex) {
-  const sig = request.headers.get("X-Signature-Ed25519");
-  const ts = request.headers.get("X-Signature-Timestamp");
-  if (!sig || !ts) return false;
-  const hex = (h) => new Uint8Array(h.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
-  const key = await crypto.subtle.importKey("raw", hex(publicKeyHex), { name: "NODE-ED25519", namedCurve: "NODE-ED25519" }, false, ["verify"]);
-  return crypto.subtle.verify("NODE-ED25519", key, hex(sig), new TextEncoder().encode(ts + bodyText));
+  try {
+    const sig = request.headers.get("X-Signature-Ed25519");
+    const ts = request.headers.get("X-Signature-Timestamp");
+    if (!sig || !ts) return false;
+    const tsNumber = Number(ts);
+    if (!Number.isFinite(tsNumber) || Math.abs(Date.now() - tsNumber) > 300000) return false;
+    const hex = (h) => new Uint8Array(h.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
+    const key = await crypto.subtle.importKey("raw", hex(publicKeyHex), { name: "NODE-ED25519", namedCurve: "NODE-ED25519" }, false, ["verify"]);
+    return await crypto.subtle.verify("NODE-ED25519", key, hex(sig), new TextEncoder().encode(ts + bodyText));
+  } catch {
+    return false;
+  }
 }
 
 function generateKey() {
   const c = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const p = () => Array.from({ length: 4 }, () => c[Math.floor(Math.random() * c.length)]).join("");
-  return `VAV-${p()}-${p()}`;
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const p = (offset) => Array.from({ length: 4 }, (_, i) => c[bytes[offset + i] % c.length]).join("");
+  return `VAV-${p(0)}-${p(4)}`;
+}
+
+async function generateUniqueKey(env) {
+  for (let i = 0; i < 5; i++) {
+    const key = generateKey();
+    if (!await env.KEYS.get(`key:${key}`)) return key;
+  }
+  throw new Error("Could not generate a unique key");
 }
 
 function discordAvatarUrl(user) {
@@ -60,6 +76,27 @@ async function getAdminPassword(env) {
 
 async function getDomain(env) {
   return (await env.KEYS.get("DOMAIN")) || DOMAIN;
+}
+
+function clientIp(request) {
+  return request.headers.get("CF-Connecting-IP") || (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim() || "unknown";
+}
+
+async function registerAdminFailure(env, request) {
+  const key = `ratelimit:admin:${clientIp(request)}`;
+  const now = Date.now();
+  const raw = await env.KEYS.get(key);
+  let rec = null;
+  try { rec = raw ? JSON.parse(raw) : null; } catch {}
+  if (!rec || rec.reset <= now) rec = { count: 0, reset: now + 900000 };
+  if (rec.count >= 10) return false;
+  rec.count += 1;
+  await env.KEYS.put(key, JSON.stringify(rec), { expirationTtl: 900 });
+  return true;
+}
+
+async function clearAdminFailures(env, request) {
+  await env.KEYS.delete(`ratelimit:admin:${clientIp(request)}`);
 }
 
 async function getGamepassConfig(env) {
@@ -631,14 +668,22 @@ export default {
     const domain = await getDomain(env);
 // --- ВЕБ-АДМИНКА (/admin и /admin/api) ---
     if (url.pathname === "/admin" && request.method === "GET") {
-      return new Response(ADMIN_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+      return new Response(ADMIN_HTML, { status: 200, headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer"
+      } });
     }
 
     if (url.pathname === "/admin/api" && request.method === "POST") {
       const adminPassword = await getAdminPassword(env);
-      if (!adminPassword || request.headers.get("X-Admin-Pass") !== adminPassword) {
+      const authorized = adminPassword && request.headers.get("X-Admin-Pass") === adminPassword;
+      if (!authorized) {
+        if (!await registerAdminFailure(env, request)) return new Response("Too many attempts", { status: 429 });
         return new Response("Unauthorized", { status: 401 });
       }
+      await clearAdminFailures(env, request);
       const body = await request.json();
       const botHeaders = { "Authorization": `Bot ${env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" };
 
@@ -860,7 +905,7 @@ export default {
       }
 
       if (body.action === "genKey") {
-        const newKey = generateKey();
+        const newKey = await generateUniqueKey(env);
         await env.KEYS.put(`key:${newKey}`, JSON.stringify({ hwid: null, banned: false, lastReset: 0 }));
         return Response.json({ key: newKey });
       }
@@ -982,7 +1027,7 @@ export default {
         const check = await checkGamepassOwnership(i.data.components[0].components[0].value.trim(), gamepass.id);
         if (check.error) return Response.json({ type: 4, data: { flags: 64, content: check.error } });
         if (await env.KEYS.get(`roblox:${check.userId}`)) return Response.json({ type: 4, data: { flags: 64, content: `A key has already been claimed for **${check.exactName}**.` } });
-        const newKey = generateKey();
+        const newKey = await generateUniqueKey(env);
         await env.KEYS.put(`key:${newKey}`, JSON.stringify({ hwid: null, banned: false, discordId: uid, discordName, discordAvatar, robloxId: check.userId, robloxName: check.exactName, lastReset: 0 }));
         await env.KEYS.put(`discord:${uid}`, newKey);
         await env.KEYS.put(`roblox:${check.userId}`, newKey);
