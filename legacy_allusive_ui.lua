@@ -2823,6 +2823,43 @@ local function _silentPrediction()
     return 0.1256
 end
 
+state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
+    local lead = pred
+    if not settings.Silent.AutoPrediction then
+        if settings.Silent.FastLead then
+            lead = pred * (1 + math.min(vel.Magnitude, 600) / 200)
+        elseif vel.Magnitude > 90 then
+            lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
+        end
+    end
+    if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
+    local yDamp = 0
+    if vertical and math.abs(vel.Y) >= 5 then yDamp = -1 end
+    local leadVel = services._vector3New(vel.X, vel.Y * yDamp, vel.Z)
+    local offset = leadVel * lead
+    if offset.Magnitude > 5 then offset = offset.Unit * 5 end
+    return offset
+end)
+
+state._silentPredictionPos = CTN_NO_VIRTUALIZE(function(target, vel, pred)
+    return target.Position + state._silentLeadOffset(vel, pred, true)
+end)
+
+state._resolveRootDelta = CTN_NO_VIRTUALIZE(function(root)
+    if not root then return nil, true end
+    local ok, resolved, wasResolved = services._pcall(state._resolvePos, root, root.Position)
+    if not ok or not resolved then return nil, false end
+    if wasResolved then return resolved - root.Position, true end
+    return nil, true
+end)
+
+state._silentResolverPos = CTN_NO_VIRTUALIZE(function(target, troot, vel, pred)
+    local rootDelta, ok = state._resolveRootDelta(troot)
+    if not ok then return nil end
+    if rootDelta then return target.Position + rootDelta end
+    return target.Position + state._silentLeadOffset(vel, pred, false)
+end)
+
 local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
@@ -2842,43 +2879,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             if troot ~= _trackRoot then _silentTrackReset(troot) end
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
-            local lead = pred
-            if settings.Silent.AutoPrediction then
-                -- v421: REAL-TIME mode - the user asked for reading, not
-                -- fortune-telling: with AutoPrediction the FastLead speed
-                -- multiplier and the >90-stud boost are OFF, only the raw
-                -- ping-table value (damped for slow walkers) applies
-            else
-                if settings.Silent.FastLead then
-                    -- v131: adaptive lead - scales continuously with the selected target's speed
-                    lead = pred * (1 + math.min(vel.Magnitude, 600) / 200)
-                elseif vel.Magnitude > 90 then
-                    -- v130: mild built-in lead so plain silent still registers fast movers
-                    lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
-                end
-            end
-            -- v418: slow movement gets proportionally less lead - a small-step
-            -- walker overshot with the full ping-table lead; real-time velocity
-            -- comes from the RenderStepped tracker (0.05s samples, smoothed)
-            if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
-            -- v130: adaptive vertical lead - none while grounded
-            -- v505: airborne targets get VERTICAL BACKTRACK, not forward lead:
-            -- the jumper's client owns its physics, so the server sees it one
-            -- ping behind the render - while ascending the real (server) head
-            -- is BELOW the rendered one, while falling it is ABOVE. The old
-            -- 0.15 forward lead aimed even higher on the way up and the ray
-            -- sailed over the head - jumpers took no head damage.
-            local yDamp = (math.abs(vel.Y) < 5) and 0 or -1
-            local leadVel = services._vector3New(vel.X, vel.Y * yDamp, vel.Z)
-            pos = target.Position + leadVel * lead
-            -- v421: hard cap - the lead offset can never exceed 5 studs, so a
-            -- fast target is aimed at where it IS plus a small push, never a
-            -- full second of guessed motion ahead of it
-            do
-                local _off = leadVel * lead
-                if _off.Magnitude > 5 then _off = _off.Unit * 5 end
-                pos = target.Position + _off
-            end
+            pos = state._silentPredictionPos(target, vel, pred)
             -- v511: the server sees a MOVER one ping behind the render - pull
             -- the horizontal aim back by the target's own ping (the same
             -- backtrack the resolver applies), otherwise fast strafers take
@@ -2901,30 +2902,8 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             if troot ~= _trackRoot then _silentTrackReset(troot) end
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
-            local okR, resolved, wasResolved = services._pcall(state._resolvePos, troot, target.Position)
-            if okR and resolved then
-                if wasResolved then
-                    pos = target.Position + (resolved - troot.Position)
-                else
-                local leadR = pred
-                if not settings.Silent.AutoPrediction then
-                    if settings.Silent.FastLead then
-                        leadR = pred * (1 + math.min(vel.Magnitude, 600) / 200)
-                    elseif vel.Magnitude > 90 then
-                        leadR = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
-                    end
-                end
-                if vel.Magnitude < 20 then leadR = leadR * math.max(vel.Magnitude / 20, 0.25) end
-                -- v505: the resolved position is already one ping in the
-                -- past (its Y included), so no extra vertical lead here -
-                -- the old 0.15 forward lead re-introduced the jump overshoot
-                local yDampR = 0
-                local leadVelR = services._vector3New(vel.X, vel.Y * yDampR, vel.Z)
-                local _offR = leadVelR * leadR
-                if _offR.Magnitude > 5 then _offR = _offR.Unit * 5 end
-                pos = resolved + _offR
-                end
-            end
+            local resolvedPos = state._silentResolverPos(target, troot, vel, pred)
+            if resolvedPos then pos = resolvedPos end
         end
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
