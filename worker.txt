@@ -1,0 +1,598 @@
+// @ts-nocheck
+const DOMAIN = "https://legacyui." + "vavilonhub.workers.dev";
+const ROBLOX_USERS_API = "https://users." + "roblox." + "com/v1/usernames/users";
+const ROBLOX_INV_API = "https://inventory." + "roblox." + "com/v1/users";
+const DISCORD_API = "https://discord." + "com/api/v10";
+const ROBLOX_THUMB_API = "https://thumbnails." + "roblox." + "com/v1/users/avatar-headshot";
+
+const getLoaderLua = (mod) => `
+local key = getgenv().Key or getgenv().key
+if not key or key == "" then warn("[Auth] Enter your key in getgenv().Key!") return end
+if debug.getinfo(loadstring).what ~= "C" then return end
+local hwid = (gethwid and gethwid()) or game:GetService("RbxAnalyticsService"):GetClientId()
+local hs = game:GetService("HttpService")
+local authUrl = "${DOMAIN}/auth?key=" .. hs:UrlEncode(tostring(key)) .. "&hwid=" .. hs:UrlEncode(tostring(hwid)) .. "&module=${mod}"
+local ok, res = pcall(function() return game:HttpGet(authUrl) end)
+if ok and res and res ~= "" then loadstring(res)() else warn("[Auth] Access denied: " .. tostring(res)) end
+`;
+
+async function verifyDiscordRequest(request, bodyText, publicKeyHex) {
+  const sig = request.headers.get("X-Signature-Ed25519");
+  const ts = request.headers.get("X-Signature-Timestamp");
+  if (!sig || !ts) return false;
+  const hex = (h) => new Uint8Array(h.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
+  const key = await crypto.subtle.importKey("raw", hex(publicKeyHex), { name: "NODE-ED25519", namedCurve: "NODE-ED25519" }, false, ["verify"]);
+  return crypto.subtle.verify("NODE-ED25519", key, hex(sig), new TextEncoder().encode(ts + bodyText));
+}
+
+function generateKey() {
+  const c = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const p = () => Array.from({ length: 4 }, () => c[Math.floor(Math.random() * c.length)]).join("");
+  return `VAV-${p()}-${p()}`;
+}
+
+async function checkGamepassOwnership(username, gamepassId) {
+  const uRes = await fetch(ROBLOX_USERS_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usernames: [username], excludeBannedUsers: true }) });
+  const uData = await uRes.json();
+ if (!uData.data?.length) return { error: "Roblox user not found." };
+  const { id: userId, name: exactName } = uData.data[0];
+  const iRes = await fetch(`${ROBLOX_INV_API}/${userId}/items/GamePass/${gamepassId}`);
+  const iData = await iRes.json();
+  if (!iData.data?.length) return { error: `Gamepass not found on **${exactName}** (make sure your Roblox Inventory is set to Everyone).` };
+  return { userId, exactName };
+}
+
+async function buildStatusEmbed(env) {
+const G = "<:GREEN1556650870077259826:1585608343689629826>";
+const Y = "<:YELLOW1556650853362831360:1585608395602272388>";
+const R = "<:RED1556650833624436786:1585608372730724393>";
+
+  try {
+    const maint = await env.KEYS.get("MAINTENANCE");
+    const legacy = await env.KEYS.get("LegacyUI");
+    const main = await env.KEYS.get("SCRIPT_MAIN");
+    const icon = (v) => maint === "1" ? Y : (v && v.trim() ? G : R);
+
+    let color = 5763719;
+    if (maint === "1") color = 16776960;
+    else if (!legacy && !main) color = 15548997;
+    else if (!legacy || !main) color = 16753920;
+
+    return {
+      title: "⚡ Script Status",
+      description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon(legacy)} **old vavilon UI**\n\n${icon(main)} **new vavilon UI**\n\u200B\n\u200B\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0`,
+      color,
+      timestamp: new Date().toISOString(),
+      footer: { text: "Auto-updated by Vavilon Workers" }
+    };
+  } catch {
+    return {
+      title: "⚡ Script Status",
+      description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${Y} **old vavilon UI**\n\n${Y} **new vavilon UI**\n\u200B`,
+      color: 16776960,
+      timestamp: new Date().toISOString(),
+      footer: { text: "Workers issue" }
+    };
+  }
+}
+async function getPanelConfig(env) {
+  const def = {
+    title: "### Vavilon Control Panel",
+    desc: "1. Purchase access (**100 Robux**) via **Buy Gamepass** below.\n2. Set your Roblox Inventory to **Everyone** in Privacy Settings.\n3. Click **Claim Key**, enter your Roblox username and get your script.",
+    footer: "-# Vavilon Management System • HWID Reset: Every 30 Days",
+    color: "#5865f2",
+    resetDays: 30,
+    buttons: {
+      buy: { enabled: true, label: "Buy Gamepass", emoji: "🛒" },
+      claim: { enabled: true, label: "Claim Key", emoji: "🔑" },
+      redeem: { enabled: true, label: "Redeem Key", emoji: "🎟️" },
+      script: { enabled: true, label: "Get Loadstring", emoji: "💻" },
+      reset: { enabled: true, label: "Reset HWID", emoji: "🔄" },
+      info: { enabled: true, label: "Key Info", emoji: "ℹ️" }
+    }
+  };
+  try {
+    const raw = await env.KEYS.get("PANEL_CONFIG");
+    if (!raw) return def;
+    const saved = JSON.parse(raw);
+    return { ...def, ...saved, buttons: { ...def.buttons, ...(saved.buttons || {}) } };
+  } catch { return def; }
+}
+
+async function buildPanelPayload(env) {
+  const cfg = await getPanelConfig(env);
+  const passUrl = env.GAMEPASS_URL || "https://roblox.com";
+  const b = cfg.buttons;
+  const parseEmoji = (e) => {
+    const m = (e || "").match(/^<(a?):([^:]+):(\d+)>$/);
+    return m ? { animated: m[1] === "a", name: m[2], id: m[3] } : { name: e || "✨" };
+  };
+
+  const allBtns = [];
+  if (b.buy?.enabled) allBtns.push({ type: 2, style: 5, label: b.buy.label, emoji: parseEmoji(b.buy.emoji), url: passUrl });
+  if (b.claim?.enabled) allBtns.push({ type: 2, style: 1, label: b.claim.label, emoji: parseEmoji(b.claim.emoji), custom_id: "btn_get_key" });
+  if (b.redeem?.enabled) allBtns.push({ type: 2, style: 1, label: b.redeem.label, emoji: parseEmoji(b.redeem.emoji), custom_id: "btn_redeem_key" });
+  if (b.script?.enabled) allBtns.push({ type: 2, style: 3, label: b.script.label, emoji: parseEmoji(b.script.emoji), custom_id: "btn_get_script" });
+  if (b.reset?.enabled) allBtns.push({ type: 2, style: 2, label: b.reset.label, emoji: parseEmoji(b.reset.emoji), custom_id: "btn_reset_hwid" });
+  if (b.info?.enabled) allBtns.push({ type: 2, style: 2, label: b.info.label, emoji: parseEmoji(b.info.emoji), custom_id: "btn_key_info" });
+
+  const rows = [];
+  if (allBtns.length > 0) {
+    const split = allBtns.length > 3 ? Math.ceil(allBtns.length / 2) : allBtns.length;
+    rows.push({ type: 1, components: allBtns.slice(0, split) });
+    if (allBtns.length > split) rows.push({ type: 1, components: allBtns.slice(split) });
+  }
+
+  const accent = parseInt((cfg.color || "#5865f2").replace("#", ""), 16) || 5793266;
+  return {
+    flags: 32768,
+    components: [{
+      type: 17,
+      accent_color: accent,
+      components: [
+        { type: 10, content: `${cfg.title}\n${cfg.desc}` },
+        { type: 14, divider: true, spacing: 1 },
+        ...rows,
+        { type: 10, content: cfg.footer }
+      ]
+    }]
+  };
+}
+const ADMIN_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vavilon Auth — Dashboard</title>
+<style>
+  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  body{margin:0;background:#0f1117;color:#e4e6eb;display:flex;justify-content:center;padding:24px}
+  .wrap{width:100%;max-width:920px}
+  .card{background:#181b24;border:1px solid #262a36;border-radius:12px;padding:20px;margin-bottom:18px}
+  h2,h3{margin:0 0 14px;font-weight:600}
+  input,select{background:#0f1117;border:1px solid #2f3444;color:#fff;padding:10px 32px 10px 12px;border-radius:8px;font-size:14px;width:100%}
+  button{background:#5865f2;color:#fff;border:none;padding:9px 14px;border-radius:8px;font-weight:600;cursor:pointer;font-size:13px;white-space:nowrap}
+  button:hover{opacity:.9}
+  button.green{background:#23a559} button.red{background:#da373c} button.gray{background:#313644}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .tbl-wrap{max-height:420px;overflow-y:auto;margin-top:12px;border:1px solid #262a36;border-radius:8px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  thead th{position:sticky;top:0;background:#1e222d;z-index:1}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #262a36}
+  .badge{padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600}
+  .ok{background:#23a55922;color:#23a559} .bad{background:#da373c22;color:#da373c}
+  #toast{position:fixed;bottom:20px;right:20px;background:#23a559;color:#fff;padding:10px 18px;border-radius:8px;display:none;font-weight:600;z-index:99}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="loginBox" class="card" style="max-width:400px;margin:80px auto">
+    <h2>Vavilon Control Dashboard</h2>
+    <div class="row"><input type="password" id="pwd" placeholder="Admin Password"><button style="width:100%" onclick="login()">Sign In</button></div>
+  </div>
+  <div id="app" style="display:none">
+    <div class="card">
+      <h3>📡 Discord Panel & Status Sender</h3>
+      <div class="grid">
+        <div><label style="font-size:12px;color:#9aa0b0">Select Server</label><select id="guildSel" onchange="loadChannels()"></select></div>
+        <div><label style="font-size:12px;color:#9aa0b0">Select Text Channel</label><select id="chanSel"></select></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button onclick="sendDiscord('panel')">Send Control Panel</button>
+        <button class="green" onclick="sendDiscord('status')">Send Script Status</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>⚡ Script Status & Maintenance</h3>
+      <div class="row">
+        <select id="maintSel" style="max-width:330px">
+          <option value="0">Normal Mode (Auto-detect scripts)</option>
+          <option value="1">Maintenance Mode (Yellow 🟡)</option>
+        </select>
+        <button class="gray" onclick="saveMaint()">Apply Status</button>
+      </div>
+    </div>
+           <div class="card">
+    <h3>🎛️ Panel Customizer (Live Config)</h3>
+    <div class="grid">
+      <div><label style="font-size:12px;color:#9aa0b0">Panel Title</label><input id="cfgTitle"></div>
+      <div class="row">
+        <div style="flex:1"><label style="font-size:12px;color:#9aa0b0">Accent Color</label><input type="color" id="cfgColor" style="height:40px;padding:2px"></div>
+        <div style="flex:1"><label style="font-size:12px;color:#9aa0b0">HWID Cooldown (Days)</label><input type="number" id="cfgDays" min="0"></div>
+      </div>
+    </div>
+    <div style="margin-top:10px"><label style="font-size:12px;color:#9aa0b0">Description / Instructions</label><textarea id="cfgDesc" rows="3" style="width:100%;background:#0f1117;border:1px solid #2f3444;color:#fff;padding:10px;border-radius:8px;font-size:14px"></textarea></div>
+    <div style="margin-top:10px"><label style="font-size:12px;color:#9aa0b0">Footer Text</label><input id="cfgFooter"></div>
+    <div id="btnCfgList" style="margin-top:14px;display:grid;gap:8px"></div>
+    <div class="row" style="margin-top:14px"><button onclick="savePanelCfg()">Save Panel Config</button></div>
+  </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h3 style="margin:0">🔑 Issued Keys & HWID Management (<span id="keyCount">0</span>)</h3>
+        <button class="green" onclick="genKey()">+ Generate Free Key</button>
+      </div>
+      <input type="text" id="searchInp" placeholder="Search by Roblox username, Key or HWID..." oninput="filterKeys()">
+      <div class="tbl-wrap">
+        <table><thead><tr><th>Buyer (Roblox)</th><th>Key</th><th>HWID</th><th>Status</th><th>Actions</th></tr></thead><tbody id="keysBody"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+let PWD = localStorage.getItem("vav_pwd") || "";
+let ALL_KEYS = [];
+if (PWD) { document.getElementById("pwd").value = PWD; login(); }
+function toast(m, err){ const t=document.getElementById("toast"); t.textContent=m; t.style.background=err?"#da373c":"#23a559"; t.style.display="block"; setTimeout(()=>t.style.display="none",3000); }
+async function api(act, body={}){
+  const r = await fetch("/admin/api", { method:"POST", headers:{"Content-Type":"application/json","X-Admin-Pass":PWD}, body:JSON.stringify({action:act,...body}) });
+  if(r.status===401){ localStorage.removeItem("vav_pwd"); throw new Error("Invalid Password"); }
+  return r.json();
+}
+async function login(){
+  PWD = document.getElementById("pwd").value.trim();
+  try {
+    const d = await api("init");
+    localStorage.setItem("vav_pwd", PWD);
+    document.getElementById("loginBox").style.display="none";
+    document.getElementById("app").style.display="block";
+    document.getElementById("maintSel").value = d.maint || "0";
+    const gs = document.getElementById("guildSel");
+    gs.innerHTML = d.guilds.map(g=>'<option value="'+g.id+'">'+g.name+'</option>').join("");
+    if(d.guilds.length) loadChannels();
+    ALL_KEYS = d.keys || [];
+    filterKeys();
+        renderBtnCfg(d.panelCfg);
+  } catch(e){ toast(e.message, true); }
+}
+async function loadChannels(){
+  const gid = document.getElementById("guildSel").value;
+  const d = await api("channels", {guildId: gid});
+  document.getElementById("chanSel").innerHTML = d.channels.map(c=>'<option value="'+c.id+'">#'+c.name+'</option>').join("");
+}
+async function sendDiscord(target){
+  const cid = document.getElementById("chanSel").value;
+  if(!cid) return toast("Select a channel first", true);
+  const d = await api("send", {channelId: cid, target});
+  toast(d.msg || "Sent!");
+}
+async function saveMaint(){
+  await api("maint", {val: document.getElementById("maintSel").value});
+  toast("Status updated!");
+}
+async function genKey(){
+  const d = await api("genKey");
+  toast("Generated: " + d.key);
+  ALL_KEYS.unshift({ key: d.key, hwid: null, banned: false });
+  filterKeys();
+}
+async function keyAct(type, key){
+  await api(type, {key});
+  toast("Updated!");
+  if(type === "del") ALL_KEYS = ALL_KEYS.filter(k => k.key !== key);
+  if(type === "reset") ALL_KEYS.forEach(k => { if(k.key === key) k.hwid = null; });
+  if(type === "ban") ALL_KEYS.forEach(k => { if(k.key === key) k.banned = !k.banned; });
+  if(type === "banHwid") ALL_KEYS.forEach(k => { if(k.key === key){ k.hwidBanned = !k.hwidBanned; k.banned = k.hwidBanned; } });
+  filterKeys();
+}
+function filterKeys(){
+  var q = (document.getElementById("searchInp").value || "").toLowerCase().trim();
+  var filtered = ALL_KEYS.filter(function(k){
+    return !q || (k.key && k.key.toLowerCase().includes(q)) || (k.robloxName && k.robloxName.toLowerCase().includes(q)) || (k.hwid && k.hwid.toLowerCase().includes(q));
+  });
+  document.getElementById("keyCount").textContent = filtered.length + " / " + ALL_KEYS.length;
+  renderKeys(filtered);
+}
+function renderKeys(list){
+  document.getElementById("keysBody").innerHTML = list.map(function(k){
+    var av = k.avatar ? '<img src="' + k.avatar + '" style="width:26px;height:26px;border-radius:50%;vertical-align:middle;margin-right:8px">' : '';
+    var buyer = k.robloxId ? (av + '<b>' + (k.robloxName || k.robloxId) + '</b>') : 'Manual Key';
+    var shortHwid = k.hwid ? ('<code title="' + k.hwid + '">' + k.hwid.slice(0, 10) + '...</code>') : '<span class="badge">Unbound</span>';
+    var st = k.hwidBanned ? '<span class="badge bad">HWID Banned</span>' : (k.banned ? '<span class="badge bad">Key Banned</span>' : '<span class="badge ok">Active</span>');
+    var bCls = k.banned ? 'green' : 'red';
+    var bTxt = k.banned ? 'Unban' : 'Ban';
+    var hBtn = k.hwid ? ('<button class="' + (k.hwidBanned ? 'green' : 'red') + '" data-act="banHwid" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + (k.hwidBanned ? 'Unban HWID' : 'Ban HWID') + '</button>') : '';
+    return '<tr><td>' + buyer + '</td><td><code>' + k.key + '</code></td><td>' + shortHwid + '</td><td>' + st + '</td><td class="row"><button class="gray" data-act="reset" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">Reset HWID</button><button class="' + bCls + '" data-act="ban" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + bTxt + '</button>' + hBtn + '<button class="gray" data-act="del" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">🗑</button></td></tr>';
+  }).join("");
+}
+
+const BTN_NAMES = { buy:"Buy Gamepass", claim:"Claim Key", redeem:"Redeem Key", script:"Get Loadstring", reset:"Reset HWID", info:"Key Info" };
+function renderBtnCfg(c){
+  if(!c) return;
+  document.getElementById("cfgTitle").value = c.title || "";
+  document.getElementById("cfgDesc").value = c.desc || "";
+  document.getElementById("cfgFooter").value = c.footer || "";
+  document.getElementById("cfgColor").value = c.color || "#5865f2";
+  document.getElementById("cfgDays").value = c.resetDays ?? 30;
+  document.getElementById("btnCfgList").innerHTML = Object.keys(BTN_NAMES).map(function(k){
+    var b = c.buttons[k] || {enabled:true,label:BTN_NAMES[k],emoji:""};
+    return '<div class="row" style="background:#0f1117;padding:8px 12px;border-radius:8px;border:1px solid #262a36">' +
+      '<input type="checkbox" id="be_'+k+'" '+(b.enabled?'checked':'')+' style="width:18px;height:18px">' +
+      '<span style="width:110px;font-size:13px;color:#9aa0b0">'+BTN_NAMES[k]+'</span>' +
+       '<input id="bi_' + k + '" value="' + b.emoji.split('"').join('&quot;') + '" placeholder="Emoji" style="width:140px">' +
+      '<input id="bl_' + k + '" value="' + b.label.split('"').join('&quot;') + '" placeholder="Button Label" style="flex:1">' +
+    '</div>';
+  }).join("");
+}
+async function savePanelCfg(){
+  var buttons = {};
+  Object.keys(BTN_NAMES).forEach(function(k){
+    buttons[k] = {
+      enabled: document.getElementById("be_"+k).checked,
+      emoji: document.getElementById("bi_"+k).value.trim(),
+      label: document.getElementById("bl_"+k).value.trim()
+    };
+  });
+  await api("savePanelCfg", { cfg: {
+    title: document.getElementById("cfgTitle").value,
+    desc: document.getElementById("cfgDesc").value,
+    footer: document.getElementById("cfgFooter").value,
+    color: document.getElementById("cfgColor").value,
+    resetDays: Number(document.getElementById("cfgDays").value) || 0,
+    buttons: buttons
+  }});
+  toast("Panel config saved!");
+}
+  function renderKeys(list){
+  document.getElementById("keysBody").innerHTML = list.map(function(k){
+    var av = k.avatar ? '<img src="' + k.avatar + '" style="width:26px;height:26px;border-radius:50%;vertical-align:middle;margin-right:8px">' : '';
+    var buyer = k.robloxId ? (av + '<b>' + (k.robloxName || k.robloxId) + '</b>') : 'Manual Key';
+    var shortHwid = k.hwid ? ('<code title="' + k.hwid + '">' + k.hwid.slice(0, 10) + '...</code>') : '<span class="badge">Unbound</span>';
+    var st = k.hwidBanned ? '<span class="badge bad">HWID Banned</span>' : (k.banned ? '<span class="badge bad">Key Banned</span>' : '<span class="badge ok">Active</span>');
+    var bCls = k.banned ? 'green' : 'red';
+    var bTxt = k.banned ? 'Unban' : 'Ban';
+    var hBtn = k.hwid ? ('<button class="' + (k.hwidBanned ? 'green' : 'red') + '" data-act="banHwid" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + (k.hwidBanned ? 'Unban HWID' : 'Ban HWID') + '</button>') : '';
+    return '<tr><td>' + buyer + '</td><td><code>' + k.key + '</code></td><td>' + shortHwid + '</td><td>' + st + '</td><td class="row"><button class="gray" data-act="reset" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">Reset HWID</button><button class="' + bCls + '" data-act="ban" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + bTxt + '</button>' + hBtn + '<button class="gray" data-act="del" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">🗑</button></td></tr>';
+  }).join("");
+}
+</script>
+</body>
+</html>`;
+
+export default {
+  async scheduled(event, env) {
+    const raw = await env.KEYS.get("STATUS_MSG");
+    if (!raw) return;
+    const { channelId, messageId } = JSON.parse(raw);
+    await fetch(`${DISCORD_API}/channels/${channelId}/messages/${messageId}`, {
+      method: "PATCH",
+      headers: { "Authorization": `Bot ${env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ embeds: [await buildStatusEmbed(env)] })
+    });
+  },
+
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const ua = request.headers.get("User-Agent") || "";
+// --- ВЕБ-АДМИНКА (/admin и /admin/api) ---
+    if (url.pathname === "/admin" && request.method === "GET") {
+      return new Response(ADMIN_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+    }
+
+    if (url.pathname === "/admin/api" && request.method === "POST") {
+      if (!env.ADMIN_PASSWORD || request.headers.get("X-Admin-Pass") !== env.ADMIN_PASSWORD) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      const body = await request.json();
+      const botHeaders = { "Authorization": `Bot ${env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" };
+
+      if (body.action === "init") {
+        const gRes = await fetch(`${DISCORD_API}/users/@me/guilds`, { headers: botHeaders });
+        const guilds = await gRes.json();
+        const maint = await env.KEYS.get("MAINTENANCE");
+                let allItems = [], cursor;
+        do {
+          const res = await env.KEYS.list({ prefix: "key:", cursor });
+          allItems.push(...res.keys);
+          cursor = res.list_complete ? null : res.cursor;
+        } while (cursor);
+        const keys = [];
+        const userIds = [];
+               for (const item of allItems) {
+          const val = JSON.parse(await env.KEYS.get(item.name));
+          const hwidBanned = val.hwid ? Boolean(await env.KEYS.get(`banned_hwid:${val.hwid}`)) : false;
+          keys.push({ key: item.name.replace("key:", ""), hwidBanned, ...val });
+          if (val.robloxId) userIds.push(val.robloxId);
+        }
+        if (userIds.length > 0) {
+          try {
+            const tRes = await fetch(`${ROBLOX_THUMB_API}?userIds=${userIds.join(",")}&size=48x48&format=Png&isCircular=true`);
+            const tData = await tRes.json();
+            const avMap = {};
+            for (const t of (tData.data || [])) avMap[t.targetId] = t.imageUrl;
+            for (const k of keys) if (k.robloxId && avMap[k.robloxId]) k.avatar = avMap[k.robloxId];
+          } catch {}
+        }
+return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env) });
+      }
+
+      if (body.action === "channels") {
+        const cRes = await fetch(`${DISCORD_API}/guilds/${body.guildId}/channels`, { headers: botHeaders });
+        const all = await cRes.json();
+        const channels = Array.isArray(all) ? all.filter(c => c.type === 0) : [];
+        return Response.json({ channels });
+      }
+
+      if (body.action === "send") {
+        if (body.target === "panel") {
+           await fetch(`${DISCORD_API}/channels/${body.channelId}/messages`, {
+            method: "POST",
+            headers: botHeaders,
+            body: JSON.stringify(await buildPanelPayload(env))
+          });
+          return Response.json({ msg: "Control Panel sent!" });
+        }
+
+        if (body.target === "status") {
+          const res = await fetch(`${DISCORD_API}/channels/${body.channelId}/messages`, {
+            method: "POST",
+            headers: botHeaders,
+            body: JSON.stringify({ embeds: [await buildStatusEmbed(env)] })
+          });
+          const msg = await res.json();
+          if (msg.id) await env.KEYS.put("STATUS_MSG", JSON.stringify({ channelId: body.channelId, messageId: msg.id }));
+          return Response.json({ msg: "Script Status sent & linked!" });
+        }
+      }
+      if (body.action === "savePanelCfg") {
+        await env.KEYS.put("PANEL_CONFIG", JSON.stringify(body.cfg));
+        return Response.json({ ok: true });
+      }
+    
+      if (body.action === "del") {
+        const raw = await env.KEYS.get(`key:${body.key}`);
+        if (raw) {
+          const kData = JSON.parse(raw);
+          if (kData.discordId) await env.KEYS.delete(`discord:${kData.discordId}`);
+          if (kData.robloxId) await env.KEYS.delete(`roblox:${kData.robloxId}`);
+          await env.KEYS.delete(`key:${body.key}`);
+        }
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "genKey") {
+        const newKey = generateKey();
+        await env.KEYS.put(`key:${newKey}`, JSON.stringify({ hwid: null, banned: false, lastReset: 0 }));
+        return Response.json({ key: newKey });
+      }
+
+      if (body.action === "reset") {
+        const kData = JSON.parse(await env.KEYS.get(`key:${body.key}`));
+        kData.hwid = null;
+        await env.KEYS.put(`key:${body.key}`, JSON.stringify(kData));
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "ban") {
+        const kData = JSON.parse(await env.KEYS.get(`key:${body.key}`));
+        kData.banned = !kData.banned;
+        await env.KEYS.put(`key:${body.key}`, JSON.stringify(kData));
+        return Response.json({ ok: true });
+      }
+    }
+    if (url.pathname === "/discord" && request.method === "POST") {
+      const bodyText = await request.text();
+      if (!await verifyDiscordRequest(request, bodyText, env.DISCORD_PUBLIC_KEY)) return new Response("Bad signature", { status: 401 });
+      const i = JSON.parse(bodyText);
+      if (i.type === 1) return Response.json({ type: 1 });
+      const uid = i.member?.user?.id || i.user?.id;
+
+      if (i.type === 3) {
+        const uKey = await env.KEYS.get(`discord:${uid}`);
+        if (i.data.custom_id === "btn_get_key") {
+          if (uKey) return Response.json({ type: 4, data: { flags: 64, content: `Your key is already active: \`${uKey}\`\nClick **Get Loadstring** to copy your script.` } });
+          return Response.json({ type: 9, data: { custom_id: "modal_verify_roblox", title: "Verify Gamepass Purchase", components: [{ type: 1, components: [{ type: 4, custom_id: "roblox_username", label: "Your Roblox Username", style: 1, min_length: 3, max_length: 20, required: true }] }] } });
+        }
+                if (i.data.custom_id === "btn_redeem_key") {
+          if (uKey) return Response.json({ type: 4, data: { flags: 64, content: `You already have an active key: \`${uKey}\`\nClick **Get Loadstring** to copy your script.` } });
+          return Response.json({
+            type: 9,
+            data: {
+              custom_id: "modal_redeem_key",
+              title: "Redeem Access Key",
+              components: [{
+                type: 1,
+                components: [{
+                  type: 4,
+                  custom_id: "redeem_key_input",
+                  label: "Enter your Vavilon Key (VAV-XXXX-XXXX)",
+                  style: 1,
+                  min_length: 4,
+                  max_length: 30,
+                  required: true
+                }]
+              }]
+            }
+          });
+        }
+        if (i.data.custom_id === "btn_reset_hwid") {
+          if (!uKey) return Response.json({ type: 4, data: { flags: 64, content: "You don't have an active key yet." } });
+          const kData = JSON.parse(await env.KEYS.get(`key:${uKey}`));
+          const month = 30 * 24 * 60 * 60 * 1000;
+          if (kData.lastReset && Date.now() - kData.lastReset < month) {
+            const daysLeft = Math.ceil((month - (Date.now() - kData.lastReset)) / 86400000);
+            return Response.json({ type: 4, data: { flags: 64, content: `HWID reset is available once every 30 days. Time remaining: **${daysLeft}d**` } });
+          }
+          kData.hwid = null; kData.lastReset = Date.now();
+          await env.KEYS.put(`key:${uKey}`, JSON.stringify(kData));
+          return Response.json({ type: 4, data: { flags: 64, content: `HWID for \`${uKey}\` has been reset! Execute the script to bind your new device.` } });
+        }
+
+        if (i.data.custom_id === "btn_get_script") {
+          if (!uKey) return Response.json({ type: 4, data: { flags: 64, content: "Please click **Claim Key** first to verify your Gamepass." } });
+          return Response.json({
+            type: 4,
+            data: {
+              flags: 64,
+              content: `**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader"))()\n\`\`\``
+            }
+          });
+        }
+
+        if (i.data.custom_id === "btn_key_info") {
+          if (!uKey) return Response.json({ type: 4, data: { flags: 64, content: "You don't have an active key yet." } });
+          const kData = JSON.parse(await env.KEYS.get(`key:${uKey}`));
+          return Response.json({ type: 4, data: { flags: 64, embeds: [{ title: "Key Information", color: 5793266, fields: [{ name: "Key", value: `\`${uKey}\``, inline: true }, { name: "Status", value: kData.banned ? "Banned ❌" : "Active 🟢", inline: true }, { name: "HWID", value: kData.hwid ? "Bound ✅" : "Unbound (Awaiting first run) ⏳", inline: false }] }] } });
+        }
+      }
+      if (i.type === 5 && i.data.custom_id === "modal_redeem_key") {
+        const inputKey = i.data.components[0].components[0].value.trim();
+        const rawKey = await env.KEYS.get(`key:${inputKey}`);
+        if (!rawKey) return Response.json({ type: 4, data: { flags: 64, content: "Invalid key! Please check for typos and try again." } });
+
+        const kData = JSON.parse(rawKey);
+        if (kData.banned) return Response.json({ type: 4, data: { flags: 64, content: "This key has been banned." } });
+        if (kData.discordId && kData.discordId !== uid) {
+          return Response.json({ type: 4, data: { flags: 64, content: "This key is already redeemed by another Discord user." } });
+        }
+
+        kData.discordId = uid;
+        await env.KEYS.put(`key:${inputKey}`, JSON.stringify(kData));
+        await env.KEYS.put(`discord:${uid}`, inputKey);
+
+        return Response.json({
+          type: 4,
+          data: {
+            flags: 64,
+            content: `Key \`${inputKey}\` successfully redeemed and linked to your Discord!\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader"))()\n\`\`\``
+          }
+        });
+      }
+      if (i.type === 5 && i.data.custom_id === "modal_verify_roblox") {
+        const check = await checkGamepassOwnership(i.data.components[0].components[0].value.trim(), env.GAMEPASS_ID);
+        if (check.error) return Response.json({ type: 4, data: { flags: 64, content: check.error } });
+        if (await env.KEYS.get(`roblox:${check.userId}`)) return Response.json({ type: 4, data: { flags: 64, content: `A key has already been claimed for **${check.exactName}**.` } });
+        const newKey = generateKey();
+        await env.KEYS.put(`key:${newKey}`, JSON.stringify({ hwid: null, banned: false, discordId: uid, robloxId: check.userId, robloxName: check.exactName, lastReset: 0 }));
+        await env.KEYS.put(`discord:${uid}`, newKey);
+        await env.KEYS.put(`roblox:${check.userId}`, newKey);
+        return Response.json({
+          type: 4,
+          data: {
+            flags: 64,
+            content: `Purchase verified for **${check.exactName}**!\nYour Key: \`${newKey}\`\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader"))()\n\`\`\``
+          }
+        });
+      }
+    }
+
+    if (!ua.includes("Roblox")) return new Response("Not Found", { status: 404 });
+    if (url.pathname === "/loader") return new Response(getLoaderLua("LegacyUI"), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    if (url.pathname === "/loader-new") return new Response(getLoaderLua("SCRIPT_MAIN"), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    if (url.pathname === "/auth") {
+      const key = url.searchParams.get("key"), hwid = url.searchParams.get("hwid"), mod = url.searchParams.get("module") || "LegacyUI";
+      if (!key || !hwid) return new Response("Missing credentials", { status: 403 });
+      if (await env.KEYS.get(`banned_hwid:${hwid}`)) return new Response("Hardware Banned", { status: 403 });
+      const raw = await env.KEYS.get(`key:${key}`);
+      if (!raw) return new Response("Invalid Key", { status: 403 });
+      const kData = JSON.parse(raw);
+      if (kData.banned) return new Response("Key Banned", { status: 403 });
+      if (!kData.hwid) { kData.hwid = hwid; await env.KEYS.put(`key:${key}`, JSON.stringify(kData)); }
+      else if (kData.hwid !== hwid) return new Response("HWID Mismatch", { status: 403 });
+      const code = await env.KEYS.get(mod);
+      if (!code) return new Response("Script offline", { status: 503 });
+      return new Response(code, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    }
+    return new Response("Not Found", { status: 404 });
+  }
+};
