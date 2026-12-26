@@ -2885,7 +2885,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             local okR, resolved, wasResolved = services._pcall(state._resolvePos, troot, target.Position)
             if okR and resolved then
                 if wasResolved then
-                    pos = resolved
+                    pos = target.Position + (resolved - troot.Position)
                 else
                 local leadR = pred
                 if not settings.Silent.AutoPrediction then
