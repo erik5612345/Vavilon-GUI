@@ -4,6 +4,7 @@ const ROBLOX_USERS_API = "https://users." + "roblox." + "com/v1/usernames/users"
 const ROBLOX_INV_API = "https://inventory." + "roblox." + "com/v1/users";
 const DISCORD_API = "https://discord." + "com/api/v10";
 const ROBLOX_THUMB_API = "https://thumbnails." + "roblox." + "com/v1/users/avatar-headshot";
+const AUTH_OK = "-- VAVILON_AUTH_OK\n";
 
 const getLoaderLua = (mod) => `
 local key = getgenv().Key or getgenv().key
@@ -12,8 +13,9 @@ if debug.getinfo(loadstring).what ~= "C" then return end
 local hwid = (gethwid and gethwid()) or game:GetService("RbxAnalyticsService"):GetClientId()
 local hs = game:GetService("HttpService")
 local authUrl = "${DOMAIN}/auth?key=" .. hs:UrlEncode(tostring(key)) .. "&hwid=" .. hs:UrlEncode(tostring(hwid)) .. "&module=${mod}"
+local okMarker = "-- VAVILON_AUTH_OK"
 local ok, res = pcall(function() return game:HttpGet(authUrl) end)
-if ok and res and res ~= "" then loadstring(res)() else warn("[Auth] Access denied: " .. tostring(res)) end
+if ok and res and res:sub(1, #okMarker) == okMarker then loadstring(res)() else warn("[Auth] Access denied: " .. tostring(res)) end
 `;
 
 async function verifyDiscordRequest(request, bodyText, publicKeyHex) {
@@ -78,7 +80,9 @@ async function getScriptSource(env, mod) {
     try {
       const res = await fetch(cfg.url);
       if (!res.ok) return { error: "Script unavailable" };
-      return { code: await res.text() };
+      const text = await res.text();
+      if (!text) return { error: "Script unavailable" };
+      return { code: text };
     } catch {
       return { error: "Script unavailable" };
     }
@@ -111,18 +115,18 @@ const R = "<:RED1556650833624436786:1585608372730724393>";
 
   try {
     const maint = await env.KEYS.get("MAINTENANCE");
-    const legacy = await env.KEYS.get("LegacyUI");
-    const main = await env.KEYS.get("SCRIPT_MAIN");
-    const icon = (v) => maint === "1" ? Y : (v && v.trim() ? G : R);
+    const legacyCfg = await getScriptConfig(env, "LegacyUI");
+    const mainCfg = await getScriptConfig(env, "SCRIPT_MAIN");
+    const icon = (cfg) => maint === "1" ? Y : (cfg.enabled ? G : R);
 
     let color = 5763719;
     if (maint === "1") color = 16776960;
-    else if (!legacy && !main) color = 15548997;
-    else if (!legacy || !main) color = 16753920;
+    else if (!legacyCfg.enabled && !mainCfg.enabled) color = 15548997;
+    else if (!legacyCfg.enabled || !mainCfg.enabled) color = 16753920;
 
     return {
       title: "⚡ Script Status",
-      description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon(legacy)} **old vavilon UI**\n\n${icon(main)} **new vavilon UI**\n\u200B\n\u200B\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0`,
+      description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon(legacyCfg)} **old vavilon UI**\n\n${icon(mainCfg)} **new vavilon UI**\n\u200B\n\u200B\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0`,
       color,
       timestamp: new Date().toISOString(),
       footer: { text: "Auto-updated by Vavilon Workers" }
@@ -254,6 +258,18 @@ const ADMIN_HTML = `<!DOCTYPE html>
         <button class="gray" onclick="saveMaint()">Apply Status</button>
       </div>
     </div>
+    <div class="card">
+      <h3>🗂️ Script Manager</h3>
+      <div class="grid">
+        <div><label style="font-size:12px;color:#9aa0b0">Legacy UI raw URL</label><input id="legacyUrl"></div>
+        <div><label style="font-size:12px;color:#9aa0b0">Main UI raw URL</label><input id="mainUrl"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="legacyEnabled" style="width:18px;height:18px"> Legacy online</label>
+        <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="mainEnabled" style="width:18px;height:18px"> Main online</label>
+        <button onclick="saveScriptCfg()">Save Scripts</button>
+      </div>
+    </div>
            <div class="card">
     <h3>🎛️ Panel Customizer (Live Config)</h3>
     <div class="grid">
@@ -305,6 +321,7 @@ async function login(){
     ALL_KEYS = d.keys || [];
     filterKeys();
         renderBtnCfg(d.panelCfg);
+        renderScriptCfg(d.scriptCfg);
   } catch(e){ toast(e.message, true); }
 }
 async function loadChannels(){
@@ -321,6 +338,22 @@ async function sendDiscord(target){
 async function saveMaint(){
   await api("maint", {val: document.getElementById("maintSel").value});
   toast("Status updated!");
+}
+function renderScriptCfg(cfg){
+  if(!cfg) return;
+  document.getElementById("legacyUrl").value = cfg.legacy?.url || "";
+  document.getElementById("mainUrl").value = cfg.main?.url || "";
+  document.getElementById("legacyEnabled").checked = cfg.legacy?.enabled !== false;
+  document.getElementById("mainEnabled").checked = cfg.main?.enabled !== false;
+}
+async function saveScriptCfg(){
+  await api("saveScriptCfg",{cfg:{
+    legacyUrl: document.getElementById("legacyUrl").value.trim(),
+    legacyEnabled: document.getElementById("legacyEnabled").checked,
+    mainUrl: document.getElementById("mainUrl").value.trim(),
+    mainEnabled: document.getElementById("mainEnabled").checked
+  }});
+  toast("Script settings saved!");
 }
 async function genKey(){
   const d = await api("genKey");
@@ -487,7 +520,12 @@ export default {
             }
           } catch {}
         }
-return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env) });
+        const legacyCfg = await getScriptConfig(env, "LegacyUI");
+        const mainCfg = await getScriptConfig(env, "SCRIPT_MAIN");
+        return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), scriptCfg: {
+          legacy: { url: legacyCfg.url || "", enabled: legacyCfg.enabled },
+          main: { url: mainCfg.url || "", enabled: mainCfg.enabled }
+        } });
       }
 
       if (body.action === "channels") {
@@ -518,6 +556,21 @@ return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys,
           return Response.json({ msg: "Script Status sent & linked!" });
         }
       }
+      if (body.action === "maint") {
+        await env.KEYS.put("MAINTENANCE", body.val === "1" ? "1" : "0");
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "saveScriptCfg") {
+        const cfg = body.cfg || {};
+        if (!validHttpUrl(cfg.legacyUrl) || !validHttpUrl(cfg.mainUrl)) return new Response("Invalid script URL", { status: 400 });
+        await putOrDelete(env, "LegacyUI_URL", cfg.legacyUrl || "");
+        await putOrDelete(env, "SCRIPT_MAIN_URL", cfg.mainUrl || "");
+        await env.KEYS.put("LegacyUI_ENABLED", cfg.legacyEnabled ? "1" : "0");
+        await env.KEYS.put("SCRIPT_MAIN_ENABLED", cfg.mainEnabled ? "1" : "0");
+        return Response.json({ ok: true });
+      }
+
       if (body.action === "savePanelCfg") {
         await env.KEYS.put("PANEL_CONFIG", JSON.stringify(body.cfg));
         return Response.json({ ok: true });
@@ -678,9 +731,9 @@ return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys,
       if (kData.banned) return new Response("Key Banned", { status: 403 });
       if (!kData.hwid) { kData.hwid = hwid; await env.KEYS.put(`key:${key}`, JSON.stringify(kData)); }
       else if (kData.hwid !== hwid) return new Response("HWID Mismatch", { status: 403 });
-      const code = await env.KEYS.get(mod);
-      if (!code) return new Response("Script offline", { status: 503 });
-      return new Response(code, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+      const src = await getScriptSource(env, mod);
+      if (src.error || !src.code) return new Response(src.error || "Script unavailable", { status: 503 });
+      return new Response(AUTH_OK + src.code, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
     }
     return new Response("Not Found", { status: 404 });
   }
