@@ -711,6 +711,26 @@ export default {
           const hwidBanned = val.hwid ? Boolean(await env.KEYS.get(`banned_hwid:${val.hwid}`)) : false;
           keys.push({ key: item.name.replace("key:", ""), hwidBanned, ...val });
         }
+        const keyById = new Map(keys.map(k => [k.key, k]));
+        let discordCursor;
+        do {
+          const res = await env.KEYS.list({ prefix: "discord:", cursor: discordCursor });
+          for (const item of res.keys) {
+            const uid = item.name.slice("discord:".length);
+            if (!uid || uid === "undefined") continue;
+            const key = await env.KEYS.get(item.name);
+            const k = keyById.get(key);
+            if (!k || k.discordId) continue;
+            k.discordId = uid;
+            const raw = await env.KEYS.get(`key:${k.key}`);
+            if (raw) {
+              const val = JSON.parse(raw);
+              val.discordId = uid;
+              await env.KEYS.put(`key:${k.key}`, JSON.stringify(val));
+            }
+          }
+          discordCursor = res.list_complete ? null : res.cursor;
+        } while (discordCursor);
         const userIds = [...new Set(keys.filter(k => k.robloxId).map(k => String(k.robloxId)))];
         const avMap = {};
         for (let i = 0; i < userIds.length; i += 10) {
