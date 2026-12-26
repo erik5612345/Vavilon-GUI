@@ -37,11 +37,67 @@ function discordAvatarUrl(user) {
   return "https://cdn.discordapp.com/embed/avatars/0.png";
 }
 
-async function checkGamepassOwnership(username, gamepassId) {
+function validHttpUrl(value) {
+  if (!value) return true;
+  try {
+    const u = new URL(value);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+async function putOrDelete(env, key, value) {
+  if (value === null || value === undefined || value === "") await env.KEYS.delete(key);
+  else await env.KEYS.put(key, value);
+}
+
+async function getAdminPassword(env) {
+  return (await env.KEYS.get("ADMIN_PASSWORD")) || env.ADMIN_PASSWORD;
+}
+
+async function getGamepassConfig(env) {
+  return {
+    id: (await env.KEYS.get("GAMEPASS_ID")) || env.GAMEPASS_ID || "",
+    url: (await env.KEYS.get("GAMEPASS_URL")) || env.GAMEPASS_URL || "https://roblox.com"
+  };
+}
+
+async function getScriptConfig(env, mod) {
+  const url = await env.KEYS.get(`${mod}_URL`);
+  const enabled = await env.KEYS.get(`${mod}_ENABLED`);
+  const code = await env.KEYS.get(mod);
+  const hasSource = Boolean((url && url.trim()) || (code && code.trim()));
+  return { url, code, enabled: enabled !== "0" && hasSource };
+}
+
+async function getScriptSource(env, mod) {
+  const cfg = await getScriptConfig(env, mod);
+  if (!cfg.enabled) return { error: "Script offline" };
+  if (cfg.url) {
+    try {
+      const res = await fetch(cfg.url);
+      if (!res.ok) return { error: "Script unavailable" };
+      return { code: await res.text() };
+    } catch {
+      return { error: "Script unavailable" };
+    }
+  }
+  return { code: cfg.code };
+}
+
+async function resolveRobloxUser(username) {
   const uRes = await fetch(ROBLOX_USERS_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usernames: [username], excludeBannedUsers: true }) });
   const uData = await uRes.json();
- if (!uData.data?.length) return { error: "Roblox user not found." };
+  if (!uData.data?.length) return { error: "Roblox user not found." };
   const { id: userId, name: exactName } = uData.data[0];
+  return { userId, exactName };
+}
+
+async function checkGamepassOwnership(username, gamepassId) {
+  const user = await resolveRobloxUser(username);
+  if (user.error) return user;
+  const { userId, exactName } = user;
   const iRes = await fetch(`${ROBLOX_INV_API}/${userId}/items/GamePass/${gamepassId}`);
   const iData = await iRes.json();
   if (!iData.data?.length) return { error: `Gamepass not found on **${exactName}** (make sure your Roblox Inventory is set to Everyone).` };
