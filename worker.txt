@@ -6,13 +6,13 @@ const DISCORD_API = "https://discord." + "com/api/v10";
 const ROBLOX_THUMB_API = "https://thumbnails." + "roblox." + "com/v1/users/avatar-headshot";
 const AUTH_OK = "-- VAVILON_AUTH_OK\n";
 
-const getLoaderLua = (mod) => `
+const getLoaderLua = (mod, domain) => `
 local key = getgenv().Key or getgenv().key
 if not key or key == "" then warn("[Auth] Enter your key in getgenv().Key!") return end
 if debug.getinfo(loadstring).what ~= "C" then return end
 local hwid = (gethwid and gethwid()) or game:GetService("RbxAnalyticsService"):GetClientId()
 local hs = game:GetService("HttpService")
-local authUrl = "${DOMAIN}/auth?key=" .. hs:UrlEncode(tostring(key)) .. "&hwid=" .. hs:UrlEncode(tostring(hwid)) .. "&module=${mod}"
+local authUrl = "${domain}/auth?key=" .. hs:UrlEncode(tostring(key)) .. "&hwid=" .. hs:UrlEncode(tostring(hwid)) .. "&module=${mod}"
 local okMarker = "-- VAVILON_AUTH_OK"
 local ok, res = pcall(function() return game:HttpGet(authUrl) end)
 if ok and res and res:sub(1, #okMarker) == okMarker then loadstring(res)() else warn("[Auth] Access denied: " .. tostring(res)) end
@@ -56,6 +56,10 @@ async function putOrDelete(env, key, value) {
 
 async function getAdminPassword(env) {
   return (await env.KEYS.get("ADMIN_PASSWORD")) || env.ADMIN_PASSWORD;
+}
+
+async function getDomain(env) {
+  return (await env.KEYS.get("DOMAIN")) || DOMAIN;
 }
 
 async function getGamepassConfig(env) {
@@ -326,9 +330,11 @@ const ADMIN_HTML = `<!DOCTYPE html>
       <div class="grid">
         <div><label style="font-size:12px;color:#9aa0b0">Gamepass ID</label><input id="gamepassId"></div>
         <div><label style="font-size:12px;color:#9aa0b0">Gamepass URL</label><input id="gamepassUrl"></div>
+        <div><label style="font-size:12px;color:#9aa0b0">Worker domain</label><input id="domainInput" placeholder="https://..."></div>
       </div>
       <div class="row" style="margin-top:10px">
         <button onclick="saveGamepass()">Save Gamepass</button>
+        <button class="gray" onclick="saveDomain()">Save Domain</button>
       </div>
       <div class="row" style="margin-top:10px">
         <input type="password" id="newPwd" placeholder="New admin password (min 8 chars)">
@@ -365,6 +371,7 @@ async function login(){
         renderScriptCfg(d.scriptCfg);
         renderStatusCfg(d.statusCfg);
         renderGamepassCfg(d.gamepass);
+        document.getElementById("domainInput").value = d.domain || "";
   } catch(e){ toast(e.message, true); }
 }
 async function loadChannels(){
@@ -424,6 +431,10 @@ async function saveGamepass(){
     url: document.getElementById("gamepassUrl").value.trim()
   });
   toast("Gamepass settings saved!");
+}
+async function saveDomain(){
+  await api("saveDomain", {domain: document.getElementById("domainInput").value.trim()});
+  toast("Domain saved!");
 }
 async function changePassword(){
   const pwd = document.getElementById("newPwd").value;
@@ -582,6 +593,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const ua = request.headers.get("User-Agent") || "";
+    const domain = await getDomain(env);
 // --- ВЕБ-АДМИНКА (/admin и /admin/api) ---
     if (url.pathname === "/admin" && request.method === "GET") {
       return new Response(ADMIN_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
@@ -646,7 +658,7 @@ export default {
         const statusAuto = await env.KEYS.get("STATUS_AUTO") || "0";
         const maintenanceText = await env.KEYS.get("MAINTENANCE_TEXT") || "";
         const gamepass = await getGamepassConfig(env);
-        return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), gamepass: { id: gamepass.id, url: gamepass.url }, scriptCfg: {
+        return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), gamepass: { id: gamepass.id, url: gamepass.url }, domain, scriptCfg: {
           legacy: { url: legacyCfg.url || "", enabled: legacyCfg.enabled },
           main: { url: mainCfg.url || "", enabled: mainCfg.enabled }
         }, statusCfg: { channelId: statusChannel, auto: statusAuto, maintenanceText } });
@@ -718,6 +730,14 @@ export default {
         if (!validHttpUrl(passUrl)) return new Response("Invalid gamepass URL", { status: 400 });
         await putOrDelete(env, "GAMEPASS_ID", id);
         await putOrDelete(env, "GAMEPASS_URL", passUrl);
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "saveDomain") {
+        let domain = String(body.domain || "").trim();
+        if (!validHttpUrl(domain)) return new Response("Invalid domain", { status: 400 });
+        if (domain) domain = new URL(domain).origin;
+        await putOrDelete(env, "DOMAIN", domain);
         return Response.json({ ok: true });
       }
 
@@ -865,7 +885,7 @@ export default {
             type: 4,
             data: {
               flags: 64,
-              content: `**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader"))()\n\`\`\``
+              content: `**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${domain}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${domain}/loader"))()\n\`\`\``
             }
           });
         }
@@ -897,7 +917,7 @@ export default {
           type: 4,
           data: {
             flags: 64,
-            content: `Key \`${inputKey}\` successfully redeemed and linked to your Discord!\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader"))()\n\`\`\``
+            content: `Key \`${inputKey}\` successfully redeemed and linked to your Discord!\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${domain}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${domain}/loader"))()\n\`\`\``
           }
         });
       }
@@ -915,15 +935,15 @@ export default {
           type: 4,
           data: {
             flags: 64,
-            content: `Purchase verified for **${check.exactName}**!\nYour Key: \`${newKey}\`\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${DOMAIN}/loader"))()\n\`\`\``
+            content: `Purchase verified for **${check.exactName}**!\nYour Key: \`${newKey}\`\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${domain}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${domain}/loader"))()\n\`\`\``
           }
         });
       }
     }
 
     if (!ua.includes("Roblox")) return new Response("Not Found", { status: 404 });
-    if (url.pathname === "/loader") return new Response(getLoaderLua("LegacyUI"), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-    if (url.pathname === "/loader-new") return new Response(getLoaderLua("SCRIPT_MAIN"), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    if (url.pathname === "/loader") return new Response(getLoaderLua("LegacyUI", domain), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    if (url.pathname === "/loader-new") return new Response(getLoaderLua("SCRIPT_MAIN", domain), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/auth") {
       const key = url.searchParams.get("key"), hwid = url.searchParams.get("hwid"), mod = url.searchParams.get("module") || "LegacyUI";
       if (!key || !hwid) return new Response("Missing credentials", { status: 403 });
