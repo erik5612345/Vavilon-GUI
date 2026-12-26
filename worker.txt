@@ -549,6 +549,14 @@ async function editHwid(key){
   toast("HWID updated!");
   await login();
 }
+async function editKey(key){
+  const val = prompt("New key (VAV-XXXX-XXXX):", key);
+  if (val === null) return;
+  if (val.trim() === key) return toast("Key unchanged", true);
+  await api("renameKey", {oldKey: key, newKey: val.trim()});
+  toast("Key renamed!");
+  await login();
+}
 async function keyAct(type, key){
   await api(type, {key});
   toast("Updated!");
@@ -591,7 +599,7 @@ function renderKeys(list){
     var bCls = k.banned ? 'green' : 'red';
     var bTxt = k.banned ? 'Unban' : 'Ban';
     var hBtn = k.hwid ? ('<button class="' + (k.hwidBanned ? 'green' : 'red') + '" data-act="banHwid" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + (k.hwidBanned ? 'Unban HWID' : 'Ban HWID') + '</button>') : '';
-    return '<tr><td>' + owner + '</td><td><code>' + k.key + '</code></td><td>' + shortHwid + '</td><td>' + st + '</td><td class="row"><button class="gray" data-k="' + k.key + '" onclick="editHwid(this.dataset.k)">Edit HWID</button><button class="gray" data-act="reset" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">Reset HWID</button><button class="' + bCls + '" data-act="ban" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + bTxt + '</button>' + hBtn + '<button class="gray" data-act="del" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">🗑</button></td></tr>';
+    return '<tr><td>' + owner + '</td><td><code>' + k.key + '</code></td><td>' + shortHwid + '</td><td>' + st + '</td><td class="row"><button class="gray" data-k="' + k.key + '" onclick="editKey(this.dataset.k)">Edit Key</button><button class="gray" data-k="' + k.key + '" onclick="editHwid(this.dataset.k)">Edit HWID</button><button class="gray" data-act="reset" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">Reset HWID</button><button class="' + bCls + '" data-act="ban" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">' + bTxt + '</button>' + hBtn + '<button class="gray" data-act="del" data-k="' + k.key + '" onclick="keyAct(this.dataset.act,this.dataset.k)">🗑</button></td></tr>';
   }).join("");
 }
 
@@ -846,6 +854,30 @@ export default {
         return Response.json({ ok: true });
       }
     
+      if (body.action === "renameKey") {
+        const oldKey = String(body.oldKey || "").trim();
+        const newKey = String(body.newKey || "").trim();
+        if (!/^VAV-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(newKey)) return new Response("Invalid key format", { status: 400 });
+        if (oldKey === newKey) return new Response("New key is the same", { status: 400 });
+        const raw = await env.KEYS.get(`key:${oldKey}`);
+        if (!raw) return new Response("Key not found", { status: 404 });
+        if (await env.KEYS.get(`key:${newKey}`)) return new Response("Key already exists", { status: 400 });
+        const kData = JSON.parse(raw);
+        if (kData.discordId) {
+          const mapping = await env.KEYS.get(`discord:${kData.discordId}`);
+          if (mapping && mapping !== oldKey) return new Response("Discord owner mapping conflict", { status: 400 });
+        }
+        if (kData.robloxId) {
+          const mapping = await env.KEYS.get(`roblox:${kData.robloxId}`);
+          if (mapping && mapping !== oldKey) return new Response("Roblox owner mapping conflict", { status: 400 });
+        }
+        await env.KEYS.put(`key:${newKey}`, JSON.stringify(kData));
+        if (kData.discordId) await env.KEYS.put(`discord:${kData.discordId}`, newKey);
+        if (kData.robloxId) await env.KEYS.put(`roblox:${kData.robloxId}`, newKey);
+        await env.KEYS.delete(`key:${oldKey}`);
+        return Response.json({ ok: true });
+      }
+
       if (body.action === "assignOwner") {
         const key = String(body.key || "").trim();
         const raw = await env.KEYS.get(`key:${key}`);
