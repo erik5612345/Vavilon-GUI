@@ -8273,8 +8273,8 @@ end
                 end
                 for index, player in ipairs(players) do
                     local tagName = tgtTagName(player)
-                    local selected = tagName == "Priority" and 1 or tagName == "Whitelist" and 3 or 2
-                    local row = panel:AddPlayerRow(player.Name, { "Priority", "None", "Whitelist" }, selected, function()
+                    local selected = tagName == "Priority" and 1 or tagName == "Auto Target" and 2 or tagName == "None" and 3 or 4
+                    local row = panel:AddPlayerRow(player.Name, { "Priority", "Auto Target", "None", "Whitelist" }, selected, function()
                         _playClick()
                         state._tgtSel = { [player.UserId] = true }
                         if state.PlayerTags[player.UserId] == "autotarget" then
@@ -8293,6 +8293,11 @@ end
                             state.PlayerTags[player.UserId] = "whitelist"
                         elseif mode == "Priority" then
                             state.PlayerTags[player.UserId] = "priority"
+                        elseif mode == "Auto Target" then
+                            state.PlayerTags[player.UserId] = "autotarget"
+                            state._atTagAt = state._atTagAt or {}
+                            state._atTagAt[player.UserId] = os.clock()
+                            state._tgtSel = { [player.UserId] = true }
                         else
                             state.PlayerTags[player.UserId] = nil
                         end
@@ -14882,15 +14887,16 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not settings.Strafe.Enabled and not settings.AutoTarget.Enabled then _strafeTarget = nil state._hcAutoTarget = nil return end
     if settings.AutoTarget.Enabled and state._atStomp then return end
     if state._shopBusy then return end
-    if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
-        _strafeTarget = _Camlock.Target
-    end
     local tgt = _strafeTarget
+    if not settings.AutoTarget.Enabled and _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
+        tgt = _Camlock.Target
+    end
     if not tgt then return end
+    if not tgt.Parent then _strafeTarget = nil return end
     local schar = tgt.Character
     local shum = schar and schar:FindFirstChildOfClass("Humanoid")
     if not (schar and shum and shum.Health > 0) then
-        _strafeTarget = nil
+        if not settings.AutoTarget.Enabled then _strafeTarget = nil end
         return
     end
     do
@@ -14899,7 +14905,10 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- handles the body from its last ground position.
         local sbe = schar:FindFirstChild("BodyEffects")
         local sko = sbe and (sbe:FindFirstChild("K.O") or sbe:FindFirstChild("KO"))
-        if sko and sko.Value then _strafeTarget = nil return end
+        if sko and sko.Value then
+            if not settings.AutoTarget.Enabled then _strafeTarget = nil end
+            return
+        end
     end
     local sroot = schar:FindFirstChild("HumanoidRootPart")
     if not sroot then return end
@@ -15162,7 +15171,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 if _strafeTarget then
                     _strafeTarget = nil
                 else
-                    _strafeTarget = (_Camlock.Active and _Camlock.Target) or _strafePick()
+                    _strafeTarget = (_Camlock.Active and not settings.AutoTarget.Enabled and _Camlock.Target) or _strafePick()
                 end
                 if state.CurrentTab == "Rage" then
                     task.defer(function() if _showPageFn then _showPageFn("Rage") end end)
