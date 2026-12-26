@@ -115,9 +115,11 @@ const R = "<:RED1556650833624436786:1585608372730724393>";
 
   try {
     const maint = await env.KEYS.get("MAINTENANCE");
+    const maintText = await env.KEYS.get("MAINTENANCE_TEXT");
     const legacyCfg = await getScriptConfig(env, "LegacyUI");
     const mainCfg = await getScriptConfig(env, "SCRIPT_MAIN");
     const icon = (cfg) => maint === "1" ? Y : (cfg.enabled ? G : R);
+    const maintenanceLine = maint === "1" && maintText ? "**Maintenance:** " + maintText + "\n\n" : "";
 
     let color = 5763719;
     if (maint === "1") color = 16776960;
@@ -126,7 +128,7 @@ const R = "<:RED1556650833624436786:1585608372730724393>";
 
     return {
       title: "⚡ Script Status",
-      description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon(legacyCfg)} **old vavilon UI**\n\n${icon(mainCfg)} **new vavilon UI**\n\u200B\n\u200B\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0`,
+      description: `${maintenanceLine}${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon(legacyCfg)} **old vavilon UI**\n\n${icon(mainCfg)} **new vavilon UI**\n\u200B\n\u200B\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0`,
       color,
       timestamp: new Date().toISOString(),
       footer: { text: "Auto-updated by Vavilon Workers" }
@@ -257,6 +259,12 @@ const ADMIN_HTML = `<!DOCTYPE html>
         </select>
         <button class="gray" onclick="saveMaint()">Apply Status</button>
       </div>
+      <div style="margin-top:10px"><label style="font-size:12px;color:#9aa0b0">Maintenance text</label><input id="maintText"></div>
+      <div class="row" style="margin-top:10px">
+        <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="statusAuto" style="width:18px;height:18px"> Auto-update status</label>
+        <button class="gray" onclick="saveStatusCfg()">Save Status Settings</button>
+      </div>
+      <div style="font-size:12px;color:#9aa0b0;margin-top:6px">Status channel is selected in the Discord panel above.</div>
     </div>
     <div class="card">
       <h3>🗂️ Script Manager</h3>
@@ -317,11 +325,12 @@ async function login(){
     document.getElementById("maintSel").value = d.maint || "0";
     const gs = document.getElementById("guildSel");
     gs.innerHTML = d.guilds.map(g=>'<option value="'+g.id+'">'+g.name+'</option>').join("");
-    if(d.guilds.length) loadChannels();
+    if(d.guilds.length) await loadChannels();
     ALL_KEYS = d.keys || [];
     filterKeys();
         renderBtnCfg(d.panelCfg);
         renderScriptCfg(d.scriptCfg);
+        renderStatusCfg(d.statusCfg);
   } catch(e){ toast(e.message, true); }
 }
 async function loadChannels(){
@@ -354,6 +363,21 @@ async function saveScriptCfg(){
     mainEnabled: document.getElementById("mainEnabled").checked
   }});
   toast("Script settings saved!");
+}
+function renderStatusCfg(cfg){
+  if(!cfg) return;
+  document.getElementById("maintText").value = cfg.maintenanceText || "";
+  document.getElementById("statusAuto").checked = cfg.auto === "1";
+  const sel = document.getElementById("chanSel");
+  if (cfg.channelId && Array.from(sel.options).some(o => o.value === cfg.channelId)) sel.value = cfg.channelId;
+}
+async function saveStatusCfg(){
+  await api("saveStatusCfg",{cfg:{
+    channelId: document.getElementById("chanSel").value,
+    auto: document.getElementById("statusAuto").checked,
+    maintenanceText: document.getElementById("maintText").value
+  }});
+  toast("Status settings saved!");
 }
 async function genKey(){
   const d = await api("genKey");
@@ -450,14 +474,28 @@ async function savePanelCfg(){
 
 export default {
   async scheduled(event, env) {
-    const raw = await env.KEYS.get("STATUS_MSG");
-    if (!raw) return;
-    const { channelId, messageId } = JSON.parse(raw);
-    await fetch(`${DISCORD_API}/channels/${channelId}/messages/${messageId}`, {
-      method: "PATCH",
-      headers: { "Authorization": `Bot ${env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ embeds: [await buildStatusEmbed(env)] })
-    });
+    try {
+      const auto = await env.KEYS.get("STATUS_AUTO");
+      if (auto !== "1") return;
+      const raw = await env.KEYS.get("STATUS_MSG");
+      const channel = await env.KEYS.get("STATUS_CHANNEL");
+      let target = raw ? JSON.parse(raw) : null;
+      if (!target?.channelId && channel) target = { channelId: channel };
+      if (!target?.channelId) return;
+      const embed = await buildStatusEmbed(env);
+      const headers = { "Authorization": `Bot ${env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" };
+      if (target.messageId) {
+        await fetch(`${DISCORD_API}/channels/${target.channelId}/messages/${target.messageId}`, {
+          method: "PATCH", headers, body: JSON.stringify({ embeds: [embed] })
+        });
+      } else {
+        const res = await fetch(`${DISCORD_API}/channels/${target.channelId}/messages`, {
+          method: "POST", headers, body: JSON.stringify({ embeds: [embed] })
+        });
+        const msg = await res.json();
+        if (msg.id) await env.KEYS.put("STATUS_MSG", JSON.stringify({ channelId: target.channelId, messageId: msg.id }));
+      }
+    } catch {}
   },
 
   async fetch(request, env) {
@@ -522,10 +560,13 @@ export default {
         }
         const legacyCfg = await getScriptConfig(env, "LegacyUI");
         const mainCfg = await getScriptConfig(env, "SCRIPT_MAIN");
+        const statusChannel = await env.KEYS.get("STATUS_CHANNEL") || "";
+        const statusAuto = await env.KEYS.get("STATUS_AUTO") || "0";
+        const maintenanceText = await env.KEYS.get("MAINTENANCE_TEXT") || "";
         return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), scriptCfg: {
           legacy: { url: legacyCfg.url || "", enabled: legacyCfg.enabled },
           main: { url: mainCfg.url || "", enabled: mainCfg.enabled }
-        } });
+        }, statusCfg: { channelId: statusChannel, auto: statusAuto, maintenanceText } });
       }
 
       if (body.action === "channels") {
@@ -553,6 +594,7 @@ export default {
           });
           const msg = await res.json();
           if (msg.id) await env.KEYS.put("STATUS_MSG", JSON.stringify({ channelId: body.channelId, messageId: msg.id }));
+          await env.KEYS.put("STATUS_CHANNEL", body.channelId);
           return Response.json({ msg: "Script Status sent & linked!" });
         }
       }
@@ -568,6 +610,14 @@ export default {
         await putOrDelete(env, "SCRIPT_MAIN_URL", cfg.mainUrl || "");
         await env.KEYS.put("LegacyUI_ENABLED", cfg.legacyEnabled ? "1" : "0");
         await env.KEYS.put("SCRIPT_MAIN_ENABLED", cfg.mainEnabled ? "1" : "0");
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "saveStatusCfg") {
+        const cfg = body.cfg || {};
+        await putOrDelete(env, "STATUS_CHANNEL", cfg.channelId || "");
+        await env.KEYS.put("STATUS_AUTO", cfg.auto ? "1" : "0");
+        await putOrDelete(env, "MAINTENANCE_TEXT", cfg.maintenanceText || "");
         return Response.json({ ok: true });
       }
 
