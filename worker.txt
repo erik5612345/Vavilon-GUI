@@ -176,7 +176,7 @@ async function getPanelConfig(env) {
 
 async function buildPanelPayload(env) {
   const cfg = await getPanelConfig(env);
-  const passUrl = env.GAMEPASS_URL || "https://roblox.com";
+  const passUrl = (await getGamepassConfig(env)).url;
   const b = cfg.buttons;
   const parseEmoji = (e) => {
     const m = (e || "").match(/^<(a?):([^:]+):(\d+)>$/);
@@ -321,6 +321,20 @@ const ADMIN_HTML = `<!DOCTYPE html>
       <div style="margin-top:10px"><label style="font-size:12px;color:#9aa0b0">Discord ID</label><input id="ownerDiscord" placeholder="Leave blank to clear"></div>
       <div class="row" style="margin-top:10px"><button onclick="assignOwner()">Assign Owner</button></div>
     </div>
+    <div class="card">
+      <h3>⚙️ Admin Settings</h3>
+      <div class="grid">
+        <div><label style="font-size:12px;color:#9aa0b0">Gamepass ID</label><input id="gamepassId"></div>
+        <div><label style="font-size:12px;color:#9aa0b0">Gamepass URL</label><input id="gamepassUrl"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button onclick="saveGamepass()">Save Gamepass</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input type="password" id="newPwd" placeholder="New admin password (min 8 chars)">
+        <button class="gray" onclick="changePassword()">Change Password</button>
+      </div>
+    </div>
   </div>
 </div>
 <div id="toast"></div>
@@ -350,6 +364,7 @@ async function login(){
         renderBtnCfg(d.panelCfg);
         renderScriptCfg(d.scriptCfg);
         renderStatusCfg(d.statusCfg);
+        renderGamepassCfg(d.gamepass);
   } catch(e){ toast(e.message, true); }
 }
 async function loadChannels(){
@@ -397,6 +412,28 @@ async function saveStatusCfg(){
     maintenanceText: document.getElementById("maintText").value
   }});
   toast("Status settings saved!");
+}
+function renderGamepassCfg(cfg){
+  if(!cfg) return;
+  document.getElementById("gamepassId").value = cfg.id || "";
+  document.getElementById("gamepassUrl").value = cfg.url || "";
+}
+async function saveGamepass(){
+  await api("saveGamepass",{
+    id: document.getElementById("gamepassId").value.trim(),
+    url: document.getElementById("gamepassUrl").value.trim()
+  });
+  toast("Gamepass settings saved!");
+}
+async function changePassword(){
+  const pwd = document.getElementById("newPwd").value;
+  if (pwd.length < 8) return toast("Password must be at least 8 characters", true);
+  await api("changePassword", {password: pwd});
+  PWD = pwd;
+  localStorage.setItem("vav_pwd", PWD);
+  document.getElementById("pwd").value = PWD;
+  document.getElementById("newPwd").value = "";
+  toast("Admin password changed!");
 }
 async function genKey(){
   const d = await api("genKey");
@@ -551,7 +588,8 @@ export default {
     }
 
     if (url.pathname === "/admin/api" && request.method === "POST") {
-      if (!env.ADMIN_PASSWORD || request.headers.get("X-Admin-Pass") !== env.ADMIN_PASSWORD) {
+      const adminPassword = await getAdminPassword(env);
+      if (!adminPassword || request.headers.get("X-Admin-Pass") !== adminPassword) {
         return new Response("Unauthorized", { status: 401 });
       }
       const body = await request.json();
@@ -607,7 +645,8 @@ export default {
         const statusChannel = await env.KEYS.get("STATUS_CHANNEL") || "";
         const statusAuto = await env.KEYS.get("STATUS_AUTO") || "0";
         const maintenanceText = await env.KEYS.get("MAINTENANCE_TEXT") || "";
-        return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), scriptCfg: {
+        const gamepass = await getGamepassConfig(env);
+        return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), gamepass: { id: gamepass.id, url: gamepass.url }, scriptCfg: {
           legacy: { url: legacyCfg.url || "", enabled: legacyCfg.enabled },
           main: { url: mainCfg.url || "", enabled: mainCfg.enabled }
         }, statusCfg: { channelId: statusChannel, auto: statusAuto, maintenanceText } });
@@ -662,6 +701,23 @@ export default {
         await putOrDelete(env, "STATUS_CHANNEL", cfg.channelId || "");
         await env.KEYS.put("STATUS_AUTO", cfg.auto ? "1" : "0");
         await putOrDelete(env, "MAINTENANCE_TEXT", cfg.maintenanceText || "");
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "changePassword") {
+        const password = String(body.password || "");
+        if (password.length < 8) return new Response("Password must be at least 8 characters", { status: 400 });
+        await env.KEYS.put("ADMIN_PASSWORD", password);
+        return Response.json({ ok: true });
+      }
+
+      if (body.action === "saveGamepass") {
+        const id = String(body.id || "").trim();
+        const passUrl = String(body.url || "").trim();
+        if (id && !/^\d+$/.test(id)) return new Response("Invalid gamepass ID", { status: 400 });
+        if (!validHttpUrl(passUrl)) return new Response("Invalid gamepass URL", { status: 400 });
+        await putOrDelete(env, "GAMEPASS_ID", id);
+        await putOrDelete(env, "GAMEPASS_URL", passUrl);
         return Response.json({ ok: true });
       }
 
@@ -846,7 +902,9 @@ export default {
         });
       }
       if (i.type === 5 && i.data.custom_id === "modal_verify_roblox") {
-        const check = await checkGamepassOwnership(i.data.components[0].components[0].value.trim(), env.GAMEPASS_ID);
+        const gamepass = await getGamepassConfig(env);
+        if (!gamepass.id) return Response.json({ type: 4, data: { flags: 64, content: "Gamepass is not configured." } });
+        const check = await checkGamepassOwnership(i.data.components[0].components[0].value.trim(), gamepass.id);
         if (check.error) return Response.json({ type: 4, data: { flags: 64, content: check.error } });
         if (await env.KEYS.get(`roblox:${check.userId}`)) return Response.json({ type: 4, data: { flags: 64, content: `A key has already been claimed for **${check.exactName}**.` } });
         const newKey = generateKey();
