@@ -6960,6 +6960,54 @@ end)()
 end
  yOff = yOff + 37
             end
+        elseif tabName == "avatar" then
+            local preview, nickBox
+            local function setPreview(userId)
+                if not preview then return end
+                local okT, url = pcall(function()
+                    return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size150x150)
+                end)
+                if not okT or not url then
+                    okT, url = pcall(function()
+                        return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+                    end)
+                end
+                if okT and url then
+                    preview.Image = url
+                else
+                    preview.Image = "rbxthumb://type=AvatarThumbnail&id=" .. tostring(userId) .. "&w=150&h=150"
+                end
+            end
+            local function applyFromBox()
+                local nick = nickBox and nickBox.Text:match("%S+")
+                if not nick then return end
+                task.spawn(function()
+                    local userId = state._avatarResolveUserId and state._avatarResolveUserId(nick)
+                    if not userId then return end
+                    local ok = state._avatarApply and state._avatarApply(userId)
+                    if ok then setPreview(userId) end
+                end)
+            end
+            nickBox = panel:AddTextBox("Nickname", "", function(text, enterPressed)
+                if enterPressed then applyFromBox() end
+            end)
+            yOff = yOff + 58
+            panel:AddButton("Apply avatar", "Primary", applyFromBox)
+            yOff = yOff + 44
+            preview = Instance.new("ImageLabel")
+            preview.Name = "AvatarPreview"
+            preview.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+            preview.BorderSizePixel = 1
+            preview.BorderColor3 = Color3.fromRGB(50, 50, 60)
+            preview.ImageTransparency = 0
+            preview.ScaleType = Enum.ScaleType.Fit
+            preview.Parent = panel.Frame
+            panel:_addControl(preview, 150)
+            preview.Size = UDim2.fromOffset(150, 150)
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 8)
+            corner.Parent = preview
+            yOff = yOff + 160
         elseif tabName == "Shop" then
             do
     (function()
@@ -10520,7 +10568,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 
 local _tabList = {
     "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
-    "Skin Changer", "Animations",
+    "Skin Changer", "avatar", "Animations",
     "Theme", "Settings", "Configs"
 }
 -- v326: Hood Customs has no Da Hood shops or resolvers - those tabs
@@ -10559,6 +10607,7 @@ local _tabDescriptions = {
     Misc = "Speed, jump, spider, anti stomp",
     Whitelist = "Whitelist and priority players",
     ["Skin Changer"] = "Headless, Korblox, hide accessories and per-weapon skins",
+    avatar = "Apply a public avatar visually by nickname with preview",
     Theme = "Accent color for the interface",
     Settings = "Menu keybind",
     Configs = "Save and load your setup",
@@ -15463,7 +15512,7 @@ end
 do
     local _charLastText, _charLastAt = nil, 0
     local function _charLog(msg)
-        VAVILON_LOG("[Vavilon] /char: " .. tostring(msg))
+        VAVILON_LOG("[Vavilon] /avatar: " .. tostring(msg))
     end
     local function _charJsonDecode(text)
         local ok, result = pcall(function()
@@ -15489,7 +15538,7 @@ do
         if okS then return resS end
         return nil
     end
-    local function _charResolveUserId(nick)
+    state._avatarResolveUserId = function(nick)
         local okP, plr = pcall(function() return Players:GetPlayerByName(nick) end)
         if okP and plr then return plr.UserId end
         local body = '{"usernames":["' .. nick .. '"],"excludeBannedUsers":false}'
@@ -15501,7 +15550,7 @@ do
         end
         return nil
     end
-    local function _charApply(userId)
+    state._avatarApply = function(userId)
         local okAvatar, avatarText = pcall(function()
             return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
         end)
@@ -15534,22 +15583,22 @@ do
     end
     local function _charHandle(text)
         if type(text) ~= "string" then return end
-        if text:match("^/char%s*$") then
-            _charLog("usage: /char <nickname>")
+        if text:match("^/avatar%s*$") then
+            _charLog("usage: /avatar <nickname>")
             return
         end
-        local nick = text:match("^/char%s+(%S+)")
+        local nick = text:match("^/avatar%s+(%S+)")
         if not nick then return end
         local now = os.clock()
         if text == _charLastText and now - _charLastAt < 1 then return end
         _charLastText, _charLastAt = text, now
         task.spawn(function()
-            local userId = _charResolveUserId(nick)
+            local userId = state._avatarResolveUserId(nick)
             if not userId then
                 _charLog("user not found: " .. nick)
                 return
             end
-            local ok, err = _charApply(userId)
+            local ok, err = state._avatarApply(userId)
             if ok then
                 _charLog("applied visual avatar for " .. nick)
             else
