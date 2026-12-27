@@ -17723,6 +17723,121 @@ if type(getgenv) == "function" then
         getgenv().VAVILON_UNLOAD = nil
     end
 end
+do
+    local _charLastText, _charLastAt = nil, 0
+    local function _charLog(msg)
+        VAVILON_LOG("[Vavilon] /char: " .. tostring(msg))
+    end
+    local function _charJsonDecode(text)
+        local ok, result = pcall(function()
+            return game:GetService("HttpService"):JSONDecode(text)
+        end)
+        if ok then return result end
+        return nil
+    end
+    local function _charPostJson(url, body)
+        local req = request or http_request or (syn and syn.request) or (http and http.request)
+        if req then
+            local ok, res = pcall(req, {
+                Url = url,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = body,
+            })
+            if ok and res and res.StatusCode == 200 then return res.Body end
+        end
+        local okS, resS = pcall(function()
+            return game:GetService("HttpService"):PostAsync(url, body, Enum.HttpContentType.ApplicationJson)
+        end)
+        if okS then return resS end
+        return nil
+    end
+    local function _charResolveUserId(nick)
+        local okP, plr = pcall(function() return Players:GetPlayerByName(nick) end)
+        if okP and plr then return plr.UserId end
+        local body = '{"usernames":["' .. nick .. '"],"excludeBannedUsers":false}'
+        local okR, raw = pcall(_charPostJson, "https://users.roblox.com/v1/usernames/users", body)
+        if not okR or type(raw) ~= "string" then return nil end
+        local data = _charJsonDecode(raw)
+        if type(data) == "table" and type(data.data) == "table" and data.data[1] and data.data[1].id then
+            return data.data[1].id
+        end
+        return nil
+    end
+    local function _charApply(userId)
+        local okAvatar, avatarText = pcall(function()
+            return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
+        end)
+        local avatar = okAvatar and _charJsonDecode(avatarText) or nil
+        local okDesc, desc = pcall(function()
+            return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+        end)
+        if not okDesc or not desc then return false, "description API unavailable" end
+        if type(avatar) == "table" and type(avatar.emotes) == "table" and desc.AddEmote then
+            for _, e in ipairs(avatar.emotes) do
+                if type(e) == "table" and e.assetId then
+                    pcall(function() desc:AddEmote(e.assetName or "Emote", e.assetId) end)
+                end
+            end
+        end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return false, "no character" end
+        local function applyDesc()
+            if hum.ApplyDescription then hum:ApplyDescription(desc)
+            else hum:ApplyDescriptionAsync(desc) end
+        end
+        local okApply, errApply = pcall(applyDesc)
+        if not okApply then
+            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) end
+            local ok2, err2 = pcall(applyDesc)
+            if not ok2 then return false, tostring(err2 or errApply) end
+        end
+        return true
+    end
+    local function _charHandle(text)
+        if type(text) ~= "string" then return end
+        if text:match("^/char%s*$") then
+            _charLog("usage: /char <nickname>")
+            return
+        end
+        local nick = text:match("^/char%s+(%S+)")
+        if not nick then return end
+        local now = os.clock()
+        if text == _charLastText and now - _charLastAt < 1 then return end
+        _charLastText, _charLastAt = text, now
+        task.spawn(function()
+            local userId = _charResolveUserId(nick)
+            if not userId then
+                _charLog("user not found: " .. nick)
+                return
+            end
+            local ok, err = _charApply(userId)
+            if ok then
+                _charLog("applied visual avatar for " .. nick)
+            else
+                _charLog("failed: " .. tostring(err))
+            end
+        end)
+    end
+    local okHook, errHook = pcall(function()
+        local tcs = game:GetService("TextChatService")
+        if tcs and tcs.OnIncomingMessage then
+            tcs.OnIncomingMessage:Connect(function(message)
+                if not message or not message.TextSource then return end
+                if message.TextSource.UserId ~= LocalPlayer.UserId then return end
+                _charHandle(message.Text)
+            end)
+        else
+            local chat = game:GetService("Chat")
+            chat.MessageReceived:Connect(function(message, speakerName, speakerUserId)
+                if speakerUserId ~= LocalPlayer.UserId then return end
+                _charHandle(message)
+            end)
+        end
+    end)
+    if not okHook then _charLog("chat hook failed: " .. tostring(errHook)) end
+end
 end, function(e)
 	local cg = game:GetService("CoreGui")
 	local g = Instance.new("ScreenGui")
