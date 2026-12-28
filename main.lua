@@ -10554,6 +10554,10 @@ end))
 
 state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "Double-Barrel SG", "Rifle", "AK47", "Drum Gun", "Revolver", "Flamethrower" }
 
+local _demoTabList = { "Overview", "Camera", "World", "Interface" }
+local _demoTabNames = {}
+for _, tabName in ipairs(_demoTabList) do _demoTabNames[tabName] = true end
+
 local _tabList = {
     "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
     "Skin Changer", "avatar", "Animations",
@@ -10585,6 +10589,10 @@ if state._isCopy then
 end
 
 local _tabDescriptions = {
+    Overview = "Session, Reaper and interface overview",
+    Camera = "Field of view and zoom",
+    World = "Lighting, time and atmosphere",
+    Interface = "Menu keybind and motion",
     ["Silent Aim"] = "Silent aim, FOV, prediction and targeting",
     Combat = "Camlock, trigger bot and rapid fire",
     Rage = "Orbit, Resolver, Wall Bang, hitbox expander",
@@ -10625,7 +10633,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/54036f25431c7a3cf204fd8244facf0836bffddc/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/e22e006f05e0bed321807e64a0a1c3c8366dc03c/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -10747,28 +10755,20 @@ do
     window.OnClose = function() window:SetVisible(false) end
     window.OnAccentChanged = function(accent) state._novaAccentOverride = accent end
 
-    local function buildHome(tab)
-        local performanceCard = tab:AddCard("PERFORMANCE", 0)
-        local graph = performanceCard:AddFPSGraph()
-        local averageRow = performanceCard:AddInfoRow("Average frame", "--")
-        local peakRow = performanceCard:AddInfoRow("Peak frame", "--")
-        graph:SetInfoRows(averageRow, peakRow)
-        local actionsCard = tab:AddCard("QUICK ACTIONS", "full")
-        actionsCard:AddButton("Reset all settings", "Danger", function()
-            if _resetToDefaults then _resetToDefaults() end
-            window:Toast("Settings reset to defaults", window.Accent)
-        end)
-    end
-
     local building = false
     local refreshQueued = false
     local function buildTab(name)
         local tab = state._novaTabs[name]
         if not tab or building then return end
+        if _demoTabNames[name] and state._novaBuilt[name] then return end
         building = true
         tab:ClearCards()
         local ok, err = pcall(function()
-            if name == "Home" then buildHome(tab) else _buildPageContent(tab, name) end
+            if _demoTabNames[name] then
+                state.NovaUI:BuildDemoTab(name, window, tab)
+            else
+                _buildPageContent(tab, name)
+            end
         end)
         building = false
         state._novaBuilt[name] = ok
@@ -10805,13 +10805,15 @@ do
         if not state._novaBuilt[currentTab.Name] then buildTab(currentTab.Name) end
     end)
 
-    state._novaTabs.Home = window:AddTab("Home", "Overview and quick actions", "Dashboard")
+    for _, tabName in ipairs(_demoTabList) do
+        state._novaTabs[tabName] = window:AddTab(tabName, _tabDescriptions[tabName] or "", tabName)
+    end
     for _, tabName in ipairs(_tabList) do
         state._novaTabs[tabName] = window:AddTab(tabName, _tabDescriptions[tabName] or "", tabName)
     end
-    state.CurrentTab = "Home"
-    buildTab("Home")
-    window:SelectTab(state._novaTabs.Home, true)
+    state.CurrentTab = "Overview"
+    buildTab("Overview")
+    window:SelectTab(state._novaTabs.Overview, true)
     if state._gameSelectOpen then window:SetVisible(false) end
 end
 
@@ -15324,7 +15326,7 @@ end)()
 _applyTheme("Dark Purple")
 pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
 pcall(function() if setfpscap then setfpscap(1000) end end)
-_showPage("Home")
+_showPage("Overview")
 -- v135: dead-man's-switch - after eject, surviving connections/threads finish the cleanup themselves
 do
     local _wdKill
