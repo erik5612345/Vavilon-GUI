@@ -6014,6 +6014,8 @@ local ReaperUI = import("ReaperUI")
 local Window = import("Window")
 local Section = import("Section")
 local Core = import("Core")
+local Look = import("Look")
+local Theme = import("Theme")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
@@ -6222,9 +6224,23 @@ local function iconFor(name)
 	return ICONS[name] or "Sliders"
 end
 
+local VAVILON_TAB_WIDTH = 132
+local VAVILON_TAB_GAP = 4
+
 local function addTabMethods(tab, name, subtitle)
 	tab.Name = name
 	tab.Subtitle = subtitle
+	tab._hop = { To = function() end, Set = function() end }
+	tab._label.TextSize = 14
+	function tab:_place(x, width, named, atOnce)
+		self.Button.Size = UDim2.new(0, width, 1, 0)
+		self._label.Visible = true
+		self._label.Position = UDim2.fromOffset(34, 0)
+		self._label.Size = UDim2.new(1, -38, 1, -1)
+		local method = atOnce and "Set" or "To"
+		self._x[method](self._x, x)
+		self._iconX[method](self._iconX, 18)
+	end
 	tab._demoCleanups = {}
 	function tab:_registerDemoCleanup(cleanup)
 		if cleanup then table.insert(self._demoCleanups, cleanup) end
@@ -6289,20 +6305,56 @@ function Adapter.CreateWindow(self, options)
 	local baseIsVisible = window.IsVisible
 	local baseDestroy = window.Destroy
 
+	window._tabScroll.ScrollBarThickness = 2
+
+	function window:_fitTabs(atOnce)
+		local count = #self.Tabs
+		if count == 0 or not self._stripWidth then return end
+		local x = 0
+		for _, tab in ipairs(self.Tabs) do
+			tab:_place(x, VAVILON_TAB_WIDTH, true, atOnce)
+			if tab == self._current then
+				local method = atOnce and "Set" or "To"
+				self._markerX[method](self._markerX, x)
+				self._markerWidth[method](self._markerWidth, VAVILON_TAB_WIDTH)
+			end
+			x = x + VAVILON_TAB_WIDTH + VAVILON_TAB_GAP
+		end
+		self._tabScroll.CanvasSize = UDim2.fromOffset(math.max(0, x - VAVILON_TAB_GAP), 0)
+	end
+
+	function window:_revealTab(tab)
+		if not tab or not self._tabScroll then return end
+		local x = (tab.Index - 1) * (VAVILON_TAB_WIDTH + VAVILON_TAB_GAP)
+		local visible = self._tabScroll.AbsoluteSize.X
+		if visible <= 0 then visible = self._stripWidth or 800 end
+		local current = self._tabScroll.CanvasPosition.X
+		if x < current then
+			self._tabScroll.CanvasPosition = UDim2.fromOffset(x, 0)
+		elseif x + VAVILON_TAB_WIDTH > current + visible then
+			self._tabScroll.CanvasPosition = UDim2.fromOffset(x + VAVILON_TAB_WIDTH - visible, 0)
+		end
+	end
+
 	function window:AddTab(name, subtitle, title)
 		if type(name) == "table" then
 			if type(name.Icon) ~= "string" or not Icons.Shapes[name.Icon] then
 				name.Icon = iconFor(name.Name)
 			end
 			local tab = baseAddTab(self, name)
-			return addTabMethods(tab, name.Name, name.Subtitle)
+			local result = addTabMethods(tab, name.Name, name.Subtitle)
+			self:_fitTabs(true)
+			return result
 		end
 		local tab = baseAddTab(self, { Name = name, Icon = iconFor(name) })
-		return addTabMethods(tab, name, subtitle)
+		local result = addTabMethods(tab, name, subtitle)
+		self:_fitTabs(true)
+		return result
 	end
 
 	function window:SelectTab(tab, instant)
 		baseSelectTab(self, tab)
+		self:_revealTab(tab)
 		if self._tabCallback then self._tabCallback(tab) end
 	end
 
@@ -7016,11 +7068,12 @@ end
 function Adapter.CreateModeSelector(self, options)
 	options = options or {}
 	local parent, owned = selectorParent(options)
+	local theme = Theme.new(options.Theme or "Reaper")
 	local root = Core.new("Frame", {
 		Name = "_vavilonModeSelector",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(8, 9, 14),
-		BackgroundTransparency = 0.65,
+		BackgroundColor3 = theme:Color("Background"),
+		BackgroundTransparency = 0.35,
 		ZIndex = 200,
 		Parent = parent,
 	})
@@ -7028,14 +7081,42 @@ function Adapter.CreateModeSelector(self, options)
 		Name = "SelectorPanel",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(480, 262),
-		BackgroundColor3 = Color3.fromRGB(22, 24, 38),
+		Size = UDim2.fromOffset(600, 320),
+		BackgroundTransparency = 1,
 		Parent = root,
 	})
-	local selector = { Frame = root, Panel = panel, Cards = {}, _owned = owned, _parent = parent }
+	Look.fill(theme, panel, "Shell", 2)
+	Look.outline(theme, panel, { Token = "Edge", Top = "EdgeLit", Thickness = 2 })
+	local panelScale = Instance.new("UIScale")
+	panelScale.Name = "Scale"
+	panelScale.Parent = panel
+	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local screen = playerGui and playerGui.AbsoluteSize
+	if screen and screen.X > 0 and screen.Y > 0 then
+		panelScale.Scale = math.max(0.5, math.min(1, (screen.X - 40) / 600, (screen.Y - 40) / 320))
+	end
+	Look.text(theme, "Heading", {
+		Name = "Title",
+		Text = "Choose your game",
+		Position = UDim2.fromOffset(24, 20),
+		Size = UDim2.new(1, -48, 0, 40),
+		Parent = panel,
+	}, "Accent")
+	Look.text(theme, "Small", {
+		Name = "Subtitle",
+		Text = "Select the profile for this place",
+		Position = UDim2.fromOffset(24, 58),
+		Size = UDim2.new(1, -48, 0, 24),
+		Parent = panel,
+	}, "TextDim")
+	local selector = { Frame = root, Panel = panel, Cards = {}, _owned = owned, _parent = parent, _theme = theme }
 	function selector:Destroy()
 		if self._destroyed then return end
 		self._destroyed = true
+		if self._theme then
+			pcall(function() self._theme:Release(self.Frame) end)
+			self._theme:Destroy()
+		end
 		if self.Frame then self.Frame:Destroy() end
 		if self._owned and self._parent then self._parent:Destroy() end
 	end
@@ -7045,6 +7126,10 @@ function Adapter.CreateModeSelector(self, options)
 		if options.OnPick then options.OnPick(card) end
 		self:Destroy()
 	end
+	local count = #(options.Cards or {})
+	local gap = 12
+	local margin = 24
+	local cardWidth = math.floor((600 - margin * 2 - gap * math.max(0, count - 1)) / math.max(1, count))
 	for index, source in ipairs(options.Cards or {}) do
 		local item = {
 			Id = source.Id or source.gid or source.Name or tostring(index),
@@ -7053,47 +7138,79 @@ function Adapter.CreateModeSelector(self, options)
 			Icon = source.Icon,
 			Highlighted = not not source.Highlighted,
 		}
+		local x = margin + (index - 1) * (cardWidth + gap)
 		local button = Core.new("TextButton", {
 			Name = "ModeCard" .. index,
 			Text = "",
-			BackgroundColor3 = Color3.fromRGB(30, 32, 46),
-			Size = UDim2.fromOffset(216, 148),
-			Position = UDim2.fromOffset(20 + (index - 1) * 236, 86),
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(cardWidth, 174),
+			Position = UDim2.fromOffset(x, 96),
 			Parent = panel,
 		})
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 12)
-		corner.Parent = button
-		Core.new("TextLabel", {
+		local fill = Look.fill(theme, button, item.Highlighted and "Hover" or "Card", 1)
+		local border = Look.outline(theme, button, {
+			Token = item.Highlighted and "Accent" or "Edge",
+			Top = item.Highlighted and "EdgeLit" or "Edge",
+			Thickness = 1,
+		})
+		if type(item.Icon) == "string" and string.find(item.Icon, "rbxassetid://", 1, true) == 1 then
+			Core.new("ImageLabel", {
+				Name = "Icon",
+				Image = item.Icon,
+				BackgroundTransparency = 1,
+				Size = UDim2.fromOffset(32, 32),
+				Position = UDim2.fromOffset(16, 14),
+				ScaleType = Enum.ScaleType.Fit,
+				Parent = button,
+			})
+		else
+			local iconName = Icons.Shapes[item.Icon] and item.Icon or "Skull"
+			local icon = Icons.new(theme, iconName, 2, "Accent")
+			icon.AnchorPoint = Vector2.new(0, 0)
+			icon.Position = UDim2.fromOffset(16, 14)
+			icon.Parent = button
+		end
+		Look.text(theme, "Strong", {
 			Name = "Title",
 			Text = item.Title,
 			TextSize = 16,
-			Font = Enum.Font.GothamBold,
-			TextColor3 = Color3.fromRGB(230, 230, 240),
-			BackgroundTransparency = 1,
-			Size = UDim2.new(1, -32, 0, 24),
-			Position = UDim2.fromOffset(16, 66),
+			Position = UDim2.fromOffset(16, 56),
+			Size = UDim2.new(1, -32, 0, 28),
 			Parent = button,
-		})
-		Core.new("TextLabel", {
+		}, "Text")
+		Look.text(theme, "Small", {
 			Name = "Subtitle",
 			Text = item.Subtitle,
 			TextSize = 12,
-			Font = Enum.Font.Gotham,
-			TextColor3 = Color3.fromRGB(150, 155, 170),
-			BackgroundTransparency = 1,
-			Size = UDim2.new(1, -32, 0, 44),
-			Position = UDim2.fromOffset(16, 94),
+			Position = UDim2.fromOffset(16, 88),
+			Size = UDim2.new(1, -32, 0, 42),
 			TextWrapped = true,
 			Parent = button,
-		})
+		}, "TextDim")
+		if item.Highlighted then
+			Look.text(theme, "Small", {
+				Name = "Badge",
+				Text = "DETECTED",
+				TextSize = 10,
+				Position = UDim2.fromOffset(16, 142),
+				Size = UDim2.new(1, -32, 0, 20),
+				Parent = button,
+			}, "Accent")
+		end
 		button.MouseEnter:Connect(function()
+			theme:Shift(fill, { BackgroundColor3 = "Hover" })
+			border:Shift("Accent")
 			if options.OnHover then options.OnHover(item) end
+		end)
+		button.MouseLeave:Connect(function()
+			theme:Shift(fill, { BackgroundColor3 = item.Highlighted and "Hover" or "Card" })
+			border:Shift(item.Highlighted and "Accent" or "Edge")
 		end)
 		button.Activated:Connect(function()
 			if options.OnClick then options.OnClick() end
 			selector:Select(item)
 		end)
+		item.Button = button
 		table.insert(selector.Cards, item)
 	end
 	return selector
@@ -7112,15 +7229,15 @@ end
 function Adapter.CreateKeybindHUD(self, options)
 	options = options or {}
 	local parent, owned = hudParent(options)
-	local theme = options.Theme or "Reaper"
+	local theme = Theme.new(options.Theme or "Reaper")
 	local accent = options.Accent or Adapter.Accents.Violet
 	local hud = Core.new("Frame", {
 		Name = "_vavilonHud",
 		AutomaticSize = Enum.AutomaticSize.XY,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 8, 1, -95),
-		BackgroundColor3 = Color3.fromRGB(20, 22, 30),
-		BackgroundTransparency = 0.25,
+		BackgroundColor3 = theme:Color("Shell"),
+		BackgroundTransparency = 0,
 		Active = true,
 		ZIndex = 40,
 		Parent = parent,
@@ -7131,31 +7248,74 @@ function Adapter.CreateKeybindHUD(self, options)
 	scale.Parent = hud
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "Stroke"
-	stroke.Color = Color3.fromRGB(50, 52, 66)
+	stroke.Color = theme:Color("EdgeLit")
 	stroke.Thickness = 1
+	stroke.Transparency = 0
 	stroke.Parent = hud
+	local padding = Instance.new("UIPadding")
+	padding.Name = "Padding"
+	padding.PaddingLeft = UDim.new(0, 8)
+	padding.PaddingRight = UDim.new(0, 8)
+	padding.PaddingTop = UDim.new(0, 6)
+	padding.PaddingBottom = UDim.new(0, 6)
+	padding.Parent = hud
 	local list = Instance.new("UIListLayout")
 	list.Name = "List"
 	list.FillDirection = Enum.FillDirection.Horizontal
 	list.VerticalAlignment = Enum.VerticalAlignment.Center
-	list.Padding = UDim.new(0, 8)
+	list.Padding = UDim.new(0, 6)
 	list.SortOrder = Enum.SortOrder.LayoutOrder
 	list.Parent = hud
-	local controller = { Frame = hud, Scale = scale, Stroke = stroke, List = list, Rows = {}, _owned = owned, _parent = parent }
+	local controller = {
+		Frame = hud,
+		Scale = scale,
+		Stroke = stroke,
+		List = list,
+		Rows = {},
+		_owned = owned,
+		_parent = parent,
+		_theme = theme,
+		_transparency = 0,
+	}
+	function controller:SetTransparency(value)
+		value = math.clamp(tonumber(value) or 0, 0, 0.9)
+		self._transparency = value
+		self.Frame.BackgroundTransparency = 0
+		self.Stroke.Transparency = 0
+		for _, entry in ipairs(self.Rows) do
+			entry.Frame.BackgroundTransparency = value * 0.25
+		end
+	end
 	function controller:AddRow(order, label, bindFn, activeFn, always)
 		local row = Core.new("TextLabel", {
 			Name = "BindRow",
 			Text = tostring(label or ""),
-			TextSize = 11,
+			TextSize = 12,
 			Font = Enum.Font.GothamBold,
-			TextColor3 = Color3.fromRGB(150, 155, 170),
-			BackgroundTransparency = 1,
+			TextColor3 = theme:Color("Text"),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			BackgroundColor3 = theme:Color("Card"),
+			BackgroundTransparency = self._transparency * 0.25,
 			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 28),
 			LayoutOrder = order or (#self.Rows + 1),
 			ZIndex = 41,
 			Parent = self.Frame,
 		})
-		local entry = { Frame = row, Label = label, Bind = bindFn, Active = activeFn, Always = always }
+		local rowStroke = Instance.new("UIStroke")
+		rowStroke.Name = "Stroke"
+		rowStroke.Color = theme:Color("Edge")
+		rowStroke.Thickness = 1
+		rowStroke.Parent = row
+		local rowPadding = Instance.new("UIPadding")
+		rowPadding.Name = "Padding"
+		rowPadding.PaddingLeft = UDim.new(0, 8)
+		rowPadding.PaddingRight = UDim.new(0, 8)
+		rowPadding.PaddingTop = UDim.new(0, 4)
+		rowPadding.PaddingBottom = UDim.new(0, 4)
+		rowPadding.Parent = row
+		local entry = { Frame = row, Label = label, Bind = bindFn, Active = activeFn, Always = always, Stroke = rowStroke }
 		table.insert(self.Rows, entry)
 		local update = function()
 			local okBind, bindText = false, nil
@@ -7181,7 +7341,9 @@ function Adapter.CreateKeybindHUD(self, options)
 				local okAccent, value = pcall(options.GetAccent)
 				if okAccent and value ~= nil then currentAccent = value end
 			end
-			row.TextColor3 = active and currentAccent or Color3.fromRGB(150, 155, 170)
+			row.TextColor3 = active and currentAccent or theme:Color("Text")
+			row.BackgroundColor3 = active and theme:Color("Hover") or theme:Color("Card")
+			rowStroke.Color = active and currentAccent or theme:Color("Edge")
 		end
 		entry.Update = update
 		update()
@@ -7194,8 +7356,8 @@ function Adapter.CreateKeybindHUD(self, options)
 		accent = value
 		self:Refresh()
 	end
-	function controller:SetTheme(theme)
-		if theme and theme.Accent then accent = theme.Accent end
+	function controller:SetTheme(value)
+		if value and value.Accent then accent = value.Accent end
 		self:Refresh()
 	end
 	function controller:SetLayout(layout)
@@ -7211,6 +7373,10 @@ function Adapter.CreateKeybindHUD(self, options)
 	function controller:Destroy()
 		if self._destroyed then return end
 		self._destroyed = true
+		if self._theme then
+			pcall(function() self._theme:Release(self.Frame) end)
+			self._theme:Destroy()
+		end
 		if self.Frame then self.Frame:Destroy() end
 		if self._owned and self._parent then self._parent:Destroy() end
 	end
@@ -7443,10 +7609,11 @@ local function buildInterface(window, tab)
 	local general = tab:AddSection({ Name = "Menu", Side = "Right" })
 	general:AddKeybind({
 		Name = "Menu key",
-		Default = Enum.KeyCode.RightShift,
+		Default = window._toggleKey or Enum.KeyCode.RightShift,
 		AllowNone = false,
 		Callback = function(key)
 			controller:SetToggleKey(key)
+			if window.OnMenuKeyChanged then window.OnMenuKeyChanged(key) end
 		end,
 	})
 	general:AddToggle({
@@ -7458,12 +7625,6 @@ local function buildInterface(window, tab)
 	})
 	general:AddParagraph({
 		Text = "Drag the window by its upper edge. While you choose a key, Escape cancels.",
-	})
-	general:AddButton({
-		Name = "Close the menu for good",
-		Callback = function()
-			window._controller:Destroy()
-		end,
 	})
 end
 
