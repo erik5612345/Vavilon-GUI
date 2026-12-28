@@ -537,7 +537,7 @@ local themes = {
 local _tabSelectColor = Color3.fromRGB(72, 72, 80)
 
 local _UI_CLICK_SOUNDS = {
-    ["Default"] = "rbxassetid://113397864512278",
+    ["Default"] = "rbxassetid://6895079853",
     ["Roblox Click"] = "rbxasset://sounds/clickfast.wav",
     ["Switch"] = "rbxasset://sounds/switch.wav",
     ["Button"] = "rbxasset://sounds/button.wav",
@@ -560,6 +560,7 @@ _hoverSound.Parent = services.SoundService
 local _clickSound = Instance.new("Sound")
 _clickSound.SoundId = _UI_CLICK_SOUNDS["Default"]
 _clickSound.Volume = 0.35
+_clickSound.PlaybackSpeed = 0.85
 _clickSound.Parent = services.SoundService
 
 task.spawn(function()
@@ -604,10 +605,14 @@ local function _playClick()
                 _clickSound.SoundId = targetId
             end
             _clickSound.Volume = settings.UISound.Volume or 0.35
+            _clickSound.PlaybackSpeed = preset == "Default" and 0.85 or 1
         end
         local dur = (_clickSound.SoundId:sub(1, 10) == "rbxasset://") and 0.25 or 0.12
         _play(_clickSound, dur)
     end)
+    if state._novaWindow and state._novaWindow.FlashReaperEyes then
+        pcall(function() state._novaWindow:FlashReaperEyes(Color3.fromRGB(242, 246, 255), 0.25) end)
+    end
 end
 
 local ScreenGui = Instance.new("ScreenGui")
@@ -1780,7 +1785,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, HorizontalSpread = 100, VerticalSpread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, HorizontalSpread = 100, VerticalSpread = 100, HitChance = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1810,7 +1815,7 @@ local function _defaultSettings()
     Shop = { Auto = {}, AmmoCount = 2 },
     Avatar = { Headless = false, Korblox = false, NoAccessories = false },
     AntiStomp = { Enabled = false },
-    ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
+    ModDetect = { Enabled = true, AutoLeave = false, Names = "", ModeratorIds = {} },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, ClickTP = false,
  ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", TabsLayout = "Side", DamageFeed = true },
@@ -2132,6 +2137,23 @@ local function _camGetClosestPointOnPartBasic(Part)
     end
 end
 
+local function _camResolvePart(Character, partName)
+    if not Character or not partName then return nil end
+    local aliases = {
+        UpperTorso = { "UpperTorso", "Torso", "HumanoidRootPart", "LowerTorso" },
+        LowerTorso = { "LowerTorso", "Torso", "HumanoidRootPart", "UpperTorso" },
+        LeftUpperArm = { "LeftUpperArm", "LeftArm" },
+        RightUpperArm = { "RightUpperArm", "RightArm" },
+        LeftUpperLeg = { "LeftUpperLeg", "LeftLeg" },
+        RightUpperLeg = { "RightUpperLeg", "RightLeg" },
+    }
+    for _, name in ipairs(aliases[partName] or { partName }) do
+        local part = Character:FindFirstChild(name)
+        if part then return part end
+    end
+    return Character:FindFirstChild("HumanoidRootPart")
+end
+
 local function _camGetHitPosition(Target)
     if not Target or not Target.Character then return nil end
     local Character = Target.Character
@@ -2150,8 +2172,7 @@ local function _camGetHitPosition(Target)
         if not NearestPart then return nil end
         HitPosition = NearestPart.Position
     else
-        local part = Character:FindFirstChild(settings.Camlock.HitPart)
-        if not part then part = Character:FindFirstChild("HumanoidRootPart") end
+        local part = _camResolvePart(Character, settings.Camlock.HitPart)
         HitPosition = part and part.Position
     end
     if not HitPosition then return nil end
@@ -3476,45 +3497,99 @@ state._toast = function(text, accent)
     end
 end
 state._modSeen = state._modSeen or {}
+state._modActive = state._modActive or {}
+local function moderatorIds()
+    local ids = settings.ModDetect.ModeratorIds
+    if type(ids) == "string" then
+        local parsed = {}
+        for token in ids:gmatch("[^,%s]+") do
+            if tonumber(token) then table.insert(parsed, tonumber(token)) end
+        end
+        return parsed
+    end
+    return type(ids) == "table" and ids or {}
+end
+local function moderatorReason(plr)
+    if not settings.ModDetect.Enabled then return nil end
+    for _, id in ipairs(moderatorIds()) do
+        if tostring(id) == tostring(plr.UserId) then return "moderator id list" end
+    end
+    local names = string.lower(settings.ModDetect.Names or "")
+    local lowerName = string.lower(plr.Name)
+    local lowerDisplay = string.lower(plr.DisplayName or plr.Name)
+    for rawToken in string.gmatch(names, "[^,;]+") do
+        local token = rawToken:gsub("^%s+", ""):gsub("%s+$", "")
+        if token ~= "" and (lowerName == token or lowerDisplay == token or lowerName:find(token, 1, true) or lowerDisplay:find(token, 1, true)) then
+            return "name list"
+        end
+    end
+    local groupId = state.GameProfile == "HoodCustoms" and 15018995 or 10604500
+    local minimumRank = state.GameProfile == "HoodCustoms" and 250 or 1
+    local okRole, role = pcall(function() return plr:GetRoleInGroup(groupId) end)
+    if okRole and type(role) == "string" and role ~= "" and role ~= "Guest" then
+        return "staff role " .. role
+    end
+    local okRank, rank = pcall(function() return plr:GetRankInGroup(groupId) end)
+    if okRank and type(rank) == "number" and rank >= minimumRank then
+        return "staff group rank " .. rank
+    end
+    return nil
+end
+local function refreshModeratorEyes()
+    local active = false
+    for _, value in pairs(state._modActive) do
+        if value then active = true break end
+    end
+    if state._novaWindow and state._novaWindow.SetReaperAlarm then
+        pcall(function() state._novaWindow:SetReaperAlarm(active) end)
+    end
+end
+local function checkModeratorPlayer(plr)
+    if not plr or plr == LocalPlayer or not settings.ModDetect.Enabled then return end
+    local userId = plr.UserId
+    if state._modActive[userId] then return end
+    local reason = moderatorReason(plr)
+    if not reason then return end
+    state._modActive[userId] = true
+    state._modSeen[userId] = true
+    VAVILON_LOG("[Vavilon] MOD DETECTED: " .. plr.Name .. " (" .. reason .. ")")
+    pcall(function() state._toast("MOD: " .. plr.Name .. " - " .. reason, Color3.fromRGB(255, 30, 45)) end)
+    refreshModeratorEyes()
+    if settings.ModDetect.AutoLeave then
+        pcall(function() LocalPlayer:Kick("Vavilon: moderator detected - " .. plr.Name) end)
+    end
+end
+local function scanModerators()
+    if not settings.ModDetect.Enabled then
+        for userId in pairs(state._modActive) do state._modActive[userId] = nil end
+        refreshModeratorEyes()
+        return
+    end
+    local present = {}
+    for _, plr in ipairs(services.Players:GetPlayers()) do
+        present[plr.UserId] = plr
+        checkModeratorPlayer(plr)
+    end
+    for userId in pairs(state._modActive) do
+        if not present[userId] then state._modActive[userId] = nil end
+    end
+    refreshModeratorEyes()
+end
+table.insert(state.Connections, services.Players.PlayerAdded:Connect(function(plr)
+    task.spawn(function()
+        task.wait(1)
+        checkModeratorPlayer(plr)
+        refreshModeratorEyes()
+    end)
+end))
+table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
+    state._modActive[plr.UserId] = nil
+    refreshModeratorEyes()
+end))
 task.spawn(function()
     while not state._killed do
-        pcall(function()
-            do
-                local _names = string.lower(settings.ModDetect.Names or "")
-                local _hc = (state.GameProfile == "HoodCustoms")
-                for _, plr in ipairs(services.Players:GetPlayers()) do
-                    if plr ~= LocalPlayer and not state._modSeen[plr.UserId] then
-                        local _why = nil
-                        local _ln = string.lower(plr.Name)
-                        local _ld = string.lower(plr.DisplayName or plr.Name)
-                        for _rawTok in string.gmatch(_names, "[^,;]+") do
-                            local _tok = _rawTok:gsub("^%s+", ""):gsub("%s+$", "")
-                            if _tok ~= "" and (_ln == _tok or _ld == _tok or _ln:find(_tok, 1, true) or _ld:find(_tok, 1, true)) then
-                                _why = "name list"
-                                break
-                            end
-                        end
-                        if not _why then
-                            local _gid = _hc and 15018995 or 10604500
-                            local _minRank = _hc and 250 or 1
-                            local okR, rank = pcall(function() return plr:GetRankInGroup(_gid) end)
-                            if okR and type(rank) == "number" and rank >= _minRank then
-                                _why = "staff group rank " .. rank
-                            end
-                        end
-                        if _why then
-                            state._modSeen[plr.UserId] = true
-                            VAVILON_LOG("[Vavilon] MOD DETECTED: " .. plr.Name .. " (" .. _why .. ")")
-                            pcall(function() state._toast("MOD: " .. plr.Name .. " - " .. _why, Color3.fromRGB(255, 80, 80)) end)
-                            if settings.ModDetect.AutoLeave then
-                                pcall(function() LocalPlayer:Kick("Vavilon: moderator detected - " .. plr.Name) end)
-                            end
-                        end
-                    end
-                end
-            end
-        end)
-        task.wait(10)
+        pcall(scanModerators)
+        task.wait(2)
     end
 end)
 state._dmgFeedRows = {}
@@ -3523,7 +3598,7 @@ state._dmgFeedAdd = function(text)
     if #state._dmgFeedRows > 6 then table.remove(state._dmgFeedRows) end
     if state._toast then
         local plain = tostring(text):gsub("<[^>]+>", "")
-        state._toast(plain, Color3.fromRGB(255, 120, 120))
+        state._toast(plain, Color3.fromRGB(255, 30, 45))
     end
 end
 
@@ -5926,6 +6001,12 @@ end
 
 -- v307: external-style groupbox - a titled strip above each content panel
 local function _buildPageContent(page, tabName)
+    local requestedTabName = tabName
+    if tabName == "Camlock" then
+        tabName = "Combat"
+    elseif tabName == "Hitbox" then
+        tabName = "Rage"
+    end
     if tabName == "Skin Changer" then
         local initialSkin = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
             and shared.Saved.GunModifiers.SkinChanger.Skins and shared.Saved.GunModifiers.SkinChanger.Skins["[Revolver]"]
@@ -5934,12 +6015,227 @@ local function _buildPageContent(page, tabName)
     end
     if state.NovaUI and state.NovaUI.BuildTabScene then
         local sceneOk, sceneErr = pcall(function()
-            state.NovaUI:BuildTabScene(page, tabName, {
+            state.NovaUI:BuildTabScene(page, requestedTabName, {
                 Settings = settings,
+                SceneTab = requestedTabName,
+                IsCamlockActive = function() return _Camlock.Active == true end,
                 OnShot = function() _playClick() end,
+                GetTargetPart = function()
+                    if requestedTabName == "Camlock" then return settings.Camlock.HitPart end
+                    return settings.Silent.AimPart
+                end,
+                OnTargetPart = function(silentPart, camPart)
+                    if requestedTabName == "Camlock" then
+                        settings.Camlock.HitPart = camPart
+                        if settings.Camlock.Enabled then pcall(_camEnable) end
+                    else
+                        settings.Silent.AimPart = silentPart
+                    end
+                    if _updateFovCircle then _updateFovCircle() end
+                    _novaPreviewChanged()
+                end,
             })
         end)
         if not sceneOk then VAVILON_LOG("[Vavilon] scene build:", sceneErr) end
+    end
+    if requestedTabName == "Camlock" then
+        local panel = page:AddCard("CAMLOCK", 0)
+        local prediction = page:AddCard("CAMLOCK PREDICTION", 1)
+        local function changed()
+            if _updateFovCircle then _updateFovCircle() end
+            _novaPreviewChanged()
+        end
+        local camToggle = panel:AddToggle("Camlock", settings.Camlock.Enabled, function(value)
+            settings.Camlock.Enabled = value
+            state.Values["cam_enabled"] = value
+            _playClick()
+            if not value then _camDisable() elseif value then pcall(_camEnable) end
+            changed()
+            if _novaRequestRefresh then _novaRequestRefresh() end
+        end, nil, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(mode)
+            settings.Camlock.Mode = mode
+            settings.Camlock.Active = false
+            if mode == "Always" then _camDisable() end
+            changed()
+        end)
+        if settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
+            local bind = panel:AddKeybind("Camlock Keybind", settings.Camlock.ToggleKey, function(key)
+                settings.Camlock.ToggleKey = key
+                _playClick()
+                changed()
+            end)
+            local startListening = bind.StartListening
+            local stopListening = bind.StopListening
+            bind.StartListening = function(self)
+                _keybindCapture = true
+                startListening(self)
+            end
+            bind.StopListening = function(self)
+                _keybindCapture = false
+                stopListening(self)
+            end
+        end
+        panel:AddSlider("Camlock FOV Radius", 0, 1000, settings.Camlock.FOVRadius, function(value)
+            settings.Camlock.FOVRadius = value
+            state.Values["cam_fov"] = value
+            changed()
+        end, nil, 1)
+        panel:AddToggle("Show FOV Circle", settings.Camlock.ShowCircle, function(value)
+            settings.Camlock.ShowCircle = value
+            _playClick()
+            changed()
+        end)
+        panel:AddSlider("Max Distance", 0, 100000, settings.Camlock.MaxDistance, function(value)
+            settings.Camlock.MaxDistance = value
+            state.Values["cam_max_dist"] = value
+            changed()
+        end, nil, 1)
+        panel:AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
+            settings.Camlock.Smooth = value
+            state.Values["cam_smooth"] = value
+            changed()
+        end, nil, 0.001)
+        panel:AddToggle("Wall Check", settings.Camlock.Conditions.Visible, function(value)
+            settings.Camlock.Conditions.Visible = value
+            _playClick()
+            changed()
+        end)
+        panel:AddToggle("Knock Check", settings.Camlock.Conditions.Knocked, function(value)
+            settings.Camlock.Conditions.Knocked = value
+            _playClick()
+            changed()
+        end)
+        panel:AddToggle("Sticky Aim", settings.Sticky.Enabled, function(value)
+            settings.Sticky.Enabled = value
+            _playClick()
+            changed()
+        end)
+        prediction:AddToggle("Prediction", settings.Camlock.PredictionEnabled, function(value)
+            settings.Camlock.PredictionEnabled = value
+            _playClick()
+            changed()
+        end)
+        local function predictionSlider(label, key)
+            prediction:AddSlider(label, -1, 1, settings.Camlock[key] or 0, function(value)
+                settings.Camlock[key] = value
+                changed()
+            end, nil, 0.001)
+        end
+        predictionSlider("Prediction X", "PredictionX")
+        predictionSlider("Prediction Y", "PredictionY")
+        predictionSlider("Prediction Z", "PredictionZ")
+        return panel
+    elseif requestedTabName == "Hitbox" then
+        local panel = page:AddCard("HITBOX EXPANDER", "full")
+        local function changed()
+            _novaPreviewChanged()
+        end
+        panel:AddToggle("Hitbox Expander", settings.Hitbox.Enabled, function(value)
+            settings.Hitbox.Enabled = value
+            state.Values["hitbox_enabled"] = value
+            _playClick()
+            changed()
+        end)
+        local function sizeSlider(label, key, stateKey)
+            panel:AddSlider(label, 1, 30, settings.Hitbox[key] or settings.Hitbox.HeadSize, function(value)
+                settings.Hitbox[key] = math.clamp(value, 1, 30)
+                settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
+                state.Values[stateKey] = value
+                changed()
+            end, nil, 0.1)
+        end
+        sizeSlider("Size X", "Width", "hitbox_width")
+        sizeSlider("Size Y", "Height", "hitbox_height")
+        sizeSlider("Size Z", "Depth", "hitbox_depth")
+        panel:AddSlider("Transparency", 0, 1, settings.Hitbox.Transparency, function(value)
+            settings.Hitbox.Transparency = value
+            state.Values["hitbox_trans"] = value
+            changed()
+        end, nil, 0.01)
+        panel:AddColorPicker("Hitbox Color", settings.Hitbox.Color, function(color)
+            settings.Hitbox.Color = color
+            _playClick()
+            changed()
+        end)
+        panel:AddTextBox("Only these players (empty = all)", settings.Hitbox.Targets or "", function(text)
+            settings.Hitbox.Targets = text
+            changed()
+        end)
+        return panel
+    elseif requestedTabName == "Orbit" then
+        local panel = page:AddCard("ORBIT & MISC", "full")
+        panel:AddToggle("Orbit", settings.Strafe.Enabled, function(value)
+            settings.Strafe.Enabled = value
+            if not value then _strafeTarget = nil end
+            _playClick()
+            _novaPreviewChanged()
+            if _novaRequestRefresh then _novaRequestRefresh() end
+        end)
+        if settings.Strafe.Enabled then
+            local bind = panel:AddKeybind("Orbit Select Bind", settings.Strafe.Bind, function(key)
+                settings.Strafe.Bind = key
+                _playClick()
+                _novaPreviewChanged()
+            end)
+            local startListening = bind.StartListening
+            local stopListening = bind.StopListening
+            bind.StartListening = function(self)
+                _keybindCapture = true
+                startListening(self)
+            end
+            bind.StopListening = function(self)
+                _keybindCapture = false
+                stopListening(self)
+            end
+            panel:AddSlider("Orbit Select Distance", 50, 5000, settings.Strafe.SelectRadius, function(value)
+                settings.Strafe.SelectRadius = value
+                _novaPreviewChanged()
+            end, nil, 1)
+            panel:AddSlider("Orbit Radius", 5, 100, settings.Strafe.Radius, function(value)
+                settings.Strafe.Radius = value
+                _novaPreviewChanged()
+            end, nil, 1)
+            panel:AddSlider("Orbit Speed", 1, 500, settings.Strafe.Speed, function(value)
+                settings.Strafe.Speed = value
+                _novaPreviewChanged()
+            end, nil, 1)
+            panel:AddSlider("Orbit Height", 0, 200, settings.Strafe.Height, function(value)
+                settings.Strafe.Height = value
+                _novaPreviewChanged()
+            end, nil, 1)
+        end
+        if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.armor) then
+            panel:AddToggle("Auto Armor", settings.AutoArmor.Enabled, function(value)
+                settings.AutoArmor.Enabled = value
+                _playClick()
+                _novaPreviewChanged()
+            end)
+        end
+        panel:AddToggle("Return After Death", settings.Misc.ReturnDeath, function(value)
+            settings.Misc.ReturnDeath = value
+            _playClick()
+            _novaPreviewChanged()
+        end)
+        return panel
+    elseif requestedTabName == "Resolver" then
+        local panel = page:AddCard("RESOLVER", "full")
+        panel:AddToggle("Resolver", settings.Resolver.Enabled, function(value)
+            settings.Resolver.Enabled = value
+            _playClick()
+            _novaPreviewChanged()
+            if _novaRequestRefresh then _novaRequestRefresh() end
+        end)
+        if settings.Resolver.Enabled then
+            panel:AddSlider("Forgiveness", 0, 20, settings.Resolver.Forgiveness, function(value)
+                settings.Resolver.Forgiveness = value
+                _novaPreviewChanged()
+            end, nil, 0.1)
+            panel:AddSlider("Refresh Time (s)", 0.1, 10, settings.Resolver.Refresh, function(value)
+                settings.Resolver.Refresh = value
+                _novaPreviewChanged()
+            end, nil, 0.1)
+        end
+        return panel
     end
     local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer" or tabName == "avatar")
     local panelTitle = "Options"
@@ -5969,49 +6265,9 @@ local function _buildPageContent(page, tabName)
     state._novaHitboxPreview = nil
     state._novaAvatarPreview = nil
     state._novaWeaponPreview = nil
-    if tabName == "Silent Aim" then
-        panelR = page:AddCard("FOV PREVIEW", 1)
-        local previewCard = panelR
-        local fov = previewCard:AddFovPreview(settings.Silent.FOV or 150, true)
-        local targetRow = previewCard:AddInfoRow("Target Part", settings.Silent.AimPart or "Head")
-        local chanceRow = previewCard:AddInfoRow("Hit Chance", "100%")
-        local statusRow = previewCard:AddInfoRow("Status", settings.Silent.Enabled and "Enabled" or "Disabled")
-        state._novaSilentPreview = { Refresh = function()
-            if not fov then return end
-            local radius = tonumber(settings.Silent.FOV) or 150
-            if math.abs((fov.Radius or 0) - radius) > 0.001 then fov:SetRadius(radius) end
-            if not fov.UseAccent then fov:SetAccent() end
-            targetRow:SetValue(settings.Silent.AimPart or "Head")
-            local spread = tonumber(settings.Silent.Spread) or 0
-            local chance = tonumber(settings.Silent.HitChance) or math.clamp(100 - spread * 0.5, 0, 100)
-            chanceRow:SetValue(string.format("%.0f%%", chance))
-            statusRow:SetValue(settings.Silent.Enabled and "Enabled" or "Disabled")
-        end }
-        state._novaSilentPreview.Refresh()
-    elseif tabName == "Rage" then
+    if tabName == "Rage" then
         panelOrbit = page:AddCard("ORBIT & MISC", 0)
         panelResolver = page:AddCard("RESOLVER", 0)
-        local previewCard = page:AddCard("PREVIEW", 1)
-        local view = previewCard:AddHitboxPreview()
-        local sizeRow = previewCard:AddInfoRow("Size", "5.00 x 5.00 x 5.00")
-        local volumeRow = previewCard:AddInfoRow("Volume", "125.0")
-        local statusRow = previewCard:AddInfoRow("Status", settings.Hitbox.Enabled and "Enabled" or "Disabled")
-        state._novaHitboxPreview = { Refresh = function()
-            if not view then return end
-            local enabled = settings.Hitbox.Enabled == true
-            local base = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
-            local width = math.clamp(tonumber(settings.Hitbox.Width) or base, 1, 30)
-            local height = math.clamp(tonumber(settings.Hitbox.Height) or base, 1, 30)
-            local depth = math.clamp(tonumber(settings.Hitbox.Depth) or base, 1, 30)
-            local transparency = math.clamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
-            view:SetDimensions(width, height, depth, (1 - transparency) * 100, enabled)
-            view:SetEnabled(enabled)
-            view:SetColor(settings.Hitbox.Color or state._novaWindow.Accent)
-            sizeRow:SetValue(string.format("%.2f x %.2f x %.2f", width, height, depth))
-            volumeRow:SetValue(string.format("%.1f", width * height * depth))
-            statusRow:SetValue(enabled and "Enabled" or "Disabled")
-        end }
-        state._novaHitboxPreview.Refresh()
     end
 
         if tabName == "Silent Aim" then
@@ -6147,9 +6403,19 @@ end
             do
     (function()
     local callback = function(v) settings.Silent.FOV = v end
-    return (panel):AddSlider("Silent FOV Radius", 0, 1000, settings.Silent.FOV, function(value)
+    return (panel):AddSlider("FOV Radius", 0, 1000, settings.Silent.FOV, function(value)
         state.Values["silent_fov"] = value
         if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 1)
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    return (panel):AddSlider("Hit Chance", 0, 100, settings.Silent.HitChance or 100, function(value)
+        settings.Silent.HitChance = math.clamp(value, 0, 100)
+        state.Values["silent_hit_chance"] = value
         _novaPreviewChanged()
     end, nil, 1)
 end)()
@@ -6275,20 +6541,6 @@ end
 end)()
 end
  yOff = yOff + 38
-            do
-                local _apOpts = { "Head", "Body", "Left Leg", "Right Leg", "Left Arm", "Right Arm", "Closest Part" }
-                do
-    (function()
-    local callback = function(i, v) settings.Silent.AimPart = v end
-    return (panel):AddDropdown("Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 42
-            end
             end
             if not (state._isCopy and state._siUnsupported) then
             do
@@ -6325,9 +6577,11 @@ end
                 panel:AddPriorityPicker(function(player) return state.PlayerTags[player.UserId] end, function(player, tag) state.PlayerTags[player.UserId] = tag end)
             end
             end
-            leftYOff = yOff
-            panel = panelR
-            yOff = 0
+            if panelR then
+                leftYOff = yOff
+                panel = panelR
+                yOff = 0
+            end
         elseif tabName == "Bullet Spread" then
             panel:AddLabel("HORIZONTAL / VERTICAL SPREAD", 13)
             panel:AddSlider("Horizontal Spread (X)", 0, 100, settings.Silent.HorizontalSpread or settings.Silent.Spread, function(value)
@@ -6417,17 +6671,6 @@ end)()
 end
  yOff = yOff + 37
             end
-            do
-    (function()
-    local callback = function(i, v) settings.Camlock.HitPart = v end
-    return (panel):AddDropdown("Hit Part", _camAllHitPartOptions, table.find(_camAllHitPartOptions, settings.Camlock.HitPart) or 4, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 37
             do
     (function()
     local callback = function(v) settings.Camlock.FOVRadius = v end
@@ -6569,7 +6812,9 @@ end
             do
     (function()
     local callback = function(v)
-                settings.Camlock.PredictionX = v settings.Camlock.PredictionY = v settings.Camlock.PredictionZ = v
+                settings.Camlock.PredictionX = v
+                settings.Camlock.PredictionY = v
+                settings.Camlock.PredictionZ = v
             end
     return (panelR):AddSlider("Prediction Value", 0.001, 0.1, settings.Camlock.PredictionX, function(value)
         state.Values["cam_pred_x"] = value
@@ -6754,20 +6999,18 @@ end
             rageToggle(panel, "Hitbox Expander", settings.Hitbox.Enabled, "hitbox_enabled", function(value)
                 settings.Hitbox.Enabled = value
             end)
-            if settings.Hitbox.Enabled then
-                rageSlider(panel, "Hitbox Width X", 1, 30, settings.Hitbox.Width or settings.Hitbox.HeadSize, "hitbox_width", 0.1, function(value)
-                    settings.Hitbox.Width = math.clamp(value, 1, 30)
-                    settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
-                end)
-                rageSlider(panel, "Hitbox Height Y", 1, 30, settings.Hitbox.Height or settings.Hitbox.HeadSize, "hitbox_height", 0.1, function(value)
-                    settings.Hitbox.Height = math.clamp(value, 1, 30)
-                    settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
-                end)
-                rageSlider(panel, "Hitbox Depth Z", 1, 30, settings.Hitbox.Depth or settings.Hitbox.HeadSize, "hitbox_depth", 0.1, function(value)
-                    settings.Hitbox.Depth = math.clamp(value, 1, 30)
-                    settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
-                end)
-            end
+            rageSlider(panel, "Size X", 1, 30, settings.Hitbox.Width or settings.Hitbox.HeadSize, "hitbox_width", 0.1, function(value)
+                settings.Hitbox.Width = math.clamp(value, 1, 30)
+                settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
+            end)
+            rageSlider(panel, "Size Y", 1, 30, settings.Hitbox.Height or settings.Hitbox.HeadSize, "hitbox_height", 0.1, function(value)
+                settings.Hitbox.Height = math.clamp(value, 1, 30)
+                settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
+            end)
+            rageSlider(panel, "Size Z", 1, 30, settings.Hitbox.Depth or settings.Hitbox.HeadSize, "hitbox_depth", 0.1, function(value)
+                settings.Hitbox.Depth = math.clamp(value, 1, 30)
+                settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
+            end)
             rageSlider(panel, "Transparency", 0, 1, settings.Hitbox.Transparency, "hitbox_trans", 0.01, function(value)
                 settings.Hitbox.Transparency = value
             end)
@@ -6854,7 +7097,7 @@ end
                 panelR:AddLabel("Weapon skins are available in Da Hood.", 13)
             else
                 panel:AddLabel("WEAPON SKINS", 13)
-                panel:AddLabel("Choose a skin. Drag the preview to inspect it.", 13)
+                panel:AddLabel("Choose a skin below. The stand updates live.", 13)
                 panel:AddToggle({
                     Name = "Enable Skin Changer",
                     Default = _scTab and _scTab.Enabled == true or false,
@@ -6885,8 +7128,8 @@ end
                 local function currentSkin(key)
                     return (_scTab and _scTab.Skins and _scTab.Skins[key]) or "Default"
                 end
-                local weaponPreview = panelR:AddWeaponPreview({ Weapon = "Revolver", Skin = currentSkin("[Revolver]") })
-                state._novaWeaponPreview = weaponPreview
+                local weaponPreview = nil
+                state._novaWeaponPreview = nil
                 for _, group in ipairs(_scGroups) do
                     panelR:AddLabel(group[1], 13)
                     for _, key in ipairs(group[2]) do
@@ -6907,7 +7150,7 @@ end
                                     elseif page.Scene and page.Scene.SetSkin then
                                         page.Scene:SetSkin(value)
                                     end
-                                    weaponPreview:SetWeapon(weaponDefinition.name, value)
+                                    if weaponPreview and weaponPreview.SetWeapon then weaponPreview:SetWeapon(weaponDefinition.name, value) end
                                     _novaPreviewChanged()
                                 end,
                             })
@@ -8127,6 +8370,17 @@ end
  yOff = yOff + 35
 
         elseif tabName == "Whitelist" then
+            panel:AddTextBox("Moderator UserIDs (comma separated)", table.concat(settings.ModDetect.ModeratorIds or {}, ","), function(text)
+                local ids = {}
+                for token in tostring(text):gmatch("[^,%s]+") do
+                    if tonumber(token) then table.insert(ids, tonumber(token)) end
+                end
+                settings.ModDetect.ModeratorIds = ids
+                state._modSeen = {}
+                _playClick()
+                _novaPreviewChanged()
+            end)
+            panel:AddLabel("Moderator eyes turn red while a configured moderator is present.", 12)
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
                 return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or cur == "autotarget" and "Auto Target" or "None"
@@ -9676,20 +9930,6 @@ end
             yOff = yOff + 70
         end
 
-    if tabName == "Silent Aim" and state.GameProfile ~= "HoodCustoms" then
-        local spreadCard = page:AddCard("BULLET SPREAD", 1)
-        do
-    (function()
-    local callback = function(v) settings.Silent.Spread = v settings.Silent.HorizontalSpread = v settings.Silent.VerticalSpread = v end
-    return (spreadCard):AddSlider("Bullet Spread", 0, 100, settings.Silent.Spread, function(value)
-        state.Values["silent_spread"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 1)
-end)()
-end
-
-    end
     return panel
 end
 
@@ -9706,6 +9946,7 @@ _applyTheme = function(name)
 end
 
 local function _showPage(name)
+    if name == "Combat" then name = "Camlock" elseif name == "Rage" then name = "Hitbox" end
     local tab = state._novaTabs and state._novaTabs[name]
     if not tab then return end
     state.CurrentTab = name
@@ -9854,7 +10095,7 @@ _saveConfig = function(name)
             Accent = col(state._novaWindow and state._novaWindow.Accent or state._novaAccentOverride or themes[state.Current].Accent),
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, HorizontalSpread = settings.Silent.HorizontalSpread, VerticalSpread = settings.Silent.VerticalSpread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, HorizontalSpread = settings.Silent.HorizontalSpread, VerticalSpread = settings.Silent.VerticalSpread, HitChance = settings.Silent.HitChance, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -9880,7 +10121,7 @@ _saveConfig = function(name)
                 return nil
             end)(),
             AntiStomp = { Enabled = settings.AntiStomp.Enabled },
-            ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "" },
+            ModDetect = { Enabled = settings.ModDetect.Enabled, AutoLeave = settings.ModDetect.AutoLeave, Names = settings.ModDetect.Names or "", ModeratorIds = settings.ModDetect.ModeratorIds or {} },
             Sticky = { Enabled = settings.Sticky.Enabled },
             Misc = { InfJump = settings.Misc.InfJump, ClickTP = settings.Misc.ClickTP,
  ClickTPBind = settings.Misc.ClickTPBind, NoClip = settings.Misc.NoClip, NoClipBind = settings.Misc.NoClipBind, ReturnDeath = settings.Misc.ReturnDeath, KeybindsHUD = settings.Misc.KeybindsHUD ~= false, KeybindsHUDActive = settings.Misc.KeybindsHUDActive ~= false, KeybindsHUDTransparency = settings.Misc.KeybindsHUDTransparency, KeybindsHUDScale = settings.Misc.KeybindsHUDScale, KeybindsHUDLayout = settings.Misc.KeybindsHUDLayout or "Row", TabsLayout = settings.Misc.TabsLayout, DamageFeed = settings.Misc.DamageFeed ~= false },
@@ -9951,6 +10192,7 @@ _loadConfig = function(name)
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
             settings.Silent.HorizontalSpread = type(data.Silent.HorizontalSpread) == "number" and data.Silent.HorizontalSpread or settings.Silent.Spread
             settings.Silent.VerticalSpread = type(data.Silent.VerticalSpread) == "number" and data.Silent.VerticalSpread or settings.Silent.Spread
+            settings.Silent.HitChance = type(data.Silent.HitChance) == "number" and math.clamp(data.Silent.HitChance, 0, 100) or 100
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
             if data.Silent.Live ~= nil then settings.Silent.Live = data.Silent.Live end
@@ -10039,6 +10281,11 @@ _loadConfig = function(name)
                 if data.ModDetect.Enabled ~= nil then settings.ModDetect.Enabled = data.ModDetect.Enabled and true or false end
                 if data.ModDetect.AutoLeave ~= nil then settings.ModDetect.AutoLeave = data.ModDetect.AutoLeave and true or false end
                 if data.ModDetect.Names ~= nil then settings.ModDetect.Names = tostring(data.ModDetect.Names) end
+                if type(data.ModDetect.ModeratorIds) == "table" then
+                    local ids = {}
+                    for _, id in ipairs(data.ModDetect.ModeratorIds) do if tonumber(id) then table.insert(ids, tonumber(id)) end end
+                    settings.ModDetect.ModeratorIds = ids
+                end
             end
         end
         if type(data.Sky) == "table" then
@@ -10351,7 +10598,7 @@ local _demoTabNames = {}
 for _, tabName in ipairs(_demoTabList) do _demoTabNames[tabName] = true end
 
 local _tabList = {
-    "Silent Aim", "Bullet Spread", "Combat", "Rage", "Shop", "Visuals", "ESP", "Misc", "Whitelist",
+    "Silent Aim", "Bullet Spread", "Camlock", "Hitbox", "Orbit", "Resolver", "Shop", "Visuals", "ESP", "Misc", "Whitelist",
     "Skin Changer", "avatar", "Animations",
     "Settings", "Configs"
 }
@@ -10362,7 +10609,7 @@ local _tabList = {
 -- Korblox) are pure client-side and work in every game
 if state.GameProfile == "HoodCustoms" then
     local _hcList = {}
-    local _hcHide = { Shop = true }
+    local _hcHide = { Shop = true, Resolver = true }
     for _, tn in ipairs(_tabList) do
         if not _hcHide[tn] then table.insert(_hcList, tn) end
     end
@@ -10387,8 +10634,10 @@ local _tabDescriptions = {
     Interface = "Menu keybind and motion",
     ["Silent Aim"] = "Silent aim, FOV, prediction and targeting",
     ["Bullet Spread"] = "Horizontal and vertical spread with a live grave preview",
-    Combat = "Camlock, trigger bot and rapid fire",
-    Rage = "Orbit, Resolver, Wall Bang, hitbox expander",
+    Camlock = "Camlock target selection, smoothing and prediction",
+    Hitbox = "Hitbox expander with live dimensions",
+    Orbit = "Orbit movement and automatic armor",
+    Resolver = "Resolver forgiveness and refresh timing",
     Shop = "Buy guns and auto buy after death",
     Visuals = "Hit sounds, hit effect color, world visuals",
     ESP = "ESP boxes and damage indicators",
@@ -10701,21 +10950,124 @@ do
             if not okTransfer then VAVILON_LOG("[Vavilon] avatar accessory: " .. tostring(transferError)) end
         end
     end
-    local function _charTransferModel(source, target)
-        if not source or not target then return false, "model unavailable" end
-        for _, className in ipairs({ "Accessory", "Shirt", "Pants", "BodyColors" }) do
-            for _, child in ipairs(target:GetChildren()) do
-                if child:IsA(className) then pcall(function() child:Destroy() end) end
+    local function _charClearAppearance(model)
+        if not model then return end
+        local doomed = {}
+        for _, object in ipairs(model:GetDescendants()) do
+            if object:IsA("Accessory") or object:IsA("Shirt") or object:IsA("Pants")
+                or object:IsA("ShirtGraphic") or object:IsA("CharacterMesh") or object:IsA("BodyColors") then
+                table.insert(doomed, object)
             end
         end
+        for _, object in ipairs(doomed) do
+            if object.Parent then pcall(function() object:Destroy() end) end
+        end
+        for _, object in ipairs(model:GetDescendants()) do
+            if object:IsA("BasePart") and object.Name == "Head" then
+                local face = object:FindFirstChild("Face")
+                if face then pcall(function() face:Destroy() end) end
+            end
+        end
+    end
+    local function _charApplyFaceAsset(source, objects)
+        if type(objects) ~= "table" then return false end
+        local head = source:FindFirstChild("Head", true)
+        if not head then return false end
+        local found = false
+        for _, object in ipairs(objects) do
+            local decals = {}
+            if object:IsA("Decal") then table.insert(decals, object) end
+            for _, descendant in ipairs(object:GetDescendants()) do
+                if descendant:IsA("Decal") then table.insert(decals, descendant) end
+            end
+            for _, decal in ipairs(decals) do
+                local old = head:FindFirstChild("Face")
+                if old then pcall(function() old:Destroy() end) end
+                local okClone, cloned = pcall(function() return decal:Clone() end)
+                if okClone and cloned then
+                    cloned.Name = "Face"
+                    cloned.Parent = head
+                    found = true
+                end
+            end
+        end
+        return found
+    end
+    local function _charApplyAnimations(target, avatar)
+        if not target or type(avatar) ~= "table" then return end
+        local humanoid = target:FindFirstChildOfClass("Humanoid")
+        local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+        if not humanoid or not animator then return end
+        if state._avatarAnimationController then
+            pcall(function() state._avatarAnimationController:Disconnect() end)
+            state._avatarAnimationController = nil
+        end
+        local tracks, emotes = {}, {}
+        local animationNames = {
+            idleanimation = "Idle", walkanimation = "Walk", runanimation = "Run",
+            jumpanimation = "Jump", fallanimation = "Fall", climbanimation = "Climb", swimanimation = "Swim",
+        }
+        for _, asset in ipairs(type(avatar.assets) == "table" and avatar.assets or {}) do
+            if type(asset) == "table" then
+                local id = tonumber(asset.id)
+                local kind = type(asset.assetType) == "table" and tostring(asset.assetType.name or ""):gsub("%s+", ""):gsub("_", ""):lower() or ""
+                if id and animationNames[kind] and animator.LoadAnimation then
+                    local animation = Instance.new("Animation")
+                    animation.Name = animationNames[kind]
+                    animation.AnimationId = "rbxassetid://" .. id
+                    local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
+                    if ok and track then tracks[kind] = track end
+                end
+            end
+        end
+        for _, emote in ipairs(type(avatar.emotes) == "table" and avatar.emotes or {}) do
+            local id = type(emote) == "table" and tonumber(emote.assetId) or nil
+            if id and animator.LoadAnimation then
+                local animation = Instance.new("Animation")
+                animation.Name = tostring(emote.assetName or "Emote")
+                animation.AnimationId = "rbxassetid://" .. id
+                local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
+                if ok and track then emotes[animation.Name] = track end
+            end
+        end
+        state._avatarEmotes = emotes
+        local function play(name)
+            for key, track in pairs(tracks) do
+                if key ~= name then pcall(function() track:Stop() end) end
+            end
+            if tracks[name] then pcall(function() tracks[name]:Play() end) end
+        end
+        play("idleanimation")
+        local connections = {}
+        connections[#connections + 1] = humanoid.Running:Connect(function(speed)
+            play(speed > 0.1 and "runanimation" or "idleanimation")
+        end)
+        connections[#connections + 1] = humanoid.StateChanged:Connect(function(_, newState)
+            if newState == Enum.HumanoidStateType.Jumping then play("jumpanimation")
+            elseif newState == Enum.HumanoidStateType.FallingDown then play("fallanimation")
+            elseif newState == Enum.HumanoidStateType.Climbing then play("climbanimation")
+            elseif newState == Enum.HumanoidStateType.Swimming then play("swimanimation") end
+        end)
+        state._avatarAnimationController = {
+            Disconnect = function()
+                for _, connection in ipairs(connections) do pcall(function() connection:Disconnect() end) end
+                for _, track in pairs(tracks) do pcall(function() track:Stop() end) end
+            end,
+        }
+    end
+    local function _charTransferModel(source, target)
+        if not source or not target then return false, "model unavailable" end
+        _charClearAppearance(target)
         _charCopyBodyAppearance(source, target)
         _charCopyBodyColors(source, target)
         _charCopyClothing(source, target, "Shirt")
         _charCopyClothing(source, target, "Pants")
+        _charCopyClothing(source, target, "ShirtGraphic")
         _charTransferAccessories(source, target)
         return true
     end
     state._avatarResolveUserId = function(nick)
+        if tonumber(nick) then return tonumber(nick) end
         local okId, resolvedId = pcall(function() return Players:GetUserIdFromNameAsync(nick) end)
         if okId and tonumber(resolvedId) then return tonumber(resolvedId) end
         local okP, plr = pcall(function() return Players:GetPlayerByName(nick) end)
@@ -10919,18 +11271,33 @@ do
                 pcall(function() object:Destroy() end)
             end
         end
+        _charClearAppearance(source)
         _charSetAvatarColors(source, avatar)
+        state._avatarLastAvatar = avatar
         local loaded = 0
         for _, asset in ipairs(avatar.assets) do
             if type(asset) == "table" then
                 local id = tonumber(asset.id)
                 local kind = type(asset.assetType) == "table" and tostring(asset.assetType.name or "") or ""
                 if id and kind ~= "" then
+                    local normalized = kind:gsub("%s+", ""):gsub("_", ""):lower()
                     local objects = _charObjects(id)
+                    if not objects and (normalized == "shirt" or normalized == "pants" or normalized == "shirtgraphic") then
+                        local className = normalized == "pants" and "Pants" or normalized == "shirtgraphic" and "ShirtGraphic" or "Shirt"
+                        local okFallback, fallback = pcall(function()
+                            local item = Instance.new(className)
+                            if className == "Pants" then item.PantsTemplate = "rbxassetid://" .. id
+                            else item.ShirtTemplate = "rbxassetid://" .. id end
+                            return { item }
+                        end)
+                        if okFallback then objects = fallback end
+                    end
                     if objects then
-                        local normalized = kind:gsub("%s+", ""):gsub("_", ""):lower()
-                        if normalized == "shirt" or normalized == "pants" then
-                            if _charApplyClothingAsset(source, normalized == "shirt" and "Shirt" or "Pants", objects) then loaded = loaded + 1 end
+                        if normalized == "face" then
+                            if _charApplyFaceAsset(source, objects) then loaded = loaded + 1 end
+                        elseif normalized == "shirt" or normalized == "pants" or normalized == "shirtgraphic" then
+                            local className = normalized == "pants" and "Pants" or normalized == "shirtgraphic" and "ShirtGraphic" or "Shirt"
+                            if _charApplyClothingAsset(source, className, objects) then loaded = loaded + 1 end
                         elseif normalized:find("accessory") then
                             if _charApplyAccessoryAsset(source, kind, objects) then loaded = loaded + 1 end
                         else
@@ -10941,8 +11308,7 @@ do
             end
         end
         if loaded == 0 and #avatar.assets > 0 then
-            pcall(function() source:Destroy() end)
-            return nil, "avatar assets unavailable"
+            VAVILON_LOG("[Vavilon] avatar: no loadable visual assets; applying body colors and animations")
         end
         return source
     end
@@ -10957,6 +11323,7 @@ do
         local sourceModel, loadError = state._avatarLoadModel(userId)
         if not sourceModel then return false, tostring(loadError or "avatar model unavailable") end
         local okTransfer, transferError = pcall(_charTransferModel, sourceModel, char)
+        if okTransfer then pcall(_charApplyAnimations, char, state._avatarLastAvatar) end
         if not okTransfer then
             pcall(function() sourceModel:Destroy() end)
             return false, "avatar transfer failed: " .. tostring(transferError)
@@ -11022,7 +11389,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/6a33a7e773d873bdb87657269db1d884e30e6d00/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/2d376836cf1209e5e901a0820de1401240394bc3/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -11119,6 +11486,9 @@ do
     })
     window.ScreenGui.DisplayOrder = 2000
     state._novaWindow = window
+    if state._modActive and next(state._modActive) and window.SetReaperAlarm then
+        pcall(function() window:SetReaperAlarm(true) end)
+    end
     window:_registerFPSCallback(function(fps)
         state._fpsVal = tostring(math.floor(fps + 0.5))
     end)
@@ -12377,12 +12747,39 @@ do
             end
         end
     end
-    local function createBone(char, torso, leg)
-        local anchor = leg or torso
+    local function boneAnchor(char, r15)
+        if r15 then
+            return char:FindFirstChild("LowerTorso", true)
+                or char:FindFirstChild("UpperTorso", true)
+                or char:FindFirstChild("Torso", true)
+                or char:FindFirstChild("HumanoidRootPart", true)
+        end
+        return char:FindFirstChild("Torso", true)
+            or char:FindFirstChild("UpperTorso", true)
+            or char:FindFirstChild("HumanoidRootPart", true)
+    end
+    local function placeBone(bone, anchor, legLength)
+        if not bone or not anchor or not anchor:IsA("BasePart") then return end
+        legLength = math.max(1.5, tonumber(legLength) or 2.5)
+        local drop = anchor.Size.Y * 0.5 + legLength * 0.5 - 0.18
+        local relative = CFrame.new(0, -drop, 0) * CFrame.Angles(math.rad(90), 0, 0)
+        bone.Size = Vector3.new(0.55, legLength, 0.55)
+        bone.CFrame = anchor.CFrame * relative
+        for _, joint in ipairs(bone:GetDescendants()) do
+            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
+                pcall(function()
+                    joint.Part0 = bone
+                    joint.Part1 = anchor
+                    joint.C0 = CFrame.new()
+                    joint.C1 = relative
+                end)
+            end
+        end
+    end
+    local function createBone(char, anchor, legLength)
         if not anchor then return end
         local bone = Instance.new("Part")
         bone.Name = "_VavilonKorbloxBone"
-        bone.Size = Vector3.new(0.7, math.max(anchor.Size.Y * 1.35, 2.5), 0.7)
         bone.Color = Color3.fromRGB(25, 25, 30)
         bone.Material = Enum.Material.SmoothPlastic
         bone.Transparency = 0
@@ -12393,7 +12790,6 @@ do
         bone.Massless = true
         bone.Anchored = false
         bone.CastShadow = false
-        bone.CFrame = anchor.CFrame * CFrame.Angles(math.rad(90), 0, 0)
         local mesh = Instance.new("SpecialMesh")
         mesh.MeshType = Enum.MeshType.FileMesh
         mesh.MeshId = "rbxassetid://902942096"
@@ -12403,11 +12799,8 @@ do
         bone.Parent = char
         local weld = Instance.new("Weld")
         weld.Name = "VavilonKorbloxWeld"
-        weld.Part0 = bone
-        weld.Part1 = leg or torso or anchor
-        weld.C0 = CFrame.new()
-        weld.C1 = weld.Part1.CFrame:ToObjectSpace(bone.CFrame)
         weld.Parent = bone
+        placeBone(bone, anchor, legLength)
     end
     state._korbloxClearBone = removeBone
     state._korbloxApply = function(char)
@@ -12421,6 +12814,7 @@ do
         local rightLower = char:FindFirstChild("RightLowerLeg", true)
         local rightFoot = char:FindFirstChild("RightFoot", true)
         local rightLeg = char:FindFirstChild("Right Leg", true)
+        local r15 = rightUpper ~= nil or rightLower ~= nil or rightFoot ~= nil
         local legParts = {}
         for _, part in pairs({ rightUpper = rightUpper, rightLower = rightLower, rightFoot = rightFoot, rightLeg = rightLeg }) do
             if part then table.insert(legParts, part) end
@@ -12436,11 +12830,12 @@ do
                 part.LocalTransparencyModifier = 1
             end)
         end
-        local torso = char:FindFirstChild("UpperTorso", true)
-            or char:FindFirstChild("LowerTorso", true)
-            or char:FindFirstChild("Torso", true)
-            or char:FindFirstChild("HumanoidRootPart", true)
-        local leg = rightLower or rightLeg or rightUpper
+        local anchor = boneAnchor(char, r15)
+        local legLength = rightLeg and rightLeg.Size.Y or 2.5
+        if r15 then
+            legLength = ((rightUpper and rightUpper.Size.Y or 0) + (rightLower and rightLower.Size.Y or 0) + (rightFoot and rightFoot.Size.Y * 0.5 or 0))
+            if legLength <= 0 then legLength = 2.5 end
+        end
         local existing = char:FindFirstChild("_VavilonKorbloxBone", true)
         if existing then
             local mesh = existing:FindFirstChildOfClass("SpecialMesh")
@@ -12449,10 +12844,13 @@ do
                 existing = nil
             end
         end
-        if not existing then createBone(char, torso, leg) end
+        if existing then
+            placeBone(existing, anchor, legLength)
+        else
+            createBone(char, anchor, legLength)
+        end
     end
 end
-
 ;(function()
     local _timer = { Connected = true }
     function _timer:Disconnect()
@@ -13198,6 +13596,11 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
     local espArmor = settings.ESP.Armor and state.GameProfile ~= services._profileHoodCustoms
     local espDist = settings.ESP.Distance
     local espTracer = settings.ESP.Tracer
+    local espMenuOpen = false
+    if state._novaWindow and state._novaWindow.IsVisible then
+        local okMenu, menuVisible = pcall(function() return state._novaWindow:IsVisible() end)
+        espMenuOpen = okMenu and menuVisible == true
+    end
     local espLook = settings.ESP.Look
     local espSkel = settings.ESP.Skeleton
     local espHeadDot = settings.ESP.HeadDot
@@ -13433,7 +13836,7 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
                             d.hd.Visible = false
                             d.hdG.Visible = false
                         end
-                        if espTracer then
+                        if espTracer and not espMenuOpen then
                             _espSetLineFrom(d.tr, _vector2New(pos2d.X, vp.Y))
                             _espSetLineTo(d.tr, _vector2New(pos2d.X, y1))
                             _espSetColor(d.tr, espColor)
@@ -15694,8 +16097,8 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 else
                     _strafeTarget = _strafePick()
                 end
-                if state.CurrentTab == "Rage" then
-                    task.defer(function() if _showPageFn then _showPageFn("Rage") end end)
+                if state.CurrentTab == "Hitbox" then
+                    task.defer(function() if _showPageFn then _showPageFn("Hitbox") end end)
                 end
             end
         end
