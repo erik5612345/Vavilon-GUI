@@ -1534,18 +1534,8 @@ function Character:Pose(t)
 	self._time = t
 	local pixel = self._pixel
 	local edge = Sprite.EdgeRow
-	local visible = self._enabled and t > RISE_START
-	self.Back.Visible = visible
-	self.Front.Visible = visible
-	if not visible then
-		self._phase, self._puffDelay = 0, 0
-		self._smoke:Clear()
-		return
-	end
-
 	local depth = edge + OVERLAP + HEAD_RISE
 	local sunk = (1 - easeOutCubic(progress(t, RISE_START, RISE_TIME))) * depth * pixel
-	self._figure.Position = UDim2.fromOffset(0, Core.round(HEADROOM * pixel + sunk))
 
 	-- Until the grip begins the hand exists only above the edge, as if it came from behind.
 	local top = (edge + OVERLAP) * pixel
@@ -1564,6 +1554,16 @@ function Character:Pose(t)
 		part.sprite.Instance.Position = UDim2.fromOffset(0, Core.round(y))
 	end
 
+	local visible = self._enabled and t > RISE_START
+	self.Back.Visible = visible
+	self.Front.Visible = visible
+	if not visible then
+		self._phase, self._puffDelay = 0, 0
+		self._smoke:Clear()
+		return
+	end
+
+	self._figure.Position = UDim2.fromOffset(0, Core.round(HEADROOM * pixel + sunk))
 	self._lit = easeInOutQuad(progress(t, EYES_START, EYES_TIME))
 	self:_paintEyes()
 end
@@ -4925,14 +4925,19 @@ function Window:setMenuVisible(visible, silent, queued)
 			})
 		end)
 	end
-	task.spawn(function()
-		local ok, err = pcall(function()
-			if visible then self:_throwOpen(token) else self:_throwClose(token) end
-		end)
-		if not ok then warn("Vavilon window animation: " .. tostring(err)) end
-		finishMenuVisibility(self, token, visible, false)
-	end)
-	task.delay(0.5, function()
+	self._replaying = false
+	self._loop:SetActive(true)
+	if visible then
+		self._hasShown = true
+		self.Root.Visible = true
+		setMenuContainersVisible(self, true)
+		self._opener.Visible = false
+		self:_play(1)
+	else
+		self:_play(-1)
+	end
+	local duration = visible and Character.Duration or Character.Duration / HIDE_SPEED
+	task.delay(duration * 2 + 0.5, function()
 		finishMenuVisibility(self, token, visible, true)
 	end)
 end
