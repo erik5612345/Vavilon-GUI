@@ -309,7 +309,10 @@ local state = {
 
 local function _tagUserId(playerOrId)
     if type(playerOrId) == "number" then return playerOrId end
-    if type(playerOrId) == "table" and type(playerOrId.UserId) == "number" then return playerOrId.UserId end
+    if type(playerOrId) == "table" or typeof(playerOrId) == "Instance" then
+        local userId = playerOrId.UserId
+        if type(userId) == "number" then return userId end
+    end
     return nil
 end
 
