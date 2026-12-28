@@ -7017,7 +7017,7 @@ function Section.AddAvatarPreview(self, options)
 	else
 		camera = viewport.CurrentCamera
 	end
-	if camera then pcall(function() camera.FieldOfView = 35 end) end
+	if camera then pcall(function() camera.FieldOfView = 50 end) end
 	local status = previewText(container, theme, "DRAG TO ROTATE", UDim2.fromOffset(10, 268), UDim2.new(1, -20, 0, 16), "TextDim")
 	local state = {
 		Headless = options.Headless == true,
@@ -7026,20 +7026,22 @@ function Section.AddAvatarPreview(self, options)
 	}
 	local sourceModel, clone, bonePart, rootPart
 	local originalParts = {}
-	local yaw = math.rad(35)
+	local yaw = 0
 	local function updateCamera()
 		if not camera then return end
-		local target = Vector3.new(0, 1, 0)
-		local forward = Vector3.new(0, 0, 1)
-		local right = Vector3.new(1, 0, 0)
 		if rootPart and rootPart.Parent then
-			target = rootPart.Position + Vector3.new(0, 0.8, 0)
-			forward = rootPart.CFrame.LookVector
-			right = rootPart.CFrame.RightVector
+			if math.abs(yaw) < 0.001 then
+				local camPos = rootPart.Position + rootPart.CFrame.LookVector * 6.5 + Vector3.new(0, 0.2, 0)
+				pcall(function() camera.CFrame = CFrame.lookAt(camPos, rootPart.Position - Vector3.new(0, 0.3, 0)) end)
+			else
+				local target = rootPart.Position + Vector3.new(0, 0.8, 0)
+				local offset = rootPart.CFrame.LookVector * (math.cos(yaw) * 6.5) + rootPart.CFrame.RightVector * (math.sin(yaw) * 6.5) + Vector3.new(0, 1.2, 0)
+				pcall(function() camera.CFrame = CFrame.lookAt(target + offset, target) end)
+			end
+		else
+			local target = Vector3.new(0, 1, 0)
+			pcall(function() camera.CFrame = CFrame.lookAt(target + Vector3.new(0, 1.2, 6.5), target) end)
 		end
-		local distance = 7
-		local offset = forward * (math.cos(yaw) * distance) + right * (math.sin(yaw) * distance) + Vector3.new(0, 1.2, 0)
-		pcall(function() camera.CFrame = CFrame.lookAt(target + offset, target) end)
 	end
 	local function clearClone()
 		if clone then pcall(function() clone:Destroy() end) end

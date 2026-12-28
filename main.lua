@@ -10824,22 +10824,6 @@ do
             if sourcePart and targetPart and sourcePart:IsA("BasePart") and targetPart:IsA("BasePart") then
                 pcall(function() targetPart.Color = sourcePart.Color end)
                 pcall(function() targetPart.Material = sourcePart.Material end)
-                if sourcePart:IsA("MeshPart") and targetPart:IsA("MeshPart") then
-                    pcall(function() targetPart.MeshId = sourcePart.MeshId end)
-                    pcall(function() targetPart.TextureId = sourcePart.TextureId end)
-                end
-                local sourceMesh = sourcePart:FindFirstChildOfClass("SpecialMesh")
-                if sourceMesh then
-                    local targetMesh = targetPart:FindFirstChildOfClass("SpecialMesh")
-                    if not targetMesh then
-                        targetMesh = Instance.new("SpecialMesh")
-                        targetMesh.Parent = targetPart
-                    end
-                    for _, property in ipairs({ "MeshType", "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture" }) do
-                        local ok, value = pcall(function() return sourceMesh[property] end)
-                        if ok and value ~= nil then pcall(function() targetMesh[property] = value end) end
-                    end
-                end
             end
         end
     end
@@ -10848,48 +10832,40 @@ do
         if handle and handle:IsA("BasePart") then return handle end
         return _charFirstPart(accessory)
     end
-    local function _charAccessoryAttachment(source, accessory, handle)
-        for _, joint in ipairs(accessory:GetDescendants()) do
-            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
-                local ok, other = pcall(function()
-                    if joint.Part0 == handle then return joint.Part1 end
-                    if joint.Part1 == handle then return joint.Part0 end
-                    return nil
-                end)
-                if ok and other and other:IsA("BasePart") then
-                    return other, other.CFrame:ToObjectSpace(handle.CFrame)
-                end
-            end
+    local function _charAttachAccessory(target, accClone)
+        if not target or not accClone then return false end
+        accClone.Parent = target
+        for _, joint in ipairs(accClone:GetDescendants()) do
+            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then pcall(function() joint:Destroy() end) end
         end
-        local lowered = tostring(accessory.Name or ""):lower()
-        local attach
-        if lowered:find("hair") or lowered:find("hat") or lowered:find("face") or lowered:find("eye") then
-            attach = source:FindFirstChild("Head", true)
-        else
-            attach = source:FindFirstChild("UpperTorso", true)
-                or source:FindFirstChild("LowerTorso", true)
-                or source:FindFirstChild("Torso", true)
+        local humanoid = target:FindFirstChildOfClass("Humanoid")
+        if humanoid and humanoid.AddAccessory then
+            local okAdded = pcall(function() humanoid:AddAccessory(accClone) end)
+            if okAdded then return true end
         end
-        if attach then return attach, attach.CFrame:ToObjectSpace(handle.CFrame) end
-        return nil, nil
-    end
-    local function _charTargetPart(target, sourcePart)
-        if not sourcePart then return nil end
-        local direct = target:FindFirstChild(sourcePart.Name, true)
-        if direct then return direct end
-        local aliases = {
-            UpperTorso = { "UpperTorso", "Torso", "HumanoidRootPart" },
-            LowerTorso = { "LowerTorso", "Torso", "HumanoidRootPart" },
-            Torso = { "Torso", "UpperTorso", "HumanoidRootPart" },
-        }
-        for _, name in ipairs(aliases[sourcePart.Name] or {}) do
-            local part = target:FindFirstChild(name, true)
-            if part then return part end
+        local handle = _charAccessoryHandle(accClone)
+        if not handle then pcall(function() accClone:Destroy() end) return false end
+        local accAtt
+        for _, object in ipairs(handle:GetDescendants()) do
+            if object:IsA("Attachment") then accAtt = object break end
         end
-        return target:FindFirstChild("UpperTorso", true)
-            or target:FindFirstChild("LowerTorso", true)
-            or target:FindFirstChild("Torso", true)
-            or target:FindFirstChild("HumanoidRootPart", true)
+        if not accAtt then pcall(function() accClone:Destroy() end) return false end
+        local bodyAtt
+        for _, object in ipairs(target:GetDescendants()) do
+            if object:IsA("Attachment") and object.Name == accAtt.Name then bodyAtt = object break end
+        end
+        if not bodyAtt or not bodyAtt.Parent or not bodyAtt.Parent:IsA("BasePart") then
+            pcall(function() accClone:Destroy() end) return false
+        end
+        local bodyPart = bodyAtt.Parent
+        handle.CFrame = bodyPart.CFrame * bodyAtt.CFrame * accAtt.CFrame:Inverse()
+        local weld = Instance.new("Weld")
+        weld.Part0 = bodyPart
+        weld.Part1 = handle
+        weld.C0 = bodyAtt.CFrame
+        weld.C1 = accAtt.CFrame
+        weld.Parent = handle
+        return true
     end
     local function _charTransferAccessories(source, target)
         local accessories = {}
@@ -10902,38 +10878,18 @@ do
             end
         end
         for _, accessory in ipairs(accessories) do
-            local okTransfer, transferError = pcall(function()
-                local handle = _charAccessoryHandle(accessory)
-                if not handle then return end
-                local attach, relative = _charAccessoryAttachment(source, accessory, handle)
-                local targetAttach = _charTargetPart(target, attach)
-                if not targetAttach or not relative then return end
-                local cloned = accessory:Clone()
-                local joints = {}
-                for _, object in ipairs(cloned:GetDescendants()) do
-                    if object:IsA("Weld") or object:IsA("WeldConstraint") then table.insert(joints, object) end
-                end
-                for _, joint in ipairs(joints) do pcall(function() joint:Destroy() end) end
-                cloned.Parent = target
-                local clonedHandle = _charAccessoryHandle(cloned)
-                if not clonedHandle then cloned:Destroy() return end
-                clonedHandle.CFrame = targetAttach.CFrame * relative
-                local weld = Instance.new("Weld")
-                weld.Part0 = clonedHandle
-                weld.Part1 = targetAttach
-                weld.C0 = CFrame.new()
-                weld.C1 = targetAttach.CFrame:ToObjectSpace(clonedHandle.CFrame)
-                weld.Parent = clonedHandle
-            end)
-            if not okTransfer then VAVILON_LOG("[Vavilon] avatar accessory: " .. tostring(transferError)) end
+            local okClone, cloned = pcall(function() return accessory:Clone() end)
+            if okClone and cloned then
+                local okTransfer, transferError = pcall(function() return _charAttachAccessory(target, cloned) end)
+                if not okTransfer then VAVILON_LOG("[Vavilon] avatar accessory: " .. tostring(transferError)) end
+            end
         end
     end
     local function _charClearAppearance(model)
         if not model then return end
         local doomed = {}
         for _, object in ipairs(model:GetDescendants()) do
-            if object:IsA("Accessory") or object:IsA("Shirt") or object:IsA("Pants")
-                or object:IsA("ShirtGraphic") or object:IsA("CharacterMesh") or object:IsA("BodyColors") then
+            if object:IsA("Accessory") or object:IsA("Shirt") or object:IsA("Pants") or object:IsA("ShirtGraphic") then
                 table.insert(doomed, object)
             end
         end
@@ -10943,7 +10899,7 @@ do
         for _, object in ipairs(model:GetDescendants()) do
             if object:IsA("BasePart") and object.Name == "Head" then
                 local face = object:FindFirstChild("Face")
-                if face then pcall(function() face:Destroy() end) end
+                if face then pcall(function() face.Texture = "" end) end
             end
         end
     end
@@ -10981,6 +10937,7 @@ do
             state._avatarAnimationController = nil
         end
         local tracks, emotes = {}, {}
+        local animIds = {}
         local animationNames = {
             idleanimation = "Idle", walkanimation = "Walk", runanimation = "Run",
             jumpanimation = "Jump", fallanimation = "Fall", climbanimation = "Climb", swimanimation = "Swim",
@@ -10990,13 +10947,50 @@ do
                 local id = tonumber(asset.id)
                 local kind = type(asset.assetType) == "table" and tostring(asset.assetType.name or ""):gsub("%s+", ""):gsub("_", ""):lower() or ""
                 if id and animationNames[kind] and animator.LoadAnimation then
+                    animIds[kind] = id
+                    local animationId = "rbxassetid://" .. id
+                    local okObjects, objects = pcall(function()
+                        if type(game.GetObjects) ~= "function" then return nil end
+                        return game:GetObjects("rbxassetid://" .. tostring(id))
+                    end)
+                    if okObjects and type(objects) == "table" then
+                        for _, object in ipairs(objects) do
+                            if object:IsA("Animation") and object.AnimationId ~= "" then animationId = object.AnimationId break end
+                            for _, descendant in ipairs(object:GetDescendants()) do
+                                if descendant:IsA("Animation") and descendant.AnimationId ~= "" then animationId = descendant.AnimationId break end
+                            end
+                        end
+                    end
                     local animation = Instance.new("Animation")
                     animation.Name = animationNames[kind]
-                    animation.AnimationId = "rbxassetid://" .. id
+                    animation.AnimationId = animationId
                     local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
                     if ok and track then tracks[kind] = track end
                 end
             end
+        end
+        if next(animIds) then
+            local animate = target:FindFirstChild("Animate", true)
+            if animate then
+                local animateValues = {
+                    idleanimation = { "Animation1", "Animation2" },
+                    walkanimation = { "WalkAnim" },
+                    runanimation = { "RunAnim" },
+                    jumpanimation = { "JumpAnim" },
+                    fallanimation = { "FallAnim" },
+                    climbanimation = { "ClimbAnim" },
+                    swimanimation = { "SwimAnim" },
+                }
+                for kind, id in pairs(animIds) do
+                    for _, valueName in ipairs(animateValues[kind] or {}) do
+                        local value = animate:FindFirstChild(valueName, true)
+                        if value and value:IsA("StringValue") then
+                            pcall(function() value.Value = "rbxassetid://" .. id end)
+                        end
+                    end
+                end
+            end
+            pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Landed) end)
         end
         for _, emote in ipairs(type(avatar.emotes) == "table" and avatar.emotes or {}) do
             local id = type(emote) == "table" and tonumber(emote.assetId) or nil
@@ -11151,6 +11145,7 @@ do
             target = source:FindFirstChild("Torso", true) or source:FindFirstChild("HumanoidRootPart", true)
         end
         if not target then return false end
+        if target:IsA("MeshPart") then return false end
         local loadedMesh = loadedPart:FindFirstChildOfClass("SpecialMesh")
         local targetMesh = target:FindFirstChildOfClass("SpecialMesh")
         if not targetMesh and not target:IsA("MeshPart") and (loadedMesh or loadedPart:IsA("MeshPart")) then
@@ -11196,35 +11191,22 @@ do
             for _, descendant in ipairs(object:GetDescendants()) do
                 if descendant:IsA("Accessory") then table.insert(accessories, descendant) end
             end
+            if #accessories == 0 then
+                for _, descendant in ipairs(object:GetDescendants()) do
+                    if descendant:IsA("BasePart") and descendant.Name == "Handle" then
+                        local wrapper = Instance.new("Accessory")
+                        wrapper.Name = tostring(object.Name)
+                        local handleClone = descendant:Clone()
+                        handleClone.Parent = wrapper
+                        table.insert(accessories, wrapper)
+                        break
+                    end
+                end
+            end
             for _, item in ipairs(accessories) do
                 local ok, cloned = pcall(function() return item:Clone() end)
                 if ok and cloned then
-                    cloned.Parent = source
-                    local handle = _charAccessoryHandle(cloned)
-                    local lowered = tostring(kind or ""):lower() .. " " .. tostring(cloned.Name or ""):lower()
-                    local attach = source:FindFirstChild("Head", true)
-                    if not lowered:find("hair") and not lowered:find("face") and not lowered:find("hat") and not lowered:find("eye") then
-                        attach = source:FindFirstChild("UpperTorso", true) or source:FindFirstChild("Torso", true) or source:FindFirstChild("HumanoidRootPart", true)
-                        if lowered:find("waist") then attach = source:FindFirstChild("LowerTorso", true) or attach end
-                    end
-                    if handle and attach then
-                        local relative = CFrame.new()
-                        for _, joint in ipairs(cloned:GetDescendants()) do
-                            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
-                                local other = joint.Part0 == handle and joint.Part1 or joint.Part1 == handle and joint.Part0 or nil
-                                if other and other:IsA("BasePart") then relative = other.CFrame:ToObjectSpace(handle.CFrame) end
-                                pcall(function() joint:Destroy() end)
-                            end
-                        end
-                        handle.CFrame = attach.CFrame * relative
-                        local weld = Instance.new("Weld")
-                        weld.Part0 = handle
-                        weld.Part1 = attach
-                        weld.C0 = CFrame.new()
-                        weld.C1 = attach.CFrame:ToObjectSpace(handle.CFrame)
-                        weld.Parent = handle
-                    end
-                    found = true
+                    if _charAttachAccessory(source, cloned) then found = true end
                 end
             end
         end
