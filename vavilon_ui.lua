@@ -6770,50 +6770,427 @@ function Section.AddInfoRow(self, key, value)
 	}
 end
 
-function Section.AddFovPreview(self, radius, circleVisible)
+local function previewText(parent, theme, text, position, size, token)
+	return Core.new("TextLabel", {
+		Name = "PreviewLabel",
+		Text = tostring(text or ""),
+		Position = position,
+		Size = size,
+		BackgroundTransparency = 1,
+		TextColor3 = theme:Color(token or "TextDim"),
+		TextSize = 11,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Parent = parent,
+	})
+end
+
+local function previewHeartbeat(section, callback)
+	local connection = RunService.Heartbeat:Connect(callback)
+	if section.Tab and section.Tab._registerDemoCleanup then
+		section.Tab:_registerDemoCleanup(function() connection:Disconnect() end)
+	end
+	return connection
+end
+
+local function previewRotate(section, frame, target)
+	local grip = Core.new("TextButton", {
+		Name = "DragGrip",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 30,
+		Parent = frame,
+	})
+	grip.InputBegan:Connect(function(input)
+		if not Core.isPress(input) then return end
+		local start = input.Position
+		local initialRotation, initialPosition = 0, target.Position
+		pcall(function() initialRotation = target.Rotation end)
+		section.Window:_beginDrag(input, function(position)
+			local delta = position - start
+			pcall(function() target.Rotation = initialRotation + delta.X * 0.45 end)
+			target.Position = UDim2.new(
+				initialPosition.X.Scale, initialPosition.X.Offset + delta.X * 0.12,
+				initialPosition.Y.Scale, initialPosition.Y.Offset
+			)
+		end)
+	end)
+	return grip
+end
+
+function Section.AddAvatarPreview(self, options)
+	options = options or {}
 	local theme = self.Window.Theme
+	local accent = theme:Color("Accent")
 	local container = Core.new("Frame", {
-		Name = "FovPreview",
+		Name = "AvatarPreview",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Size = UDim2.new(1, 0, 0, 180),
+		Size = UDim2.new(1, 0, 0, 250),
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
 	Look.fill(theme, container, "Pit", 1)
 	Look.outline(theme, container, { Token = "Edge", Top = "EdgeLit", Thickness = 1 })
+	previewText(container, theme, "INTERACTIVE AVATAR", UDim2.fromOffset(10, 7), UDim2.new(1, -20, 0, 18), "Accent")
+	local stage = Core.new("Frame", {
+		Name = "Stage",
+		Position = UDim2.fromOffset(8, 30),
+		Size = UDim2.new(1, -16, 0, 190),
+		BackgroundColor3 = theme:Color("Pit"),
+		BackgroundTransparency = 0.12,
+		ClipsDescendants = true,
+		Active = true,
+		Parent = container,
+	})
+	local gridColor = theme:Color("Edge")
+	for index = 1, 5 do
+		Core.new("Frame", {
+			Name = "Grid",
+			Position = UDim2.fromScale(index / 6, 0),
+			Size = UDim2.fromOffset(1, 1),
+			BackgroundColor3 = gridColor,
+			BackgroundTransparency = 0.82,
+			Parent = stage,
+		})
+		Core.new("Frame", {
+			Name = "Grid",
+			Position = UDim2.fromScale(0, index / 6),
+			Size = UDim2.fromOffset(1, 1),
+			BackgroundColor3 = gridColor,
+			BackgroundTransparency = 0.82,
+			Parent = stage,
+		})
+	end
+	local model = Core.new("Frame", {
+		Name = "Model",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.27, 0, 0, 12),
+		Size = UDim2.fromOffset(120, 170),
+		BackgroundTransparency = 1,
+		Parent = stage,
+	})
+	local function group(name, parent)
+		return Core.new("Frame", {
+			Name = name,
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Parent = parent or model,
+		})
+	end
+	local function part(parent, name, x, y, width, height, color, rounded)
+		local frame = Core.new("Frame", {
+			Name = name,
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(width, height),
+			BackgroundColor3 = color,
+			Parent = parent,
+		})
+		if rounded then
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, rounded)
+			corner.Parent = frame
+		end
+		return frame
+	end
+	local skin = Color3.fromRGB(215, 170, 145)
+	local hair = Color3.fromRGB(35, 30, 45)
+	local shirt = accent
+	local pants = theme:Color("EdgeLit")
+	local shoes = Color3.fromRGB(35, 35, 45)
+	local headGroup = group("Head")
+	part(headGroup, "Head", 45, 12, 30, 28, skin, 2)
+	part(headGroup, "Jaw", 49, 36, 22, 6, skin, 1)
+	part(headGroup, "EyeL", 51, 22, 4, 4, Color3.fromRGB(20, 20, 25))
+	part(headGroup, "EyeR", 65, 22, 4, 4, Color3.fromRGB(20, 20, 25))
+	local accessoryGroup = group("Accessories")
+	part(accessoryGroup, "Hair", 42, 5, 36, 11, hair, 1)
+	part(accessoryGroup, "HairSide", 42, 14, 5, 15, hair)
+	part(accessoryGroup, "Hat", 47, 1, 26, 5, accent, 1)
+	local bodyGroup = group("Body")
+	part(bodyGroup, "Torso", 35, 42, 50, 52, shirt, 2)
+	part(bodyGroup, "Chest", 40, 48, 40, 8, theme:Color("Text"), 1)
+	part(bodyGroup, "ArmL", 17, 44, 16, 50, skin, 2)
+	part(bodyGroup, "ArmR", 87, 44, 16, 50, skin, 2)
+	part(bodyGroup, "HandL", 17, 94, 16, 10, skin, 1)
+	part(bodyGroup, "HandR", 87, 94, 16, 10, skin, 1)
+	part(bodyGroup, "LegL", 40, 96, 18, 58, pants, 2)
+	part(bodyGroup, "FootL", 37, 154, 24, 10, shoes, 1)
+	local rightLegGroup = group("RightLeg")
+	part(rightLegGroup, "LegR", 64, 96, 18, 58, pants, 2)
+	part(rightLegGroup, "FootR", 61, 154, 24, 10, shoes, 1)
+	local boneGroup = group("KorbloxBone")
+	local boneColor = Color3.fromRGB(235, 235, 215)
+	part(boneGroup, "Shaft", 70, 111, 6, 34, boneColor, 2)
+	part(boneGroup, "Top", 64, 101, 18, 13, boneColor, 6)
+	part(boneGroup, "Bottom", 64, 140, 18, 13, boneColor, 6)
+	part(boneGroup, "Joint", 67, 116, 12, 24, boneColor, 4)
+	previewText(stage, theme, "PIXEL RIG", UDim2.new(0.27, -60, 0, 3), UDim2.fromOffset(120, 16), "TextDim")
+	previewText(stage, theme, "ROBLOX SKIN", UDim2.new(0.74, -50, 0, 3), UDim2.fromOffset(100, 16), "TextDim")
+	local photo = Core.new("ImageLabel", {
+		Name = "RobloxSkin",
+		Position = UDim2.new(0.74, -50, 0, 24),
+		Size = UDim2.fromOffset(100, 145),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Parent = stage,
+	})
+	local scan = Core.new("Frame", {
+		Name = "Scan",
+		Size = UDim2.new(1, 0, 0, 2),
+		BackgroundColor3 = accent,
+		BackgroundTransparency = 0.5,
+		ZIndex = 20,
+		Parent = stage,
+	})
+	local status = previewText(container, theme, "DRAG TO ROTATE", UDim2.fromOffset(10, 226), UDim2.new(1, -20, 0, 16), "TextDim")
+	local state = {
+		Headless = options.Headless == true,
+		NoAccessories = options.NoAccessories == true,
+		Korblox = options.Korblox == true,
+	}
+	local preview = { Frame = container, Stage = stage, Photo = photo, State = state }
+	function preview:Refresh()
+		headGroup.Visible = not self.State.Headless
+		accessoryGroup.Visible = not self.State.Headless and not self.State.NoAccessories
+		rightLegGroup.Visible = not self.State.Korblox
+		boneGroup.Visible = self.State.Korblox
+		status.Text = self.State.Korblox and "KORBLOX // RIGHT LEG BONE" or "DRAG TO ROTATE"
+		status.TextColor3 = self.State.Korblox and accent or theme:Color("TextDim")
+	end
+	function preview:SetState(next)
+		for key in pairs(state) do
+			if type(next) == "table" and next[key] ~= nil then state[key] = next[key] == true end
+		end
+		self:Refresh()
+	end
+	function preview:SetThumbnail(userId)
+		if not userId then return end
+		self.UserId = tostring(userId)
+		photo.Image = "rbxthumb://type=AvatarThumbnail&id=" .. self.UserId .. "&w=150&h=150"
+		task.spawn(function()
+			local ok, url = pcall(function()
+				return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size150x150)
+			end)
+			if not ok or not url then
+				ok, url = pcall(function()
+					return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+				end)
+			end
+			if ok and url and photo.Parent and self.UserId == tostring(userId) then photo.Image = url end
+		end)
+	end
+	previewRotate(self, stage, model)
+	local elapsed = 0
+	previewHeartbeat(self, function(deltaTime)
+		if not container.Parent then return end
+		elapsed = elapsed + deltaTime
+		scan.Position = UDim2.new(0, 0, (elapsed * 0.18) % 1, 0)
+	end)
+	preview:Refresh()
+	return preview
+end
+
+function Section.AddWeaponPreview(self, options)
+	options = options or {}
+	local theme = self.Window.Theme
+	local accent = theme:Color("Accent")
+	local container = Core.new("Frame", {
+		Name = "WeaponPreview",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Size = UDim2.new(1, 0, 0, 170),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	Look.fill(theme, container, "Pit", 1)
+	Look.outline(theme, container, { Token = "Edge", Top = "EdgeLit", Thickness = 1 })
+	previewText(container, theme, "INTERACTIVE SKIN LAB", UDim2.fromOffset(10, 7), UDim2.new(1, -20, 0, 18), "Accent")
+	local stage = Core.new("Frame", {
+		Name = "Stage",
+		Position = UDim2.fromOffset(8, 30),
+		Size = UDim2.new(1, -16, 0, 105),
+		BackgroundColor3 = theme:Color("Pit"),
+		BackgroundTransparency = 0.12,
+		ClipsDescendants = true,
+		Active = true,
+		Parent = container,
+	})
+	local model = Core.new("Frame", {
+		Name = "Model",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(140, 100),
+		BackgroundTransparency = 1,
+		Parent = stage,
+	})
+	local weaponLabel = previewText(container, theme, options.Weapon or "Weapon", UDim2.fromOffset(10, 140), UDim2.new(0.5, -10, 0, 18), "Text")
+	local skinLabel = previewText(container, theme, options.Skin or "Default", UDim2.new(0.5, 5, 0, 140), UDim2.new(0.5, -15, 0, 18), "Accent")
+	skinLabel.TextXAlignment = Enum.TextXAlignment.Right
+	local function part(name, x, y, width, height, color, rounded)
+		local frame = Core.new("Frame", {
+			Name = name,
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(width, height),
+			BackgroundColor3 = color,
+			Parent = model,
+		})
+		if rounded then
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, rounded)
+			corner.Parent = frame
+		end
+		return frame
+	end
+	local function colorForSkin(name)
+		local hash = 0
+		for index = 1, #name do hash = (hash * 33 + string.byte(name, index)) % 997 end
+		local colors = {
+			accent,
+			Color3.fromRGB(244, 114, 182),
+			Color3.fromRGB(56, 189, 248),
+			Color3.fromRGB(163, 230, 53),
+			Color3.fromRGB(251, 191, 36),
+			Color3.fromRGB(190, 120, 255),
+		}
+		return colors[hash % #colors + 1]
+	end
+	local function build(weapon, skin)
+		for _, child in ipairs(model:GetChildren()) do child:Destroy() end
+		local color = colorForSkin(skin)
+		local dark = theme:Color("Edge")
+		if tostring(weapon):lower():find("knife", 1, true) then
+			part("Blade", 48, 8, 14, 62, color, 2)
+			part("Tip", 52, 2, 6, 10, color, 1)
+			part("Guard", 34, 68, 42, 7, dark, 2)
+			part("Handle", 49, 75, 12, 25, dark, 2)
+		else
+			part("Barrel", 18, 35, 92, 10, color, 2)
+			part("Body", 38, 45, 48, 20, color, 2)
+			part("Grip", 67, 65, 15, 30, dark, 2)
+			part("Sight", 48, 27, 18, 8, dark, 1)
+			part("Trigger", 52, 65, 8, 12, accent, 1)
+		end
+	end
+	local preview = { Frame = container, Stage = stage, Model = model }
+	function preview:SetWeapon(weapon, skin)
+		self.Weapon = tostring(weapon or "Weapon")
+		self.Skin = tostring(skin or "Default")
+		weaponLabel.Text = self.Weapon
+		skinLabel.Text = self.Skin
+		build(self.Weapon, self.Skin)
+	end
+	previewRotate(self, stage, model)
+	local scan = Core.new("Frame", {
+		Name = "Scan",
+		Size = UDim2.fromOffset(3, 1),
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundTransparency = 0.35,
+		ZIndex = 20,
+		Parent = stage,
+	})
+	local elapsed = 0
+	previewHeartbeat(self, function(deltaTime)
+		if not container.Parent then return end
+		elapsed = elapsed + deltaTime
+		scan.Position = UDim2.new((elapsed * 0.35) % 1, 0, 0.1, 0)
+		scan.Size = UDim2.new(0, 3, 0.8, 0)
+	end)
+	preview:SetWeapon(options.Weapon or "Weapon", options.Skin or "Default")
+	return preview
+end
+
+function Section.AddFovPreview(self, radius, circleVisible)
+	local theme = self.Window.Theme
+	local accent = theme:Color("Accent")
+	local container = Core.new("Frame", {
+		Name = "FovPreview",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Size = UDim2.new(1, 0, 0, 190),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	Look.fill(theme, container, "Pit", 1)
+	Look.outline(theme, container, { Token = "Edge", Top = "EdgeLit", Thickness = 1 })
+	previewText(container, theme, "LIVE FOV", UDim2.fromOffset(10, 7), UDim2.new(1, -20, 0, 16), "Accent")
+	for index = 1, 4 do
+		Core.new("Frame", {
+			Name = "Grid",
+			Position = UDim2.fromScale(index / 5, 0),
+			Size = UDim2.fromOffset(1, 1),
+			BackgroundColor3 = theme:Color("Edge"),
+			BackgroundTransparency = 0.84,
+			Parent = container,
+		})
+		Core.new("Frame", {
+			Name = "Grid",
+			Position = UDim2.fromScale(0, index / 5),
+			Size = UDim2.fromOffset(1, 1),
+			BackgroundColor3 = theme:Color("Edge"),
+			BackgroundTransparency = 0.84,
+			Parent = container,
+		})
+	end
 	local circle = Core.new("Frame", {
 		Name = "Circle",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		BackgroundColor3 = theme:Color("Accent"),
-		BackgroundTransparency = 0.65,
+		Position = UDim2.fromScale(0.5, 0.54),
+		BackgroundColor3 = accent,
+		BackgroundTransparency = 0.42,
 		Parent = container,
 	})
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(1, 0)
 	corner.Parent = circle
+	local circleStroke = Instance.new("UIStroke")
+	circleStroke.Color = accent
+	circleStroke.Thickness = 2
+	circleStroke.Transparency = 0.25
+	circleStroke.Parent = circle
 	local crossH = Core.new("Frame", {
 		Name = "CrossH",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(28, 2),
+		Position = UDim2.fromScale(0.5, 0.54),
+		Size = UDim2.fromOffset(34, 2),
 		BackgroundColor3 = theme:Color("Text"),
 		Parent = container,
 	})
 	local crossV = Core.new("Frame", {
 		Name = "CrossV",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(2, 28),
+		Position = UDim2.fromScale(0.5, 0.54),
+		Size = UDim2.fromOffset(2, 34),
 		BackgroundColor3 = theme:Color("Text"),
 		Parent = container,
 	})
+	local dots = {}
+	for _, position in ipairs({ { 0.25, 0.3 }, { 0.75, 0.3 }, { 0.25, 0.78 }, { 0.75, 0.78 } }) do
+		dots[#dots + 1] = Core.new("Frame", {
+			Name = "TargetDot",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(position[1], position[2]),
+			Size = UDim2.fromOffset(6, 6),
+			BackgroundColor3 = accent,
+			Parent = container,
+		})
+	end
+	local scan = Core.new("Frame", {
+		Name = "Scan",
+		Size = UDim2.new(1, 0, 0, 2),
+		BackgroundColor3 = accent,
+		BackgroundTransparency = 0.5,
+		ZIndex = 20,
+		Parent = container,
+	})
+	local radiusLabel = previewText(container, theme, "", UDim2.fromOffset(10, 168), UDim2.new(1, -20, 0, 16), "TextDim")
 	local preview = { Frame = container, Radius = radius or 150, CircleVisible = circleVisible ~= false, UseAccent = true }
 	function preview:SetRadius(value)
 		self.Radius = tonumber(value) or 150
 		local size = math.clamp(self.Radius * 0.5, 20, 160)
 		circle.Size = UDim2.fromOffset(size, size)
+		radiusLabel.Text = "RADIUS " .. tostring(math.round(self.Radius))
 	end
 	function preview:SetCircleVisible(value)
 		self.CircleVisible = value ~= false
@@ -6822,10 +7199,21 @@ function Section.AddFovPreview(self, radius, circleVisible)
 	function preview:SetColor(value)
 		self.Color = value
 		circle.BackgroundColor3 = value
+		circleStroke.Color = value
+		for _, dot in ipairs(dots) do dot.BackgroundColor3 = value end
 	end
 	function preview:SetAccent()
-		circle.BackgroundColor3 = self.Color or theme:Color("Accent")
+		self:SetColor(self.Color or theme:Color("Accent"))
 	end
+	local elapsed = 0
+	previewHeartbeat(self, function(deltaTime)
+		if not container.Parent then return end
+		elapsed = elapsed + deltaTime
+		scan.Position = UDim2.new(0, 0, (elapsed * 0.22) % 1, 0)
+		for index, dot in ipairs(dots) do
+			dot.BackgroundTransparency = 0.25 + 0.25 * math.sin(elapsed * 3 + index)
+		end
+	end)
 	preview:SetRadius(preview.Radius)
 	preview:SetCircleVisible(preview.CircleVisible)
 	return preview
@@ -6833,33 +7221,69 @@ end
 
 function Section.AddHitboxPreview(self)
 	local theme = self.Window.Theme
+	local accent = theme:Color("Accent")
 	local container = Core.new("Frame", {
 		Name = "HitboxPreview",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Size = UDim2.new(1, 0, 0, 180),
+		Size = UDim2.new(1, 0, 0, 190),
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
 	Look.fill(theme, container, "Pit", 1)
 	Look.outline(theme, container, { Token = "Edge", Top = "EdgeLit", Thickness = 1 })
+	previewText(container, theme, "HITBOX LAB", UDim2.fromOffset(10, 7), UDim2.new(1, -20, 0, 16), "Accent")
+	for index = 1, 4 do
+		Core.new("Frame", {
+			Name = "Grid",
+			Position = UDim2.fromScale(index / 5, 0),
+			Size = UDim2.fromOffset(1, 1),
+			BackgroundColor3 = theme:Color("Edge"),
+			BackgroundTransparency = 0.84,
+			Parent = container,
+		})
+		Core.new("Frame", {
+			Name = "Grid",
+			Position = UDim2.fromScale(0, index / 5),
+			Size = UDim2.fromOffset(1, 1),
+			BackgroundColor3 = theme:Color("Edge"),
+			BackgroundTransparency = 0.84,
+			Parent = container,
+		})
+	end
 	local box = Core.new("Frame", {
 		Name = "Box",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.54),
 		Size = UDim2.fromOffset(60, 60),
-		BackgroundColor3 = theme:Color("Accent"),
+		BackgroundColor3 = accent,
 		BackgroundTransparency = 0.5,
 		Parent = container,
 	})
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 6)
 	corner.Parent = box
-	local preview = { Frame = container, Enabled = true, Color = theme:Color("Accent"), UseAccent = true, _opacity = 100 }
+	local boxStroke = Instance.new("UIStroke")
+	boxStroke.Color = accent
+	boxStroke.Thickness = 2
+	boxStroke.Parent = box
+	local scan = Core.new("Frame", {
+		Name = "Scan",
+		Size = UDim2.new(1, 0, 0, 2),
+		BackgroundColor3 = accent,
+		BackgroundTransparency = 0.5,
+		ZIndex = 20,
+		Parent = container,
+	})
+	local statusLabel = previewText(container, theme, "READY", UDim2.fromOffset(10, 168), UDim2.new(1, -20, 0, 16), "TextDim")
+	local preview = { Frame = container, Enabled = true, Color = accent, UseAccent = true, _opacity = 100 }
 	local function paint()
 		box.Visible = true
-		local opacity = preview.Enabled and ((preview._opacity or 100) / 100) or 0.25
+		local opacity = preview.Enabled and ((preview._opacity or 100) / 100) or 0.45
 		box.BackgroundTransparency = 1 - math.clamp(opacity, 0, 1) * 0.65
+		boxStroke.Transparency = preview.Enabled and 0.15 or 0.55
+		statusLabel.Text = preview.Enabled and "ENABLED // LIVE" or "DISABLED // GHOST PREVIEW"
+		statusLabel.TextColor3 = preview.Enabled and accent or theme:Color("TextDim")
 	end
 	function preview:SetDimensions(x, y, z, opacity, enabled)
 		self._opacity = opacity or 100
@@ -6875,10 +7299,18 @@ function Section.AddHitboxPreview(self)
 	function preview:SetColor(value)
 		self.Color = value
 		box.BackgroundColor3 = value
+		boxStroke.Color = value
+		scan.BackgroundColor3 = value
 	end
 	function preview:SetAccent()
-		box.BackgroundColor3 = self.Color or theme:Color("Accent")
+		self:SetColor(self.Color or theme:Color("Accent"))
 	end
+	local elapsed = 0
+	previewHeartbeat(self, function(deltaTime)
+		if not container.Parent then return end
+		elapsed = elapsed + deltaTime
+		scan.Position = UDim2.new(0, 0, (elapsed * 0.22) % 1, 0)
+	end)
 	paint()
 	return preview
 end
@@ -7665,6 +8097,125 @@ local function buildInterface(window, tab)
 	})
 	general:AddParagraph({
 		Text = "Drag the window by its upper edge. While you choose a key, Escape cancels.",
+	})
+end
+
+local PAGE_SCENES = {
+	["Silent Aim"] = { Label = "TARGET ACQUIRED", Kind = "crosshair" },
+	Combat = { Label = "CAMLOCK ONLINE", Kind = "combat" },
+	Rage = { Label = "HITBOX LAB", Kind = "hitbox" },
+	Shop = { Label = "LOADOUT STORE", Kind = "shop" },
+	Visuals = { Label = "VISUAL SPECTRUM", Kind = "visuals" },
+	ESP = { Label = "SIGNAL TRACKING", Kind = "esp" },
+	Misc = { Label = "MOVEMENT LAB", Kind = "misc" },
+	Whitelist = { Label = "TRUSTED SIGNALS", Kind = "whitelist" },
+	Animations = { Label = "MOTION STUDIO", Kind = "animations" },
+	Settings = { Label = "SYSTEM CONTROL", Kind = "settings" },
+	Configs = { Label = "CONFIG VAULT", Kind = "configs" },
+}
+
+local function buildPageScene(scene, config)
+	local theme = scene.Window.Theme
+	local accent = theme:Color("Accent")
+	local dim = theme:Color("TextDim")
+	local icon = scene:Group(scene.Middle, 3)
+	local function rect(x, y, width, height, color, layer)
+		return scene:Rect(icon, x, y, width, height, color or accent, layer or 3)
+	end
+	if config.Kind == "crosshair" then
+		rect(-14, -1, 9, 2)
+		rect(5, -1, 9, 2)
+		rect(-1, -14, 2, 9)
+		rect(-1, 5, 2, 9)
+		rect(-2, -2, 4, 4, theme:Color("Text"))
+	elseif config.Kind == "hitbox" then
+		rect(-11, -11, 22, 2)
+		rect(-11, 9, 22, 2)
+		rect(-11, -9, 2, 18)
+		rect(9, -9, 2, 18)
+		local fill = rect(-7, -7, 14, 14, theme:Color("Card"))
+		fill.BackgroundTransparency = 0.45
+	elseif config.Kind == "visuals" then
+		rect(-14, 2, 5, 10, theme:Color("Text"))
+		rect(-5, -8, 5, 20, accent)
+		rect(4, -3, 5, 15, theme:Color("Text"))
+		rect(13, -12, 5, 24, accent)
+	elseif config.Kind == "esp" then
+		rect(-14, -12, 9, 2)
+		rect(-14, -12, 2, 9)
+		rect(5, -12, 9, 2)
+		rect(12, -12, 2, 9)
+		rect(-14, 10, 9, 2)
+		rect(-14, 3, 2, 9)
+		rect(5, 10, 9, 2)
+		rect(12, 3, 2, 9)
+		rect(-3, -3, 6, 6, accent)
+	elseif config.Kind == "misc" then
+		rect(-13, -10, 10, 10, accent)
+		rect(3, -10, 10, 10, theme:Color("Text"))
+		rect(-13, 3, 10, 10, theme:Color("Text"))
+		rect(3, 3, 10, 10, accent)
+		rect(-20, -1, 6, 2, dim)
+		rect(14, -1, 6, 2, dim)
+	elseif config.Kind == "combat" then
+		rect(-2, -15, 4, 24, accent)
+		rect(-8, 7, 16, 3, theme:Color("Text"))
+		rect(-2, 10, 4, 8, dim)
+		rect(-5, -18, 10, 3, theme:Color("Text"))
+	elseif config.Kind == "shop" then
+		rect(-12, -5, 24, 17, accent)
+		rect(-7, -12, 14, 3, theme:Color("Text"))
+		rect(-7, -9, 3, 7, theme:Color("Text"))
+		rect(4, -9, 3, 7, theme:Color("Text"))
+		rect(-3, 1, 6, 6, theme:Color("Text"))
+	elseif config.Kind == "whitelist" then
+		rect(-11, -13, 22, 4, accent)
+		rect(-11, -9, 4, 14, accent)
+		rect(7, -9, 4, 14, accent)
+		rect(-7, 5, 14, 4, accent)
+		rect(-3, 9, 6, 4, accent)
+		rect(-2, -5, 4, 9, theme:Color("Text"))
+	elseif config.Kind == "animations" then
+		rect(-4, -15, 8, 8, accent)
+		rect(-6, -6, 12, 12, theme:Color("Text"))
+		rect(-13, -4, 6, 13, accent)
+		rect(7, -4, 6, 13, accent)
+		rect(-5, 6, 4, 12, accent)
+		rect(1, 6, 4, 12, accent)
+	elseif config.Kind == "settings" then
+		rect(-11, -11, 22, 22, accent)
+		rect(-4, -15, 8, 30, theme:Color("Text"))
+		rect(-15, -4, 30, 8, theme:Color("Text"))
+		rect(-4, -4, 8, 8, dim)
+	else
+		rect(-14, -8, 28, 20, accent)
+		rect(-14, -13, 12, 5, theme:Color("Text"))
+		rect(-10, -3, 20, 2, dim)
+		rect(-10, 2, 14, 2, dim)
+	end
+	local scan = scene:Rect(scene.Stage, -50, 0, 100, 1, accent, 20)
+	scan.BackgroundTransparency = 0.65
+	local dot = scene:Rect(scene.Right, -4, -4, 8, 8, accent, 4)
+	local label = scene:Text("Strong", "Right", 4, 4, 240, "Accent")
+	label.Text = config.Label
+	local hint = scene:Text("Small", "Left", 4, 38, 240, "TextDim")
+	hint.Text = "DRAG TO INSPECT"
+	scene.Step = function(_, now)
+		scene:Put(icon, math.sin(now * 1.4) * 2, math.sin(now * 2) * 2)
+		scene:Put(scan, -50, (now * 7) % 24)
+		scene:Put(dot, math.sin(now * 1.7) * 18, math.cos(now * 1.3) * 8)
+	end
+	scene:OnDrag(function() end, function(x)
+		pcall(function() icon.Rotation = icon.Rotation + x * 3 end)
+	end)
+end
+
+function Adapter.BuildTabScene(self, tab, tabName)
+	local config = PAGE_SCENES[tabName]
+	if not config then return nil end
+	return tab:AddScene({
+		Rows = 24,
+		Build = function(scene) buildPageScene(scene, config) end,
 	})
 end
 
