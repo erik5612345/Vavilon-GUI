@@ -12383,7 +12383,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 local _tabList = {
     "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
     "Skin Changer", "avatar", "Animations",
-    "Theme", "Settings", "Configs", "Session"
+    "Settings", "Configs", "Session"
 }
 -- v326: Hood Customs has no Da Hood shops or resolvers - those tabs
 -- disappear from the menu when the HC profile is active

@@ -6964,19 +6964,7 @@ end
             local preview, nickBox
             local function setPreview(userId)
                 if not preview then return end
-                local okT, url = pcall(function()
-                    return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size150x150)
-                end)
-                if not okT or not url then
-                    okT, url = pcall(function()
-                        return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
-                    end)
-                end
-                if okT and url then
-                    preview.Image = url
-                else
-                    preview.Image = "rbxthumb://type=AvatarThumbnail&id=" .. tostring(userId) .. "&w=150&h=150"
-                end
+                preview.Image = "https://www.roblox.com/headshot-thumbnail/image?userId=" .. tostring(userId) .. "&width=150&height=150&format=png"
             end
             local function applyFromBox()
                 local nick = nickBox and nickBox.Text:match("%S+")
@@ -10569,7 +10557,7 @@ state.ShopGuns = { "Glock", "Silencer", "SMG", "Shotgun", "Tactical Shotgun", "D
 local _tabList = {
     "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
     "Skin Changer", "avatar", "Animations",
-    "Theme", "Settings", "Configs"
+    "Settings", "Configs"
 }
 -- v326: Hood Customs has no Da Hood shops or resolvers - those tabs
 -- disappear from the menu when the HC profile is active
@@ -15558,7 +15546,44 @@ do
         local okDesc, desc = pcall(function()
             return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
         end)
-        if not okDesc or not desc then return false, "description API unavailable" end
+        if not okDesc or not desc then
+            if type(avatar) ~= "table" then return false, "description API unavailable" end
+            desc = {
+                Assets = {},
+                emotes = {},
+                bodyColors = {},
+                scales = {},
+                playerAvatarType = avatar.playerAvatarType or "R15",
+            }
+            for _, a in ipairs(avatar.assets or {}) do
+                if type(a) == "table" and a.id and type(a.assetType) == "table" and a.assetType.id then
+                    table.insert(desc.Assets, { Id = a.id, AssetType = a.assetType.id })
+                end
+            end
+            for _, e in ipairs(avatar.emotes or {}) do
+                if type(e) == "table" and e.assetId then
+                    table.insert(desc.emotes, { assetId = e.assetId, assetType = 61 })
+                end
+            end
+            local bc = avatar.bodyColors or {}
+            desc.bodyColors = {
+                head = bc.headColorId,
+                torso = bc.torsoColorId,
+                leftArm = bc.leftArmColorId,
+                rightArm = bc.rightArmColorId,
+                leftLeg = bc.leftLegColorId,
+                rightLeg = bc.rightLegColorId,
+            }
+            local sc = avatar.scales or {}
+            desc.scales = {
+                Height = sc.height,
+                Width = sc.width,
+                Head = sc.head,
+                Depth = sc.depth,
+                Proportion = sc.proportion,
+                BodyType = sc.bodyType,
+            }
+        end
         if type(avatar) == "table" and type(avatar.emotes) == "table" and desc.AddEmote then
             for _, e in ipairs(avatar.emotes) do
                 if type(e) == "table" and e.assetId then
@@ -15575,7 +15600,7 @@ do
         end
         local okApply, errApply = pcall(applyDesc)
         if not okApply then
-            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) end
+            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) else desc.emotes = {} end
             local ok2, err2 = pcall(applyDesc)
             if not ok2 then return false, tostring(err2 or errApply) end
         end
