@@ -5991,6 +5991,7 @@ local Section = import("Section")
 local Core = import("Core")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Players = game:GetService("Players")
 
 local Adapter = { ReaperUI = ReaperUI }
 Adapter.Accents = {
@@ -6236,6 +6237,7 @@ function Section.AddSlider(self, label, minimum, maximum, initialValue, callback
 	else
 		formatFn = function(value) return string.format("%.2f", value) end
 	end
+	initialValue = tonumber(initialValue) or minimum
 	local wrapper = { Value = initialValue, DefaultValue = initialValue, Min = minimum, Max = maximum, Step = step }
 	local control = baseAddSlider(self, {
 		Name = label,
@@ -6386,8 +6388,9 @@ end
 
 function Section.AddKeybind(self, label, initialBind, callback)
 	if type(label) == "table" then return baseAddKeybind(self, label) end
+	if type(initialBind) == "function" then callback = initialBind initialBind = nil end
 	local theme = self.Window.Theme
-	local wrapper = { Value = initialBind, DefaultValue = initialBind }
+	local wrapper = { Value = initialBind, DefaultValue = initialBind, DefaultKey = initialBind, Listening = false }
 	local button = Core.new("TextButton", {
 		Name = "Keybind",
 		Text = keyName(initialBind),
@@ -6402,8 +6405,11 @@ function Section.AddKeybind(self, label, initialBind, callback)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = button
+	wrapper.Button = button
+	wrapper.Frame = button
 	function wrapper:StartListening()
-		self._listening = true
+		if self.Listening then self:StopListening() return end
+		self.Listening = true
 		button.Text = "Press a key"
 		self._connection = UserInputService.InputBegan:Connect(function(input)
 			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -6422,7 +6428,7 @@ function Section.AddKeybind(self, label, initialBind, callback)
 		end)
 	end
 	function wrapper:StopListening()
-		self._listening = false
+		self.Listening = false
 		if self._connection then
 			self._connection:Disconnect()
 			self._connection = nil
@@ -6430,11 +6436,13 @@ function Section.AddKeybind(self, label, initialBind, callback)
 		button.Text = keyName(self.Value)
 	end
 	function wrapper:GetValue() return self.Value end
+	function wrapper:GetKey() return self.Value end
 	function wrapper:SetValue(value, silent)
 		self.Value = value
 		button.Text = keyName(value)
 		if not silent and callback then callback(value) end
 	end
+	function wrapper:SetKey(value, silent) self:SetValue(value, silent) end
 	button.Activated:Connect(function() wrapper:StartListening() end)
 	wrapper.Instance = button
 	return wrapper
@@ -6578,6 +6586,438 @@ function Section.AddHitboxPreview(self)
 		box.BackgroundColor3 = value
 	end
 	return preview
+end
+
+function Section.AddScrollingList(self, height)
+	local scroll = Core.new("ScrollingFrame", {
+		Name = "PlayerList",
+		Size = UDim2.new(1, 0, 0, height or 180),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Active = true,
+		ClipsDescendants = true,
+		ScrollBarThickness = 4,
+		CanvasSize = UDim2.fromOffset(0, 0),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	return scroll
+end
+
+function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, onTag, player, parent)
+	items = items or {}
+	selectedIndex = selectedIndex or 1
+	local theme = self.Window.Theme
+	local container = Core.new("Frame", {
+		Name = "PlayerRow",
+		BackgroundColor3 = theme:Color("Card"),
+		Size = UDim2.new(1, 0, 0, 40),
+		LayoutOrder = parent and 0 or self:_nextOrder(),
+		Parent = parent or self.List,
+	})
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = container
+	local nameButton = Core.new("TextButton", {
+		Name = "Player",
+		Text = tostring(playerName or ""),
+		TextSize = 13,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = theme:Color("Text"),
+		BackgroundTransparency = 1,
+		Size = UDim2.new(0.65, 0, 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = container,
+	})
+	local tagButton = Core.new("TextButton", {
+		Name = "Tag",
+		Text = tostring(items[selectedIndex] or items[1] or ""),
+		TextSize = 12,
+		Font = Enum.Font.Gotham,
+		TextColor3 = theme:Color("Text"),
+		BackgroundColor3 = theme:Color("Card"),
+		Size = UDim2.fromOffset(120, 28),
+		Position = UDim2.new(1, -124, 0, 4),
+		Parent = container,
+	})
+	local row = {
+		Frame = container,
+		NameButton = nameButton,
+		TagButton = tagButton,
+		Items = items,
+		Index = selectedIndex,
+	}
+	function row:SetIndex(index, silent)
+		if #self.Items == 0 then return self.Index end
+		index = math.clamp(math.floor(tonumber(index) or 1), 1, #self.Items)
+		self.Index = index
+		tagButton.Text = tostring(self.Items[index] or "")
+		if not silent and onTag then onTag(index, self.Items[index]) end
+		return self.Index
+	end
+	function row:GetIndex() return self.Index end
+	function row:GetValue() return self.Items[self.Index] end
+	nameButton.Activated:Connect(function()
+		if onSelect then onSelect() end
+	end)
+	tagButton.Activated:Connect(function()
+		if #row.Items == 0 then return end
+		row:SetIndex(row.Index % #row.Items + 1)
+	end)
+	if player then
+		local avatar = Core.new("ImageLabel", {
+			Name = "Avatar",
+			Size = UDim2.fromOffset(28, 28),
+			Position = UDim2.fromOffset(6, 6),
+			BackgroundTransparency = 1,
+			Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=100&h=100",
+			ScaleType = Enum.ScaleType.Fit,
+			Parent = container,
+		})
+		local avatarCorner = Instance.new("UICorner")
+		avatarCorner.CornerRadius = UDim.new(1, 0)
+		avatarCorner.Parent = avatar
+		nameButton.Position = UDim2.fromOffset(40, 0)
+		nameButton.Size = UDim2.new(0.65, -40, 1, 0)
+		task.spawn(function()
+			local ok, url = pcall(function()
+				return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+			end)
+			if ok and url and avatar.Parent then avatar.Image = url end
+		end)
+	end
+	return row
+end
+
+function Section.AddPriorityPicker(self, getTag, setTag)
+	local list = self:AddScrollingList(180)
+	local rebuild
+	local search = self:AddTextBox("Search players", "", nil)
+	search:GetPropertyChangedSignal("Text"):Connect(function()
+		if rebuild then rebuild() end
+	end)
+	rebuild = function()
+		if not list.Parent then return end
+		for _, child in ipairs(list:GetChildren()) do child:Destroy() end
+		local filter = string.lower(search.Text or "")
+		local players = {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= Players.LocalPlayer and (filter == "" or string.find(string.lower(player.Name), filter, 1, true) or string.find(string.lower(player.DisplayName), filter, 1, true)) then
+				table.insert(players, player)
+			end
+		end
+		table.sort(players, function(a, b) return a.Name:lower() < b.Name:lower() end)
+		for index, player in ipairs(players) do
+			local current = getTag and getTag(player) or nil
+			local row = self:AddPlayerRow(player.Name, { "None", "Priority" }, current == "priority" and 2 or 1, function()
+				if setTag then setTag(player, current == "priority" and nil or "priority") end
+				rebuild()
+			end, function(_, mode)
+				if setTag then setTag(player, mode == "Priority" and "priority" or nil) end
+				rebuild()
+			end, player, list)
+			row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
+			list.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
+		end
+	end
+	rebuild()
+	return list
+end
+
+function Section.AddFPSGraph(self)
+	local theme = self.Window.Theme
+	local container = Core.new("Frame", {
+		Name = "FPSGraph",
+		BackgroundColor3 = theme:Color("Card"),
+		Size = UDim2.new(1, 0, 0, 75),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	local label = Core.new("TextLabel", {
+		Name = "Value",
+		Text = "-- FPS",
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = theme:Color("Accent"),
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 1, 0),
+		Parent = container,
+	})
+	local graph = { Frame = container, History = {}, MsHistory = {} }
+	function graph:SetInfoRows(averageRow, peakRow)
+		self.AverageRow = averageRow
+		self.PeakRow = peakRow
+	end
+	local frames, elapsed, peak = 0, 0, 0
+	self.Window:_addAnimator(function(deltaTime)
+		frames = frames + 1
+		elapsed = elapsed + deltaTime
+		peak = math.max(peak, deltaTime)
+		if elapsed >= 0.5 then
+			local fps = frames / elapsed
+			label.Text = string.format("%.0f FPS", fps)
+			if graph.AverageRow then graph.AverageRow:SetValue(string.format("%.1f ms", elapsed / math.max(1, frames) * 1000)) end
+			if graph.PeakRow then graph.PeakRow:SetValue(string.format("%.1f ms", peak * 1000)) end
+			frames, elapsed, peak = 0, 0, 0
+		end
+	end)
+	return graph
+end
+
+local ACCENT_ORDER = { "Violet", "Ocean", "Mint", "Sakura", "Amber", "Coral", "Lime", "Cyber" }
+function Section.AddAccentPresets(self, onChange)
+	local container = Core.new("Frame", {
+		Name = "AccentPresets",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 40),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	for index, name in ipairs(ACCENT_ORDER) do
+		local swatch = Core.new("TextButton", {
+			Name = name,
+			Text = "",
+			BackgroundColor3 = Adapter.Accents[name],
+			Size = UDim2.fromOffset(28, 28),
+			Position = UDim2.fromOffset((index - 1) * 36, 0),
+			Parent = container,
+		})
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = swatch
+		swatch.Activated:Connect(function()
+			if onChange then onChange(name) end
+		end)
+	end
+	return container
+end
+
+local function selectorParent(options)
+	local parent = options.Parent
+	if parent and parent:IsA("ScreenGui") then return parent, false end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "_vavilonSelectorGui"
+	gui.ResetOnSpawn = false
+	gui.Parent = parent or Players.LocalPlayer:WaitForChild("PlayerGui")
+	return gui, true
+end
+
+function Adapter.CreateModeSelector(self, options)
+	options = options or {}
+	local parent, owned = selectorParent(options)
+	local root = Core.new("Frame", {
+		Name = "_vavilonModeSelector",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(8, 9, 14),
+		BackgroundTransparency = 0.65,
+		ZIndex = 200,
+		Parent = parent,
+	})
+	local panel = Core.new("Frame", {
+		Name = "SelectorPanel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(480, 262),
+		BackgroundColor3 = Color3.fromRGB(22, 24, 38),
+		Parent = root,
+	})
+	local selector = { Frame = root, Panel = panel, Cards = {}, _owned = owned, _parent = parent }
+	function selector:Destroy()
+		if self._destroyed then return end
+		self._destroyed = true
+		if self.Frame then self.Frame:Destroy() end
+		if self._owned and self._parent then self._parent:Destroy() end
+	end
+	function selector:Select(card)
+		if self._picked or self._destroyed then return end
+		self._picked = true
+		if options.OnPick then options.OnPick(card) end
+		self:Destroy()
+	end
+	for index, source in ipairs(options.Cards or {}) do
+		local item = {
+			Id = source.Id or source.gid or source.Name or tostring(index),
+			Title = tostring(source.Title or source.Name or ("Mode " .. index)),
+			Subtitle = tostring(source.Subtitle or ""),
+			Icon = source.Icon,
+			Highlighted = not not source.Highlighted,
+		}
+		local button = Core.new("TextButton", {
+			Name = "ModeCard" .. index,
+			Text = "",
+			BackgroundColor3 = Color3.fromRGB(30, 32, 46),
+			Size = UDim2.fromOffset(216, 148),
+			Position = UDim2.fromOffset(20 + (index - 1) * 236, 86),
+			Parent = panel,
+		})
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 12)
+		corner.Parent = button
+		Core.new("TextLabel", {
+			Name = "Title",
+			Text = item.Title,
+			TextSize = 16,
+			Font = Enum.Font.GothamBold,
+			TextColor3 = Color3.fromRGB(230, 230, 240),
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, -32, 0, 24),
+			Position = UDim2.fromOffset(16, 66),
+			Parent = button,
+		})
+		Core.new("TextLabel", {
+			Name = "Subtitle",
+			Text = item.Subtitle,
+			TextSize = 12,
+			Font = Enum.Font.Gotham,
+			TextColor3 = Color3.fromRGB(150, 155, 170),
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, -32, 0, 44),
+			Position = UDim2.fromOffset(16, 94),
+			TextWrapped = true,
+			Parent = button,
+		})
+		button.MouseEnter:Connect(function()
+			if options.OnHover then options.OnHover(item) end
+		end)
+		button.Activated:Connect(function()
+			if options.OnClick then options.OnClick() end
+			selector:Select(item)
+		end)
+		table.insert(selector.Cards, item)
+	end
+	return selector
+end
+
+local function hudParent(options)
+	local parent = options.Parent
+	if parent and parent:IsA("ScreenGui") then return parent, false end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "_vavilonHudGui"
+	gui.ResetOnSpawn = false
+	gui.Parent = parent or Players.LocalPlayer:WaitForChild("PlayerGui")
+	return gui, true
+end
+
+function Adapter.CreateKeybindHUD(self, options)
+	options = options or {}
+	local parent, owned = hudParent(options)
+	local theme = options.Theme or "Reaper"
+	local accent = options.Accent or Adapter.Accents.Violet
+	local hud = Core.new("Frame", {
+		Name = "_vavilonHud",
+		AutomaticSize = Enum.AutomaticSize.XY,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 8, 1, -95),
+		BackgroundColor3 = Color3.fromRGB(20, 22, 30),
+		BackgroundTransparency = 0.25,
+		Active = true,
+		ZIndex = 40,
+		Parent = parent,
+	})
+	local scale = Instance.new("UIScale")
+	scale.Name = "Scale"
+	scale.Scale = options.Scale or 0.85
+	scale.Parent = hud
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "Stroke"
+	stroke.Color = Color3.fromRGB(50, 52, 66)
+	stroke.Thickness = 1
+	stroke.Parent = hud
+	local list = Instance.new("UIListLayout")
+	list.Name = "List"
+	list.FillDirection = Enum.FillDirection.Horizontal
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	list.Padding = UDim.new(0, 8)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = hud
+	local controller = { Frame = hud, Scale = scale, Stroke = stroke, List = list, Rows = {}, _owned = owned, _parent = parent }
+	function controller:AddRow(order, label, bindFn, activeFn, always)
+		local row = Core.new("TextLabel", {
+			Name = "BindRow",
+			Text = tostring(label or ""),
+			TextSize = 11,
+			Font = Enum.Font.GothamBold,
+			TextColor3 = Color3.fromRGB(150, 155, 170),
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+			LayoutOrder = order or (#self.Rows + 1),
+			ZIndex = 41,
+			Parent = self.Frame,
+		})
+		local entry = { Frame = row, Label = label, Bind = bindFn, Active = activeFn, Always = always }
+		table.insert(self.Rows, entry)
+		local update = function()
+			local okBind, bindText = false, nil
+			if type(bindFn) == "function" then okBind, bindText = pcall(bindFn) end
+			if not okBind and type(bindFn) == "function" then bindText = "?" end
+			local active = false
+			if type(activeFn) == "function" then
+				local okActive, value = pcall(activeFn)
+				active = okActive and value == true
+			end
+			local filter = false
+			if type(options.OnlyActive) == "function" then
+				local okFilter, value = pcall(options.OnlyActive)
+				if okFilter then filter = value end
+			end
+			row.Visible = always or filter == false or active
+			if not row.Visible then return end
+			bindText = tostring(bindText)
+			if bindText == "nil" or bindText == "" then bindText = "None" end
+			row.Text = tostring(label or "") .. "  [" .. bindText .. "]"
+			local currentAccent = accent
+			if type(options.GetAccent) == "function" then
+				local okAccent, value = pcall(options.GetAccent)
+				if okAccent and value ~= nil then currentAccent = value end
+			end
+			row.TextColor3 = active and currentAccent or Color3.fromRGB(150, 155, 170)
+		end
+		entry.Update = update
+		update()
+		return update
+	end
+	function controller:Refresh()
+		for _, entry in ipairs(self.Rows) do entry.Update() end
+	end
+	function controller:SetAccent(value)
+		accent = value
+		self:Refresh()
+	end
+	function controller:SetTheme(theme)
+		if theme and theme.Accent then accent = theme.Accent end
+		self:Refresh()
+	end
+	function controller:SetLayout(layout)
+		if layout == "Tab" then
+			self.List.FillDirection = Enum.FillDirection.Vertical
+			self.List.HorizontalAlignment = Enum.HorizontalAlignment.Left
+			self.List.VerticalAlignment = Enum.VerticalAlignment.Top
+		else
+			self.List.FillDirection = Enum.FillDirection.Horizontal
+			self.List.VerticalAlignment = Enum.VerticalAlignment.Center
+		end
+	end
+	function controller:Destroy()
+		if self._destroyed then return end
+		self._destroyed = true
+		if self.Frame then self.Frame:Destroy() end
+		if self._owned and self._parent then self._parent:Destroy() end
+	end
+	return controller
+end
+
+local baseSectionNew = Section.new
+function Section.new(tab, options, order, column)
+	local section = baseSectionNew(tab, options, order, column)
+	section.Frame = section.Instance
+	return section
+end
+
+function Section:_addControl(control, height)
+	if height then control.Size = UDim2.new(1, 0, 0, height) end
+	control.LayoutOrder = self:_nextOrder()
+	control.Parent = self.List
+	return control
 end
 
 return Adapter
