@@ -404,7 +404,7 @@ function Character:_paintEyes()
 	local color = self._eyeColor or Color3.fromRGB(158, 176, 204)
 	if self._eyeAlarm then
 		local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8)
-		color = Core.mix(Color3.fromRGB(90, 0, 12), Color3.fromRGB(255, 30, 45), pulse)
+		color = Core.mix(Color3.fromRGB(90, 0, 12), Color3.fromRGB(255, 59, 59), pulse)
 	elseif os.clock() < (self._eyeFlashUntil or 0) then
 		color = self._eyeFlashColor or Color3.fromRGB(242, 246, 255)
 	end
@@ -726,6 +726,11 @@ function Core.isPress(input)
 		or input.UserInputType == Enum.UserInputType.Touch
 end
 
+function Core.vector2(position)
+	if typeof(position) == "Vector3" then return Vector2.new(position.X, position.Y) end
+	return position
+end
+
 -- Calls onMove(position) while the press that started with `input` lasts.
 -- Returns a function that ends the drag early.
 function Core.drag(input, onMove, onEnd)
@@ -748,7 +753,7 @@ function Core.drag(input, onMove, onEnd)
 		local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
 			and changed.UserInputType == Enum.UserInputType.MouseMovement
 		if isMouse or changed == input then
-			onMove(changed.Position)
+			onMove(Core.vector2(changed.Position))
 		end
 	end)
 	ended = UserInputService.InputEnded:Connect(function(released)
@@ -758,7 +763,7 @@ function Core.drag(input, onMove, onEnd)
 		end
 	end)
 
-	onMove(input.Position)
+	onMove(Core.vector2(input.Position))
 	return finish
 end
 
@@ -2152,7 +2157,7 @@ function Scene:OnDrag(onStart, onMove)
 	})
 	grip.InputBegan:Connect(function(input)
 		if Core.isPress(input) then
-			local start = input.Position
+			local start = Core.vector2(input.Position)
 			onStart()
 			self.Window:_beginDrag(input, function(position)
 				onMove((position.X - start.X) / CELL, (position.Y - start.Y) / CELL)
@@ -2947,6 +2952,7 @@ modules["Window"] = function()
 ]]
 
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 local Core = import("Core")
 local Character = import("Character")
@@ -3033,6 +3039,14 @@ function Window.new(gui, options)
 	end))
 	self._maid:Give(UserInputService.InputBegan:Connect(function(input, processed)
 		self:_handleInput(input, processed)
+		if not Core.isPress(input) or not self._shown or self.isAnimating or not self.Panel then return end
+		local pointer = Core.vector2(input.Position)
+		local topLeft = Core.vector2(self.Panel.AbsolutePosition)
+		local panelSize = Core.vector2(self.Panel.AbsoluteSize)
+		if pointer.X >= topLeft.X and pointer.X <= topLeft.X + panelSize.X
+			and pointer.Y >= topLeft.Y and pointer.Y <= topLeft.Y + panelSize.Y then
+			if self.EmitReaperFlame then pcall(function() self:EmitReaperFlame() end) end
+		end
 	end))
 	self:SetToggleKey(self._toggleKey)
 	self:_layout()
@@ -3122,7 +3136,7 @@ function Window:_createHeader(options)
 		Parent = self._header,
 	})
 	local fold = self:_createControl(controls, "Fold", 0, function()
-		self:SetCollapsed(not self._collapsed)
+		self:ToggleThrow()
 	end)
 	self._foldIcons = { (Icons.centered(theme, "Minus", 1, "TextDim", fold)), (Icons.centered(theme, "Plus", 1, "TextDim", fold)) }
 	self._foldIcons[2].Visible = false
@@ -3137,7 +3151,7 @@ function Window:_createHeader(options)
 			return
 		end
 		self:_closePopup()
-		local start, offset = input.Position, self._offset
+		local start, offset = Core.vector2(input.Position), self._offset
 		self:_beginDrag(input, function(position)
 			self._offset = offset + Vector2.new(position.X - start.X, position.Y - start.Y)
 			self:_place()
@@ -3437,6 +3451,162 @@ function Window:_addAnimator(callback)
 	return self._loop:Add(callback)
 end
 
+local function throwPositionOffset(position, x, y)
+	return UDim2.new(position.X.Scale, position.X.Offset + x, position.Y.Scale, position.Y.Offset + y)
+end
+
+local function captureThrowGui(object, items)
+	if object:IsA("GuiObject") then
+		items[object] = {
+			background = object.BackgroundTransparency,
+			text = (object:IsA("TextLabel") or object:IsA("TextButton")) and object.TextTransparency or nil,
+		}
+	end
+	for _, child in ipairs(object:GetChildren()) do
+		captureThrowGui(child, items)
+	end
+end
+
+local function captureThrowState(window)
+	if window._stopTimeline then
+		window._stopTimeline()
+		window._stopTimeline = nil
+	end
+	window._time = Character.Duration
+	window._replaying = false
+	window:_pose()
+	window._x:Stop()
+	window._y:Stop()
+	window._loop:SetActive(false)
+	local state = {
+		homeX = window._x.now,
+		homeY = window._y.now,
+		backPosition = window.Reaper.Back.Position,
+		frontPosition = window.Reaper.Front.Position,
+		flamePosition = window.Reaper._flameLayer and window.Reaper._flameLayer.Position or nil,
+		fadeItems = {},
+	}
+	captureThrowGui(window.Reaper.Back, state.fadeItems)
+	captureThrowGui(window.Reaper.Front, state.fadeItems)
+	if window.Reaper._flameLayer then captureThrowGui(window.Reaper._flameLayer, state.fadeItems) end
+	return state
+end
+
+local function setThrowFade(state, fade)
+	for object, values in pairs(state.fadeItems) do
+		if object.Parent then
+			object.BackgroundTransparency = 1 - (1 - values.background) * fade
+			if values.text ~= nil then object.TextTransparency = 1 - (1 - values.text) * fade end
+		end
+	end
+end
+
+local function moveThrowReaper(window, state, x, y)
+	window.Reaper.Back.Position = throwPositionOffset(state.backPosition, x, y)
+	window.Reaper.Front.Position = throwPositionOffset(state.frontPosition, x, y)
+	if window.Reaper._flameLayer and state.flamePosition then
+		window.Reaper._flameLayer.Position = throwPositionOffset(state.flamePosition, x, y)
+	end
+end
+
+local function restoreThrowState(window, state)
+	setThrowFade(state, 1)
+	moveThrowReaper(window, state, 0, 0)
+	window.Root.Position = UDim2.fromOffset(state.homeX, state.homeY)
+	window.Root.Rotation = 0
+	window._x:Set(state.homeX)
+	window._y:Set(state.homeY)
+end
+
+local function tweenThrowPosition(instance, position, duration, style, direction)
+	if not instance or not instance.Parent then return end
+	local tween = TweenService:Create(instance, TweenInfo.new(math.max(duration, 0.01), style, direction), { Position = position })
+	tween:Play()
+end
+
+function Window:_throwClose()
+	local state = captureThrowState(self)
+	self._shown = false
+	local durationScale = self.Motion.Enabled and 1 or 0.2
+	local alarm = self.Reaper._eyeAlarm
+	self.Reaper:FlashEyes(alarm and Color3.fromRGB(255, 59, 59) or Color3.fromRGB(158, 176, 204), 0.18)
+	self.Reaper:EmitFlame()
+	local captureTime = 0.18 * durationScale
+	local shift = math.max(24, self._width * 0.22)
+	tweenThrowPosition(self.Reaper.Back, throwPositionOffset(state.backPosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	tweenThrowPosition(self.Reaper.Front, throwPositionOffset(state.frontPosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	if self.Reaper._flameLayer and state.flamePosition then
+		tweenThrowPosition(self.Reaper._flameLayer, throwPositionOffset(state.flamePosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	end
+	self.Root.Rotation = -1.2
+	task.wait(captureTime)
+	if self._destroyed then return end
+	local throwTime = 0.3 * durationScale
+	tweenThrowPosition(self.Root, UDim2.fromOffset(-self._width - 80, state.homeY), throwTime, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+	task.wait(throwTime)
+	if self._destroyed then return end
+	local fadeTime = 0.27 * durationScale
+	for step = 0, 10 do
+		local share = step / 10
+		setThrowFade(state, 1 - share)
+		moveThrowReaper(self, state, shift, -54 * share)
+		if step < 10 then task.wait(fadeTime / 10) end
+		if self._destroyed then return end
+	end
+	restoreThrowState(self, state)
+	self.Root.Visible = false
+	self:_rest()
+	self.isAnimating = false
+end
+
+function Window:_throwOpen()
+	local state = captureThrowState(self)
+	self._shown = true
+	self._opener.Visible = false
+	self.Root.Visible = true
+	local durationScale = self.Motion.Enabled and 1 or 0.2
+	setThrowFade(state, 0)
+	moveThrowReaper(self, state, 0, -54)
+	local startX = -self._width - 80
+	self.Root.Position = UDim2.fromOffset(startX, state.homeY)
+	local travelTime = 0.48 * durationScale
+	tweenThrowPosition(self.Root, UDim2.fromOffset(state.homeX, state.homeY), travelTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	for step = 0, 10 do
+		local share = step / 10
+		setThrowFade(state, share)
+		moveThrowReaper(self, state, 0, -54 * (1 - share))
+		if step < 10 then task.wait(travelTime / 10) end
+		if self._destroyed then return end
+	end
+	task.wait(math.max(0, 0.27 * durationScale - travelTime))
+	if self._destroyed then return end
+	restoreThrowState(self, state)
+	self._time = Character.Duration
+	self:_pose()
+	self._loop:SetActive(true)
+	self.isAnimating = false
+end
+
+function Window:ToggleThrow()
+	if self._destroyed or self.isAnimating then return end
+	local closing = self._shown
+	self._cancelInteractions()
+	self.isAnimating = true
+	task.spawn(function()
+		local ok, err = pcall(function()
+			if closing then self:_throwClose() else self:_throwOpen() end
+		end)
+		if not ok then
+			warn("Vavilon window animation: " .. tostring(err))
+			self.isAnimating = false
+			if not self._destroyed then
+				self.Root.Visible = self._shown
+				self._loop:SetActive(self._shown)
+			end
+		end
+	end)
+end
+
 function Window:_pose()
 	-- during a replay only the Reaper moves, the panel stays fully open
 	local t = self._replaying and Character.Duration or self._time
@@ -3486,7 +3656,7 @@ function Window:_rest()
 end
 
 function Window:Show()
-	if self._destroyed or self._shown then
+	if self._destroyed or self._shown or self.isAnimating then
 		return
 	end
 	self._shown = true
@@ -3497,7 +3667,7 @@ function Window:Show()
 end
 
 function Window:Hide()
-	if self._destroyed or not self._shown then
+	if self._destroyed or not self._shown or self.isAnimating then
 		return
 	end
 	self._shown = false
@@ -3679,11 +3849,8 @@ function Window:_handleInput(input, processed)
 		return
 	end
 	if input.KeyCode == self._toggleKey then
-		if self._shown then
-			self:Hide()
-		else
-			self:Show()
-		end
+		if self.isAnimating then return end
+		self:ToggleThrow()
 		return
 	end
 	for _, handler in ipairs(self._keyHandlers) do
@@ -5090,7 +5257,9 @@ function Controller:Hide()
 end
 
 function Controller:Toggle()
-	if self.Window:IsVisible() then
+	if self.Window.ToggleThrow then
+		self.Window:ToggleThrow()
+	elseif self.Window:IsVisible() then
 		self.Window:Hide()
 	else
 		self.Window:Show()
@@ -6519,7 +6688,15 @@ function Adapter.CreateWindow(self, options)
 	end
 
 	function window:EmitReaperFlame()
-		if self.Reaper then self.Reaper:EmitFlame() end
+		if not self.Reaper then return end
+		local alarm = self.Reaper._eyeAlarm == true
+		local color = alarm and Color3.fromRGB(255, 59, 59) or Color3.fromRGB(158, 176, 204)
+		self.Reaper:FlashEyes(color, 0.12)
+		local now = os.clock()
+		if now - (self._lastReaperFlameAt or 0) >= 0.035 then
+			self._lastReaperFlameAt = now
+			self.Reaper:EmitFlame()
+		end
 	end
 
 	function window:SetReaperAlarm(enabled)
@@ -6957,7 +7134,7 @@ local function previewRotate(section, frame, target)
 	})
 	grip.InputBegan:Connect(function(input)
 		if not Core.isPress(input) then return end
-		local start = input.Position
+		local start = Core.vector2(input.Position)
 		local initialRotation, initialPosition = 0, target.Position
 		pcall(function() initialRotation = target.Rotation end)
 		section.Window:_beginDrag(input, function(position)
@@ -7018,7 +7195,7 @@ function Section.AddAvatarPreview(self, options)
 	else
 		camera = viewport.CurrentCamera
 	end
-	if camera then pcall(function() camera.FieldOfView = 50 end) end
+	if camera then pcall(function() camera.FieldOfView = 38 end) end
 	local status = previewText(container, theme, "DRAG TO ROTATE", UDim2.fromOffset(10, 268), UDim2.new(1, -20, 0, 16), "TextDim")
 	local state = {
 		Headless = options.Headless == true,
@@ -7030,20 +7207,10 @@ function Section.AddAvatarPreview(self, options)
 	local yaw = 0
 	local function updateCamera()
 		if not camera then return end
-		if rootPart and rootPart.Parent then
-			local forward = -rootPart.CFrame.LookVector
-			if math.abs(yaw) < 0.001 then
-				local camPos = rootPart.Position + forward * 6.5 + Vector3.new(0, 0.2, 0)
-				pcall(function() camera.CFrame = CFrame.lookAt(camPos, rootPart.Position - Vector3.new(0, 0.3, 0)) end)
-			else
-				local target = rootPart.Position + Vector3.new(0, 0.8, 0)
-				local offset = forward * (math.cos(yaw) * 6.5) + rootPart.CFrame.RightVector * (math.sin(yaw) * 6.5) + Vector3.new(0, 1.2, 0)
-				pcall(function() camera.CFrame = CFrame.lookAt(target + offset, target) end)
-			end
-		else
-			local target = Vector3.new(0, 1, 0)
-			pcall(function() camera.CFrame = CFrame.lookAt(target + Vector3.new(0, 1.2, 6.5), target) end)
-		end
+		pcall(function()
+			camera.FieldOfView = 38
+			camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.3, -5.2), Vector3.new(0, 0.2, 0))
+		end)
 	end
 	local function clearClone()
 		if clone then pcall(function() clone:Destroy() end) end
@@ -7052,20 +7219,71 @@ function Section.AddAvatarPreview(self, options)
 		bonePart = nil
 		originalParts = {}
 	end
-	local function remember(part)
-		if part and not originalParts[part] then
-			originalParts[part] = { tr = part.Transparency, ltm = part.LocalTransparencyModifier }
+	local function getProperty(object, name)
+		local ok, value = pcall(function() return object[name] end)
+		if ok then return value end
+		return nil
+	end
+	local function setProperty(object, name, value)
+		if value == nil then return end
+		pcall(function() object[name] = value end)
+	end
+	local function remember(object)
+		if not object or originalParts[object] then return end
+		local values = {
+			tr = getProperty(object, "Transparency"),
+			ltm = getProperty(object, "LocalTransparencyModifier"),
+			canCollide = getProperty(object, "CanCollide"),
+			canQuery = getProperty(object, "CanQuery"),
+			canTouch = getProperty(object, "CanTouch"),
+			meshes = {},
+		}
+		if object:IsA("BasePart") then
+			for _, mesh in ipairs(object:GetDescendants()) do
+				if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then
+					local ok, copied = pcall(function() return mesh:Clone() end)
+					table.insert(values.meshes, { original = mesh, copied = ok and copied or nil, parent = mesh.Parent })
+				end
+			end
+		end
+		originalParts[object] = values
+	end
+	local function hidePart(object)
+		if not object then return end
+		remember(object)
+		pcall(function() object.Transparency = 1 end)
+		pcall(function() object.LocalTransparencyModifier = 1 end)
+		if object:IsA("BasePart") then
+			pcall(function()
+				object.CanCollide = false
+				object.CanQuery = false
+				object.CanTouch = false
+			end)
+			for _, mesh in ipairs(object:GetDescendants()) do
+				if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then pcall(function() mesh:Destroy() end) end
+			end
 		end
 	end
-	local function hidePart(part)
-		if not part then return end
-		remember(part)
-		pcall(function()
-			part.Transparency = 1
-			part.LocalTransparencyModifier = 1
-		end)
+	local removeBone
+	local function restoreParts()
+		for object, values in pairs(originalParts) do
+			if object and object.Parent then
+				setProperty(object, "Transparency", values.tr)
+				setProperty(object, "LocalTransparencyModifier", values.ltm)
+				if object:IsA("BasePart") then
+					setProperty(object, "CanCollide", values.canCollide)
+					setProperty(object, "CanQuery", values.canQuery)
+					setProperty(object, "CanTouch", values.canTouch)
+				end
+				for _, mesh in ipairs(values.meshes) do
+					if mesh.copied and not mesh.copied.Parent then pcall(function() mesh.copied.Parent = mesh.parent or object end) end
+				end
+			end
+		end
+		originalParts = {}
+		removeBone()
 	end
-	local function removeBone()
+	removeBone = function()
 		if not clone then return end
 		local bones = {}
 		for _, object in ipairs(clone:GetDescendants()) do
@@ -7074,50 +7292,57 @@ function Section.AddAvatarPreview(self, options)
 		for _, bone in ipairs(bones) do pcall(function() bone:Destroy() end) end
 		bonePart = nil
 	end
-	local function restoreParts()
-		for part, values in pairs(originalParts) do
-			if part and part.Parent then
-				pcall(function()
-					part.Transparency = values.tr
-					part.LocalTransparencyModifier = values.ltm
-				end)
-			end
-		end
-		originalParts = {}
-		removeBone()
-	end
-	local function createBone(model, torso, leg)
-		local anchor = leg or torso
-		if not anchor then return end
-		local bone = Instance.new("Part")
-		bone.Name = "_VavilonKorbloxBone"
-		bone.Size = Vector3.new(0.7, math.max(anchor.Size.Y * 1.35, 2.5), 0.7)
-		bone.Color = Color3.fromRGB(25, 25, 30)
-		bone.Material = Enum.Material.SmoothPlastic
-		bone.Transparency = 0
-		bone.LocalTransparencyModifier = 0
-		bone.CanCollide = false
-		bone.CanQuery = false
-		bone.CanTouch = false
-		bone.Massless = true
-		bone.Anchored = true
-		bone.CastShadow = false
-		bone.CFrame = anchor.CFrame * CFrame.Angles(math.rad(90), 0, 0)
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.FileMesh
-		mesh.MeshId = "rbxassetid://902942096"
-		mesh.TextureId = "rbxassetid://902843398"
-		mesh.Scale = Vector3.new(1, 1, 1)
-		mesh.Parent = bone
-		bone.Parent = model
+	local function weldBone(bone, anchor)
 		local weld = Instance.new("Weld")
 		weld.Name = "VavilonKorbloxWeld"
 		weld.Part0 = bone
-		weld.Part1 = leg or torso or anchor
+		weld.Part1 = anchor
 		weld.C0 = CFrame.new()
-		weld.C1 = weld.Part1.CFrame:ToObjectSpace(bone.CFrame)
+		weld.C1 = anchor.CFrame:ToObjectSpace(bone.CFrame)
 		weld.Parent = bone
-		bonePart = bone
+	end
+	local function createBone(model, rightUpper, rightLower, rightFoot)
+		local anchor = rightUpper or model:FindFirstChild("Right Leg", true)
+			or model:FindFirstChild("UpperTorso", true) or model:FindFirstChild("HumanoidRootPart", true)
+		if not anchor then return end
+		local upperLength = rightUpper and rightUpper.Size.Y or 1
+		local lowerLength = rightLower and rightLower.Size.Y or 0
+		local baseLength = math.max(1.2, (upperLength + lowerLength) * 0.7)
+		local base = Instance.new("Part")
+		base.Name = "_VavilonKorbloxBone"
+		base.Size = Vector3.new(0.45, baseLength, 0.45)
+		base.Color = Color3.fromRGB(28, 30, 38)
+		base.Material = Enum.Material.SmoothPlastic
+		base.Transparency = 0
+		base.LocalTransparencyModifier = 0
+		base.CanCollide = false
+		base.CanQuery = false
+		base.CanTouch = false
+		base.Massless = true
+		base.Anchored = true
+		base.CastShadow = false
+		base.CFrame = CFrame.new(anchor.Position.X, anchor.Position.Y - anchor.Size.Y * 0.5 - baseLength * 0.5, anchor.Position.Z)
+		base.Parent = model
+		weldBone(base, anchor)
+		local tip = Instance.new("Part")
+		tip.Name = "_VavilonKorbloxTip"
+		tip.Size = Vector3.new(0.55, 0.35, 0.55)
+		tip.Color = Color3.fromRGB(92, 225, 230)
+		tip.Material = Enum.Material.Neon
+		tip.Transparency = 0
+		tip.CanCollide = false
+		tip.CanQuery = false
+		tip.CanTouch = false
+		tip.Massless = true
+		tip.Anchored = true
+		tip.CastShadow = false
+		tip.Parent = base
+		tip.CFrame = CFrame.new(base.Position.X, base.Position.Y - baseLength * 0.5 - 0.175, base.Position.Z)
+		local tipWeld = Instance.new("WeldConstraint")
+		tipWeld.Part0 = tip
+		tipWeld.Part1 = base
+		tipWeld.Parent = tip
+		bonePart = base
 	end
 	local function applyState()
 		if not clone then return end
@@ -7139,19 +7364,38 @@ function Section.AddAvatarPreview(self, options)
 			local rightUpper = clone:FindFirstChild("RightUpperLeg", true)
 			local rightLower = clone:FindFirstChild("RightLowerLeg", true)
 			local rightFoot = clone:FindFirstChild("RightFoot", true)
-			local rightLeg = clone:FindFirstChild("Right Leg", true)
 			hidePart(rightUpper)
 			hidePart(rightLower)
 			hidePart(rightFoot)
-			hidePart(rightLeg)
-			local torso = clone:FindFirstChild("UpperTorso", true)
-				or clone:FindFirstChild("LowerTorso", true)
-				or clone:FindFirstChild("Torso", true)
-				or clone:FindFirstChild("HumanoidRootPart", true)
-			createBone(clone, torso, rightLower or rightLeg or rightUpper or torso)
+			hidePart(clone:FindFirstChild("Right Leg", true))
+			createBone(clone, rightUpper, rightLower, rightFoot)
 		end
 		status.Text = state.Korblox and "KORBLOX BONE // LIVE" or "DRAG TO ROTATE"
 		status.TextColor3 = state.Korblox and accent or theme:Color("TextDim")
+	end
+	local function descriptionFrom(source)
+		if source and source:IsA("HumanoidDescription") then return source end
+		local humanoid = source and source:FindFirstChildOfClass("Humanoid")
+		if not humanoid and Players.LocalPlayer.Character then
+			humanoid = Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		end
+		if humanoid and humanoid.GetAppliedDescription then
+			local ok, description = pcall(function() return humanoid:GetAppliedDescription() end)
+			if ok and description then return description end
+		end
+		return Instance.new("HumanoidDescription")
+	end
+	local function cleanModel(source)
+		local ok, model = pcall(function()
+			return Players:CreateHumanoidModelFromDescription(descriptionFrom(source), Enum.HumanoidRigType.R15)
+		end)
+		if ok and model then return model end
+		local oldArchivable = source.Archivable
+		pcall(function() source.Archivable = true end)
+		local clonedOk, cloned = pcall(function() return source:Clone() end)
+		pcall(function() source.Archivable = oldArchivable end)
+		if clonedOk and cloned then return cloned end
+		return nil
 	end
 	local function prepareClone(source)
 		clearClone()
@@ -7160,16 +7404,13 @@ function Section.AddAvatarPreview(self, options)
 			status.Text = "NO CHARACTER"
 			return
 		end
-		local oldArchivable = source.Archivable
-		pcall(function() source.Archivable = true end)
-		local ok, cloned = pcall(function() return source:Clone() end)
-		pcall(function() source.Archivable = false end)
-		pcall(function() source.Archivable = oldArchivable end)
-		if not ok or not cloned then
+		local model = cleanModel(source)
+		if not model then
 			status.Text = "AVATAR CLONE FAILED"
 			return
 		end
-		clone = cloned
+		clone = model
+		clone.Name = "VavilonR15Preview"
 		for _, object in ipairs(clone:GetDescendants()) do
 			if object:IsA("Script") or object:IsA("LocalScript") or object:IsA("ModuleScript") then
 				pcall(function() object:Destroy() end)
@@ -7180,7 +7421,6 @@ function Section.AddAvatarPreview(self, options)
 					object.CanQuery = false
 					object.CanTouch = false
 					object.Massless = true
-					object.Transparency = 0
 					object.LocalTransparencyModifier = 0
 				end)
 			end
@@ -7194,7 +7434,6 @@ function Section.AddAvatarPreview(self, options)
 			pcall(function() clone:PivotTo(CFrame.new(0, 0, 0)) end)
 			rootPart = clone:FindFirstChild(root.Name, true) or root
 		end
-		removeBone()
 		applyState()
 		updateCamera()
 	end
@@ -7241,10 +7480,10 @@ function Section.AddAvatarPreview(self, options)
 	})
 	grip.InputBegan:Connect(function(input)
 		if not Core.isPress(input) then return end
-		local start = input.Position
+		local start = Core.vector2(input.Position)
 		Core.drag(input, function(position)
 			yaw = yaw - (position.X - start.X) * 0.01
-			updateCamera()
+			if clone then pcall(function() clone:PivotTo(CFrame.Angles(0, math.rad(yaw), 0) * CFrame.new(0, 0, 0)) end) end
 		end)
 	end)
 	local checkElapsed = 0
@@ -7661,9 +7900,70 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	nameButton.Activated:Connect(function()
 		if onSelect then onSelect() end
 	end)
+	local statusPopupClose
 	tagButton.Activated:Connect(function()
 		if #row.Items == 0 then return end
-		row:SetIndex(row.Index % #row.Items + 1)
+		local hasWhitelist, hasAutoTarget = false, false
+		for _, item in ipairs(row.Items) do
+			if item == "Whitelist" then hasWhitelist = true end
+			if item == "Auto Target" then hasAutoTarget = true end
+		end
+		if not (hasWhitelist and hasAutoTarget) then
+			row:SetIndex(row.Index % #row.Items + 1)
+			return
+		end
+		if statusPopupClose then
+			statusPopupClose()
+			return
+		end
+		local popup, close
+		popup, close = self.Window:_openPopup(tagButton, 150, 100, function() statusPopupClose = nil end)
+		statusPopupClose = close
+		local layer = popup.Parent.Parent
+		layer.ZIndex = 50
+		popup.Parent.ZIndex = 50
+		popup.ZIndex = 51
+		for _, child in ipairs(popup:GetChildren()) do child:Destroy() end
+		popup.BackgroundColor3 = Color3.fromRGB(11, 12, 16)
+		popup.BackgroundTransparency = 0
+		local popupStroke = Instance.new("UIStroke")
+		popupStroke.Color = Color3.fromRGB(31, 33, 43)
+		popupStroke.Thickness = 1
+		popupStroke.Parent = popup
+		local modes = { "None", "Whitelist", "Auto Target" }
+		local function choose(mode)
+			local index = 1
+			for i, item in ipairs(row.Items) do if item == mode then index = i break end end
+			if statusPopupClose then
+				local currentClose = statusPopupClose
+				statusPopupClose = nil
+				currentClose()
+			end
+			row:SetIndex(index, true)
+			if onTag then onTag(index, mode) end
+		end
+		for index, mode in ipairs(modes) do
+			local option = Core.new("TextButton", {
+				Name = "Status_" .. mode:gsub(" ", ""),
+				Text = mode,
+				TextSize = 12,
+				Font = Enum.Font.Code,
+				TextColor3 = mode == row:GetValue() and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(122, 132, 153),
+				BackgroundColor3 = Color3.fromRGB(11, 12, 16),
+				BackgroundTransparency = 0,
+				Position = UDim2.fromOffset(4, 4 + (index - 1) * 32),
+				Size = UDim2.new(1, -8, 0, 28),
+				ZIndex = 52,
+				Parent = popup,
+			})
+			local optionStroke = Instance.new("UIStroke")
+			optionStroke.Color = Color3.fromRGB(31, 33, 43)
+			optionStroke.Thickness = 1
+			optionStroke.Parent = option
+			option.MouseEnter:Connect(function() option.BackgroundColor3 = Color3.fromRGB(31, 33, 43) end)
+			option.MouseLeave:Connect(function() option.BackgroundColor3 = Color3.fromRGB(11, 12, 16) end)
+			option.Activated:Connect(function() choose(mode) end)
+		end
 	end)
 	if player then
 		local avatar = Core.new("ImageLabel", {
@@ -7968,10 +8268,12 @@ function Adapter.CreateKeybindHUD(self, options)
 	options = options or {}
 	local parent, owned = hudParent(options)
 	local theme = Theme.new(options.Theme or "Reaper")
-	local accent = options.Accent or Adapter.Accents.Violet
+	local ice = Color3.fromRGB(158, 176, 204)
+	local steel = Color3.fromRGB(122, 132, 153)
 	local hud = Core.new("Frame", {
 		Name = "_vavilonHud",
-		AutomaticSize = Enum.AutomaticSize.XY,
+		AutomaticSize = Enum.AutomaticSize.None,
+		Size = UDim2.fromOffset(320, 60),
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 8, 1, -95),
 		BackgroundColor3 = Color3.fromRGB(5, 5, 7),
@@ -7987,7 +8289,7 @@ function Adapter.CreateKeybindHUD(self, options)
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "Stroke"
 	stroke.Color = Color3.fromRGB(31, 33, 43)
-	stroke.Thickness = 1
+	stroke.Thickness = 2
 	stroke.Transparency = 0
 	stroke.Parent = hud
 	local padding = Instance.new("UIPadding")
@@ -7996,14 +8298,107 @@ function Adapter.CreateKeybindHUD(self, options)
 	padding.PaddingRight = UDim.new(0, 8)
 	padding.PaddingTop = UDim.new(0, 6)
 	padding.PaddingBottom = UDim.new(0, 6)
-	padding.Parent = hud
+	local content = Core.new("Frame", {
+		Name = "Content",
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundTransparency = 1,
+		Parent = hud,
+	})
+	padding.Parent = content
+	local outer = Instance.new("UIListLayout")
+	outer.Name = "OuterLayout"
+	outer.FillDirection = Enum.FillDirection.Vertical
+	outer.Padding = UDim.new(0, 3)
+	outer.SortOrder = Enum.SortOrder.LayoutOrder
+	outer.Parent = content
+	local header = Core.new("TextLabel", {
+		Name = "Header",
+		Text = "VAVILON // BINDS",
+		TextSize = 11,
+		Font = Enum.Font.Code,
+		TextColor3 = ice,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		BackgroundTransparency = 1,
+		TextTransparency = 0,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 18),
+		LayoutOrder = 0,
+		ZIndex = 41,
+		Parent = content,
+	})
+	local headerPadding = Instance.new("UIPadding")
+	headerPadding.PaddingRight = UDim.new(0, 8)
+	headerPadding.Parent = header
+	local headerLine = Core.new("Frame", {
+		Name = "AccentLine",
+		BackgroundColor3 = ice,
+		BackgroundTransparency = 0.25,
+		Size = UDim2.new(1, 0, 0, 1),
+		LayoutOrder = 1,
+		ZIndex = 41,
+		Parent = content,
+	})
+	local listHolder = Core.new("Frame", {
+		Name = "Rows",
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Size = UDim2.fromOffset(0, 30),
+		BackgroundTransparency = 1,
+		LayoutOrder = 2,
+		Parent = content,
+	})
 	local list = Instance.new("UIListLayout")
 	list.Name = "List"
 	list.FillDirection = Enum.FillDirection.Horizontal
 	list.VerticalAlignment = Enum.VerticalAlignment.Center
-	list.Padding = UDim.new(0, 6)
+	list.Padding = UDim.new(0, 5)
 	list.SortOrder = Enum.SortOrder.LayoutOrder
-	list.Parent = hud
+	list.Parent = listHolder
+	local function fitHud()
+		local size = content.AbsoluteSize
+		if size.X > 0 and size.Y > 0 then
+			hud.Size = UDim2.fromOffset(size.X, size.Y)
+		end
+	end
+	content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitHud)
+	fitHud()
+	local inner = Core.new("Frame", {
+		Name = "InnerBorder",
+		Position = UDim2.fromOffset(2, 2),
+		Size = UDim2.new(1, -4, 1, -4),
+		BackgroundTransparency = 1,
+		Active = false,
+		ZIndex = 42,
+		Parent = hud,
+	})
+	local innerStroke = Instance.new("UIStroke")
+	innerStroke.Color = Color3.fromRGB(18, 19, 26)
+	innerStroke.Thickness = 1
+	innerStroke.Transparency = 0
+	innerStroke.Parent = inner
+	local corners = {}
+	for _, spec in ipairs({
+		{ UDim2.new(0, 3, 0, 3), UDim2.fromOffset(5, 1) },
+		{ UDim2.new(0, 3, 0, 3), UDim2.fromOffset(1, 5) },
+		{ UDim2.new(1, -8, 0, 3), UDim2.fromOffset(5, 1) },
+		{ UDim2.new(1, -4, 0, 3), UDim2.fromOffset(1, 5) },
+		{ UDim2.new(0, 3, 1, -4), UDim2.fromOffset(5, 1) },
+		{ UDim2.new(0, 3, 1, -8), UDim2.fromOffset(1, 5) },
+		{ UDim2.new(1, -8, 1, -4), UDim2.fromOffset(5, 1) },
+		{ UDim2.new(1, -4, 1, -8), UDim2.fromOffset(1, 5) },
+	}) do
+		local corner = Core.new("Frame", {
+			Position = spec[1],
+			Size = spec[2],
+			BackgroundColor3 = ice,
+			BackgroundTransparency = 0,
+			Active = false,
+			ZIndex = 43,
+			Parent = hud,
+		})
+		table.insert(corners, corner)
+	end
 	local controller = {
 		Frame = hud,
 		Scale = scale,
@@ -8018,14 +8413,14 @@ function Adapter.CreateKeybindHUD(self, options)
 	local dragInput, dragStart, hudStart
 	local dragBegan = hud.InputBegan:Connect(function(input)
 		if not Core.isPress(input) then return end
-		dragInput, dragStart, hudStart = input, input.Position, hud.Position
+		dragInput, dragStart, hudStart = input, Core.vector2(input.Position), hud.Position
 	end)
 	local dragChanged = UserInputService.InputChanged:Connect(function(input)
-		if not dragInput or not hud.Parent then return end
+		if not dragInput or not dragStart or not hud.Parent then return end
 		local mouseMove = dragInput.UserInputType == Enum.UserInputType.MouseButton1
 			and input.UserInputType == Enum.UserInputType.MouseMovement
 		if not mouseMove and input ~= dragInput then return end
-		local delta = input.Position - dragStart
+		local delta = Core.vector2(input.Position) - dragStart
 		hud.Position = UDim2.new(hudStart.X.Scale, hudStart.X.Offset + delta.X, hudStart.Y.Scale, hudStart.Y.Offset + delta.Y)
 	end)
 	local dragEnded = UserInputService.InputEnded:Connect(function(input)
@@ -8039,10 +8434,15 @@ function Adapter.CreateKeybindHUD(self, options)
 		self._transparency = value
 		self.Frame.BackgroundTransparency = value
 		self.Stroke.Transparency = value
+		innerStroke.Transparency = value
+		header.TextTransparency = value
+		headerLine.BackgroundTransparency = math.clamp(0.25 + value, 0, 1)
+		for _, corner in ipairs(corners) do corner.BackgroundTransparency = value end
 		for _, entry in ipairs(self.Rows) do
 			entry.Frame.BackgroundTransparency = value
 			entry.Frame.TextTransparency = value
 			entry.Stroke.Transparency = value
+			entry.Indicator.BackgroundTransparency = value
 		end
 	end
 	function controller:AddRow(order, label, bindFn, activeFn, always)
@@ -8051,17 +8451,17 @@ function Adapter.CreateKeybindHUD(self, options)
 			Text = tostring(label or ""),
 			TextSize = 12,
 			Font = Enum.Font.Code,
-			TextColor3 = Color3.fromRGB(213, 217, 226),
+			TextColor3 = steel,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
-			BackgroundColor3 = Color3.fromRGB(10, 11, 15),
+			BackgroundColor3 = Color3.fromRGB(11, 12, 16),
 			BackgroundTransparency = self._transparency,
 			TextTransparency = self._transparency,
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromOffset(0, 28),
 			LayoutOrder = order or (#self.Rows + 1),
 			ZIndex = 41,
-			Parent = self.Frame,
+			Parent = listHolder,
 		})
 		local rowStroke = Instance.new("UIStroke")
 		rowStroke.Name = "Stroke"
@@ -8071,12 +8471,23 @@ function Adapter.CreateKeybindHUD(self, options)
 		rowStroke.Parent = row
 		local rowPadding = Instance.new("UIPadding")
 		rowPadding.Name = "Padding"
-		rowPadding.PaddingLeft = UDim.new(0, 8)
+		rowPadding.PaddingLeft = UDim.new(0, 10)
 		rowPadding.PaddingRight = UDim.new(0, 8)
 		rowPadding.PaddingTop = UDim.new(0, 4)
 		rowPadding.PaddingBottom = UDim.new(0, 4)
 		rowPadding.Parent = row
-		local entry = { Frame = row, Label = label, Bind = bindFn, Active = activeFn, Always = always, Stroke = rowStroke }
+		local indicator = Core.new("Frame", {
+			Name = "Indicator",
+			Position = UDim2.fromOffset(4, 7),
+			Size = UDim2.fromOffset(2, 14),
+			BackgroundColor3 = ice,
+			BackgroundTransparency = self._transparency,
+			Visible = false,
+			Active = false,
+			ZIndex = 42,
+			Parent = row,
+		})
+		local entry = { Frame = row, Label = label, Bind = bindFn, Active = activeFn, Always = always, Stroke = rowStroke, Indicator = indicator }
 		table.insert(self.Rows, entry)
 		local update = function()
 			local okBind, bindText = false, nil
@@ -8094,17 +8505,17 @@ function Adapter.CreateKeybindHUD(self, options)
 			end
 			row.Visible = always or filter == false or active
 			if not row.Visible then return end
-			bindText = tostring(bindText)
-			if bindText == "nil" or bindText == "" then bindText = "None" end
-			row.Text = tostring(label or "") .. "  [" .. bindText .. "]"
-			local currentAccent = accent
-			if type(options.GetAccent) == "function" then
-				local okAccent, value = pcall(options.GetAccent)
-				if okAccent and value ~= nil then currentAccent = value end
+			if bindFn == nil then
+				row.Text = tostring(label or "")
+			else
+				bindText = tostring(bindText)
+				if bindText == "nil" or bindText == "" then bindText = "None" end
+				row.Text = tostring(label or "") .. "  [" .. bindText .. "]"
 			end
-			row.TextColor3 = active and currentAccent or theme:Color("Text")
-			row.BackgroundColor3 = active and theme:Color("Hover") or theme:Color("Card")
-			rowStroke.Color = active and currentAccent or theme:Color("Edge")
+			row.TextColor3 = active and ice or steel
+			row.BackgroundColor3 = active and Color3.fromRGB(14, 16, 22) or Color3.fromRGB(11, 12, 16)
+			rowStroke.Color = active and Color3.fromRGB(45, 53, 72) or Color3.fromRGB(31, 33, 43)
+			indicator.Visible = active
 		end
 		entry.Update = update
 		update()
@@ -8113,12 +8524,10 @@ function Adapter.CreateKeybindHUD(self, options)
 	function controller:Refresh()
 		for _, entry in ipairs(self.Rows) do entry.Update() end
 	end
-	function controller:SetAccent(value)
-		accent = value
+	function controller:SetAccent()
 		self:Refresh()
 	end
-	function controller:SetTheme(value)
-		if value and value.Accent then accent = value.Accent end
+	function controller:SetTheme()
 		self:Refresh()
 	end
 	function controller:SetLayout(layout)
@@ -8382,13 +8791,13 @@ end
 
 local PAGE_SCENES = {
 	["Silent Aim"] = { Label = "SILENT AIM // TARGET FIELD", Kind = "aim" },
-	["Bullet Spread"] = { Label = "BULLET SPREAD // GRAVE PLATE", Kind = "bullet" },
+	["Bullet Spread"] = { Label = "BULLET SPREAD // GRAVEYARD", Kind = "bullet" },
 	Camlock = { Label = "CAMLOCK // NIGHT TRACK", Kind = "camlock" },
 	Hitbox = { Label = "HITBOX // SIZE LAB", Kind = "hitbox" },
-	Shop = { Label = "SHOP // WEAPON RACK", Kind = "shop" },
-	Visuals = { Label = "VISUALS // ALCHEMY", Kind = "visuals" },
+	Resolver = { Label = "RESOLVER // DESYNC GHOST", Kind = "resolver" },
+	Visuals = { Label = "VISUALS // REQUIEM PIANO", Kind = "visuals" },
 	ESP = { Label = "ESP // NIGHT ALLEY", Kind = "esp" },
-	Misc = { Label = "MISC // ROOFTOPS", Kind = "misc" },
+	Misc = { Label = "MISC // HAUNTED GRAVEYARD", Kind = "misc" },
 	["Skin Changer"] = { Label = "SKIN CHANGER // WEAPON STAND", Kind = "skin" },
 }
 
@@ -8425,6 +8834,7 @@ local function buildPageScene(scene, config, options, tab)
 	local front = scene:Group(scene.Middle, 5)
 	local fx = scene:Group(scene.Middle, 7)
 	local overlay = scene:Group(scene.Middle, 9)
+	local ambientClouds, ambientFog = {}, {}
 	local function sky(top, bottom, starCount)
 		for index = 0, 7 do
 			rect(back, -180, index * 4, 360, 4, Core.mix(top, bottom, index / 7), 1)
@@ -8433,6 +8843,41 @@ local function buildPageScene(scene, config, options, tab)
 			local x = (scene.scatter(index, 3) - 0.5) * 330
 			local y = 1 + scene.scatter(index, 7) * 18
 			rect(back, x, y, index % 6 == 0 and 2 or 1, index % 6 == 0 and 2 or 1, index % 4 == 0 and "F" or "9", 2)
+		end
+		local moonX, moonY = 112, 8
+		local glow = scene:Shapes(back, scene.disc(15, "D"), moonX, moonY, 2)
+		for _, frame in ipairs(glow.Frames) do frame.BackgroundTransparency = 0.93 end
+		scene:Shapes(back, scene.disc(11, "9"), moonX, moonY, 2)
+		scene:Shapes(back, scene.disc(10, "A"), moonX, moonY, 2)
+		for _, crater in ipairs({ { -5, -3, 3, 2 }, { 3, -5, 2, 2 }, { 5, 3, 3, 2 }, { -4, 5, 2, 1 } }) do
+			rect(back, moonX + crater[1], moonY + crater[2], crater[3], crater[4], "9", 3)
+		end
+		for index, y in ipairs({ 7, 15, 23 }) do
+			local cloud = scene:Group(back, 3)
+			rect(cloud, 0, 0, 28, 1, "8", 3, 0.35)
+			rect(cloud, 5, 1, 32, 1, "6", 3, 0.35)
+			rect(cloud, 11, -1, 12, 1, "8", 3, 0.35)
+			table.insert(ambientClouds, { group = cloud, y = y, speed = 1.1 + index * 0.45, start = index * 53 })
+		end
+		scene:Shapes(back, scene.ridge(-180, 180, 35, "3", function(x)
+			return 30 - 2.2 * math.sin(x * 0.07) - 1.4 * math.sin(x * 0.19 + 1)
+		end), 0, 2)
+		for x = -176, 176, 7 do
+			rect(back, x, 31 + (x % 3), 1, 2, "5", 3)
+			rect(back, x + 2, 32 - (x % 2), 1, 1, "6", 3)
+		end
+		for _, wood in ipairs({
+			{ 145, 12, 7, 22 }, { 143, 18, 2, 12 }, { 141, 25, 3, 9 }, { 137, 29, 8, 2 },
+			{ 128, 27, 12, 2 }, { 119, 25, 10, 1 }, { 151, 20, 2, 8 }, { 154, 16, 5, 2 },
+		}) do
+			rect(back, wood[1], wood[2], wood[3], wood[4], "1", 2)
+		end
+		for _, pixel in ipairs({ { 126, 19, 5, 2 }, { 130, 17, 3, 2 }, { 124, 20, 2, 1 }, { 132, 19, 4, 1 }, { 127, 22, 1, 3 }, { 131, 22, 1, 3 } }) do
+			rect(back, pixel[1], pixel[2], pixel[3], pixel[4], "1", 3)
+		end
+		for index = 1, 10 do
+			local frame = rect(front, -150 + index * 25, 24 + index % 3, 20, 1, "A", 6, 0.84)
+			table.insert(ambientFog, { frame = frame, index = index })
 		end
 	end
 	local function fog(parent, count, baseY)
@@ -8495,13 +8940,50 @@ local function buildPageScene(scene, config, options, tab)
 		zone("ArmR", "ARMS", "Right Arm", "RightUpperArm", 6, 6, 3, 11)
 		zone("LegL", "LEGS", "Left Leg", "LeftUpperLeg", -4, 16, 3, 10)
 		zone("LegR", "LEGS", "Right Leg", "RightUpperLeg", 1, 16, 3, 10)
+		rect(group, -2, 2, 1, 1, VAVILON_ICE, layer + 1, 0.35)
+		rect(group, 1, 2, 1, 1, VAVILON_ICE, layer + 1, 0.35)
+		rect(group, -4, 7, 8, 1, VAVILON_STROKE, layer + 1)
+		rect(group, -1, 8, 2, 6, VAVILON_STROKE, layer + 1, 0.5)
+		rect(group, -5, 15, 10, 1, VAVILON_ICE, layer + 1, 0.45)
+		rect(group, -3, 18, 1, 6, VAVILON_STROKE, layer + 1)
+		rect(group, 2, 18, 1, 6, VAVILON_STROKE, layer + 1)
 		scene:Put(group, x, y)
 		local figure = { Group = group, Zones = zones, X = x, Y = y }
+		function figure:RepositionButtons()
+			for _, z in ipairs(zones) do
+				if z.button then
+					local originX = scene.Stage.AbsoluteSize.X * 0.5
+					if scene.Columns > 0 then originX = scene.Columns * scene.Cell * 0.5 end
+					z.button.Position = UDim2.fromOffset(
+						Core.round(originX + (self.X + z.x) * scene.Cell),
+						Core.round((self.Y + z.y) * scene.Cell)
+					)
+				end
+			end
+		end
 		function figure:Move(nx, ny)
 			self.X, self.Y = nx, ny
 			scene:Put(group, nx, ny)
+			self:RepositionButtons()
 		end
 		if interactive == false then return figure end
+		scene.Stage:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() figure:RepositionButtons() end)
+		for _, z in ipairs(zones) do
+			local button = Core.new("TextButton", {
+				Name = "BodyZone_" .. z.key,
+				Text = "",
+				BackgroundTransparency = 1,
+				Active = true,
+				ZIndex = 40,
+				Parent = scene.Stage,
+			})
+			button.Size = UDim2.fromOffset(Core.round(z.w * scene.Cell), Core.round(z.h * scene.Cell))
+			z.button = button
+			button.InputBegan:Connect(function(input)
+				if Core.isPress(input) then figure:Select(z, true) end
+			end)
+		end
+		figure:RepositionButtons()
 		local selected
 		local function matches(zone, value)
 			if zone.silent == value or zone.cam == value then return true end
@@ -8568,9 +9050,121 @@ local function buildPageScene(scene, config, options, tab)
 	local onActivate
 	local update
 	local function pointFromInput(input)
-		local position = input.Position - scene.Stage.AbsolutePosition
+		local inputPosition = Core.vector2(input.Position)
+		local stagePosition = Core.vector2(scene.Stage.AbsolutePosition)
+		local position = inputPosition - stagePosition
 		local columns = scene.Columns > 0 and scene.Columns or 100
 		return position.X / scene.Cell - columns / 2, position.Y / scene.Cell
+	end
+	local function tintFigure(figure, color, transparency)
+		for _, zone in ipairs(figure.Zones) do
+			zone.frame.BackgroundColor3 = color
+			zone.frame.BackgroundTransparency = transparency
+			zone.stroke.Enabled = false
+		end
+		for _, object in ipairs(figure.Group:GetChildren()) do
+			if object:IsA("Frame") then
+				object.BackgroundColor3 = color
+				object.BackgroundTransparency = transparency
+			end
+		end
+	end
+	local function stageButton(name, x, y, width, height, layer)
+		local button = Core.new("TextButton", {
+			Name = name,
+			Text = "",
+			BackgroundTransparency = 1,
+			Active = true,
+			ZIndex = layer or 40,
+			Parent = scene.Stage,
+		})
+		button.Size = UDim2.fromOffset(Core.round(width * scene.Cell), Core.round(height * scene.Cell))
+		local function place()
+			local originX = scene.Stage.AbsoluteSize.X * 0.5
+			if scene.Columns > 0 then originX = scene.Columns * scene.Cell * 0.5 end
+			button.Position = UDim2.fromOffset(Core.round(originX + x * scene.Cell), Core.round(y * scene.Cell))
+		end
+		scene.Stage:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+		place()
+		return button, place
+	end
+	local function graveyard(back, front)
+		rect(front, -180, 27, 360, 5, Color3.fromRGB(8, 10, 14), 4)
+		rect(back, -180, 15, 360, 2, Color3.fromRGB(35, 39, 49), 3)
+		rect(back, -180, 22, 360, 2, Color3.fromRGB(28, 32, 41), 3)
+		for x = -174, 174, 18 do
+			rect(back, x, 11, 2, 17, Color3.fromRGB(42, 46, 57), 3)
+			rect(back, x - 1, 10, 4, 2, Color3.fromRGB(62, 67, 79), 4)
+			rect(back, x, 24, 1, 4, Color3.fromRGB(20, 24, 31), 4)
+		end
+		for _, grave in ipairs({
+			{ -142, 18, 15, 9, false }, { -112, 20, 11, 7, true }, { -70, 17, 17, 10, false },
+			{ 92, 19, 14, 8, true }, { 126, 17, 17, 10, false }, { 153, 21, 10, 6, true },
+		}) do
+			local x, y, w, h, cross = grave[1], grave[2], grave[3], grave[4], grave[5]
+			rect(front, x, y, w, h, Color3.fromRGB(48, 51, 61), 5)
+			rect(front, x + 1, y - 1, w - 2, 2, Color3.fromRGB(75, 78, 89), 6)
+			rect(front, x + 2, y + 2, 2, h - 3, Color3.fromRGB(30, 33, 42), 6)
+			if cross then
+				rect(front, x + w / 2 - 1, y - 7, 2, 9, Color3.fromRGB(70, 73, 84), 6)
+				rect(front, x + w / 2 - 5, y - 4, 10, 2, Color3.fromRGB(70, 73, 84), 6)
+			else
+				rect(front, x + 4, y + 3, w - 8, 2, Color3.fromRGB(25, 28, 36), 6)
+				rect(front, x + 5, y + 6, w - 10, 1, Color3.fromRGB(25, 28, 36), 6)
+			end
+			rect(front, x + w - 3, y + 1, 2, 2, Color3.fromRGB(18, 20, 27), 7)
+		end
+		for index = 1, 30 do
+			local x = -176 + (index * 37) % 350
+			rect(front, x, 26 - index % 3, 1, 2, Color3.fromRGB( 30, 45, 35), 6)
+		end
+	end
+	local function weaponArt(parent, x, y, layer, kind, color)
+		layer = layer or 7
+		color = color or "D"
+		kind = string.lower(tostring(kind or "revolver"))
+		local group = scene:Group(parent, layer)
+		local lit = {}
+		local function piece(px, py, width, height, key, glow)
+			local frame = rect(group, px, py, width, height, key or color, layer)
+			if glow then lit[#lit + 1] = frame end
+		end
+		if kind:find("shotgun", 1, true) then
+			piece(-29, -4, 49, 3, color, true)
+			piece(-27, -6, 42, 1, "A", false)
+			piece(-9, 0, 17, 4, "7", true)
+			piece(17, -2, 14, 8, "6", false)
+			piece(23, 4, 8, 5, "5", false)
+		elseif kind:find("knife", 1, true) then
+			piece(-29, -3, 36, 3, color, true)
+			piece(-34, -2, 5, 1, "A", true)
+			piece(7, -4, 3, 7, VAVILON_ICE, false)
+			piece(10, -2, 15, 6, "6", false)
+			piece(13, 0, 9, 1, "A", false)
+		elseif kind:find("rifle", 1, true) then
+			piece(-31, -4, 54, 3, color, true)
+			piece(-12, -8, 17, 3, "7", true)
+			piece(-7, -11, 3, 3, VAVILON_ICE, true)
+			piece(20, -2, 14, 7, "6", false)
+			piece(-4, 0, 7, 12, "7", true)
+			piece(7, 1, 5, 8, "5", false)
+		elseif kind:find("smg", 1, true) or kind:find("glock", 1, true) or kind:find("pistol", 1, true) then
+			piece(-20, -4, 34, 4, color, true)
+			piece(12, -3, 7, 2, "A", true)
+			piece(-3, 0, 8, 13, "7", true)
+			piece(-13, 0, 6, 8, "6", false)
+			piece(-17, -7, 9, 3, "8", false)
+		else
+			piece(-25, -4, 34, 4, color, true)
+			piece(-4, -6, 12, 11, "7", true)
+			piece(-1, -4, 6, 6, VAVILON_ICE, true)
+			piece(5, 3, 8, 15, "6", false)
+			piece(8, 5, 4, 10, "A", false)
+			piece(-19, -7, 8, 3, "8", false)
+			piece(-10, 3, 9, 2, "5", false)
+		end
+		scene:Put(group, x, y)
+		return group, lit
 	end
 	if config.Kind == "aim" then
 		sky(Color3.fromRGB(3, 5, 10), Color3.fromRGB(15, 20, 30), 18)
@@ -8638,7 +9232,7 @@ local function buildPageScene(scene, config, options, tab)
 			local targetY = figure.Y + selected.y + selected.h / 2 + (tonumber(read({ "Camlock", "PredictionY" }, 0)) or 0) * 20
 			local goalX, goalY = active and targetX or 48, active and targetY or 14
 			local smooth = math.clamp(tonumber(read({ "Camlock", "Smooth" }, 0)) or 0, 0, 1)
-			local blend = 1 - math.exp(-(4 + smooth * 12) * math.max(dt, 0.001))
+			local blend = 1 - math.exp(-(12 - smooth * 10) * math.max(dt, 0.001))
 			crossX = Core.lerp(crossX, goalX, blend)
 			crossY = Core.lerp(crossY, goalY, blend)
 			scene:Put(cross, crossX, crossY)
@@ -8650,40 +9244,64 @@ local function buildPageScene(scene, config, options, tab)
 			figure:SelectAt(x - figure.X, y - figure.Y)
 		end
 	elseif config.Kind == "bullet" then
-		sky(Color3.fromRGB(4, 5, 9), Color3.fromRGB(18, 18, 25), 10)
-		rect(front, -180, 27, 360, 5, Color3.fromRGB(8, 9, 13), 4)
-		rect(front, -24, 5, 48, 22, Color3.fromRGB(43, 45, 55), 5)
-		rect(front, -21, 3, 42, 2, Color3.fromRGB(84, 80, 99), 6)
-		rect(front, -18, 7, 36, 18, Color3.fromRGB(55, 57, 68), 6)
-		rect(front, -2, 8, 4, 15, Color3.fromRGB(20, 22, 29), 7)
-		rect(front, -10, 12, 20, 4, Color3.fromRGB(20, 22, 29), 7)
-		for index = 1, 12 do
-			local x = -17 + (index * 7) % 34
-			local y = 9 + (index * 5) % 14
-			rect(front, x, y, 1, 1, Color3.fromRGB(20, 22, 29), 7)
-			rect(front, x + 1, y + 1, 1, 1, Color3.fromRGB(20, 22, 29), 7)
+		sky(Color3.fromRGB(3, 5, 10), Color3.fromRGB(18, 19, 28), 22)
+		graveyard(back, front)
+		rect(front, -23, 7, 46, 20, Color3.fromRGB(43, 46, 56), 5)
+		rect(front, -20, 5, 40, 3, Color3.fromRGB(82, 84, 96), 6)
+		rect(front, -18, 9, 36, 16, Color3.fromRGB(55, 58, 69), 6)
+		rect(front, -2, 9, 4, 16, Color3.fromRGB(20, 22, 29), 7)
+		rect(front, -11, 13, 22, 4, Color3.fromRGB(20, 22, 29), 7)
+		for _, crack in ipairs({
+			{ -16, 10, 5, 1 }, { -12, 11, 1, 4 }, { 9, 18, 6, 1 }, { 13, 15, 1, 4 },
+			{ -7, 22, 4, 1 }, { 4, 10, 1, 3 }, { 16, 11, 3, 1 },
+		}) do
+			rect(front, crack[1], crack[2], crack[3], crack[4], Color3.fromRGB(20, 22, 29), 7)
 		end
-		for index = 1, 18 do rect(front, -24 + index * 3, 26 - index % 3, 1, 2, Color3.fromRGB(24, 35, 28), 6) end
+		for index = 1, 24 do
+			local x = -176 + (index * 29) % 350
+			rect(front, x, 26 - index % 3, 1, 2, Color3.fromRGB(30, 45, 35), 6)
+		end
+		gun(front, -78, 23, 6, "8")
+		local muzzle = rect(fx, -45, 19, 6, 6, VAVILON_ICE, 8, 0.08)
+		muzzle.Visible = false
 		local offsets = {
 			{ -8, -4 }, { -5, 3 }, { -3, -2 }, { -1, 5 }, { 1, -5 }, { 3, 2 }, { 5, -3 }, { 8, 4 },
 			{ -7, 1 }, { -2, -4 }, { 2, 4 }, { 6, -1 }, { 0, 1 }, { 4, -4 },
 		}
-		local marks, zone = {}, {}
-		for index = 1, 14 do marks[index] = rect(fx, 0, 15, 1, 1, index % 3 == 0 and "F" or VAVILON_ICE, 8) end
+		local marks, tracers, zone = {}, {}, {}
+		for index = 1, #offsets do
+			marks[index] = rect(fx, 0, 15, index % 3 == 0 and 2 or 1, index % 3 == 0 and 2 or 1, index % 3 == 0 and "F" or VAVILON_ICE, 9)
+			tracers[index] = rect(fx, 0, 20, 2, 1, VAVILON_ICE, 8, 0.15)
+		end
 		for index = 1, 36 do zone[index] = rect(fx, 0, 15, 1, 1, VAVILON_ICE, 7, 0.55) end
-		local burstUntil = 0
+		local burstAt = -100
 		onActivate = function()
-			burstUntil = os.clock() + 0.42
+			burstAt = os.clock()
 			if options.OnShot then pcall(options.OnShot) end
 		end
 		update = function()
 			local horizontal = math.clamp(tonumber(read({ "Silent", "HorizontalSpread" }, read({ "Silent", "Spread" }, 100))) or 0, 0, 100) / 100
 			local vertical = math.clamp(tonumber(read({ "Silent", "VerticalSpread" }, read({ "Silent", "Spread" }, 100))) or 0, 0, 100) / 100
-			local burst = os.clock() < burstUntil and (horizontal > 0 or vertical > 0)
+			local age = os.clock() - burstAt
+			local burst = age >= 0 and age < 0.48
+			muzzle.Visible = burst and age < 0.09
+			if muzzle.Visible then
+				muzzle.BackgroundTransparency = age / 0.09 * 0.7
+				scene:Put(muzzle, -45 + age * 18, 19 - age * 12, 6, 6)
+			end
 			for index, offset in ipairs(offsets) do
-				local jitterX = burst and math.sin(os.clock() * 42 + index) * 2 or 0
-				local jitterY = burst and math.cos(os.clock() * 37 + index) * 2 or 0
-				scene:Put(marks[index], offset[1] * horizontal * 1.4 + jitterX, 15 + offset[2] * vertical * 1.1 + jitterY)
+				local targetX = offset[1] * horizontal * 1.5
+				local targetY = 15 + offset[2] * vertical * 1.2
+				local mark = marks[index]
+				mark.Visible = burst and age > 0.08
+				mark.BackgroundTransparency = math.clamp((age - 0.08) / 0.4, 0, 0.85)
+				scene:Put(mark, targetX, targetY)
+				local t = age * 2.8 - index / #offsets
+				local tracer = tracers[index]
+				tracer.Visible = burst and t >= 0 and t <= 1
+				if tracer.Visible then
+					scene:Put(tracer, -43 + (targetX + 43) * t, 20 + (targetY - 20) * t, 2, 1)
+				end
 			end
 			for index = 1, 36 do
 				local angle = (index - 1) / 36 * math.pi * 2
@@ -8719,6 +9337,49 @@ local function buildPageScene(scene, config, options, tab)
 			end
 			status.Text = string.format("SIZE X %.1f // Y %.1f // Z %.1f", width, height, depth)
 		end
+	elseif config.Kind == "resolver" then
+		sky(Color3.fromRGB(3, 5, 13), Color3.fromRGB(18, 22, 35), 26)
+		rect(front, -180, 27, 360, 5, Color3.fromRGB(9, 12, 18), 4)
+		for x = -170, 170, 20 do
+			rect(back, x, 20, 1, 7, Color3.fromRGB(30, 35, 45), 3)
+		end
+		local mist = fog(front, 12, 23)
+		local ghost = body(fx, -48, 7, 6, false)
+		tintFigure(ghost, VAVILON_ICE, 0.58)
+		local real = body(fx, 40, 7, 7, false)
+		tintFigure(real, Color3.fromRGB(28, 32, 43), 0.08)
+		local capture = crosshair(overlay, 40, 14, 9)
+		local trail = {}
+		for index = 1, 14 do trail[index] = rect(fx, 0, 0, 2, 2, VAVILON_ICE, 7, 0.68) end
+		local ghostLabel = text("Small", "Left", 8, 54, 180, "Accent")
+		ghostLabel.Text = "GHOST // FAKE POSITION"
+		ghostLabel.Size = UDim2.fromOffset(180, 16)
+		local realLabel = text("Small", "Right", 8, 54, 180, "TextDim")
+		realLabel.Text = "REAL // R15"
+		realLabel.Size = UDim2.fromOffset(180, 16)
+		local reticleX, reticleY = 40, 14
+		update = function(dt, now)
+			moveFog(mist, now)
+			local forgiveness = math.clamp(tonumber(read({ "Resolver", "Forgiveness" }, 10)) or 10, 0, 20)
+			local refresh = math.clamp(tonumber(read({ "Resolver", "Refresh" }, 1.5)) or 1.5, 0.1, 10)
+			local travel = (now * (0.12 + 0.35 / refresh)) % 1
+			local ghostX = -65 + travel * 112
+			local ghostY = 7 + math.sin(now * 2.2) * 2
+			ghost:Move(ghostX, ghostY)
+			for index = 1, #trail do
+				local frame = trail[index]
+				frame.Visible = index < 10
+				scene:Put(frame, ghostX - index * 2.2, ghostY + 10 + math.sin(now * 3 + index) * 1.5, 2, 2)
+			end
+			local targetX = ghostX + 5
+			local targetY = ghostY + 10
+			local response = math.clamp((2 + forgiveness * 0.45) / math.max(refresh, 0.1), 0.8, 14)
+			local blend = 1 - math.exp(-response * math.max(dt, 0.001))
+			reticleX = Core.lerp(reticleX, targetX, blend)
+			reticleY = Core.lerp(reticleY, targetY, blend)
+			scene:Put(capture, reticleX, reticleY)
+			status.Text = string.format("DESYNC // FORGIVENESS %.0f // REFRESH %.1fs", forgiveness, refresh)
+		end
 	elseif config.Kind == "esp" then
 		sky(Color3.fromRGB(3, 5, 12), Color3.fromRGB(17, 22, 34), 20)
 		rect(back, -150, 5, 45, 23, Color3.fromRGB(12, 15, 23), 3)
@@ -8730,172 +9391,190 @@ local function buildPageScene(scene, config, options, tab)
 		rect(front, -50, 5, 7, 3, VAVILON_ICE, 7, 0.25)
 		local mist = fog(front, 12, 23)
 		local figure = body(front, 0, 7, 6, false)
+		local bounds = rect(fx, -10, 7, 20, 27, VAVILON_ICE, 6, 1)
+		bounds.Active = false
+		local function pixelFrame(color, layer, transparency)
+			return rect(scene.Stage, 0, 0, 1, 1, color, layer, transparency)
+		end
+		local function placePixel(frame, left, top, width, height)
+			local origin = scene.Stage.AbsolutePosition
+			frame.Position = UDim2.fromOffset(Core.round(left - origin.X), Core.round(top - origin.Y))
+			frame.Size = UDim2.fromOffset(Core.round(width), Core.round(height))
+		end
 		local box, skeleton, tracers = {}, {}, {}
-		for index = 1, 4 do box[index] = rect(fx, 0, 0, 1, 1, VAVILON_ICE, 8, 0.25) end
-		for index = 1, 6 do skeleton[index] = rect(fx, 0, 0, 1, 1, "E", 8, 0.2) end
-		for index = 1, 16 do tracers[index] = rect(fx, 0, 0, 1, 1, Color3.fromRGB(255, 40, 60), 8, 0.35) end
-		local healthBack = rect(fx, -12, 3, 24, 2, "1", 8)
-		local healthFill = rect(fx, -11, 4, 22, 1, "F", 9)
-		local armorBack = rect(fx, -12, 0, 24, 2, "1", 8)
-		local armorFill = rect(fx, -11, 1, 22, 1, Color3.fromRGB(88, 155, 255), 9)
-		local nameLabel = text("Small", "Right", 8, 54, 280, "Accent")
+		for index = 1, 4 do box[index] = pixelFrame(VAVILON_ICE, 8, 0.25) end
+		for index = 1, 6 do skeleton[index] = pixelFrame("E", 8, 0.2) end
+		for index = 1, 16 do tracers[index] = pixelFrame(Color3.fromRGB(255, 40, 60), 8, 0.35) end
+		local healthBack = pixelFrame("1", 8, 0)
+		local healthFill = pixelFrame("F", 9, 0)
+		local armorBack = pixelFrame("1", 8, 0)
+		local armorFill = pixelFrame(Color3.fromRGB(88, 155, 255), 9, 0)
+		local nameLabel = text("Small", "Left", 8, 54, 280, "Accent")
 		nameLabel.Text = "PLAYER // 100 HP"
-		local distanceLabel = text("Small", "Left", 8, 54, 200, "Accent")
+		local distanceLabel = text("Small", "Right", 8, 54, 200, "Accent")
 		distanceLabel.Text = "DIST 42m"
 		update = function(dt, now)
 			moveFog(mist, now)
-			local master = read({ "ESP", "Enabled" }, false) == true
-			local showBox = master and read({ "ESP", "Box" }, false) == true
-			local showSkeleton = master and read({ "ESP", "Skeleton" }, false) == true
-			local showName = master and read({ "ESP", "Name" }, false) == true
-			local showHealth = master and read({ "ESP", "Health" }, false) == true
-			local showTracers = master and read({ "ESP", "Tracer" }, false) == true
-			local showArmor = master and read({ "ESP", "Armor" }, false) == true
-			local showDistance = master and read({ "ESP", "Distance" }, false) == true
-			local edges = { { -10, 5, 20, 1 }, { -10, 20, 20, 1 }, { -10, 5, 1, 15 }, { 10, 5, 1, 15 } }
+			local showBox = read({ "ESP", "Box" }, false) == true
+			local showSkeleton = read({ "ESP", "Skeleton" }, false) == true
+			local showName = read({ "ESP", "Name" }, false) == true
+			local showHealth = read({ "ESP", "Health" }, false) == true
+			local showTracers = read({ "ESP", "Tracer" }, false) == true
+			local showArmor = read({ "ESP", "Armor" }, false) == true
+			local showDistance = read({ "ESP", "Distance" }, false) == true
+			local left = bounds.AbsolutePosition.X - 3
+			local top = bounds.AbsolutePosition.Y - 3
+			local right = bounds.AbsolutePosition.X + bounds.AbsoluteSize.X + 3
+			local bottom = bounds.AbsolutePosition.Y + bounds.AbsoluteSize.Y + 3
+			local edges = {
+				{ left, top, right - left, 2 }, { left, bottom - 2, right - left, 2 },
+				{ left, top, 2, bottom - top }, { right - 2, top, 2, bottom - top },
+			}
 			for index, edge in ipairs(edges) do
-				scene:Put(box[index], edge[1], edge[2], edge[3], edge[4])
+				placePixel(box[index], edge[1], edge[2], edge[3], edge[4])
 				box[index].Visible = showBox
 			end
-			local bones = { { 0, 8, 1, 7 }, { -5, 10, 10, 1 }, { -3, 15, 6, 1 }, { -2, 15, 1, 5 }, { 2, 15, 1, 5 }, { 0, 5, 1, 3 } }
+			local centerX = bounds.AbsolutePosition.X + bounds.AbsoluteSize.X / 2
+			local centerY = bounds.AbsolutePosition.Y + bounds.AbsoluteSize.Y / 2
+			local bones = {
+				{ centerX, top + 12, 2, bounds.AbsoluteSize.Y * 0.35 },
+				{ centerX - bounds.AbsoluteSize.X * 0.28, centerY - 8, bounds.AbsoluteSize.X * 0.56, 2 },
+				{ centerX - 8, centerY + 4, 16, 2 },
+				{ centerX - 6, centerY + 4, 2, 22 }, { centerX + 4, centerY + 4, 2, 22 },
+				{ centerX, bottom - 18, 2, 16 },
+			}
 			for index, bone in ipairs(bones) do
-				scene:Put(skeleton[index], bone[1], bone[2], bone[3], bone[4])
+				placePixel(skeleton[index], bone[1], bone[2], bone[3], bone[4])
 				skeleton[index].Visible = showSkeleton
 			end
 			for index = 1, 16 do
 				local t = index / 16
 				local frame = tracers[index]
 				frame.Visible = showTracers
-				scene:Put(frame, -70 + 70 * t, 28 + (14 - 28) * t)
+				placePixel(frame, left - 100 + 100 * t, bottom - 4 + (centerY - bottom + 4) * t, 3, 2)
 			end
+			local stageOrigin = scene.Stage.AbsolutePosition
+			nameLabel.Position = UDim2.fromOffset(Core.round(left - stageOrigin.X), Core.round(top - stageOrigin.Y - 18))
+			distanceLabel.Position = UDim2.fromOffset(Core.round(right - stageOrigin.X), Core.round(bottom - stageOrigin.Y + 4))
 			nameLabel.Visible = showName
 			distanceLabel.Visible = showDistance
+			placePixel(healthBack, left, bottom + 5, right - left, 4)
+			placePixel(healthFill, left + 1, bottom + 6, (right - left - 2) * 0.82, 2)
 			healthBack.Visible, healthFill.Visible = showHealth, showHealth
+			placePixel(armorBack, left, bottom + 11, right - left, 4)
+			placePixel(armorFill, left + 1, bottom + 12, (right - left - 2) * 0.62, 2)
 			armorBack.Visible, armorFill.Visible = showArmor, showArmor
-			status.Text = showTracers and "TRACERS: CLIPPED TO SCENE" or "NIGHT ALLEY // ESP"
+			status.Text = showTracers and "NIGHT ALLEY // ESP CLIPPED TO SCENE" or "NIGHT ALLEY // ESP PREVIEW"
 		end
 	elseif config.Kind == "visuals" then
-		sky(Color3.fromRGB(4, 4, 8), Color3.fromRGB(16, 13, 22), 6)
-		rect(back, -120, 4, 240, 24, Color3.fromRGB(12, 11, 17), 2)
-		for index = 1, 6 do
-			rect(back, -110 + index * 38, 6 + index % 2 * 3, 30, 18, Color3.fromRGB(18, 16, 24), 3)
+		sky(Color3.fromRGB(4, 4, 9), Color3.fromRGB(17, 14, 23), 8)
+		rect(back, -150, 4, 300, 24, Color3.fromRGB(12, 11, 17), 2)
+		for index = 1, 7 do
+			rect(back, -140 + index * 42, 6 + index % 2 * 2, 34, 18, Color3.fromRGB(18, 16, 24), 3)
+			rect(back, -138 + index * 42, 8 + index % 2 * 2, 30, 1, Color3.fromRGB(31, 27, 38), 4)
 		end
-		rect(front, -65, 23, 130, 4, Color3.fromRGB(38, 31, 35), 5)
-		rect(front, -60, 20, 120, 3, Color3.fromRGB(58, 45, 48), 6)
-		for _, lx in ipairs({ -55, 50 }) do rect(front, lx, 27, 5, 5, Color3.fromRGB(30, 25, 28), 5) end
-		local flaskColors = {
-			Color3.fromRGB(88, 220, 120), Color3.fromRGB(88, 155, 255), Color3.fromRGB(173, 120, 255),
-			Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 190, 70),
-		}
-		local flasks, glows = {}, {}
-		for index = 1, 5 do
-			local x = -42 + index * 21
-			local w = index % 2 == 0 and 7 or 6
-			rect(front, x - 1, 8, 2, 4, Color3.fromRGB(70, 78, 94), 6)
-			rect(front, x - w / 2, 12, w, 8, Color3.fromRGB(52, 58, 72), 6, 0.35)
-			local glow = rect(fx, x - w / 2 - 1, 11, w + 2, 10, flaskColors[index], 7, 0.75)
-			local liquid = rect(fx, x - w / 2 + 1, 14, w - 2, 5, flaskColors[index], 8, 0.25)
-			flasks[index] = liquid
-			glows[index] = glow
+		rect(front, -74, 5, 148, 25, Color3.fromRGB(11, 12, 16), 5)
+		rect(front, -70, 7, 140, 21, Color3.fromRGB(24, 25, 33), 6)
+		rect(front, -74, 5, 148, 2, Color3.fromRGB(31, 33, 43), 7)
+		rect(front, -74, 28, 148, 2, Color3.fromRGB(31, 33, 43), 7)
+		for _, x in ipairs({ -66, 58 }) do
+			rect(front, x, 29, 8, 3, Color3.fromRGB(11, 12, 16), 5)
+			rect(front, x + 1, 31, 6, 1, Color3.fromRGB(31, 33, 43), 6)
 		end
-		local flash = rect(fx, -65, 3, 130, 25, read({ "HitEffect", "Color" }, VAVILON_ICE), 9, 0.75)
-		flash.Visible = false
+		rect(front, -52, 9, 104, 3, Color3.fromRGB(31, 33, 43), 7)
+		rect(front, -45, 10, 90, 1, VAVILON_ICE, 8, 0.45)
+		rect(front, -62, 14, 124, 14, Color3.fromRGB(8, 9, 13), 7)
+		local soundService = game:GetService("SoundService")
+		local whiteNotes = { 0, 2, 3, 5, 7, 8, 10, 12, 14, 15 }
+		local blackNotes = { 1, 3, 6, 8, 11, 13, 15 }
+		local keys = {}
+		local function playNote(note)
+			local sound = Instance.new("Sound")
+			sound.Name = "RequiemNote"
+			sound.SoundId = "rbxassetid://9120299506"
+			sound.Volume = 0.32
+			sound.PlaybackSpeed = 2 ^ (note / 12)
+			sound.Parent = soundService
+			local ok = pcall(function() soundService:PlayLocalSound(sound) end)
+			if not ok then ok = pcall(function() sound:Play() end) end
+			task.delay(1.8, function() pcall(function() sound:Destroy() end) end)
+			if not ok then pcall(function() sound:Destroy() end) end
+		end
+		local function makeKey(index, x, y, width, height, black, note)
+			local button = stageButton("PianoKey_" .. index, x, y, width, height, black and 42 or 40)
+			button.BackgroundColor3 = black and Color3.fromRGB(20, 22, 29) or Color3.fromRGB(200, 210, 227)
+			button.BackgroundTransparency = 0
+			button.Text = black and "" or ({ "C", "D", "Eb", "F", "G", "Ab", "Bb", "C", "D", "Eb" })[index] or ""
+			button.TextSize = 10
+			button.Font = Enum.Font.Code
+			button.TextColor3 = black and VAVILON_ICE or Color3.fromRGB(20, 22, 29)
+			local keyStroke = Instance.new("UIStroke")
+			keyStroke.Color = black and Color3.fromRGB(31, 33, 43) or Color3.fromRGB(120, 132, 153)
+			keyStroke.Thickness = 1
+			keyStroke.Parent = button
+			local key = { Button = button, Stroke = keyStroke, Black = black, PressedUntil = 0, Note = note }
+			keys[#keys + 1] = key
+			button.Activated:Connect(function()
+				key.PressedUntil = os.clock() + 0.14
+				button.BackgroundColor3 = VAVILON_ICE
+				button.TextColor3 = Color3.fromRGB(5, 5, 7)
+				playNote(note)
+			end)
+		end
+		for index = 1, 10 do makeKey(index, -60 + (index - 1) * 12, 15, 12, 12, false, whiteNotes[index]) end
+		local boundaries = { 1, 2, 4, 5, 6, 8, 9 }
+		for index, boundary in ipairs(boundaries) do
+			makeKey(100 + index, -60 + boundary * 12 - 3, 15, 6, 7, true, blackNotes[index])
+		end
 		update = function(dt, now)
-			local enabled = read({ "HitEffect", "Enabled" }, false) == true or read({ "HitSounds", "Enabled" }, false) == true
-			flash.Visible = enabled and math.sin(now * 5) > 0.75
-			local color = read({ "HitEffect", "Color" }, VAVILON_ICE)
-			if typeof(color) == "Color3" then flash.BackgroundColor3 = color end
-			for index = 1, 5 do
-				local pulse = 0.5 + 0.5 * math.sin(now * (enabled and 6 or 2) + index)
-				flasks[index].BackgroundTransparency = 0.15 + 0.35 * (1 - pulse)
-				glows[index].BackgroundTransparency = 0.85 - 0.45 * pulse
-				local base = flaskColors[index]
-				if enabled and typeof(color) == "Color3" then
-					base = Core.mix(base, color, 0.5)
+			local reacting = read({ "HitEffect", "Enabled" }, false) == true or read({ "HitSounds", "Enabled" }, false) == true
+			for _, key in ipairs(keys) do
+				local pressed = os.clock() < key.PressedUntil
+				if not pressed then
+					key.Button.BackgroundColor3 = key.Black and Color3.fromRGB(20, 22, 29) or Color3.fromRGB(200, 210, 227)
+					key.Button.TextColor3 = key.Black and VAVILON_ICE or Color3.fromRGB(20, 22, 29)
 				end
-				flasks[index].BackgroundColor3 = base
-				glows[index].BackgroundColor3 = base
+				key.Stroke.Color = (pressed or (reacting and math.sin(now * 5 + key.Note) > 0.75)) and VAVILON_ICE or (key.Black and Color3.fromRGB(31, 33, 43) or Color3.fromRGB(120, 132, 153))
 			end
-			status.Text = enabled and "HIT EFFECT // ALCHEMY REACTING" or "ALCHEMY TABLE // STANDBY"
-		end
-	elseif config.Kind == "shop" then
-		rect(back, -180, 0, 360, 32, Color3.fromRGB(24, 18, 18), 1)
-		for y = 3, 30, 5 do rect(back, -180, y, 360, 1, Color3.fromRGB(48, 34, 30), 2) end
-		for x = -150, 150, 30 do rect(back, x, 0, 1, 32, Color3.fromRGB(38, 27, 25), 2) end
-		rect(front, -75, 8, 150, 3, Color3.fromRGB(70, 48, 37), 5)
-		rect(front, -75, 22, 150, 3, Color3.fromRGB(70, 48, 37), 5)
-		local names = { "Glock", "Silencer", "SMG", "Shotgun", "Rifle" }
-		local shapes = {
-			{ { -8, -4, 16, 3, "D", true }, { 8, -3, 2, 2, "A", true }, { -3, -1, 6, 8, "7", true }, { -6, 0, 3, 1, "A", false } },
-			{ { -11, -4, 14, 3, "D", true }, { 3, -3, 11, 2, "A", true }, { -6, -1, 6, 8, "7", true }, { -9, 0, 3, 1, "A", false } },
-			{ { -9, -3, 18, 4, "D", true }, { 9, -2, 4, 2, "A", true }, { -14, -2, 5, 3, "6", true }, { -2, 1, 4, 7, "7", true }, { -7, 1, 3, 5, "6", false } },
-			{ { -9, -4, 21, 2, "D", true }, { -2, -1, 7, 2, "A", true }, { -15, -3, 6, 4, "6", true }, { -7, -2, 8, 3, "7", false } },
-			{ { -11, -4, 23, 2, "D", true }, { -8, -2, 15, 3, "7", true }, { -17, -3, 6, 4, "6", true }, { -2, 1, 4, 6, "7", true }, { -4, -7, 7, 2, "A", true } },
-		}
-		local weapons, zones = {}, {}
-		local selectWeapon
-		for index, name in ipairs(names) do
-			local x = -56 + (index - 1) * 28
-			local weaponGroup = scene:Group(fx, 6)
-			local lit = {}
-			for _, piece in ipairs(shapes[index]) do
-				local frame = rect(weaponGroup, piece[1], piece[2], piece[3], piece[4], piece[5], 6)
-				if piece[6] then lit[#lit + 1] = frame end
-			end
-			scene:Put(weaponGroup, x, 15)
-			weapons[index] = { group = weaponGroup, lit = lit, name = name }
-			local zone = rect(overlay, x - 13, 5, 26, 22, Color3.fromRGB(10, 11, 15), 8, 0.72)
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = VAVILON_ICE
-			stroke.Thickness = 2
-			stroke.Enabled = false
-			stroke.Parent = zone
-			zones[index] = { frame = zone, stroke = stroke, x = x, name = name }
-			zone.MouseEnter:Connect(function() selectWeapon(index) end)
-		end
-		local selected = 1
-		function selectWeapon(index)
-			selected = index
-			for i, zone in ipairs(zones) do zone.stroke.Enabled = i == index end
-			tab.Page:SetAttribute("VavilonShopWeapon", names[index])
-			status.Text = "WEAPON: " .. names[index]:upper()
-			if options.OnShopWeapon then options.OnShopWeapon(names[index]) end
-		end
-		scene.SetWeapon = function(_, name)
-			for index, weaponName in ipairs(names) do if weaponName == name then selectWeapon(index) return end end
-		end
-		clickHandler = function(input)
-			local x, y = pointFromInput(input)
-			for index, zone in ipairs(zones) do
-				if x >= zone.x - 13 and x <= zone.x + 13 and y >= 5 and y <= 27 then selectWeapon(index) return end
-			end
-		end
-		selectWeapon(1)
-		update = function()
-			for index, weapon in ipairs(weapons) do
-				for _, frame in ipairs(weapon.lit) do frame.BackgroundColor3 = index == selected and VAVILON_ICE or Color3.fromRGB(122, 130, 152) end
-			end
+			status.Text = reacting and "C MINOR // HARMONIC MINOR // REACTING" or "C MINOR // HARMONIC MINOR // CLICK KEYS"
 		end
 	elseif config.Kind == "skin" then
+		sky(Color3.fromRGB(4, 5, 10), Color3.fromRGB(20, 17, 23), 12)
 		rect(back, -180, 0, 360, 32, Color3.fromRGB(20, 17, 20), 1)
 		for y = 4, 30, 6 do rect(back, -180, y, 360, 1, Color3.fromRGB(42, 35, 40), 2) end
-		rect(front, -48, 24, 96, 3, Color3.fromRGB(62, 48, 43), 5)
-		rect(front, -40, 21, 80, 3, Color3.fromRGB(48, 38, 38), 5)
-		for _, x in ipairs({ -38, 38 }) do rect(front, x - 2, 7, 4, 17, Color3.fromRGB(57, 45, 43), 5) end
+		for x = -150, 150, 50 do
+			rect(back, x, 3, 42, 25, Color3.fromRGB(25, 21, 25), 2)
+			rect(back, x + 2, 5, 38, 1, Color3.fromRGB(48, 39, 43), 3)
+		end
+		rect(front, -60, 24, 120, 3, Color3.fromRGB(62, 48, 43), 5)
+		rect(front, -52, 21, 104, 3, Color3.fromRGB(48, 38, 38), 5)
+		for _, x in ipairs({ -50, 50 }) do
+			rect(front, x - 2, 7, 4, 17, Color3.fromRGB(57, 45, 43), 5)
+			rect(front, x - 3, 6, 6, 2, Color3.fromRGB(83, 65, 54), 6)
+		end
 		local currentSkin = tab.Page:GetAttribute("VavilonSkin") or "Default"
 		local currentWeapon = tab.Page:GetAttribute("VavilonWeapon") or "Revolver"
-		local weapon, lit = gun(fx, 0, 13, 7, "D")
+		local weaponHolder = scene:Group(fx, 7)
+		local weaponGroup, lit
 		local selectionLabel = text("Small", "Right", 8, 54, 300, "Accent")
+		selectionLabel.Size = UDim2.fromOffset(300, 16)
 		local function skinColor(name)
+			name = tostring(name or "Default")
 			local hash = 0
 			for index = 1, #name do hash = (hash * 33 + string.byte(name, index)) % 997 end
 			local colors = { VAVILON_ICE, Color3.fromRGB(143, 112, 160), Color3.fromRGB(88, 155, 255), Color3.fromRGB(163, 230, 53), Color3.fromRGB(251, 191, 36) }
 			return colors[hash % #colors + 1]
 		end
 		local function paint()
-			for _, frame in ipairs(lit) do frame.BackgroundColor3 = skinColor(currentSkin) end
-			selectionLabel.Text = tostring(currentWeapon):upper() .. " // " .. tostring(currentSkin)
+			for _, frame in ipairs(lit or {}) do frame.BackgroundColor3 = skinColor(currentSkin) end
+			selectionLabel.Text = "WEAPON // " .. tostring(currentWeapon):upper() .. " // " .. tostring(currentSkin):upper()
 		end
+		local function rebuildWeapon()
+			for _, child in ipairs(weaponHolder:GetChildren()) do child:Destroy() end
+			weaponGroup, lit = weaponArt(weaponHolder, 0, 13, 7, currentWeapon, "D")
+			paint()
+		end
+		local glint = rect(fx, -30, 8, 2, 18, VAVILON_ICE, 8, 0.62)
 		scene.SetSkin = function(_, skin)
 			currentSkin = skin or "Default"
 			paint()
@@ -8903,42 +9582,51 @@ local function buildPageScene(scene, config, options, tab)
 		scene.SetWeapon = function(_, weaponName, skin)
 			currentWeapon = weaponName or currentWeapon
 			currentSkin = skin or currentSkin
-			paint()
+			rebuildWeapon()
 		end
-		status.Text = "SELECT A SKIN BELOW"
+		status.Text = "SKIN LAB // LIVE REPAINT"
+		rebuildWeapon()
 		update = function(dt, now)
-			scene:Put(weapon, math.sin(now * 0.7) * 1.5, 13 + math.sin(now * 1.4) * 0.5)
+			if weaponGroup then scene:Put(weaponGroup, math.sin(now * 0.7) * 1.5, 13 + math.sin(now * 1.4) * 0.5) end
+			scene:Put(glint, -32 + (now * 18) % 64, 8, 2, 18)
+			glint.BackgroundTransparency = 0.45 + 0.25 * math.sin(now * 3)
 		end
-		paint()
 	elseif config.Kind == "misc" then
 		sky(Color3.fromRGB(3, 5, 13), Color3.fromRGB(18, 23, 38), 28)
-		scene:Shapes(back, scene.disc(7, "A"), 65, 6, 2)
-		rect(front, -150, 27, 300, 2, Color3.fromRGB(30, 36, 50), 5)
-		local trajectory = {}
-		for index = 1, 24 do trajectory[index] = rect(fx, 0, 27, 1, 1, VAVILON_ICE, 7, 0.35) end
-		local runner = body(fx, -60, 2, 7, false)
+		graveyard(back, front)
+		local mist = fog(front, 12, 23)
+		local ghost = body(fx, -60, 2, 7, false)
+		tintFigure(ghost, VAVILON_ICE, 0.5)
+		local trail = {}
+		for index = 1, 18 do trail[index] = rect(fx, 0, 0, 2, 2, VAVILON_ICE, 7, 0.72) end
 		local travel = 0
 		update = function(dt, now)
-			local speed = math.clamp((tonumber(read({ "Speed", "Value" }, 50)) or 50) / 50, 0.2, 4)
-			local jumpPower = math.clamp((tonumber(read({ "Jump", "Value" }, 100)) or 100) / 100, 0.2, 3)
-			for index = 1, 24 do
-				local t = (index - 1) / 23
-				local jumpArc = math.max(0, math.sin(t * math.pi * 3)) * 7 * jumpPower
-				scene:Put(trajectory[index], -65 + t * 130, 27 - jumpArc)
+			moveFog(mist, now)
+			local speedValue = math.clamp(tonumber(read({ "Speed", "Value" }, 50)) or 50, 16, 500)
+			local jumpValue = math.clamp(tonumber(read({ "Jump", "Value" }, 100)) or 100, 30, 500)
+			local speed = speedValue / 50
+			local jumpPower = jumpValue / 100
+			for index = 1, #trail do
+				local frame = trail[index]
+				frame.Visible = index < 14
+				frame.BackgroundTransparency = 0.55 + index / #trail * 0.35
 			end
 			travel = (travel + math.max(dt, 0.001) * speed * 0.08) % 1
 			local x = -65 + travel * 130
 			local jump = math.max(0, math.sin(travel * math.pi * 3)) * 7 * jumpPower
-			runner:Move(x, 2 - jump)
+			ghost:Move(x, 2 - jump)
+			for index = 1, #trail do
+				scene:Put(trail[index], x - index * 2.4, 12 - jump + math.sin(now * 4 + index) * 1.5, 2, 2)
+			end
 			local swing = math.sin(now * 10 * speed) * 1.5
-			for _, zone in ipairs(runner.Zones) do
+			for _, zone in ipairs(ghost.Zones) do
 				if zone.key == "ArmL" or zone.key == "LegR" then
 					scene:Put(zone.frame, zone.x, zone.y + swing)
 				elseif zone.key == "ArmR" or zone.key == "LegL" then
 					scene:Put(zone.frame, zone.x, zone.y - swing)
 				end
 			end
-			status.Text = string.format("SPEED %.0f // JUMP %.0f", speed * 50, jumpPower * 100)
+			status.Text = string.format("SPEED %.0f // JUMP %.0f // GHOST", speedValue, jumpValue)
 		end
 	end
 	local dragged = false
@@ -8966,6 +9654,13 @@ local function buildPageScene(scene, config, options, tab)
 		end)
 	end
 	scene.Step = function(dt, now)
+		for _, cloud in ipairs(ambientClouds) do
+			local span = scene.Columns + 60
+			scene:Put(cloud.group, -((cloud.start + now * cloud.speed) % span), cloud.y)
+		end
+		for _, item in ipairs(ambientFog) do
+			scene:Put(item.frame, -150 + (item.index * 25 + now * 2) % 300, 23 + item.index % 3)
+		end
 		if update then update(dt, now) end
 	end
 end
