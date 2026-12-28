@@ -4925,19 +4925,14 @@ function Window:setMenuVisible(visible, silent, queued)
 			})
 		end)
 	end
-	self._replaying = false
-	self._loop:SetActive(true)
-	if visible then
-		self._hasShown = true
-		self.Root.Visible = true
-		setMenuContainersVisible(self, true)
-		self._opener.Visible = false
-		self:_play(1)
-	else
-		self:_play(-1)
-	end
-	local duration = visible and Character.Duration or Character.Duration / HIDE_SPEED
-	task.delay(duration * 2 + 0.5, function()
+	task.spawn(function()
+		local ok, err = pcall(function()
+			if visible then self:_throwOpen(token) else self:_throwClose(token) end
+		end)
+		if not ok then warn("Vavilon window animation: " .. tostring(err)) end
+		finishMenuVisibility(self, token, visible, false)
+	end)
+	task.delay(0.5, function()
 		finishMenuVisibility(self, token, visible, true)
 	end)
 end
