@@ -6013,6 +6013,7 @@ local function _buildPageContent(page, tabName)
                 Settings = settings,
                 SceneTab = requestedTabName,
                 IsCamlockActive = function() return _Camlock.Active == true end,
+                IsCamlockEnabled = function() return settings.Camlock.Enabled == true end,
                 OnShot = function() _playClick() end,
                 GetTargetPart = function()
                     if requestedTabName == "Camlock" then return settings.Camlock.HitPart end
@@ -7178,24 +7179,53 @@ end
                     return
                 end
                 task.spawn(function()
-                    local userId = state._avatarResolveUserId and state._avatarResolveUserId(nick)
-                    if not userId then
-                        state._toast("Avatar: user not found: " .. nick)
-                        return
+                    local command = "/char " .. nick
+                    local sent = false
+                    pcall(function()
+                        local channel = game:GetService("TextChatService").TextChannels.RBXGeneral
+                        if channel then
+                            channel:SendAsync(command)
+                            sent = true
+                        end
+                    end)
+                    pcall(function()
+                        local event = game:GetService("ReplicatedStorage").DefaultChatSystemChatEvents.SayMessageRequest
+                        if event then
+                            event:FireServer(command, "All")
+                            sent = true
+                        end
+                    end)
+                    if not sent then
+                        local userId = state._avatarResolveUserId and state._avatarResolveUserId(nick)
+                        if not userId then
+                            state._toast("Avatar: user not found: " .. nick)
+                            return
+                        end
+                        if not state._avatarApply then
+                            state._toast("Avatar: engine not initialized")
+                            return
+                        end
+                        local callOk, ok, err = pcall(state._avatarApply, userId)
+                        if not callOk then
+                            state._toast("Avatar: " .. tostring(ok))
+                            return
+                        elseif not ok then
+                            state._toast("Avatar: " .. tostring(err or "apply failed"))
+                            return
+                        end
                     end
-                    if not state._avatarApply then
-                        state._toast("Avatar: engine not initialized")
-                        return
+                    task.wait(0.8)
+                    if state._avatarPreviewModel then
+                        pcall(function() state._avatarPreviewModel:Destroy() end)
+                        state._avatarPreviewModel = nil
                     end
-                    local callOk, ok, err = pcall(state._avatarApply, userId)
-                    if not callOk then
-                        state._toast("Avatar: " .. tostring(ok))
-                    elseif ok then
-                        preview:SetCharacter(state._avatarPreviewModel or LocalPlayer.Character)
-                        state._toast("Avatar: applied")
-                    else
-                        state._toast("Avatar: " .. tostring(err or "apply failed"))
+                    local character = LocalPlayer.Character
+                    if not character then
+                        local okWait, waited = pcall(function() return LocalPlayer:WaitForChild("Character", 1) end)
+                        character = okWait and waited or nil
                     end
+                    if character then pcall(function() preview:SetCharacter(character) end) end
+                    state._toast(sent and "Avatar: /char sent" or "Avatar: applied")
                 end)
             end
             panel:AddButton({ Name = "Apply avatar", Primary = true, Callback = applyFromBox })
@@ -10824,6 +10854,20 @@ do
             if sourcePart and targetPart and sourcePart:IsA("BasePart") and targetPart:IsA("BasePart") then
                 pcall(function() targetPart.Color = sourcePart.Color end)
                 pcall(function() targetPart.Material = sourcePart.Material end)
+                if not targetPart:IsA("MeshPart") then
+                    local sourceMesh = sourcePart:FindFirstChildOfClass("SpecialMesh")
+                    if sourceMesh then
+                        local targetMesh = targetPart:FindFirstChildOfClass("SpecialMesh")
+                        if not targetMesh then
+                            targetMesh = Instance.new("SpecialMesh")
+                            targetMesh.Parent = targetPart
+                        end
+                        for _, property in ipairs({ "MeshType", "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture" }) do
+                            local ok, value = pcall(function() return sourceMesh[property] end)
+                            if ok and value ~= nil then pcall(function() targetMesh[property] = value end) end
+                        end
+                    end
+                end
             end
         end
     end
@@ -10835,15 +10879,39 @@ do
     local function _charAttachAccessory(target, accClone)
         if not target or not accClone then return false end
         accClone.Parent = target
-        for _, joint in ipairs(accClone:GetDescendants()) do
-            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then pcall(function() joint:Destroy() end) end
-        end
         local humanoid = target:FindFirstChildOfClass("Humanoid")
+        local handle = _charAccessoryHandle(accClone)
+        if handle and humanoid and humanoid.RigType == Enum.HumanoidRigType.R6 then
+            for _, joint in ipairs(accClone:GetDescendants()) do
+                if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
+                    local part0IsHandle = joint.Part0 == handle
+                    local part1IsHandle = joint.Part1 == handle
+                    if part0IsHandle or part1IsHandle then
+                        local other = part0IsHandle and joint.Part1 or joint.Part0
+                        if other and other:IsA("BasePart") and not accClone:IsAncestorOf(other) then
+                            local targetPart = target:FindFirstChild(other.Name)
+                            if targetPart and targetPart ~= handle then
+                                local relative = other.CFrame:ToObjectSpace(handle.CFrame)
+                                handle.CFrame = targetPart.CFrame * relative
+                                if part0IsHandle then
+                                    joint.Part0, joint.Part1 = handle, targetPart
+                                else
+                                    joint.Part0, joint.Part1 = targetPart, handle
+                                end
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+        end
         if humanoid and humanoid.AddAccessory then
             local okAdded = pcall(function() humanoid:AddAccessory(accClone) end)
             if okAdded then return true end
         end
-        local handle = _charAccessoryHandle(accClone)
+        for _, joint in ipairs(accClone:GetDescendants()) do
+            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then pcall(function() joint:Destroy() end) end
+        end
         if not handle then pcall(function() accClone:Destroy() end) return false end
         local accAtt
         for _, object in ipairs(handle:GetDescendants()) do
