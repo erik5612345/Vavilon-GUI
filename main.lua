@@ -3999,6 +3999,7 @@ local function _killAll()
                     if kc then pcall(function() part.LocalTransparencyModifier = kc.ltm or 0 end) end
                 end
             end
+            if state._korbloxClearBone then state._korbloxClearBone(char) end
             state.KorbloxCache = setmetatable({}, { __mode = "k" })
         end
         -- v152: bring hidden accessories back (v171: the old call read an undefined
@@ -5925,6 +5926,11 @@ end
 
 -- v307: external-style groupbox - a titled strip above each content panel
 local function _buildPageContent(page, tabName)
+    if tabName == "Skin Changer" then
+        local initialSkin = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
+            and shared.Saved.GunModifiers.SkinChanger.Skins and shared.Saved.GunModifiers.SkinChanger.Skins["[Revolver]"]
+        page.Page:SetAttribute("VavilonSkin", initialSkin or "Default")
+    end
     if state.NovaUI and state.NovaUI.BuildTabScene then
         state.NovaUI:BuildTabScene(page, tabName)
     end
@@ -6840,6 +6846,8 @@ end
                                 Default = currentSkin(weaponKey),
                                 Callback = function(value)
                                     if _scTab then _scTab.Skins[weaponKey] = value end
+                                    page.Page:SetAttribute("VavilonSkin", value)
+                                    if page.Scene and page.Scene.SetSkin then page.Scene:SetSkin(value) end
                                     weaponPreview:SetWeapon(weaponDefinition.name, value)
                                     _novaPreviewChanged()
                                 end,
@@ -6853,6 +6861,7 @@ end
                 Headless = settings.Avatar.Headless,
                 NoAccessories = settings.Avatar.NoAccessories,
                 Korblox = settings.Avatar.Korblox,
+                GetCharacter = function() return state._avatarPreviewModel or LocalPlayer.Character end,
             })
             state._novaAvatarPreview = preview
             local nickValue, nickTouched = "", false
@@ -6877,7 +6886,6 @@ end
                         state._toast("Avatar: user not found: " .. nick)
                         return
                     end
-                    preview:SetThumbnail(userId)
                     if not state._avatarApply then
                         state._toast("Avatar: engine not initialized")
                         return
@@ -6886,6 +6894,7 @@ end
                     if not callOk then
                         state._toast("Avatar: " .. tostring(ok))
                     elseif ok then
+                        preview:SetCharacter(state._avatarPreviewModel or LocalPlayer.Character)
                         state._toast("Avatar: applied")
                     else
                         state._toast("Avatar: " .. tostring(err or "apply failed"))
@@ -6925,12 +6934,13 @@ end
                 Default = settings.Avatar.Korblox,
                 Callback = function(value)
                     settings.Avatar.Korblox = value
+                    if LocalPlayer.Character and state._korbloxApply then state._korbloxApply(LocalPlayer.Character) end
                     syncPreview()
                     _novaPreviewChanged()
                 end,
             })
             syncPreview()
-            preview:SetThumbnail(LocalPlayer.UserId)
+            preview:SetCharacter(state._avatarPreviewModel or LocalPlayer.Character)
         elseif tabName == "Shop" then
             do
     (function()
@@ -10471,7 +10481,177 @@ do
         end
         return desc
     end
+    local function _charFirstPart(model)
+        if not model then return nil end
+        for _, object in ipairs(model:GetDescendants()) do
+            if object:IsA("BasePart") then return object end
+        end
+        return nil
+    end
+    local function _charCopyBodyColors(source, target)
+        local sourceColors = source:FindFirstChildOfClass("BodyColors")
+        if not sourceColors then
+            for _, object in ipairs(source:GetDescendants()) do
+                if object:IsA("BodyColors") then sourceColors = object break end
+            end
+        end
+        if not sourceColors then return end
+        local colors = Instance.new("BodyColors")
+        for _, property in ipairs({ "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }) do
+            local ok, value = pcall(function() return sourceColors[property] end)
+            if ok and value ~= nil then pcall(function() colors[property] = value end) end
+        end
+        colors.Parent = target
+    end
+    local function _charCopyClothing(source, target, className)
+        local clothing = {}
+        for _, child in ipairs(source:GetChildren()) do
+            if child:IsA(className) then table.insert(clothing, child) end
+        end
+        if #clothing == 0 then
+            for _, object in ipairs(source:GetDescendants()) do
+                if object:IsA(className) then table.insert(clothing, object) end
+            end
+        end
+        for _, item in ipairs(clothing) do
+            local ok, cloned = pcall(function() return item:Clone() end)
+            if ok and cloned then pcall(function() cloned.Parent = target end) end
+        end
+    end
+    local function _charCopyBodyAppearance(source, target)
+        local names = {
+            "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso",
+            "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+            "Left Arm", "Right Arm", "Left Leg", "Right Leg",
+        }
+        for _, name in ipairs(names) do
+            local sourcePart = source:FindFirstChild(name, true)
+            local targetPart = target:FindFirstChild(name, true)
+            if sourcePart and targetPart and sourcePart:IsA("BasePart") and targetPart:IsA("BasePart") then
+                pcall(function() targetPart.Color = sourcePart.Color end)
+                pcall(function() targetPart.Material = sourcePart.Material end)
+                if sourcePart:IsA("MeshPart") and targetPart:IsA("MeshPart") then
+                    pcall(function() targetPart.MeshId = sourcePart.MeshId end)
+                    pcall(function() targetPart.TextureId = sourcePart.TextureId end)
+                end
+                local sourceMesh = sourcePart:FindFirstChildOfClass("SpecialMesh")
+                if sourceMesh then
+                    local targetMesh = targetPart:FindFirstChildOfClass("SpecialMesh")
+                    if not targetMesh then
+                        targetMesh = Instance.new("SpecialMesh")
+                        targetMesh.Parent = targetPart
+                    end
+                    for _, property in ipairs({ "MeshType", "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture" }) do
+                        local ok, value = pcall(function() return sourceMesh[property] end)
+                        if ok and value ~= nil then pcall(function() targetMesh[property] = value end) end
+                    end
+                end
+            end
+        end
+    end
+    local function _charAccessoryHandle(accessory)
+        local handle = accessory:FindFirstChild("Handle")
+        if handle and handle:IsA("BasePart") then return handle end
+        return _charFirstPart(accessory)
+    end
+    local function _charAccessoryAttachment(source, accessory, handle)
+        for _, joint in ipairs(accessory:GetDescendants()) do
+            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
+                local ok, other = pcall(function()
+                    if joint.Part0 == handle then return joint.Part1 end
+                    if joint.Part1 == handle then return joint.Part0 end
+                    return nil
+                end)
+                if ok and other and other:IsA("BasePart") then
+                    return other, other.CFrame:ToObjectSpace(handle.CFrame)
+                end
+            end
+        end
+        local lowered = tostring(accessory.Name or ""):lower()
+        local attach
+        if lowered:find("hair") or lowered:find("hat") or lowered:find("face") or lowered:find("eye") then
+            attach = source:FindFirstChild("Head", true)
+        else
+            attach = source:FindFirstChild("UpperTorso", true)
+                or source:FindFirstChild("LowerTorso", true)
+                or source:FindFirstChild("Torso", true)
+        end
+        if attach then return attach, attach.CFrame:ToObjectSpace(handle.CFrame) end
+        return nil, nil
+    end
+    local function _charTargetPart(target, sourcePart)
+        if not sourcePart then return nil end
+        local direct = target:FindFirstChild(sourcePart.Name, true)
+        if direct then return direct end
+        local aliases = {
+            UpperTorso = { "UpperTorso", "Torso", "HumanoidRootPart" },
+            LowerTorso = { "LowerTorso", "Torso", "HumanoidRootPart" },
+            Torso = { "Torso", "UpperTorso", "HumanoidRootPart" },
+        }
+        for _, name in ipairs(aliases[sourcePart.Name] or {}) do
+            local part = target:FindFirstChild(name, true)
+            if part then return part end
+        end
+        return target:FindFirstChild("UpperTorso", true)
+            or target:FindFirstChild("LowerTorso", true)
+            or target:FindFirstChild("Torso", true)
+            or target:FindFirstChild("HumanoidRootPart", true)
+    end
+    local function _charTransferAccessories(source, target)
+        local accessories = {}
+        for _, child in ipairs(source:GetChildren()) do
+            if child:IsA("Accessory") then table.insert(accessories, child) end
+        end
+        if #accessories == 0 then
+            for _, object in ipairs(source:GetDescendants()) do
+                if object:IsA("Accessory") then table.insert(accessories, object) end
+            end
+        end
+        for _, accessory in ipairs(accessories) do
+            local okTransfer, transferError = pcall(function()
+                local handle = _charAccessoryHandle(accessory)
+                if not handle then return end
+                local attach, relative = _charAccessoryAttachment(source, accessory, handle)
+                local targetAttach = _charTargetPart(target, attach)
+                if not targetAttach or not relative then return end
+                local cloned = accessory:Clone()
+                local joints = {}
+                for _, object in ipairs(cloned:GetDescendants()) do
+                    if object:IsA("Weld") or object:IsA("WeldConstraint") then table.insert(joints, object) end
+                end
+                for _, joint in ipairs(joints) do pcall(function() joint:Destroy() end) end
+                cloned.Parent = target
+                local clonedHandle = _charAccessoryHandle(cloned)
+                if not clonedHandle then cloned:Destroy() return end
+                clonedHandle.CFrame = targetAttach.CFrame * relative
+                local weld = Instance.new("Weld")
+                weld.Part0 = clonedHandle
+                weld.Part1 = targetAttach
+                weld.C0 = CFrame.new()
+                weld.C1 = targetAttach.CFrame:ToObjectSpace(clonedHandle.CFrame)
+                weld.Parent = clonedHandle
+            end)
+            if not okTransfer then VAVILON_LOG("[Vavilon] avatar accessory: " .. tostring(transferError)) end
+        end
+    end
+    local function _charTransferModel(source, target)
+        if not source or not target then return false, "model unavailable" end
+        for _, className in ipairs({ "Accessory", "Shirt", "Pants", "BodyColors" }) do
+            for _, child in ipairs(target:GetChildren()) do
+                if child:IsA(className) then pcall(function() child:Destroy() end) end
+            end
+        end
+        _charCopyBodyAppearance(source, target)
+        _charCopyBodyColors(source, target)
+        _charCopyClothing(source, target, "Shirt")
+        _charCopyClothing(source, target, "Pants")
+        _charTransferAccessories(source, target)
+        return true
+    end
     state._avatarResolveUserId = function(nick)
+        local okId, resolvedId = pcall(function() return Players:GetUserIdFromNameAsync(nick) end)
+        if okId and tonumber(resolvedId) then return tonumber(resolvedId) end
         local okP, plr = pcall(function() return Players:GetPlayerByName(nick) end)
         if okP and plr then return plr.UserId end
         local body = '{"usernames":["' .. nick .. '"],"excludeBannedUsers":false}'
@@ -10484,23 +10664,6 @@ do
         return nil
     end
     state._avatarApply = function(userId)
-        local avatarText = _charGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
-        local avatar = avatarText and _charJsonDecode(avatarText) or nil
-        local desc
-        local okDesc, descResult = pcall(function()
-            if not Players.GetHumanoidDescriptionFromUserIdAsync then error("description API unavailable") end
-            return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
-        end)
-        if okDesc and descResult then
-            desc = descResult
-        elseif type(avatar) == "table" then
-            local okBuild, built = pcall(_charDescription, avatar)
-            if okBuild then
-                desc = built
-                VAVILON_LOG("[Vavilon] avatar: HTTP description fallback")
-            end
-        end
-        if not desc then return false, "avatar description unavailable" end
         local char = LocalPlayer.Character
         if not char then
             local okWait, waited = pcall(function() return LocalPlayer:WaitForChild("Character", 5) end)
@@ -10508,21 +10671,32 @@ do
         end
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return false, "no character" end
-        local function applyDesc()
-            if hum.ApplyDescriptionAsync then
-                local okAsync, errAsync = pcall(function() hum:ApplyDescriptionAsync(desc) end)
-                if okAsync then return true end
-                if not hum.ApplyDescription then return false, errAsync end
+        local okModel, sourceModel = pcall(function()
+            if Players.CreateHumanoidModelFromUserId then
+                return Players:CreateHumanoidModelFromUserId(userId)
             end
-            local okLegacy, errLegacy = pcall(function() hum:ApplyDescription(desc) end)
-            return okLegacy, errLegacy
+            if Players.CreateHumanoidModelFromUserIdAsync then
+                return Players:CreateHumanoidModelFromUserIdAsync(userId)
+            end
+            error("avatar model API unavailable")
+        end)
+        if not okModel or not sourceModel then
+            return false, "avatar model unavailable: " .. tostring(sourceModel)
         end
-        local okApply, errApply = applyDesc()
-        if not okApply then
-            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) end
-            local ok2, err2 = applyDesc()
-            if not ok2 then return false, tostring(err2 or errApply) end
+        local okTransfer, transferError = pcall(_charTransferModel, sourceModel, char)
+        if not okTransfer then
+            pcall(function() sourceModel:Destroy() end)
+            return false, "avatar transfer failed: " .. tostring(transferError)
         end
+        if sourceModel.Parent == workspace then sourceModel.Parent = nil end
+        if state._avatarPreviewModel and state._avatarPreviewModel ~= sourceModel then
+            pcall(function() state._avatarPreviewModel:Destroy() end)
+        end
+        state._avatarPreviewModel = sourceModel
+        state._setHeadless(char, settings.Avatar.Headless)
+        state._accSetHidden(char, settings.Avatar.NoAccessories)
+        if state._korbloxClearBone then state._korbloxClearBone(char) end
+        if state._korbloxApply then state._korbloxApply(char) end
         return true
     end
     local function _charHandle(text)
@@ -10573,7 +10747,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/2c9ad47438afb7c15d516b0bf1d2e6c72a6c566c/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/969fa6874c1f02690fe551a0eec5a9a280111995/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -11901,6 +12075,99 @@ table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
     end
 end))
 
+do
+    local function removeBone(char)
+        if not char then return end
+        local bones = {}
+        for _, object in ipairs(char:GetDescendants()) do
+            if object.Name == "_VavilonKorbloxBone" then table.insert(bones, object) end
+        end
+        for _, bone in ipairs(bones) do pcall(function() bone:Destroy() end) end
+    end
+    local function createBone(char, torso, leg)
+        if not torso then return end
+        local bone = Instance.new("Part")
+        bone.Name = "_VavilonKorbloxBone"
+        local size = Vector3.new(1, 3, 1)
+        if leg then
+            size = Vector3.new(
+                math.max(leg.Size.X * 0.9, 0.75),
+                math.max(leg.Size.Y * 1.5, 2.5),
+                math.max(leg.Size.Z * 0.9, 0.75)
+            )
+        end
+        bone.Size = size
+        bone.Color = Color3.fromRGB(25, 25, 30)
+        bone.Material = Enum.Material.SmoothPlastic
+        bone.Transparency = 0
+        bone.LocalTransparencyModifier = 0
+        bone.CanCollide = false
+        bone.CanQuery = false
+        bone.Massless = true
+        bone.Anchored = false
+        bone.CastShadow = false
+        bone.CFrame = leg and leg.CFrame or torso.CFrame * CFrame.new(0, -2, 0)
+        local mesh = Instance.new("SpecialMesh")
+        mesh.MeshType = Enum.MeshType.FileMesh
+        mesh.MeshId = "rbxassetid://101851696"
+        mesh.TextureId = "rbxassetid://101851259"
+        mesh.Scale = Vector3.new(1, 1, 1)
+        mesh.Parent = bone
+        bone.Parent = char
+        local weld = Instance.new("Weld")
+        weld.Name = "VavilonKorbloxWeld"
+        weld.Part0 = bone
+        weld.Part1 = torso
+        weld.C0 = CFrame.new()
+        weld.C1 = torso.CFrame:ToObjectSpace(bone.CFrame)
+        weld.Parent = bone
+    end
+    state._korbloxClearBone = removeBone
+    state._korbloxApply = function(char)
+        if not char then return end
+        if not settings.Avatar.Korblox then
+            removeBone(char)
+            for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
+                local part = char:FindFirstChild(name, true)
+                local cached = part and state.KorbloxCache[part]
+                if part and cached then
+                    pcall(function()
+                        part.Material = cached.mat
+                        part.Color = cached.col
+                        part.Transparency = cached.tr or 0
+                        part.LocalTransparencyModifier = cached.ltm or 0
+                    end)
+                    state.KorbloxCache[part] = nil
+                end
+            end
+            return
+        end
+        local firstLeg
+        for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
+            local part = char:FindFirstChild(name, true)
+            if part then
+                local cached = state.KorbloxCache[part]
+                if not cached then
+                    cached = { mat = part.Material, col = part.Color, tr = part.Transparency, ltm = part.LocalTransparencyModifier }
+                    state.KorbloxCache[part] = cached
+                end
+                pcall(function()
+                    part.Transparency = 1
+                    part.LocalTransparencyModifier = 1
+                end)
+                if not firstLeg then firstLeg = part end
+            end
+        end
+        local torso = char:FindFirstChild("UpperTorso", true)
+            or char:FindFirstChild("LowerTorso", true)
+            or char:FindFirstChild("Torso", true)
+            or char:FindFirstChild("HumanoidRootPart", true)
+        if torso and not char:FindFirstChild("_VavilonKorbloxBone", true) then
+            createBone(char, torso, firstLeg)
+        end
+    end
+end
+
 ;(function()
     local _timer = { Connected = true }
     function _timer:Disconnect()
@@ -11908,30 +12175,11 @@ end))
     end
     table.insert(state.Connections, _timer)
     local _tick = CTN_NO_VIRTUALIZE(function()
-        if not settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
-        if LocalPlayer.Character then
-            local char = LocalPlayer.Character
-            for _, pn in services._ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
-                local p = char:FindFirstChild(pn)
-                if p then
-                    local kc = state.KorbloxCache[p]
-                    if settings.Avatar.Korblox then
-                        if not kc then
-                            kc = { mat = p.Material, col = p.Color, tr = p.Transparency, ltm = p.LocalTransparencyModifier }
-                            state.KorbloxCache[p] = kc
-                        end
-                        if p.Transparency ~= 1 then p.Transparency = 1 end
-                        pcall(function() p.LocalTransparencyModifier = 1 end)
-                    elseif kc then
-                        p.Material = kc.mat
-                        p.Color = kc.col
-                        p.Transparency = kc.tr or 0
-                        pcall(function() p.LocalTransparencyModifier = kc.ltm or 0 end)
-                        state.KorbloxCache[p] = nil
-                    end
-                end
-            end
-        end
+        local char = LocalPlayer.Character
+        if not char then return end
+        local hasBone = char:FindFirstChild("_VavilonKorbloxBone", true)
+        if not settings.Avatar.Korblox and not next(state.KorbloxCache) and not hasBone then return end
+        state._korbloxApply(char)
     end)
     task.spawn(function()
         while _timer.Connected and not state._killed do
@@ -15389,6 +15637,7 @@ if type(getgenv) == "function" then
                         end
                     end)
                 end
+                if state._korbloxClearBone then state._korbloxClearBone(_lch) end
             end
             pcall(function() state._releaseGrabs() end)
             -- v174: same stability gate as the eject path - UNLOAD used to
