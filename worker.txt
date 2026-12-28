@@ -75,7 +75,15 @@ async function putOrDelete(env, key, value) {
 }
 
 async function getAdminPassword(env) {
-  return (await env.KEYS.get("ADMIN_PASSWORD")) || env.ADMIN_PASSWORD;
+  for (const key of ["ADMIN_PASSWORD", "DASHBOARD_PASSWORD"]) {
+    const value = await env.KEYS.get(key);
+    if (value !== null && value !== undefined && value !== "") return String(value);
+  }
+  for (const key of ["ADMIN_PASSWORD", "DASHBOARD_PASSWORD"]) {
+    const value = env[key];
+    if (value !== null && value !== undefined && value !== "") return String(value);
+  }
+  return "";
 }
 
 async function getDomain(env) {
@@ -485,7 +493,9 @@ const ADMIN_HTML = `<!DOCTYPE html>
 <div class="wrap">
   <div id="loginBox" class="card" style="max-width:400px;margin:80px auto">
     <h2>Vavilon Control Dashboard</h2>
-    <div class="row"><input type="password" id="pwd" placeholder="Admin Password"><button style="width:100%" onclick="login()">Sign In</button></div>
+    <form id="loginForm" onsubmit="login(event)">
+      <div class="row"><input type="password" id="pwd" placeholder="Admin Password" autocomplete="current-password"><button type="submit" style="width:100%">Sign In</button></div>
+    </form>
   </div>
   <div id="app" style="display:none">
     <div class="card">
@@ -611,12 +621,17 @@ let AUTO_ROLE_GUILD = "";
 if (PWD) { document.getElementById("pwd").value = PWD; login(); }
 function toast(m, err){ const t=document.getElementById("toast"); t.textContent=m; t.style.background=err?"#da373c":"#23a559"; t.style.display="block"; setTimeout(()=>t.style.display="none",3000); }
 async function api(act, body={}){
-  const r = await fetch("/admin/api", { method:"POST", headers:{"Content-Type":"application/json","X-Admin-Pass":PWD}, body:JSON.stringify({action:act,...body}) });
+  const r = await fetch("/admin/api", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({...body, action:act, adminPassword:PWD}) });
   if(r.status===401){ localStorage.removeItem("vav_pwd"); throw new Error("Invalid Password"); }
+  if(!r.ok) throw new Error("Request failed ("+r.status+")");
   return r.json();
 }
-async function login(){
-  PWD = document.getElementById("pwd").value.trim();
+async function login(event){
+  if(event) event.preventDefault();
+  const input = document.getElementById("pwd");
+  if(!input) return toast("Login field is unavailable", true);
+  PWD = input.value;
+  if(!PWD) return toast("Enter admin password", true);
   try {
     const d = await api("init");
     localStorage.setItem("vav_pwd", PWD);
@@ -624,11 +639,12 @@ async function login(){
     document.getElementById("app").style.display="block";
     document.getElementById("maintSel").value = d.maint || "0";
     const gs = document.getElementById("guildSel");
-    gs.innerHTML = d.guilds.map(g=>'<option value="'+g.id+'">'+g.name+'</option>').join("");
+    const guilds = Array.isArray(d.guilds) ? d.guilds : [];
+    gs.innerHTML = guilds.map(g=>'<option value="'+g.id+'">'+g.name+'</option>').join("");
     const roleGuilds = document.getElementById("roleGuildSel");
     roleGuilds.innerHTML = gs.innerHTML;
-    if(d.guilds.length) await loadChannels();
-    ALL_KEYS = d.keys || [];
+    if(guilds.length) await loadChannels();
+    ALL_KEYS = Array.isArray(d.keys) ? d.keys : [];
     filterKeys();
         renderBtnCfg(d.panelCfg);
         renderScriptCfg(d.scriptCfg);
@@ -1034,19 +1050,28 @@ export default {
     }
 
     if (url.pathname === "/admin/api" && request.method === "POST") {
+      let body;
+      try { body = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return new Response("Invalid JSON body", { status: 400 });
       const adminPassword = await getAdminPassword(env);
-      const authorized = adminPassword && request.headers.get("X-Admin-Pass") === adminPassword;
+      const suppliedPassword = typeof body.adminPassword === "string" ? body.adminPassword : request.headers.get("X-Admin-Pass") || "";
+      const authorized = adminPassword && suppliedPassword === adminPassword;
       if (!authorized) {
         if (!await registerAdminFailure(env, request)) return new Response("Too many attempts", { status: 429 });
         return new Response("Unauthorized", { status: 401 });
       }
       await clearAdminFailures(env, request);
-      const body = await request.json();
       const botHeaders = { "Authorization": `Bot ${env.BOT_TOKEN || env.DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" };
 
       if (body.action === "init") {
-        const gRes = await fetch(`${DISCORD_API}/users/@me/guilds`, { headers: botHeaders });
-        const guilds = await gRes.json();
+        let guilds = [];
+        try {
+          const gRes = await fetch(`${DISCORD_API}/users/@me/guilds`, { headers: botHeaders });
+          if (gRes.ok) {
+            const data = await gRes.json();
+            guilds = Array.isArray(data) ? data : [];
+          }
+        } catch {}
         const maint = await env.KEYS.get("MAINTENANCE");
                 let allItems = [], cursor;
         do {
