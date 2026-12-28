@@ -143,6 +143,9 @@ function Character.new(root)
 		_eyeAlarm = false,
 		_eyeFlashUntil = 0,
 		_eyeFlashColor = Color3.fromRGB(242, 246, 255),
+		_currentEyeColor = Color3.fromRGB(158, 176, 204),
+		_flames = {},
+		_flameNext = 1,
 		FrameCount = 0,
 	}, Character)
 
@@ -171,6 +174,7 @@ function Character.new(root)
 	self._smoke = Smoke.new(self._figure, BACK_LAYER)
 	self.FrameCount = self.FrameCount + self._smoke.FrameCount
 	self:_createEyes(colors) -- after the smoke: the eyes shine through it
+	self:_createFlames()
 
 	self.Front = Core.new("Frame", {
 		Name = "ReaperHand",
@@ -229,6 +233,88 @@ function Character:_createEyes(colors)
 		end
 		self.FrameCount = self.FrameCount + #frames
 		table.insert(self._eyes, { socket = socket, clip = clip, iris = iris, frames = frames })
+	end
+end
+
+local FLAME_COUNT = 16 -- 8 per eye
+local FLAME_LIFE = 0.35
+
+function Character:_createFlames()
+	self._flameLayer = Core.new("Frame", {
+		Name = "EyeFlames",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = FRONT_LAYER,
+		Parent = self._figure,
+	})
+	for i = 1, FLAME_COUNT do
+		local spark = Core.new("Frame", {
+			Name = "Flame",
+			BackgroundColor3 = Color3.fromRGB(242, 246, 255),
+			BackgroundTransparency = 1,
+			Visible = false,
+			ZIndex = FRONT_LAYER,
+			Parent = self._flameLayer,
+		})
+		table.insert(self._flames, { instance = spark, alive = false })
+	end
+	self.FrameCount = self.FrameCount + FLAME_COUNT
+end
+
+function Character:EmitFlame()
+	if not self._flames or #self._flames == 0 then return end
+	local pixel = self._pixel
+	if pixel <= 0 then return end
+	local color = self._currentEyeColor or Color3.fromRGB(242, 246, 255)
+	local countPerEye = 7
+	for eyeIndex, eye in ipairs(self._eyes) do
+		local socket = eye.socket
+		local centerX = socket.Column + socket.Width / 2 + (eye.iris.Position.X / pixel)
+		local centerY = socket.Row + socket.Height / 2 + (eye.iris.Position.Y / pixel)
+		-- diagonal direction: left eye goes up-left, right eye up-right
+		local dirX = eyeIndex == 1 and -1 or 1
+		for n = 1, countPerEye do
+			local flame = self._flames[self._flameNext]
+			self._flameNext = self._flameNext % FLAME_COUNT + 1
+			flame.alive = true
+			flame.age = 0
+			flame.x = centerX + (math.random() - 0.5) * 4
+			flame.y = centerY + (math.random() - 0.5) * 2
+			flame.vx = dirX * (6 + math.random() * 10)
+			flame.vy = -(14 + math.random() * 12)
+			flame.size = math.random() < 0.5 and 3 or 4
+			flame.instance.BackgroundColor3 = color
+			flame.instance.Visible = true
+		end
+	end
+end
+
+function Character:_stepFlames(deltaTime)
+	if #self._flames == 0 then return end
+	local pixel = self._pixel
+	if pixel <= 0 then return end
+	for _, flame in ipairs(self._flames) do
+		if flame.alive then
+			flame.age = flame.age + deltaTime
+			if flame.age >= FLAME_LIFE then
+				flame.alive = false
+				flame.instance.Visible = false
+			else
+				flame.x = flame.x + flame.vx * deltaTime
+				flame.y = flame.y + flame.vy * deltaTime
+				flame.vy = flame.vy + 40 * deltaTime -- gravity
+				local spent = flame.age / FLAME_LIFE
+				flame.instance.Position = UDim2.fromOffset(
+					Core.round(flame.x * pixel),
+					Core.round(flame.y * pixel)
+				)
+				flame.instance.Size = UDim2.fromOffset(
+					Core.round(flame.size * pixel),
+					Core.round(flame.size * pixel)
+				)
+				flame.instance.BackgroundTransparency = spent
+			end
+		end
 	end
 end
 
@@ -325,6 +411,7 @@ function Character:_paintEyes()
 		return
 	end
 	self._paintedGlow, self._paintedLit, self._paintedColor = glow, self._lit, color
+	self._currentEyeColor = color
 	for _, eye in ipairs(self._eyes) do
 		for index, frame in ipairs(eye.frames) do
 			if EYE[index][1] ~= "Pupil" then frame.BackgroundColor3 = color end
@@ -441,6 +528,7 @@ function Character:Animate(deltaTime)
 		self:_track(deltaTime)
 		self:_breathe(deltaTime)
 	end
+	self:_stepFlames(deltaTime)
 end
 
 ---------------------------------------------------------------------------
@@ -6427,6 +6515,10 @@ function Adapter.CreateWindow(self, options)
 
 	function window:FlashReaperEyes(color, duration)
 		if self.Reaper then self.Reaper:FlashEyes(color, duration) end
+	end
+
+	function window:EmitReaperFlame()
+		if self.Reaper then self.Reaper:EmitFlame() end
 	end
 
 	function window:SetReaperAlarm(enabled)
