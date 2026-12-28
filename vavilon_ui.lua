@@ -8493,12 +8493,37 @@ local function buildPageScene(scene, config, options, tab)
 		zone("LegR", "LEGS", "Right Leg", "RightUpperLeg", 1, 16, 3, 10)
 		scene:Put(group, x, y)
 		local figure = { Group = group, Zones = zones, X = x, Y = y }
+		function figure:RepositionButtons()
+			for _, z in ipairs(zones) do
+				if z.button then
+					z.button.Position = UDim2.new(0.5, Core.round((self.X + z.x) * scene.Cell), 0, Core.round((self.Y + z.y) * scene.Cell))
+				end
+			end
+		end
 		function figure:Move(nx, ny)
 			self.X, self.Y = nx, ny
 			scene:Put(group, nx, ny)
+			self:RepositionButtons()
 		end
 		if interactive == false then return figure end
-		local label = text("Small", "Right", 8, 54, 280, "Accent")
+		for _, z in ipairs(zones) do
+			local button = Core.new("TextButton", {
+				Name = "BodyZone_" .. z.key,
+				Text = "",
+				BackgroundTransparency = 1,
+				Active = true,
+				ZIndex = 31,
+				Parent = scene.Stage,
+			})
+			button.Size = UDim2.fromOffset(Core.round(z.w * scene.Cell), Core.round(z.h * scene.Cell))
+			z.button = button
+			button.InputBegan:Connect(function(input)
+				if Core.isPress(input) then
+					figure:Select(z, true)
+				end
+			end)
+		end
+		figure:RepositionButtons()
 		local selected
 		local function matches(zone, value)
 			if zone.silent == value or zone.cam == value then return true end
@@ -8512,8 +8537,8 @@ local function buildPageScene(scene, config, options, tab)
 		function figure:Select(zone, notify)
 			selected = zone
 			for _, item in ipairs(zones) do item.stroke.Enabled = item == zone end
-			label.Text = "TARGET: " .. zone.label
 			if notify and options.OnTargetPart then options.OnTargetPart(zone.silent, zone.cam, zone.label) end
+			if notify and figure.OnSelect then figure.OnSelect(zone) end
 		end
 		function figure:Refresh()
 			if not options.GetTargetPart then return end
@@ -8544,7 +8569,6 @@ local function buildPageScene(scene, config, options, tab)
 			end
 		end
 		if not selected then figure:Select(zones[1], false) end
-		figure.Label = label
 		return figure
 	end
 	local label = text("Strong", "Right", 8, 4, 300, "Accent")
@@ -8572,6 +8596,9 @@ local function buildPageScene(scene, config, options, tab)
 		for index = 1, 48 do circle[index] = rect(fx, 0, 0, 1, 1, VAVILON_ICE, 7, 0.5) end
 		for index = 1, 20 do trajectory[index] = rect(fx, 0, 0, 1, 1, VAVILON_ICE, 8, 0.2) end
 		local pointerX, pointerY = 38, 10
+		figure.OnSelect = function(zone)
+			pointerX, pointerY = figure.X + zone.x + zone.w / 2, figure.Y + zone.y + zone.h / 2
+		end
 		update = function(dt, now)
 			figure:Refresh()
 			local selected = figure:Selected()
@@ -8592,7 +8619,7 @@ local function buildPageScene(scene, config, options, tab)
 				scene:Put(frame, -72 + (tx + 72) * t, 24 + (ty - 24) * t - math.sin(t * math.pi) * 8)
 			end
 			local chance = tonumber(read({ "Silent", "HitChance" }, 100)) or 100
-			status.Text = string.format("FOV %.0f // HIT CHANCE %.0f%% // %s", fov, chance, selected.label)
+			status.Text = string.format("TARGET: %s // FOV %.0f // HIT CHANCE %.0f%%", selected.label, fov, chance)
 		end
 		clickHandler = function(input)
 			local x, y = pointFromInput(input)
