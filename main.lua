@@ -1094,8 +1094,7 @@ state._loadHcLayer = function()
             local _spd = vel.Magnitude
             if _spd < 4 then return part.Position end
             if not pred or pred == 0 then return part.Position end
-            local scale = s.LeadScale or 1
-            local lead = pred * scale
+            local lead = pred
             if not s.AutoPrediction and s.FastLead then
                 lead = lead * (1 + math.min(_spd, 600) / 200)
             end
@@ -1785,7 +1784,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, HorizontalSpread = 100, VerticalSpread = 100, HitChance = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, HorizontalSpread = 100, VerticalSpread = 100, HitChance = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, PredictionEnabled = true, PredictionX = 1, PredictionY = 1, PredictionZ = 1, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -2814,6 +2813,7 @@ local _pingTable = {
     { 60, 70, 0.1229 }, { 50, 60, 0.1225 }, { 0, 50, 0.1256 },
 }
 local function _silentPrediction()
+    if settings.Silent.PredictionEnabled == false then return 0 end
     if not settings.Silent.AutoPrediction then return settings.Silent.Prediction end
     local ok, ping = services._pcall(function()
         return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
@@ -2837,7 +2837,7 @@ state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
     if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
     local yDamp = 0
     if vertical and math.abs(vel.Y) >= 5 then yDamp = -1 end
-    local leadVel = services._vector3New(vel.X, vel.Y * yDamp, vel.Z)
+    local leadVel = services._vector3New(vel.X * (settings.Silent.PredictionX or 1), vel.Y * yDamp * (settings.Silent.PredictionY or 1), vel.Z * (settings.Silent.PredictionZ or 1))
     local offset = leadVel * lead
     if offset.Magnitude > 5 then offset = offset.Unit * 5 end
     return offset
@@ -3547,7 +3547,7 @@ local function checkModeratorPlayer(plr)
     state._modActive[userId] = true
     state._modSeen[userId] = true
     VAVILON_LOG("[Vavilon] MOD DETECTED: " .. plr.Name .. " (" .. reason .. ")")
-    pcall(function() state._toast("MOD: " .. plr.Name .. " - " .. reason, Color3.fromRGB(255, 30, 45)) end)
+    pcall(function() state._toast("MOD: " .. plr.Name .. " - " .. reason, Color3.fromRGB(255, 59, 59)) end)
     refreshModeratorEyes()
     if settings.ModDetect.AutoLeave then
         pcall(function() LocalPlayer:Kick("Vavilon: moderator detected - " .. plr.Name) end)
@@ -4056,18 +4056,7 @@ local function _killAll()
             local char = LocalPlayer.Character
             state._setHeadless(char, false)
             -- v126: Korblox hides the RIGHT leg, so restore the RIGHT leg (from cache values)
-            for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
-                local part = char:FindFirstChild(pn)
-                if part then
-                    local kc = state.KorbloxCache[part]
-                    if kc then
-                        pcall(function() part.Material = kc.mat end)
-                        pcall(function() part.Color = kc.col end)
-                    end
-                    pcall(function() part.Transparency = (kc and kc.tr) or 0 end)
-                    if kc then pcall(function() part.LocalTransparencyModifier = kc.ltm or 0 end) end
-                end
-            end
+            if state._korbloxRestore then state._korbloxRestore(char) end
             if state._korbloxClearBone then state._korbloxClearBone(char) end
             state.KorbloxCache = setmetatable({}, { __mode = "k" })
         end
@@ -6242,8 +6231,9 @@ local function _buildPageContent(page, tabName)
     local panel = page:AddCard(panelTitle, twoCol and 0 or "full")
     local panelR = nil
     local panelOrbit, panelResolver
-    if twoCol and tabName ~= "Silent Aim" and tabName ~= "Rage" then
+    if twoCol and tabName ~= "Rage" then
         local rightTitle = tabName == "Combat" and "CAMLOCK PREDICTION" or "Extra"
+        if tabName == "Silent Aim" then rightTitle = "PREDICTION" end
         if tabName == "Skin Changer" then rightTitle = "SKIN LAB" end
         if tabName == "avatar" then rightTitle = "LIVE AVATAR" end
         panelR = page:AddCard(rightTitle, 1)
@@ -6455,7 +6445,7 @@ end
     local control
     local callback = function(v) settings.Silent.AutoPrediction = v end
     local onMode = nil
-    control = (panel):AddToggle("Auto Prediction (ping)", settings.Silent.AutoPrediction, function(nextValue)
+    control = (panelR or panel):AddToggle("Auto Prediction (ping)", settings.Silent.AutoPrediction, function(nextValue)
         state.Values["silent_autopred"] = control.Value
         _playClick()
         if callback then callback(control.Value, control.Mode) end
@@ -6475,7 +6465,7 @@ end
     local control
     local callback = function(v) settings.Silent.FastLead = v end
     local onMode = nil
-    control = (panel):AddToggle("Auto Lead (adapts to target speed)", settings.Silent.FastLead, function(nextValue)
+    control = (panelR or panel):AddToggle("Auto Lead (adapts to target speed)", settings.Silent.FastLead, function(nextValue)
         state.Values["silent_fastlead"] = control.Value
         _playClick()
         if callback then callback(control.Value, control.Mode) end
@@ -6513,7 +6503,7 @@ end
             do
     (function()
     local callback = function(v) settings.Silent.Prediction = v end
-    return (panel):AddSlider("Silent Prediction", 0, 0.3, settings.Silent.Prediction, function(value)
+    return (panelR or panel):AddSlider("Silent Prediction", 0, 0.3, settings.Silent.Prediction, function(value)
         state.Values["silent_pred"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
@@ -6526,15 +6516,32 @@ end
             if state.GameProfile ~= "HoodCustoms" then
             end
             do
-    (function()
-    local callback = function(v) settings.Silent.LeadScale = v end
-    return (panel):AddSlider("Lead Scale (HC)", 0, 2, settings.Silent.LeadScale or 1, function(value)
-        state.Values["silent_leadscale"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 0.05)
-end)()
-end
+                (panelR or panel):AddToggle("Prediction", settings.Silent.PredictionEnabled ~= false, function(value)
+                    settings.Silent.PredictionEnabled = value
+                    _novaPreviewChanged()
+                end)
+            end
+            yOff = yOff + 35
+            do
+                (panelR or panel):AddSlider("Prediction X", 0, 3, settings.Silent.PredictionX or 1, function(value)
+                    settings.Silent.PredictionX = value
+                    _novaPreviewChanged()
+                end, nil, 0.05)
+            end
+            yOff = yOff + 35
+            do
+                (panelR or panel):AddSlider("Prediction Y", 0, 3, settings.Silent.PredictionY or 1, function(value)
+                    settings.Silent.PredictionY = value
+                    _novaPreviewChanged()
+                end, nil, 0.05)
+            end
+            yOff = yOff + 35
+            do
+                (panelR or panel):AddSlider("Prediction Z", 0, 3, settings.Silent.PredictionZ or 1, function(value)
+                    settings.Silent.PredictionZ = value
+                    _novaPreviewChanged()
+                end, nil, 0.05)
+            end
  yOff = yOff + 38
             end
             if not (state._isCopy and state._siUnsupported) then
@@ -7179,9 +7186,13 @@ end
                     return
                 end
                 task.spawn(function()
-                    local okUser, userId = pcall(function() return Players:GetUserIdFromNameAsync(nick) end)
-                    if not okUser or not userId then
-                        state._toast("Avatar: user not found: " .. nick)
+                    local userId = tonumber(nick)
+                    if not userId then
+                        local okUser, resolvedId = pcall(function() return Players:GetUserIdFromNameAsync(nick) end)
+                        if okUser then userId = tonumber(resolvedId) end
+                    end
+                    if not userId then
+                        state._toast("Avatar: user not found or banned")
                         return
                     end
                     if not state._avatarApply then
@@ -7196,7 +7207,7 @@ end
                         state._toast("Avatar: " .. tostring(err or "apply failed"))
                         return
                     end
-                    if LocalPlayer.Character then pcall(function() preview:SetCharacter(LocalPlayer.Character) end) end
+                    pcall(function() preview:SetCharacter(state._avatarPreviewModel or LocalPlayer.Character) end)
                     state._toast("Avatar: applied")
                 end)
             end
@@ -8369,7 +8380,7 @@ end
             panel:AddLabel("Moderators are detected automatically. Reaper eyes turn red while staff is present.", 12)
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
-                return cur == "whitelist" and "Whitelist" or cur == "priority" and "Priority" or cur == "autotarget" and "Auto Target" or "None"
+                return cur == "whitelist" and "Whitelist" or cur == "autotarget" and "Auto Target" or "None"
             end
             local tgtRebuild
             local tgtSearch = panel:AddTextBox("Search players", "", nil)
@@ -8390,8 +8401,8 @@ end
                 end
                 for index, player in ipairs(players) do
                     local tagName = tgtTagName(player)
-                    local selected = tagName == "Priority" and 1 or tagName == "Auto Target" and 2 or tagName == "None" and 3 or 4
-                    local row = panel:AddPlayerRow(player.Name, { "Priority", "Auto Target", "None", "Whitelist" }, selected, function()
+                    local selected = tagName == "Auto Target" and 3 or tagName == "Whitelist" and 2 or 1
+                    local row = panel:AddPlayerRow(player.Name, { "None", "Whitelist", "Auto Target" }, selected, function()
                         _playClick()
                         state._tgtSel = { [player.UserId] = true }
                         if state.PlayerTags[player.UserId] == "autotarget" then
@@ -8408,8 +8419,6 @@ end
                     end, function(_, mode)
                         if mode == "Whitelist" then
                             state.PlayerTags[player.UserId] = "whitelist"
-                        elseif mode == "Priority" then
-                            state.PlayerTags[player.UserId] = "priority"
                         elseif mode == "Auto Target" then
                             state.PlayerTags[player.UserId] = "autotarget"
                             state._atTagAt = state._atTagAt or {}
@@ -8426,9 +8435,9 @@ end
                         tgtRebuild()
                     end, player, tgtHolder)
                     row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
-                    if tagName == "Auto Target" then
-                        row.Frame.BackgroundColor3 = Color3.fromRGB(52, 44, 12)
-                    end
+                    row.Frame.BackgroundColor3 = tagName == "Auto Target" and Color3.fromRGB(52, 44, 12)
+                        or tagName == "Whitelist" and Color3.fromRGB(20, 42, 53)
+                        or Color3.fromRGB(11, 12, 16)
                     tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
                 end
             end
@@ -10081,7 +10090,7 @@ _saveConfig = function(name)
             Accent = col(state._novaWindow and state._novaWindow.Accent or state._novaAccentOverride or themes[state.Current].Accent),
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, HorizontalSpread = settings.Silent.HorizontalSpread, VerticalSpread = settings.Silent.VerticalSpread, HitChance = settings.Silent.HitChance, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, HorizontalSpread = settings.Silent.HorizontalSpread, VerticalSpread = settings.Silent.VerticalSpread, HitChance = settings.Silent.HitChance, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, PredictionEnabled = settings.Silent.PredictionEnabled ~= false, PredictionX = settings.Silent.PredictionX or 1, PredictionY = settings.Silent.PredictionY or 1, PredictionZ = settings.Silent.PredictionZ or 1, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -10211,10 +10220,13 @@ _loadConfig = function(name)
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
+            if data.Silent.PredictionEnabled ~= nil then settings.Silent.PredictionEnabled = data.Silent.PredictionEnabled == true end
+            if type(data.Silent.PredictionX) == "number" then settings.Silent.PredictionX = data.Silent.PredictionX end
+            if type(data.Silent.PredictionY) == "number" then settings.Silent.PredictionY = data.Silent.PredictionY end
+            if type(data.Silent.PredictionZ) == "number" then settings.Silent.PredictionZ = data.Silent.PredictionZ end
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
             if data.Silent.FastLead ~= nil then settings.Silent.FastLead = data.Silent.FastLead and true or false end
             if data.Silent.VoidTarget ~= nil then settings.Silent.VoidTarget = data.Silent.VoidTarget and true or false end
-            if data.Silent.LeadScale ~= nil then settings.Silent.LeadScale = tonumber(data.Silent.LeadScale) or 1 end
         end
         if type(data.Camlock) == "table" then
             local c = data.Camlock
@@ -10947,7 +10959,7 @@ do
         end
         for _, object in ipairs(model:GetDescendants()) do
             if object:IsA("BasePart") and object.Name == "Head" then
-                local face = object:FindFirstChild("Face")
+                local face = object:FindFirstChild("Face") or object:FindFirstChild("face")
                 if face then pcall(function() face.Texture = "" end) end
             end
         end
@@ -11529,14 +11541,27 @@ do
         local okApply, applyOk, applyError = pcall(_charApplyR15Appearance, char, appearance)
         if not okApply then return false, tostring(applyOk) end
         if not applyOk then return false, tostring(applyError or "apply failed") end
-        if state._avatarPreviewModel then
-            pcall(function() state._avatarPreviewModel:Destroy() end)
-            state._avatarPreviewModel = nil
-        end
         state._setHeadless(char, settings.Avatar.Headless)
         state._accSetHidden(char, settings.Avatar.NoAccessories)
         if state._korbloxClearBone then state._korbloxClearBone(char) end
         if state._korbloxApply then state._korbloxApply(char) end
+        if state._avatarPreviewModel then
+            pcall(function() state._avatarPreviewModel:Destroy() end)
+            state._avatarPreviewModel = nil
+        end
+        local oldArchivable = char.Archivable
+        pcall(function() char.Archivable = true end)
+        local okPreview, previewModel = pcall(function() return char:Clone() end)
+        pcall(function() char.Archivable = oldArchivable end)
+        if okPreview and previewModel then
+            previewModel.Parent = nil
+            for _, object in ipairs(previewModel:GetDescendants()) do
+                if object:IsA("Script") or object:IsA("LocalScript") or object:IsA("ModuleScript") then
+                    pcall(function() object:Destroy() end)
+                end
+            end
+            state._avatarPreviewModel = previewModel
+        end
         return true
     end
     local function _charHandle(text)
@@ -11590,7 +11615,20 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/2d376836cf1209e5e901a0820de1401240394bc3/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        local uiSource
+        if type(readfile) == "function" then
+            for _, path in ipairs({ "vavilon_ui.lua", "./vavilon_ui.lua" }) do
+                local okRead, content = pcall(readfile, path)
+                if okRead and type(content) == "string" and #content > 0 then
+                    uiSource = content
+                    break
+                end
+            end
+        end
+        if not uiSource then
+            uiSource = game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/vavilon_ui.lua")
+        end
+        state.NovaUI = assert(loadstring(uiSource))(), "VAVILON UI module failed to load"
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -12929,51 +12967,118 @@ do
         if not char then return end
         local bones = {}
         for _, object in ipairs(char:GetDescendants()) do
-            if object.Name == "_VavilonKorbloxBone" then table.insert(bones, object) end
+            if object.Name == "_VavilonKorbloxBone"
+                or (object.Name == "_VavilonKorbloxTip" and object.Parent and object.Parent.Name ~= "_VavilonKorbloxBone") then
+                table.insert(bones, object)
+            end
         end
         for _, bone in ipairs(bones) do pcall(function() bone:Destroy() end) end
     end
-    local function restoreLeg(char)
-        for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
-            local part = char:FindFirstChild(name, true)
-            local cached = part and state.KorbloxCache[part]
-            if part and cached then
-                pcall(function()
-                    part.Material = cached.mat
-                    part.Color = cached.col
-                    part.Transparency = cached.tr or 0
-                    part.LocalTransparencyModifier = cached.ltm or 0
-                end)
-                state.KorbloxCache[part] = nil
+    local function cachePart(part)
+        local cached = state.KorbloxCache[part]
+        if cached then return cached end
+        cached = {
+            mat = part.Material,
+            col = part.Color,
+            tr = part.Transparency,
+            ltm = part.LocalTransparencyModifier,
+            canCollide = part.CanCollide,
+            canQuery = part.CanQuery,
+            canTouch = part.CanTouch,
+            meshes = {},
+        }
+        for _, mesh in ipairs(part:GetDescendants()) do
+            if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then
+                local ok, copied = pcall(function() return mesh:Clone() end)
+                table.insert(cached.meshes, { copied = ok and copied or nil, parent = mesh.Parent })
             end
         end
+        state.KorbloxCache[part] = cached
+        return cached
     end
+    local function hideLegPart(part)
+        if not part then return end
+        cachePart(part)
+        pcall(function()
+            part.Transparency = 1
+            part.LocalTransparencyModifier = 1
+            part.CanCollide = false
+            part.CanQuery = false
+            part.CanTouch = false
+        end)
+        for _, mesh in ipairs(part:GetDescendants()) do
+            if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then pcall(function() mesh:Destroy() end) end
+        end
+    end
+    local function restorePart(part)
+        local cached = part and state.KorbloxCache[part]
+        if not cached then return end
+        pcall(function()
+            part.Material = cached.mat
+            part.Color = cached.col
+            part.Transparency = cached.tr or 0
+            part.LocalTransparencyModifier = cached.ltm or 0
+            part.CanCollide = cached.canCollide
+            part.CanQuery = cached.canQuery
+            part.CanTouch = cached.canTouch
+        end)
+        for _, mesh in ipairs(cached.meshes) do
+            if mesh.copied and not mesh.copied.Parent then pcall(function() mesh.copied.Parent = mesh.parent or part end) end
+        end
+        state.KorbloxCache[part] = nil
+    end
+    local function restoreLeg(char)
+        if not char then return end
+        for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
+            restorePart(char:FindFirstChild(name, true))
+        end
+    end
+    state._korbloxRestore = restoreLeg
     local function boneAnchor(char, r15)
         if r15 then
-            return char:FindFirstChild("LowerTorso", true)
+            return char:FindFirstChild("RightUpperLeg", true)
                 or char:FindFirstChild("UpperTorso", true)
-                or char:FindFirstChild("Torso", true)
+                or char:FindFirstChild("LowerTorso", true)
                 or char:FindFirstChild("HumanoidRootPart", true)
         end
-        return char:FindFirstChild("Torso", true)
+        return char:FindFirstChild("Right Leg", true)
+            or char:FindFirstChild("Torso", true)
             or char:FindFirstChild("UpperTorso", true)
             or char:FindFirstChild("HumanoidRootPart", true)
     end
     local function placeBone(bone, anchor, legLength)
         if not bone or not anchor or not anchor:IsA("BasePart") then return end
         legLength = math.max(1.5, tonumber(legLength) or 2.5)
-        local drop = anchor.Size.Y * 0.5 + legLength * 0.5 - 0.18
-        local relative = CFrame.new(0, -drop, 0) * CFrame.Angles(math.rad(90), 0, 0)
-        bone.Size = Vector3.new(0.55, legLength, 0.55)
-        bone.CFrame = anchor.CFrame * relative
+        local baseLength = math.max(1.2, legLength * 0.7)
+        bone.Size = Vector3.new(0.45, baseLength, 0.45)
+        bone.Color = Color3.fromRGB(28, 30, 38)
+        bone.Material = Enum.Material.SmoothPlastic
+        bone.CanCollide = false
+        bone.CanQuery = false
+        bone.CanTouch = false
+        bone.CFrame = CFrame.new(anchor.Position.X, anchor.Position.Y - anchor.Size.Y * 0.5 - baseLength * 0.5, anchor.Position.Z)
         for _, joint in ipairs(bone:GetDescendants()) do
-            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
+            if joint:IsA("Weld") then
                 pcall(function()
                     joint.Part0 = bone
                     joint.Part1 = anchor
                     joint.C0 = CFrame.new()
-                    joint.C1 = relative
+                    joint.C1 = anchor.CFrame:ToObjectSpace(bone.CFrame)
                 end)
+            end
+        end
+        local tip = bone:FindFirstChild("_VavilonKorbloxTip", true)
+        if tip then
+            tip.Size = Vector3.new(0.55, 0.35, 0.55)
+            tip.Color = Color3.fromRGB(92, 225, 230)
+            tip.CFrame = CFrame.new(bone.Position.X, bone.Position.Y - baseLength * 0.5 - 0.175, bone.Position.Z)
+            for _, joint in ipairs(tip:GetChildren()) do
+                if joint:IsA("WeldConstraint") then
+                    pcall(function()
+                        joint.Part0 = tip
+                        joint.Part1 = bone
+                    end)
+                end
             end
         end
     end
@@ -12981,7 +13086,6 @@ do
         if not anchor then return end
         local bone = Instance.new("Part")
         bone.Name = "_VavilonKorbloxBone"
-        bone.Color = Color3.fromRGB(25, 25, 30)
         bone.Material = Enum.Material.SmoothPlastic
         bone.Transparency = 0
         bone.LocalTransparencyModifier = 0
@@ -12991,16 +13095,26 @@ do
         bone.Massless = true
         bone.Anchored = false
         bone.CastShadow = false
-        local mesh = Instance.new("SpecialMesh")
-        mesh.MeshType = Enum.MeshType.FileMesh
-        mesh.MeshId = "rbxassetid://902942096"
-        mesh.TextureId = "rbxassetid://902843398"
-        mesh.Scale = Vector3.new(1, 1, 1)
-        mesh.Parent = bone
-        bone.Parent = char
         local weld = Instance.new("Weld")
         weld.Name = "VavilonKorbloxWeld"
         weld.Parent = bone
+        local tip = Instance.new("Part")
+        tip.Name = "_VavilonKorbloxTip"
+        tip.Material = Enum.Material.Neon
+        tip.Transparency = 0
+        tip.LocalTransparencyModifier = 0
+        tip.CanCollide = false
+        tip.CanQuery = false
+        tip.CanTouch = false
+        tip.Massless = true
+        tip.Anchored = false
+        tip.CastShadow = false
+        tip.Parent = bone
+        local tipWeld = Instance.new("WeldConstraint")
+        tipWeld.Part0 = tip
+        tipWeld.Part1 = bone
+        tipWeld.Parent = tip
+        bone.Parent = char
         placeBone(bone, anchor, legLength)
     end
     state._korbloxClearBone = removeBone
@@ -13016,34 +13130,23 @@ do
         local rightFoot = char:FindFirstChild("RightFoot", true)
         local rightLeg = char:FindFirstChild("Right Leg", true)
         local r15 = rightUpper ~= nil or rightLower ~= nil or rightFoot ~= nil
-        local legParts = {}
-        for _, part in pairs({ rightUpper = rightUpper, rightLower = rightLower, rightFoot = rightFoot, rightLeg = rightLeg }) do
-            if part then table.insert(legParts, part) end
-        end
-        for _, part in ipairs(legParts) do
-            local cached = state.KorbloxCache[part]
-            if not cached then
-                cached = { mat = part.Material, col = part.Color, tr = part.Transparency, ltm = part.LocalTransparencyModifier }
-                state.KorbloxCache[part] = cached
-            end
-            pcall(function()
-                part.Transparency = 1
-                part.LocalTransparencyModifier = 1
-            end)
-        end
+        for _, part in pairs({ rightUpper, rightLower, rightFoot, rightLeg }) do hideLegPart(part) end
         local anchor = boneAnchor(char, r15)
         local legLength = rightLeg and rightLeg.Size.Y or 2.5
         if r15 then
-            legLength = ((rightUpper and rightUpper.Size.Y or 0) + (rightLower and rightLower.Size.Y or 0) + (rightFoot and rightFoot.Size.Y * 0.5 or 0))
+            legLength = (rightUpper and rightUpper.Size.Y or 0)
+                + (rightLower and rightLower.Size.Y or 0)
+                + (rightFoot and rightFoot.Size.Y * 0.5 or 0)
             if legLength <= 0 then legLength = 2.5 end
         end
         local existing = char:FindFirstChild("_VavilonKorbloxBone", true)
-        if existing then
-            local mesh = existing:FindFirstChildOfClass("SpecialMesh")
-            if not mesh or mesh.MeshId ~= "rbxassetid://902942096" or mesh.TextureId ~= "rbxassetid://902843398" then
-                removeBone(char)
-                existing = nil
-            end
+        if existing and (
+            not existing:FindFirstChild("_VavilonKorbloxTip", true)
+            or existing:FindFirstChildOfClass("SpecialMesh")
+            or existing:FindFirstChildOfClass("CharacterMesh")
+        ) then
+            removeBone(char)
+            existing = nil
         end
         if existing then
             placeBone(existing, anchor, legLength)
@@ -16513,19 +16616,7 @@ if type(getgenv) == "function" then
                     state._setHeadless(_lch, false)
                 end)
                 pcall(function() state._accSetHidden(_lch, false) end)
-                for _, _pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
-                    pcall(function()
-                        local _p = _lch:FindFirstChild(_pn)
-                        local _kc = _p and state.KorbloxCache[_p]
-                        if _p and _kc then
-                            _p.Material = _kc.mat
-                            _p.Color = _kc.col
-                            _p.Transparency = _kc.tr or 0
-                            _p.LocalTransparencyModifier = _kc.ltm or 0
-                            state.KorbloxCache[_p] = nil
-                        end
-                    end)
-                end
+                if state._korbloxRestore then state._korbloxRestore(_lch) end
                 if state._korbloxClearBone then state._korbloxClearBone(_lch) end
             end
             pcall(function() state._releaseGrabs() end)
