@@ -6,13 +6,13 @@ const DISCORD_API = "https://discord." + "com/api/v10";
 const ROBLOX_THUMB_API = "https://thumbnails." + "roblox." + "com/v1/users/avatar-headshot";
 const AUTH_OK = "-- VAVILON_AUTH_OK\n";
 
-const getLoaderLua = (mod, domain) => `
+const getLoaderLua = (domain) => `
 local key = getgenv().Key or getgenv().key
 if not key or key == "" then warn("[Auth] Enter your key in getgenv().Key!") return end
 if debug.getinfo(loadstring).what ~= "C" then return end
 local hwid = (gethwid and gethwid()) or game:GetService("RbxAnalyticsService"):GetClientId()
 local hs = game:GetService("HttpService")
-local authUrl = "${domain}/auth?key=" .. hs:UrlEncode(tostring(key)) .. "&hwid=" .. hs:UrlEncode(tostring(hwid)) .. "&module=${mod}"
+local authUrl = "${domain}/auth?key=" .. hs:UrlEncode(tostring(key)) .. "&hwid=" .. hs:UrlEncode(tostring(hwid))
 local okMarker = "-- VAVILON_AUTH_OK"
 local ok, res = pcall(function() return game:HttpGet(authUrl) end)
 if ok and res and res:sub(1, #okMarker) == okMarker then loadstring(res)() else warn("[Auth] Access denied: " .. tostring(res)) end
@@ -47,6 +47,10 @@ async function generateUniqueKey(env) {
     if (!await env.KEYS.get(`key:${key}`)) return key;
   }
   throw new Error("Could not generate a unique key");
+}
+
+function getLoadstringMessage(key, domain) {
+  return `**Vavilon Script // Main UI:**\n\`\`\`lua\ngetgenv().Key = "${key}"\nloadstring(game:HttpGet("${domain}/loader-new"))()\n\`\`\``;
 }
 
 function discordAvatarUrl(user) {
@@ -106,16 +110,16 @@ async function getGamepassConfig(env) {
   };
 }
 
-async function getScriptConfig(env, mod) {
-  const url = await env.KEYS.get(`${mod}_URL`);
-  const enabled = await env.KEYS.get(`${mod}_ENABLED`);
-  const code = await env.KEYS.get(mod);
+async function getScriptConfig(env) {
+  const url = await env.KEYS.get("SCRIPT_MAIN_URL");
+  const enabled = await env.KEYS.get("SCRIPT_MAIN_ENABLED");
+  const code = await env.KEYS.get("SCRIPT_MAIN");
   const hasSource = Boolean((url && url.trim()) || (code && code.trim()));
   return { url, code, enabled: enabled !== "0" && hasSource };
 }
 
-async function getScriptSource(env, mod) {
-  const cfg = await getScriptConfig(env, mod);
+async function getScriptSource(env) {
+  const cfg = await getScriptConfig(env);
   if (!cfg.enabled) return { error: "Script offline" };
   if (cfg.url) {
     try {
@@ -150,9 +154,9 @@ async function checkGamepassOwnership(username, gamepassId) {
 }
 
 async function buildStatusEmbed(env) {
-const G = "<:GREEN1556650870077259826:1585608343689629826>";
-const Y = "<:YELLOW1556650853362831360:1585608395602272388>";
-const R = "<:RED1556650833624436786:1585608372730724393>";
+  const G = "<:GREEN1556650870077259826:1585608343689629826>";
+  const Y = "<:YELLOW1556650853362831360:1585608395602272388>";
+  const R = "<:RED1556650833624436786:1585608372730724393>";
 
   let statusTitle = "⚡ Script Status";
   let statusFooter = "Auto-updated by Vavilon Workers";
@@ -164,19 +168,18 @@ const R = "<:RED1556650833624436786:1585608372730724393>";
     statusTitle = await env.KEYS.get("STATUS_TITLE") || statusTitle;
     statusFooter = await env.KEYS.get("STATUS_FOOTER") || statusFooter;
     customColor = parseInt((await env.KEYS.get("STATUS_COLOR") || "").replace("#", ""), 16) || 0;
-    const legacyCfg = await getScriptConfig(env, "LegacyUI");
-    const mainCfg = await getScriptConfig(env, "SCRIPT_MAIN");
-    const icon = (cfg) => maint === "1" ? Y : (cfg.enabled ? G : R);
+    const mainCfg = await getScriptConfig(env);
+    const icon = maint === "1" ? Y : (mainCfg.enabled ? G : R);
     const maintenanceLine = maint === "1" && maintText ? "**Maintenance:** " + maintText + "\n\n" : "";
+    const state = maint === "1" ? "Maintenance" : (mainCfg.enabled ? "Online" : "Offline");
 
     let color = customColor || 5763719;
     if (maint === "1") color = 16776960;
-    else if (!legacyCfg.enabled && !mainCfg.enabled) color = 15548997;
-    else if (!legacyCfg.enabled || !mainCfg.enabled) color = 16753920;
+    else if (!mainCfg.enabled) color = 15548997;
 
     return {
       title: statusTitle,
-      description: `${maintenanceLine}${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon(legacyCfg)} **old vavilon UI**\n\n${icon(mainCfg)} **new vavilon UI**\n\u200B\n\u200B\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0`,
+      description: `${maintenanceLine}${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${icon} **Vavilon Script // ${state}**`,
       color,
       timestamp: new Date().toISOString(),
       footer: { text: statusFooter }
@@ -184,7 +187,7 @@ const R = "<:RED1556650833624436786:1585608372730724393>";
   } catch {
     return {
       title: statusTitle,
-      description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${Y} **old vavilon UI**\n\n${Y} **new vavilon UI**\n\u200B`,
+      description: `${G} Working  •  ${Y} Updating  •  ${R} Down\n\u200B\n${Y} **Vavilon Script // Updating**`,
       color: 16776960,
       timestamp: new Date().toISOString(),
       footer: { text: "Workers issue" }
@@ -302,7 +305,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
       <h3>⚡ Script Status & Maintenance</h3>
       <div class="row">
         <select id="maintSel" style="max-width:330px">
-          <option value="0">Normal Mode (Auto-detect scripts)</option>
+          <option value="0">Normal Mode (Auto-detect Main UI)</option>
           <option value="1">Maintenance Mode (Yellow 🟡)</option>
         </select>
         <button class="gray" onclick="saveMaint()">Apply Status</button>
@@ -321,22 +324,19 @@ const ADMIN_HTML = `<!DOCTYPE html>
     </div>
     <div class="card">
       <h3>🗂️ Script Manager</h3>
-      <div class="grid">
-        <div><label style="font-size:12px;color:#9aa0b0">Legacy UI raw URL</label><input id="legacyUrl"></div>
-        <div><label style="font-size:12px;color:#9aa0b0">Main UI raw URL</label><input id="mainUrl"></div>
+      <div>
+        <label style="font-size:12px;color:#9aa0b0">Main UI raw URL</label><input id="mainUrl">
       </div>
-      <div class="grid" style="margin-top:10px">
-        <div><label style="font-size:12px;color:#9aa0b0">Legacy UI raw Lua</label><textarea id="legacyCode" rows="4" style="width:100%;background:#0f1117;border:1px solid #2f3444;color:#fff;padding:10px;border-radius:8px;font-size:13px"></textarea></div>
-        <div><label style="font-size:12px;color:#9aa0b0">Main UI raw Lua</label><textarea id="mainCode" rows="4" style="width:100%;background:#0f1117;border:1px solid #2f3444;color:#fff;padding:10px;border-radius:8px;font-size:13px"></textarea></div>
+      <div style="margin-top:10px">
+        <label style="font-size:12px;color:#9aa0b0">Main UI raw Lua</label><textarea id="mainCode" rows="6" style="width:100%;background:#0f1117;border:1px solid #2f3444;color:#fff;padding:10px;border-radius:8px;font-size:13px;resize:vertical"></textarea>
       </div>
       <div class="row" style="margin-top:10px">
         <button class="gray" onclick="saveCode()">Save Code</button>
-        <span style="font-size:12px;color:#9aa0b0">Blank = no change. Max 20 KB per script. Saving code clears its URL.</span>
+        <span style="font-size:12px;color:#9aa0b0">Blank = no change. Max 20 KB. Saving code clears the URL.</span>
       </div>
       <div class="row" style="margin-top:10px">
-        <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="legacyEnabled" style="width:18px;height:18px"> Legacy online</label>
-        <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="mainEnabled" style="width:18px;height:18px"> Main online</label>
-        <button onclick="saveScriptCfg()">Save Scripts</button>
+        <label style="font-size:12px;color:#9aa0b0"><input type="checkbox" id="mainEnabled" style="width:18px;height:18px"> Main UI online</label>
+        <button onclick="saveScriptCfg()">Save Script</button>
       </div>
     </div>
            <div class="card">
@@ -432,26 +432,20 @@ async function saveMaint(){
 }
 function renderScriptCfg(cfg){
   if(!cfg) return;
-  document.getElementById("legacyUrl").value = cfg.legacy?.url || "";
   document.getElementById("mainUrl").value = cfg.main?.url || "";
-  document.getElementById("legacyEnabled").checked = cfg.legacy?.enabled !== false;
   document.getElementById("mainEnabled").checked = cfg.main?.enabled !== false;
 }
 async function saveScriptCfg(){
   await api("saveScriptCfg",{cfg:{
-    legacyUrl: document.getElementById("legacyUrl").value.trim(),
-    legacyEnabled: document.getElementById("legacyEnabled").checked,
     mainUrl: document.getElementById("mainUrl").value.trim(),
     mainEnabled: document.getElementById("mainEnabled").checked
   }});
   toast("Script settings saved!");
 }
 async function saveCode(){
-  const legacyCode = document.getElementById("legacyCode").value;
   const mainCode = document.getElementById("mainCode").value;
-  if (!legacyCode && !mainCode) return toast("Paste code first", true);
-  await api("saveCode", {legacyCode, mainCode});
-  document.getElementById("legacyCode").value = "";
+  if (!mainCode) return toast("Paste code first", true);
+  await api("saveCode", {mainCode});
   document.getElementById("mainCode").value = "";
   toast("Code saved!");
 }
@@ -735,8 +729,7 @@ export default {
             }
           } catch {}
         }
-        const legacyCfg = await getScriptConfig(env, "LegacyUI");
-        const mainCfg = await getScriptConfig(env, "SCRIPT_MAIN");
+        const mainCfg = await getScriptConfig(env);
         const statusChannel = await env.KEYS.get("STATUS_CHANNEL") || "";
         const statusAuto = await env.KEYS.get("STATUS_AUTO") || "0";
         const maintenanceText = await env.KEYS.get("MAINTENANCE_TEXT") || "";
@@ -745,7 +738,6 @@ export default {
         const statusFooter = await env.KEYS.get("STATUS_FOOTER") || "Auto-updated by Vavilon Workers";
         const gamepass = await getGamepassConfig(env);
         return Response.json({ guilds: Array.isArray(guilds) ? guilds : [], maint, keys, panelCfg: await getPanelConfig(env), gamepass: { id: gamepass.id, url: gamepass.url }, domain, scriptCfg: {
-          legacy: { url: legacyCfg.url || "", enabled: legacyCfg.enabled },
           main: { url: mainCfg.url || "", enabled: mainCfg.enabled }
         }, statusCfg: { channelId: statusChannel, auto: statusAuto, maintenanceText, title: statusTitle, color: statusColor, footer: statusFooter } });
       }
@@ -786,10 +778,8 @@ export default {
 
       if (body.action === "saveScriptCfg") {
         const cfg = body.cfg || {};
-        if (!validHttpUrl(cfg.legacyUrl) || !validHttpUrl(cfg.mainUrl)) return new Response("Invalid script URL", { status: 400 });
-        await putOrDelete(env, "LegacyUI_URL", cfg.legacyUrl || "");
+        if (!validHttpUrl(cfg.mainUrl)) return new Response("Invalid script URL", { status: 400 });
         await putOrDelete(env, "SCRIPT_MAIN_URL", cfg.mainUrl || "");
-        await env.KEYS.put("LegacyUI_ENABLED", cfg.legacyEnabled ? "1" : "0");
         await env.KEYS.put("SCRIPT_MAIN_ENABLED", cfg.mainEnabled ? "1" : "0");
         return Response.json({ ok: true });
       }
@@ -833,14 +823,12 @@ export default {
       }
 
       if (body.action === "saveCode") {
-        for (const [mod, field] of [["LegacyUI", "legacyCode"], ["SCRIPT_MAIN", "mainCode"]]) {
-          const code = body[field];
-          if (code === undefined || code === null || code === "") continue;
-          if (typeof code !== "string") return new Response("Invalid code", { status: 400 });
-          if (new TextEncoder().encode(code).length > 20000) return new Response(`${mod} code is too large for KV (max 20 KB). Use URL instead.`, { status: 400 });
-          await env.KEYS.put(mod, code);
-          await putOrDelete(env, `${mod}_URL`, "");
-        }
+        const code = body.mainCode;
+        if (code === undefined || code === null || code === "") return Response.json({ ok: true });
+        if (typeof code !== "string") return new Response("Invalid code", { status: 400 });
+        if (new TextEncoder().encode(code).length > 20000) return new Response("Main UI code is too large for KV (max 20 KB). Use URL instead.", { status: 400 });
+        await env.KEYS.put("SCRIPT_MAIN", code);
+        await putOrDelete(env, "SCRIPT_MAIN_URL", "");
         return Response.json({ ok: true });
       }
 
@@ -977,7 +965,7 @@ export default {
             type: 4,
             data: {
               flags: 64,
-              content: `**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${domain}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${uKey}"\nloadstring(game:HttpGet("${domain}/loader"))()\n\`\`\``
+              content: getLoadstringMessage(uKey, domain)
             }
           });
         }
@@ -1009,7 +997,7 @@ export default {
           type: 4,
           data: {
             flags: 64,
-            content: `Key \`${inputKey}\` successfully redeemed and linked to your Discord!\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${domain}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${inputKey}"\nloadstring(game:HttpGet("${domain}/loader"))()\n\`\`\``
+            content: `Key \`${inputKey}\` successfully redeemed and linked to your Discord!\n\n${getLoadstringMessage(inputKey, domain)}`
           }
         });
       }
@@ -1027,17 +1015,16 @@ export default {
           type: 4,
           data: {
             flags: 64,
-            content: `Purchase verified for **${check.exactName}**!\nYour Key: \`${newKey}\`\n\n**New Vavilon UI:**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${domain}/loader-new"))()\n\`\`\`\n**Old Vavilon UI (Legacy):**\n\`\`\`lua\ngetgenv().Key = "${newKey}"\nloadstring(game:HttpGet("${domain}/loader"))()\n\`\`\``
+            content: `Purchase verified for **${check.exactName}**!\nYour Key: \`${newKey}\`\n\n${getLoadstringMessage(newKey, domain)}`
           }
         });
       }
     }
 
     if (!ua.includes("Roblox")) return new Response("Not Found", { status: 404 });
-    if (url.pathname === "/loader") return new Response(getLoaderLua("LegacyUI", domain), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-    if (url.pathname === "/loader-new") return new Response(getLoaderLua("SCRIPT_MAIN", domain), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+    if (url.pathname === "/loader" || url.pathname === "/loader-new") return new Response(getLoaderLua(domain), { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/auth") {
-      const key = url.searchParams.get("key"), hwid = url.searchParams.get("hwid"), mod = url.searchParams.get("module") || "LegacyUI";
+      const key = url.searchParams.get("key"), hwid = url.searchParams.get("hwid");
       if (!key || !hwid) return new Response("Missing credentials", { status: 403 });
       if (await env.KEYS.get(`banned_hwid:${hwid}`)) return new Response("Hardware Banned", { status: 403 });
       const raw = await env.KEYS.get(`key:${key}`);
@@ -1046,7 +1033,7 @@ export default {
       if (kData.banned) return new Response("Key Banned", { status: 403 });
       if (!kData.hwid) { kData.hwid = hwid; await env.KEYS.put(`key:${key}`, JSON.stringify(kData)); }
       else if (kData.hwid !== hwid) return new Response("HWID Mismatch", { status: 403 });
-      const src = await getScriptSource(env, mod);
+      const src = await getScriptSource(env);
       if (src.error || !src.code) return new Response(src.error || "Script unavailable", { status: 503 });
       return new Response(AUTH_OK + src.code, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
     }
