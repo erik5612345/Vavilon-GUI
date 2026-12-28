@@ -6017,6 +6017,12 @@ local Core = import("Core")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
+local Lighting = game:GetService("Lighting")
+local Icons = import("Icons")
+local Crypt = import("Crypt")
+local Graveyard = import("Graveyard")
+local Raven = import("Raven")
+local Valley = import("Valley")
 
 local Adapter = { ReaperUI = ReaperUI }
 Adapter.Accents = {
@@ -6030,31 +6036,199 @@ Adapter.Accents = {
 	Cyber = Color3.fromRGB(34, 211, 238),
 }
 
+local PIXEL_ICONS = {
+	VavilonCrosshair = {
+		"....#....",
+		"...###...",
+		"..#.#.#..",
+		".#..#..#.",
+		"####.####",
+		".#..#..#.",
+		"..#.#.#..",
+		"...###...",
+		"....#....",
+	},
+	VavilonSword = {
+		"......##.",
+		".....###.",
+		"....###..",
+		"...###...",
+		"..###....",
+		".###.....",
+		"###......",
+		"#..##....",
+		"...##....",
+	},
+	VavilonFlame = {
+		"....#....",
+		"...##....",
+		"..###.#..",
+		".####.##.",
+		".######..",
+		"#######..",
+		".#####...",
+		"..###....",
+		"...#.....",
+	},
+	VavilonBag = {
+		"...###...",
+		"..#...#..",
+		".#######.",
+		".#.....#.",
+		".#..#..#.",
+		".#..#..#.",
+		".#.....#.",
+		".#######.",
+		".........",
+	},
+	VavilonSparkle = {
+		"....#....",
+		"....#....",
+		"...###...",
+		".#..#..#.",
+		"..#####..",
+		".#..#..#.",
+		"...###...",
+		"....#....",
+		"....#....",
+	},
+	VavilonBrackets = {
+		"##.....##",
+		"#.......#",
+		"#..###..#",
+		"#..#.#..#",
+		"#..###..#",
+		"#.......#",
+		"##.....##",
+		".........",
+		".........",
+	},
+	VavilonCloud = {
+		".........",
+		"...##....",
+		"..####...",
+		".######..",
+		"#######.#",
+		".#######.",
+		"..#####..",
+		".........",
+		".........",
+	},
+	VavilonPuzzle = {
+		"..###....",
+		".#...#...",
+		".#...####",
+		".#......#",
+		".#...####",
+		".#...#...",
+		"..###....",
+		".........",
+		".........",
+	},
+	VavilonShield = {
+		".#######.",
+		".#.....#.",
+		".#..#..#.",
+		".#..#..#.",
+		".#...#.#.",
+		".#....##.",
+		"..#...#..",
+		"...#.#...",
+		"....#....",
+	},
+	VavilonPalette = {
+		"..#####..",
+		".#.....#.",
+		"#..#.#..#",
+		"#..#.#..#",
+		"#...#...#",
+		".#.....#.",
+		"..#####..",
+		"....##...",
+		"...##....",
+	},
+	VavilonPerson = {
+		"...###...",
+		"..#...#..",
+		"..#.#.#..",
+		"...###...",
+		"....#....",
+		"..#####..",
+		".##.#.##.",
+		".#..#..#.",
+		"....#....",
+	},
+	VavilonPlay = {
+		"##.......",
+		"###......",
+		"####.....",
+		"#####....",
+		"######...",
+		"#####....",
+		"####.....",
+		"###......",
+		"##.......",
+	},
+	VavilonGear = {
+		"..#...#..",
+		"...#.#...",
+		"..#####..",
+		".##...##.",
+		"##.....##",
+		".##...##.",
+		"..#####..",
+		"...#.#...",
+		"..#...#..",
+	},
+	VavilonFolder = {
+		".........",
+		".##...##.",
+		".#.....#.",
+		".#.....#.",
+		".#######.",
+		".#.....#.",
+		".#.....#.",
+		".#######.",
+		".........",
+	},
+}
+
+for name, shape in pairs(PIXEL_ICONS) do
+	Icons.Shapes[name] = shape
+end
+
 local ICONS = {
-	Home = "Skull",
-	["Silent Aim"] = "rbxassetid://8997386861",
-	Combat = "rbxassetid://7733765307",
-	Rage = "rbxassetid://7733798747",
-	Shop = "rbxassetid://7734056813",
-	Visuals = "rbxassetid://7733774602",
-	ESP = "Moon",
-	SkyBox = "rbxassetid://7733746880",
-	Misc = "rbxassetid://7733970390",
-	Whitelist = "rbxassetid://7743876054",
-	["Skin Changer"] = "rbxassetid://7734056672",
-	avatar = "rbxassetid://7733655755",
-	Animations = "rbxassetid://7734020554",
-	Settings = "rbxassetid://7734053495",
-	Configs = "rbxassetid://7733799185",
+	Overview = "Skull",
+	Camera = "Eye",
+	World = "Moon",
+	Interface = "Sliders",
+	["Silent Aim"] = "VavilonCrosshair",
+	Combat = "VavilonSword",
+	Rage = "VavilonFlame",
+	Shop = "VavilonBag",
+	Visuals = "VavilonSparkle",
+	ESP = "VavilonBrackets",
+	SkyBox = "VavilonCloud",
+	Misc = "VavilonPuzzle",
+	Whitelist = "VavilonShield",
+	["Skin Changer"] = "VavilonPalette",
+	avatar = "VavilonPerson",
+	Animations = "VavilonPlay",
+	Settings = "VavilonGear",
+	Configs = "VavilonFolder",
 }
 
 local function iconFor(name)
-	return ICONS[name] or name
+	return ICONS[name] or "Sliders"
 end
 
 local function addTabMethods(tab, name, subtitle)
 	tab.Name = name
 	tab.Subtitle = subtitle
+	tab._demoCleanups = {}
+	function tab:_registerDemoCleanup(cleanup)
+		if cleanup then table.insert(self._demoCleanups, cleanup) end
+	end
 	function tab:AddCard(title, column)
 		if column == "full" then
 			self._sections = self._sections + 1
@@ -6073,6 +6247,13 @@ local function addTabMethods(tab, name, subtitle)
 		return self:AddSection({ Name = title, Side = side })
 	end
 	function tab:ClearCards()
+		for _, cleanup in ipairs(self._demoCleanups) do pcall(cleanup) end
+		self._demoCleanups = {}
+		if self.Scene then
+			self.Window.Theme:Release(self.Scene.Instance)
+			self.Scene.Instance:Destroy()
+			self.Scene = nil
+		end
 		for _, side in ipairs({ "Left", "Right" }) do
 			for _, child in ipairs(self[side]:GetChildren()) do
 				if child:IsA("Frame") then child:Destroy() end
@@ -6082,6 +6263,7 @@ local function addTabMethods(tab, name, subtitle)
 			if child.Name == "FullCards" then child:Destroy() end
 		end
 		self._sections = 0
+		self._flames = {}
 	end
 	return tab
 end
@@ -6109,10 +6291,13 @@ function Adapter.CreateWindow(self, options)
 
 	function window:AddTab(name, subtitle, title)
 		if type(name) == "table" then
+			if type(name.Icon) ~= "string" or not Icons.Shapes[name.Icon] then
+				name.Icon = iconFor(name.Name)
+			end
 			local tab = baseAddTab(self, name)
 			return addTabMethods(tab, name.Name, name.Subtitle)
 		end
-		local tab = baseAddTab(self, { Name = name, Icon = iconFor(title or name) })
+		local tab = baseAddTab(self, { Name = name, Icon = iconFor(name) })
 		return addTabMethods(tab, name, subtitle)
 	end
 
@@ -7044,6 +7229,257 @@ function Section:_addControl(control, height)
 	control.LayoutOrder = self:_nextOrder()
 	control.Parent = self.List
 	return control
+end
+
+local function buildOverview(window, tab)
+	local player = Players.LocalPlayer
+	tab:AddScene(Crypt)
+	local session = tab:AddSection({ Name = "This session", Side = "Left" })
+	session:AddLabel({ Name = "Player", Value = player.Name })
+	local playersLabel = session:AddLabel({ Name = "Players here", Value = #Players:GetPlayers() })
+	local timeLabel = session:AddLabel({ Name = "Time played", Value = "00:00" })
+	local fpsGraph = session:AddGraph({ Name = "Frame rate", Suffix = " fps", Ceiling = 75 })
+	local frames, elapsed = 0, 0
+	tab:_registerDemoCleanup(window:_addAnimator(function(deltaTime)
+		frames = frames + 1
+		elapsed = elapsed + deltaTime
+		if elapsed >= 0.5 then
+			fpsGraph:Push(frames / elapsed)
+			local seconds = math.floor(workspace.DistributedGameTime)
+			timeLabel:Set(string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60))
+			playersLabel:Set(#Players:GetPlayers())
+			frames, elapsed = 0, 0
+		end
+	end))
+	local reaper = tab:AddSection({ Name = "The Reaper", Side = "Right" })
+	for _, switch in ipairs({
+		{ "Show the Reaper", "SetEnabled" },
+		{ "Eyes follow the cursor", "SetTracking" },
+		{ "Breathing", "SetBreathing" },
+		{ "Smoke on the exhale", "SetSmoke" },
+	}) do
+		reaper:AddToggle({
+			Name = switch[1],
+			Default = true,
+			Callback = function(enabled)
+				window.Reaper[switch[2]](window.Reaper, enabled)
+			end,
+		})
+	end
+	reaper:AddButton({
+		Name = "Replay entrance",
+		Primary = true,
+		Callback = function()
+			window:ReplayEntrance()
+		end,
+	})
+end
+
+local function buildCamera(window, tab)
+	local minFov, maxFov = 40, 110
+	local firstPerson, free = "First person", "Free"
+	local player = Players.LocalPlayer
+	local defaultFov = workspace.CurrentCamera.FieldOfView
+	local fovGlide = window.Motion:Value(defaultFov, 16, function(value)
+		workspace.CurrentCamera.FieldOfView = value
+	end, 0.02)
+	local fov
+	tab:AddScene(Graveyard({
+		Fov = function()
+			return workspace.CurrentCamera.FieldOfView
+		end,
+		SetFov = function(value)
+			if fov then fov:Set(value) end
+		end,
+	}))
+	local view = tab:AddSection({ Name = "Field of view", Side = "Left" })
+	fov = view:AddSlider({
+		Name = "Angle",
+		Min = minFov,
+		Max = maxFov,
+		Default = defaultFov,
+		Suffix = "°",
+		Callback = function(value)
+			fovGlide:To(value)
+		end,
+	})
+	view:AddKeybind({
+		Name = "Zoom in",
+		Default = Enum.KeyCode.V,
+		Pressed = function()
+			fovGlide:To(fovGlide.goal > minFov and minFov or fov:Get())
+		end,
+	})
+	view:AddButton({
+		Name = "Reset angle",
+		Callback = function()
+			fov:Set(defaultFov)
+		end,
+	})
+	local distance = tab:AddSection({ Name = "Distance", Side = "Right" })
+	distance:AddSlider({
+		Name = "Farthest zoom",
+		Min = 10,
+		Max = 200,
+		Default = math.min(player.CameraMaxZoomDistance, 200),
+		Suffix = " studs",
+		Callback = function(value)
+			player.CameraMaxZoomDistance = value
+		end,
+	})
+	distance:AddChoice({
+		Name = "View",
+		Options = { free, firstPerson },
+		Default = player.CameraMode == Enum.CameraMode.LockFirstPerson and firstPerson or free,
+		Callback = function(mode)
+			player.CameraMode = mode == firstPerson and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
+		end,
+	})
+end
+
+local function buildWorld(window, tab)
+	local original = {}
+	for _, property in ipairs({
+		"ClockTime", "Brightness", "ExposureCompensation", "GlobalShadows", "Ambient", "FogColor", "FogEnd",
+	}) do
+		original[property] = Lighting[property]
+	end
+	local worldControls = {}
+	local function bind(property)
+		return function(value)
+			Lighting[property] = value
+		end
+	end
+	tab:AddScene(Valley({
+		SetTime = function(hours)
+			if worldControls.ClockTime then worldControls.ClockTime:Set(hours) end
+		end,
+	}))
+	local light = tab:AddSection({ Name = "Light", Side = "Left" })
+	worldControls.ClockTime = light:AddSlider({
+		Name = "Time of day",
+		Min = 0,
+		Max = 24,
+		Step = 0.25,
+		Default = original.ClockTime,
+		Format = function(hours)
+			return string.format("%02d:%02d", math.floor(hours), math.floor(hours % 1 * 60 + 0.5))
+		end,
+		Parse = function(text)
+			local hours, minutes = string.match(text, "^%s*(%d+):(%d+)%s*$")
+			return hours and tonumber(hours) + tonumber(minutes) / 60 or tonumber(text)
+		end,
+		Callback = bind("ClockTime"),
+	})
+	worldControls.Brightness = light:AddSlider({
+		Name = "Brightness", Min = 0, Max = 10, Step = 0.1, Default = original.Brightness, Callback = bind("Brightness"),
+	})
+	worldControls.ExposureCompensation = light:AddSlider({
+		Name = "Exposure", Min = -3, Max = 3, Step = 0.1, Default = original.ExposureCompensation,
+		Callback = bind("ExposureCompensation"),
+	})
+	worldControls.GlobalShadows = light:AddToggle({
+		Name = "Shadows", Default = original.GlobalShadows, Callback = bind("GlobalShadows"),
+	})
+	local air = tab:AddSection({ Name = "Air", Side = "Right" })
+	worldControls.Ambient = air:AddColorPicker({
+		Name = "Ambient light", Default = original.Ambient, Callback = bind("Ambient"),
+	})
+	worldControls.FogColor = air:AddColorPicker({
+		Name = "Fog color", Default = original.FogColor, Callback = bind("FogColor"),
+	})
+	worldControls.FogEnd = air:AddSlider({
+		Name = "Fog distance", Min = 50, Max = 5000, Step = 50, Default = original.FogEnd, Suffix = " studs",
+		Callback = bind("FogEnd"),
+	})
+	air:AddButton({
+		Name = "Restore original light",
+		Callback = function()
+			for property, control in pairs(worldControls) do
+				control:Set(original[property], true)
+				Lighting[property] = original[property]
+			end
+			window._controller:Notify({ Title = "World", Text = "Original light restored" })
+		end,
+	})
+	local sinceSync = 0
+	tab:_registerDemoCleanup(window:_addAnimator(function(deltaTime)
+		sinceSync = sinceSync + deltaTime
+		if sinceSync >= 0.5 then
+			sinceSync = 0
+			if worldControls.ClockTime and math.abs(Lighting.ClockTime - worldControls.ClockTime:Get()) > 0.25 then
+				worldControls.ClockTime:Set(Lighting.ClockTime, true)
+			end
+		end
+	end))
+end
+
+local function buildInterface(window, tab)
+	local controller = window._controller
+	local raven = tab:AddScene(Raven)
+	local messageText = "The Reaper is here"
+	raven:SetMessage(messageText)
+	local post = tab:AddSection({ Name = "Raven post", Side = "Left" })
+	local message = post:AddInput({
+		Name = "Message",
+		Default = messageText,
+		Placeholder = "Write a message",
+		MaxLength = 32,
+		Typing = function(text)
+			raven:SetMessage(text)
+		end,
+	})
+	local duration = post:AddSlider({ Name = "Stays for", Min = 1, Max = 10, Default = 4, Suffix = " s" })
+	post:AddButton({
+		Name = "Send notification",
+		Primary = true,
+		Callback = function()
+			local text, seconds = message:Get(), duration:Get()
+			raven:Send(function()
+				controller:Notify({ Title = "Raven post", Text = text, Duration = seconds })
+			end)
+		end,
+	})
+	local general = tab:AddSection({ Name = "Menu", Side = "Right" })
+	general:AddKeybind({
+		Name = "Menu key",
+		Default = Enum.KeyCode.RightShift,
+		AllowNone = false,
+		Callback = function(key)
+			controller:SetToggleKey(key)
+		end,
+	})
+	general:AddToggle({
+		Name = "Smooth motion",
+		Default = true,
+		Callback = function(enabled)
+			controller:SetSmoothMotion(enabled)
+		end,
+	})
+	general:AddParagraph({
+		Text = "Drag the window by its upper edge. While you choose a key, Escape cancels.",
+	})
+	general:AddButton({
+		Name = "Close the menu for good",
+		Callback = function()
+			window._controller:Destroy()
+		end,
+	})
+end
+
+function Adapter.BuildDemoTab(self, name, window, tab)
+	if name == "Overview" then
+		buildOverview(window, tab)
+	elseif name == "Camera" then
+		buildCamera(window, tab)
+	elseif name == "World" then
+		buildWorld(window, tab)
+	elseif name == "Interface" then
+		buildInterface(window, tab)
+	else
+		error("Unknown demo tab: " .. tostring(name))
+	end
+	return tab
 end
 
 return Adapter
