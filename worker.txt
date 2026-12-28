@@ -734,7 +734,7 @@ function renderAutoRoleList() {
   });
   const roleRow = (role, manual) => {
     const id = String(role.id);
-    if (!/^\d+$/.test(id)) return "";
+    if (!/^\\d+$/.test(id)) return "";
     const name = manual ? "Manual role" : role.name;
     const color = manual ? "#7a8499" : roleColor(role.color);
     return '<label style="display:flex;gap:9px;align-items:center;padding:9px 10px;background:#0f1117;border:1px solid #2f3444;border-radius:8px;cursor:pointer">' +
@@ -782,7 +782,7 @@ async function loadRoles() {
 function addManualRole() {
   const input = document.getElementById("manualRoleId");
   const roleId = input.value.trim();
-  if (!/^\d+$/.test(roleId)) return showAutoRoleStatus("Role ID must contain digits only.", true);
+  if (!/^\\d+$/.test(roleId)) return showAutoRoleStatus("Role ID must contain digits only.", true);
   AUTO_ROLE_SELECTION.add(roleId);
   AUTO_ROLE_MANUAL.add(roleId);
   input.value = "";
@@ -792,7 +792,7 @@ function addManualRole() {
 async function saveAutoRoles() {
   const guildId = document.getElementById("roleGuildSel").value;
   if (!guildId) return showAutoRoleStatus("Select a Discord server first.", true);
-  const roleIds = [...AUTO_ROLE_SELECTION].filter((id) => /^\d+$/.test(id));
+  const roleIds = [...AUTO_ROLE_SELECTION].filter((id) => /^\\d+$/.test(id));
   try {
     const data = await api("saveAutoRoles", { guildId, roleIds });
     if (data.error) throw new Error(data.error);
@@ -806,13 +806,13 @@ function roleResultsText(result) {
   if (result.error && !(result.results || []).length) return result.error;
   const lines = (result.results || []).map((item) => item.roleId + ": " + (item.ok ? "OK (" + item.status + ")" : (item.status || "Error") + " — " + (item.error || "failed")));
   if ((result.pendingRoleIds || []).length) lines.push("Pending: " + result.pendingRoleIds.join(", "));
-  return lines.join("\n") || "No roles selected.";
+  return lines.join("\\n") || "No roles selected.";
 }
 async function testAssignRole() {
   const guildId = document.getElementById("roleGuildSel").value;
   const userId = document.getElementById("testRoleUserId").value.trim();
-  if (!/^\d+$/.test(guildId) || !/^\d+$/.test(userId)) return showAutoRoleStatus("Enter a valid Discord server and user ID.", true);
-  const roleIds = [...AUTO_ROLE_SELECTION].filter((id) => /^\d+$/.test(id));
+  if (!/^\\d+$/.test(guildId) || !/^\\d+$/.test(userId)) return showAutoRoleStatus("Enter a valid Discord server and user ID.", true);
+  const roleIds = [...AUTO_ROLE_SELECTION].filter((id) => /^\\d+$/.test(id));
   if (!roleIds.length) return showAutoRoleStatus("Select at least one role first.", true);
   showAutoRoleStatus("Assigning roles...", false);
   try {
@@ -825,8 +825,8 @@ async function testAssignRole() {
 }
 async function syncAutoRoles() {
   const guildId = document.getElementById("roleGuildSel").value;
-  const roleIds = [...AUTO_ROLE_SELECTION].filter((id) => /^\d+$/.test(id));
-  if (!/^\d+$/.test(guildId) || !roleIds.length) return showAutoRoleStatus("Select a server and at least one role first.", true);
+  const roleIds = [...AUTO_ROLE_SELECTION].filter((id) => /^\\d+$/.test(id));
+  if (!/^\\d+$/.test(guildId) || !roleIds.length) return showAutoRoleStatus("Select a server and at least one role first.", true);
   showAutoRoleStatus("Synchronizing all active buyers...", false);
   try {
     const data = await api("syncAutoRoles", { guildId, roleIds });
@@ -834,8 +834,8 @@ async function syncAutoRoles() {
     const details = (data.results || []).filter((item) => !item.ok).slice(0, 5).map((item) => {
       const failure = (item.results || []).find((role) => !role.ok);
       return item.userId + ": " + (item.error || (failure ? failure.status + " — " + failure.error : "role assignment failed"));
-    }).join("\n");
-    showAutoRoleStatus("Buyers: " + data.total + "\nFailed buyers: " + failed + (details ? "\n" + details : ""), !data.ok);
+    }).join("\\n");
+    showAutoRoleStatus("Buyers: " + data.total + "\\nFailed buyers: " + failed + (details ? "\\n" + details : ""), !data.ok);
     renderAutoRoleError(data.lastError || null);
   } catch (error) {
     showAutoRoleStatus(error.message, true);
