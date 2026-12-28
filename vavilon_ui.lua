@@ -4157,6 +4157,20 @@ local LOWEST_BODY = 120
 local Window = {}
 Window.__index = Window
 
+function Window:_closePopup()
+	if type(self) == "table" and type(self._popupClose) == "function" then
+		local close = self._popupClose
+		self._popupClose = nil
+		close()
+	end
+end
+
+local function closePopup(self)
+	if type(self) == "table" and type(self._closePopup) == "function" then
+		self:_closePopup()
+	end
+end
+
 function Window.new(gui, options)
 	local theme = Theme.new(options.Theme)
 	local self = setmetatable({
@@ -4324,7 +4338,7 @@ function Window:_createHeader(options)
 		if not Core.isPress(input) then
 			return
 		end
-		self:_closePopup()
+		closePopup(self)
 		local start, offset = Core.vector2(input.Position), self._offset
 		self:_beginDrag(input, function(position)
 			self._offset = offset + Vector2.new(position.X - start.X, position.Y - start.Y)
@@ -4492,7 +4506,7 @@ function Window:_layout()
 	if screen.X < 1 or screen.Y < 1 then
 		return
 	end
-	self:_closePopup()
+	closePopup(self)
 
 	local low = screen.Y < LOW_SCREEN
 	local margin = low and LOW_MARGIN or MARGIN
@@ -4594,7 +4608,7 @@ function Window:SetCollapsed(collapsed)
 	self._collapsed = collapsed
 	self._foldIcons[1].Visible = not collapsed
 	self._foldIcons[2].Visible = collapsed
-	self:_closePopup()
+	closePopup(self)
 	self._fold:To(collapsed and 1 or 0)
 end
 
@@ -4982,7 +4996,7 @@ function Window:SelectTab(tab)
 	if last == tab then
 		return
 	end
-	self:_closePopup()
+	closePopup(self)
 	last:_setSelected(false)
 	self._current = tab
 	tab:_setSelected(true, tab.Index > last.Index and 1 or -1)
@@ -4996,7 +5010,7 @@ end
 
 -- Unrolls a frame under `anchor`. Returns it and a function that rolls it up again.
 function Window:_openPopup(anchor, width, height, onClose)
-	self:_closePopup()
+	closePopup(self)
 	local theme = self.Theme
 	local layer = Core.new("Frame", {
 		Name = "PopupLayer",
@@ -5066,12 +5080,6 @@ function Window:_openPopup(anchor, width, height, onClose)
 	return popup, close
 end
 
-function Window:_closePopup()
-	if self._popupClose then
-		self._popupClose()
-	end
-end
-
 function Window:_beginDrag(input, onMove, onEnd)
 	if self._endDrag then
 		self._endDrag()
@@ -5100,7 +5108,7 @@ function Window:_captureKeyboard(cancel)
 end
 
 function Window:_cancelInteractions()
-	self:_closePopup()
+	closePopup(self)
 	if self._endDrag then
 		self._endDrag()
 	end
