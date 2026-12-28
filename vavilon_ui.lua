@@ -4193,8 +4193,6 @@ local PIXEL_STEPS = {
 }
 local LOWEST_BODY = 120
 
-local setMenuContainersVisible
-
 local Window = {}
 Window.__index = Window
 
@@ -4604,10 +4602,6 @@ function Window:_layout()
 	end
 	self:_fitTabs(true)
 	self.Reaper:Layout(reaperX, pixel)
-	if self._handOnly then
-		self.Reaper:Pose(Character.Duration)
-		setMenuContainersVisible(self, true)
-	end
 	self:_applyFold(self._fold.now)
 	self:_place(true)
 end
@@ -4767,20 +4761,7 @@ local function tweenThrowPosition(window, instance, position, duration, style, d
 	return tween
 end
 
-setMenuContainersVisible = function(window, visible)
-	if window._handOnly then
-		if window.Root then window.Root.Visible = true end
-		if window.Panel then window.Panel.Visible = false end
-		if window.reaperContainer then window.reaperContainer.Visible = false end
-		if window.reaperFrontContainer then
-			window.reaperFrontContainer.Visible = not window.Reaper or window.Reaper._enabled ~= false
-		end
-		if window.Reaper and window.Reaper._flameLayer then
-			window.Reaper._flameLayer.Visible = false
-		end
-		if window._opener then window._opener.Visible = false end
-		return
-	end
+local function setMenuContainersVisible(window, visible)
 	if window.mainContainer then window.mainContainer.Visible = visible end
 	if window.reaperContainer then window.reaperContainer.Visible = visible end
 	if window.reaperFrontContainer then window.reaperFrontContainer.Visible = visible end
@@ -4897,7 +4878,7 @@ local function finishMenuVisibility(window, token, visible, force)
 end
 
 function Window:setMenuVisible(visible, silent, queued)
-	if self._destroyed or self._handOnly then return end
+	if self._destroyed then return end
 	visible = visible == true
 	if self.isAnimating then
 		if queued then self._pendingMenuVisible = visible end
@@ -4980,14 +4961,9 @@ function Window:_pose()
 	self._content.Visible = t >= PANEL_TIME
 	self._veil.Visible = t >= PANEL_TIME and content < 1
 	self._veil.BackgroundTransparency = content
-	if self._handOnly then
-		self.Reaper:Pose(Character.Duration)
-		setMenuContainersVisible(self, true)
-	else
-		self.Reaper:Pose(self._time)
-		if self._shown and not self.isAnimating and self.Reaper._enabled then
-			self.Reaper.Front.Visible = true
-		end
+	self.Reaper:Pose(self._time)
+	if self._shown and not self.isAnimating and self.Reaper._enabled then
+		self.Reaper.Front.Visible = true
 	end
 end
 
@@ -5022,46 +4998,10 @@ function Window:_play(direction)
 end
 
 function Window:_rest()
-	if self._handOnly then
-		setMenuContainersVisible(self, true)
-		return
-	end
 	self.Root.Visible = false
 	setMenuContainersVisible(self, false)
 	self._loop:SetActive(false)
 	self._opener.Visible = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-end
-
-function Window:SetHandOnly(enabled)
-	enabled = enabled == true
-	if self._destroyed or self._handOnly == enabled then return end
-	if self._stopTimeline then
-		self._stopTimeline()
-		self._stopTimeline = nil
-	end
-	self._activeThrowState = nil
-	self.isAnimating = false
-	self._replaying = false
-	self._visibilityToken = self._visibilityToken + 1
-	self._pendingMenuVisible = nil
-	self._handOnly = enabled
-	self._shown = false
-	self.isMenuOpen = false
-	if enabled then
-		self._time = Character.Duration
-		self.Root.Visible = true
-		self.Panel.Visible = false
-		self.Reaper:Pose(self._time)
-		setMenuContainersVisible(self, true)
-		self._loop:SetActive(false)
-	else
-		self._time = 0
-		self.Reaper._time = 0
-		self.Panel.Visible = true
-		self.Root.Visible = false
-		setMenuContainersVisible(self, false)
-		self._loop:SetActive(false)
-	end
 end
 
 function Window:Show()
@@ -5236,7 +5176,6 @@ function Window:_onKey(handler)
 end
 
 function Window:_handleInput(input, processed)
-	if self._handOnly then return end
 	if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 	local focused
 	pcall(function() focused = UserInputService:GetFocusedTextBox() end)
