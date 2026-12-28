@@ -1780,7 +1780,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, HorizontalSpread = 100, VerticalSpread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1802,7 +1802,7 @@ local function _defaultSettings()
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
     Fly = { Enabled = false, Active = false, Speed = 60, Bind = "F" },
-    Hitbox = { HeadSize = 5, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
+    Hitbox = { HeadSize = 5, Width = 5, Height = 5, Depth = 5, Transparency = 0.5, Color = Color3.fromRGB(255, 105, 180), Enabled = false, Targets = "" },
     Godmode = { Enabled = false, Ghost = false },
     AutoArmor = { Enabled = false },
     AutoTarget = { Enabled = false, Range = 1000, Retaliate = true, VoidHold = true, AutoReload = true, Gun = "" },
@@ -3291,14 +3291,22 @@ pcall(function()
     end
 end)
 
+state._spreadScaleVector = function(v)
+    local tv = typeof(v)
+    local horizontal = math.clamp(tonumber(settings.Silent.HorizontalSpread) or tonumber(settings.Silent.Spread) or 100, 0, 100) / 100
+    local vertical = math.clamp(tonumber(settings.Silent.VerticalSpread) or tonumber(settings.Silent.Spread) or 100, 0, 100) / 100
+    if tv == "Vector3" then
+        return Vector3.new(v.X * horizontal, v.Y * vertical, v.Z * ((horizontal + vertical) / 2))
+    elseif tv == "number" then
+        return v * ((horizontal + vertical) / 2)
+    end
+    return v
+end
+
 if _spreadLib and type(_spreadLib.roll) == "function" then
     _originalRoll = _spreadLib.roll
     local function _scaleVec(v)
-        local tv = typeof(v)
-        if tv == "Vector3" or tv == "number" then
-            return v * (settings.Silent.Spread / 100)
-        end
-        return v
+        return state._spreadScaleVector(v)
     end
     state._spreadHook = CTN_NO_VIRTUALIZE(function(...)
         if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
@@ -3335,11 +3343,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 _spreadLib = lib
                 _originalRoll = lib.roll
                 local function _scaleVec2(v)
-                    local tv = typeof(v)
-                    if tv == "Vector3" or tv == "number" then
-                        return v * (settings.Silent.Spread / 100)
-                    end
-                    return v
+                    return state._spreadScaleVector(v)
                 end
                 state._spreadHook = CTN_NO_VIRTUALIZE(function(...)
                     if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
@@ -3364,11 +3368,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         _spreadLib = lib
                         _originalRoll = lib.roll
                         local function _scaleVec2(v)
-                            local tv = typeof(v)
-                            if tv == "Vector3" or tv == "number" then
-                                return v * (settings.Silent.Spread / 100)
-                            end
-                            return v
+                            return state._spreadScaleVector(v)
                         end
                         state._spreadHook = CTN_NO_VIRTUALIZE(function(...)
                             if type(checkcaller) == "function" and checkcaller() then return _originalRoll(...) end
@@ -3877,7 +3877,7 @@ local function _killAll()
         state._asRealChar = nil
         state._asEngaged = nil
         settings.Silent.Enabled = false settings.Silent.Active = false
-        settings.Silent.FOV = 1000 settings.Silent.Spread = 100
+        settings.Silent.FOV = 1000 settings.Silent.Spread = 100 settings.Silent.HorizontalSpread = 100 settings.Silent.VerticalSpread = 100
         if _spreadLib and _originalRoll and _spreadLib.roll ~= _originalRoll then
             pcall(function() _spreadLib.roll = _originalRoll end)
         end
@@ -5930,9 +5930,16 @@ local function _buildPageContent(page, tabName)
         local initialSkin = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
             and shared.Saved.GunModifiers.SkinChanger.Skins and shared.Saved.GunModifiers.SkinChanger.Skins["[Revolver]"]
         page.Page:SetAttribute("VavilonSkin", initialSkin or "Default")
+        page.Page:SetAttribute("VavilonWeapon", "Revolver")
     end
     if state.NovaUI and state.NovaUI.BuildTabScene then
-        state.NovaUI:BuildTabScene(page, tabName)
+        local sceneOk, sceneErr = pcall(function()
+            state.NovaUI:BuildTabScene(page, tabName, {
+                Settings = settings,
+                OnShot = function() _playClick() end,
+            })
+        end)
+        if not sceneOk then VAVILON_LOG("[Vavilon] scene build:", sceneErr) end
     end
     local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer" or tabName == "avatar")
     local panelTitle = "Options"
@@ -5992,13 +5999,16 @@ local function _buildPageContent(page, tabName)
         state._novaHitboxPreview = { Refresh = function()
             if not view then return end
             local enabled = settings.Hitbox.Enabled == true
-            local size = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
+            local base = math.clamp(tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
+            local width = math.clamp(tonumber(settings.Hitbox.Width) or base, 1, 30)
+            local height = math.clamp(tonumber(settings.Hitbox.Height) or base, 1, 30)
+            local depth = math.clamp(tonumber(settings.Hitbox.Depth) or base, 1, 30)
             local transparency = math.clamp(tonumber(settings.Hitbox.Transparency) or 0, 0, 1)
-            view:SetDimensions(size, size, size, (1 - transparency) * 100, enabled)
+            view:SetDimensions(width, height, depth, (1 - transparency) * 100, enabled)
             view:SetEnabled(enabled)
             view:SetColor(settings.Hitbox.Color or state._novaWindow.Accent)
-            sizeRow:SetValue(string.format("%.2f x %.2f x %.2f", size, size, size))
-            volumeRow:SetValue(string.format("%.1f", size * size * size))
+            sizeRow:SetValue(string.format("%.2f x %.2f x %.2f", width, height, depth))
+            volumeRow:SetValue(string.format("%.1f", width * height * depth))
             statusRow:SetValue(enabled and "Enabled" or "Disabled")
         end }
         state._novaHitboxPreview.Refresh()
@@ -6318,6 +6328,41 @@ end
             leftYOff = yOff
             panel = panelR
             yOff = 0
+        elseif tabName == "Bullet Spread" then
+            panel:AddLabel("HORIZONTAL / VERTICAL SPREAD", 13)
+            panel:AddSlider("Horizontal Spread (X)", 0, 100, settings.Silent.HorizontalSpread or settings.Silent.Spread, function(value)
+                settings.Silent.HorizontalSpread = math.clamp(value, 0, 100)
+                settings.Silent.Spread = ((settings.Silent.HorizontalSpread or 100) + (settings.Silent.VerticalSpread or 100)) / 2
+                state.Values["silent_spread_x"] = value
+                _novaPreviewChanged()
+            end, nil, 1)
+            panel:AddSlider("Vertical Spread (Y)", 0, 100, settings.Silent.VerticalSpread or settings.Silent.Spread, function(value)
+                settings.Silent.VerticalSpread = math.clamp(value, 0, 100)
+                settings.Silent.Spread = ((settings.Silent.HorizontalSpread or 100) + (settings.Silent.VerticalSpread or 100)) / 2
+                state.Values["silent_spread_y"] = value
+                _novaPreviewChanged()
+            end, nil, 1)
+            panel:AddButton({
+                Name = "Center Both (0 / 0)",
+                Callback = function()
+                    settings.Silent.HorizontalSpread = 0
+                    settings.Silent.VerticalSpread = 0
+                    settings.Silent.Spread = 0
+                    _novaPreviewChanged()
+                    if _novaRequestRefresh then _novaRequestRefresh() end
+                end,
+            })
+            panel:AddButton({
+                Name = "Reset 100 / 100",
+                Primary = true,
+                Callback = function()
+                    settings.Silent.HorizontalSpread = 100
+                    settings.Silent.VerticalSpread = 100
+                    settings.Silent.Spread = 100
+                    _novaPreviewChanged()
+                    if _novaRequestRefresh then _novaRequestRefresh() end
+                end,
+            })
         elseif tabName == "Combat" then
             do
     (function()
@@ -6710,8 +6755,17 @@ end
                 settings.Hitbox.Enabled = value
             end)
             if settings.Hitbox.Enabled then
-                rageSlider(panel, "Hitbox Size", 1, 30, settings.Hitbox.HeadSize, "hitbox_size", 0.1, function(value)
-                    settings.Hitbox.HeadSize = math.clamp(value, 1, 30)
+                rageSlider(panel, "Hitbox Width X", 1, 30, settings.Hitbox.Width or settings.Hitbox.HeadSize, "hitbox_width", 0.1, function(value)
+                    settings.Hitbox.Width = math.clamp(value, 1, 30)
+                    settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
+                end)
+                rageSlider(panel, "Hitbox Height Y", 1, 30, settings.Hitbox.Height or settings.Hitbox.HeadSize, "hitbox_height", 0.1, function(value)
+                    settings.Hitbox.Height = math.clamp(value, 1, 30)
+                    settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
+                end)
+                rageSlider(panel, "Hitbox Depth Z", 1, 30, settings.Hitbox.Depth or settings.Hitbox.HeadSize, "hitbox_depth", 0.1, function(value)
+                    settings.Hitbox.Depth = math.clamp(value, 1, 30)
+                    settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
                 end)
             end
             rageSlider(panel, "Transparency", 0, 1, settings.Hitbox.Transparency, "hitbox_trans", 0.01, function(value)
@@ -6847,7 +6901,12 @@ end
                                 Callback = function(value)
                                     if _scTab then _scTab.Skins[weaponKey] = value end
                                     page.Page:SetAttribute("VavilonSkin", value)
-                                    if page.Scene and page.Scene.SetSkin then page.Scene:SetSkin(value) end
+                                    page.Page:SetAttribute("VavilonWeapon", weaponDefinition.name)
+                                    if page.Scene and page.Scene.SetWeapon then
+                                        page.Scene:SetWeapon(weaponDefinition.name, value)
+                                    elseif page.Scene and page.Scene.SetSkin then
+                                        page.Scene:SetSkin(value)
+                                    end
                                     weaponPreview:SetWeapon(weaponDefinition.name, value)
                                     _novaPreviewChanged()
                                 end,
@@ -6862,6 +6921,7 @@ end
                 NoAccessories = settings.Avatar.NoAccessories,
                 Korblox = settings.Avatar.Korblox,
                 GetCharacter = function() return state._avatarPreviewModel or LocalPlayer.Character end,
+                LoadAvatar = function(userId) return state._avatarLoadModel(userId) end,
             })
             state._novaAvatarPreview = preview
             local nickValue, nickTouched = "", false
@@ -9620,7 +9680,7 @@ end
         local spreadCard = page:AddCard("BULLET SPREAD", 1)
         do
     (function()
-    local callback = function(v) settings.Silent.Spread = v end
+    local callback = function(v) settings.Silent.Spread = v settings.Silent.HorizontalSpread = v settings.Silent.VerticalSpread = v end
     return (spreadCard):AddSlider("Bullet Spread", 0, 100, settings.Silent.Spread, function(value)
         state.Values["silent_spread"] = value
         if callback then callback(value) end
@@ -9794,7 +9854,7 @@ _saveConfig = function(name)
             Accent = col(state._novaWindow and state._novaWindow.Accent or state._novaAccentOverride or themes[state.Current].Accent),
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, HorizontalSpread = settings.Silent.HorizontalSpread, VerticalSpread = settings.Silent.VerticalSpread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -9834,7 +9894,7 @@ _saveConfig = function(name)
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
             Spider = { Enabled = settings.Spider.Enabled, Value = settings.Spider.Value, Bind = settings.Spider.Bind },
             Fly = { Enabled = settings.Fly.Enabled, Speed = settings.Fly.Speed, Bind = settings.Fly.Bind },
-            Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
+            Hitbox = { Enabled = settings.Hitbox.Enabled, HeadSize = settings.Hitbox.HeadSize, Width = settings.Hitbox.Width, Height = settings.Hitbox.Height, Depth = settings.Hitbox.Depth, Transparency = settings.Hitbox.Transparency, Color = col(settings.Hitbox.Color), Targets = settings.Hitbox.Targets or "" },
             Godmode = { Enabled = settings.Godmode.Enabled, Ghost = settings.Godmode.Ghost == true },
             AutoArmor = { Enabled = settings.AutoArmor.Enabled },
             AutoTarget = { Enabled = settings.AutoTarget.Enabled, Range = settings.AutoTarget.Range, Retaliate = settings.AutoTarget.Retaliate ~= false, VoidHold = settings.AutoTarget.VoidHold ~= false, AutoReload = settings.AutoTarget.AutoReload ~= false, Gun = settings.AutoTarget.Gun or "" },
@@ -9889,6 +9949,8 @@ _loadConfig = function(name)
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.MaxDist) == "number" then settings.Silent.MaxDist = data.Silent.MaxDist > 0 and data.Silent.MaxDist or 500 end
             if type(data.Silent.Spread) == "number" then settings.Silent.Spread = data.Silent.Spread end
+            settings.Silent.HorizontalSpread = type(data.Silent.HorizontalSpread) == "number" and data.Silent.HorizontalSpread or settings.Silent.Spread
+            settings.Silent.VerticalSpread = type(data.Silent.VerticalSpread) == "number" and data.Silent.VerticalSpread or settings.Silent.Spread
             if data.Silent.Wall ~= nil then settings.Silent.Wall = data.Silent.Wall end
             if data.Silent.Knock ~= nil then settings.Silent.Knock = data.Silent.Knock end
             if data.Silent.Live ~= nil then settings.Silent.Live = data.Silent.Live end
@@ -10049,6 +10111,9 @@ _loadConfig = function(name)
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
             if data.Hitbox.Targets ~= nil then settings.Hitbox.Targets = tostring(data.Hitbox.Targets) end
             if type(data.Hitbox.HeadSize) == "number" then settings.Hitbox.HeadSize = math.clamp(data.Hitbox.HeadSize, 1, 30) end
+            settings.Hitbox.Width = type(data.Hitbox.Width) == "number" and math.clamp(data.Hitbox.Width, 1, 30) or settings.Hitbox.HeadSize
+            settings.Hitbox.Height = type(data.Hitbox.Height) == "number" and math.clamp(data.Hitbox.Height, 1, 30) or settings.Hitbox.HeadSize
+            settings.Hitbox.Depth = type(data.Hitbox.Depth) == "number" and math.clamp(data.Hitbox.Depth, 1, 30) or settings.Hitbox.HeadSize
             if type(data.Hitbox.Transparency) == "number" then settings.Hitbox.Transparency = data.Hitbox.Transparency end
             settings.Hitbox.Color = col2(data.Hitbox.Color, settings.Hitbox.Color)
         end
@@ -10286,7 +10351,7 @@ local _demoTabNames = {}
 for _, tabName in ipairs(_demoTabList) do _demoTabNames[tabName] = true end
 
 local _tabList = {
-    "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "Misc", "Whitelist",
+    "Silent Aim", "Bullet Spread", "Combat", "Rage", "Shop", "Visuals", "ESP", "Misc", "Whitelist",
     "Skin Changer", "avatar", "Animations",
     "Settings", "Configs"
 }
@@ -10321,6 +10386,7 @@ local _tabDescriptions = {
     World = "Lighting, time and atmosphere",
     Interface = "Menu keybind and motion",
     ["Silent Aim"] = "Silent aim, FOV, prediction and targeting",
+    ["Bullet Spread"] = "Horizontal and vertical spread with a live grave preview",
     Combat = "Camlock, trigger bot and rapid fire",
     Rage = "Orbit, Resolver, Wall Bang, hitbox expander",
     Shop = "Buy guns and auto buy after death",
@@ -10663,6 +10729,223 @@ do
         end
         return nil
     end
+    local function _charObjects(id)
+        local ok, objects = pcall(function()
+            if type(game.GetObjects) ~= "function" then return nil end
+            return game:GetObjects("rbxassetid://" .. tostring(id))
+        end)
+        if ok and type(objects) == "table" then return objects end
+        return nil
+    end
+    local function _charFindPart(objects)
+        if type(objects) ~= "table" then return nil end
+        for _, object in ipairs(objects) do
+            local ok, part = pcall(function()
+                if object:IsA("BasePart") then return object end
+                for _, descendant in ipairs(object:GetDescendants()) do
+                    if descendant:IsA("BasePart") then return descendant end
+                end
+                return nil
+            end)
+            if ok and part then return part end
+        end
+        return nil
+    end
+    local function _charFetchAvatar(userId)
+        local endpoints = {
+            "https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar",
+            "https://www.roblox.com/users/" .. tostring(userId) .. "/avatar",
+            "https://roblox.com/users/" .. tostring(userId) .. "/avatar",
+        }
+        for _, url in ipairs(endpoints) do
+            local raw = _charGet(url)
+            local data = type(raw) == "string" and _charJsonDecode(raw) or nil
+            if type(data) == "table" and type(data.assets) == "table" then return data end
+        end
+        return nil
+    end
+    local function _charSetAvatarColors(source, avatar)
+        local colors = source:FindFirstChildOfClass("BodyColors")
+        if not colors then colors = Instance.new("BodyColors") colors.Parent = source end
+        local values = type(avatar.bodyColors) == "table" and avatar.bodyColors or {}
+        local defaults = {
+            headColorId = Color3.fromRGB(220, 170, 140),
+            torsoColorId = Color3.fromRGB(150, 150, 160),
+            leftArmColorId = Color3.fromRGB(220, 170, 140),
+            rightArmColorId = Color3.fromRGB(220, 170, 140),
+            leftLegColorId = Color3.fromRGB(75, 75, 85),
+            rightLegColorId = Color3.fromRGB(75, 75, 85),
+        }
+        local properties = {
+            headColorId = "HeadColor", torsoColorId = "TorsoColor",
+            leftArmColorId = "LeftArmColor", rightArmColorId = "RightArmColor",
+            leftLegColorId = "LeftLegColor", rightLegColorId = "RightLegColor",
+        }
+        for key, property in pairs(properties) do
+            pcall(function() colors[property] = _charColor(values[key], defaults[key]) end)
+        end
+        local scales = type(avatar.scales) == "table" and avatar.scales or {}
+        local humanoid = source:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            pcall(function() humanoid.HeadScale = tonumber(scales.head) or 1 end)
+            pcall(function() humanoid.BodyWidthScale = tonumber(scales.width) or 1 end)
+            pcall(function() humanoid.BodyHeightScale = tonumber(scales.height) or 1 end)
+            pcall(function() humanoid.BodyDepthScale = tonumber(scales.depth) or 1 end)
+            pcall(function() humanoid.ProportionsScale = tonumber(scales.proportion) or 0 end)
+        end
+    end
+    local function _charBodyPartName(kind, part)
+        local normalized = tostring(kind or part and part.Name or ""):gsub("%s+", ""):gsub("_", ""):lower()
+        local names = {
+            head = "Head", dynamichead = "Head", torso = "UpperTorso",
+            leftarm = "LeftUpperArm", rightarm = "RightUpperArm",
+            leftleg = "LeftUpperLeg", rightleg = "RightUpperLeg",
+            leftlowerarm = "LeftLowerArm", rightlowerarm = "RightLowerArm",
+            leftlowerleg = "LeftLowerLeg", rightlowerleg = "RightLowerLeg",
+            lefthand = "LeftHand", righthand = "RightHand",
+            leftfoot = "LeftFoot", rightfoot = "RightFoot",
+        }
+        if names[normalized] then return names[normalized] end
+        if part and names[tostring(part.Name):gsub("%s+", ""):lower()] then
+            return names[tostring(part.Name):gsub("%s+", ""):lower()]
+        end
+        return nil
+    end
+    local function _charApplyMeshAsset(source, kind, objects)
+        local loadedPart = _charFindPart(objects)
+        if not loadedPart then return false end
+        local partName = _charBodyPartName(kind, loadedPart)
+        local target = partName and source:FindFirstChild(partName, true) or nil
+        if not target and loadedPart then target = source:FindFirstChild(loadedPart.Name, true) end
+        if not target and partName == "UpperTorso" then
+            target = source:FindFirstChild("Torso", true) or source:FindFirstChild("HumanoidRootPart", true)
+        end
+        if not target then return false end
+        local loadedMesh = loadedPart:FindFirstChildOfClass("SpecialMesh")
+        local targetMesh = target:FindFirstChildOfClass("SpecialMesh")
+        if not targetMesh and not target:IsA("MeshPart") and (loadedMesh or loadedPart:IsA("MeshPart")) then
+            targetMesh = Instance.new("SpecialMesh")
+            targetMesh.MeshType = Enum.MeshType.FileMesh
+            targetMesh.Parent = target
+        end
+        for _, property in ipairs({ "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture", "Color" }) do
+            local ok, value = pcall(function()
+                if loadedMesh and loadedMesh[property] ~= nil then return loadedMesh[property] end
+                return loadedPart[property]
+            end)
+            if ok and value ~= nil then pcall(function() target[property] = value end) end
+            if targetMesh then pcall(function() targetMesh[property] = value end) end
+        end
+        return true
+    end
+    local function _charApplyClothingAsset(source, className, objects)
+        local found = false
+        if type(objects) ~= "table" then return false end
+        for _, object in ipairs(objects) do
+            local items = {}
+            if object:IsA(className) then table.insert(items, object) end
+            for _, descendant in ipairs(object:GetDescendants()) do
+                if descendant:IsA(className) then table.insert(items, descendant) end
+            end
+            for _, item in ipairs(items) do
+                for _, old in ipairs(source:GetChildren()) do
+                    if old:IsA(className) then pcall(function() old:Destroy() end) end
+                end
+                local ok, cloned = pcall(function() return item:Clone() end)
+                if ok and cloned then pcall(function() cloned.Parent = source end) found = true end
+            end
+        end
+        return found
+    end
+    local function _charApplyAccessoryAsset(source, kind, objects)
+        local found = false
+        if type(objects) ~= "table" then return false end
+        for _, object in ipairs(objects) do
+            local accessories = {}
+            if object:IsA("Accessory") then table.insert(accessories, object) end
+            for _, descendant in ipairs(object:GetDescendants()) do
+                if descendant:IsA("Accessory") then table.insert(accessories, descendant) end
+            end
+            for _, item in ipairs(accessories) do
+                local ok, cloned = pcall(function() return item:Clone() end)
+                if ok and cloned then
+                    cloned.Parent = source
+                    local handle = _charAccessoryHandle(cloned)
+                    local lowered = tostring(kind or ""):lower() .. " " .. tostring(cloned.Name or ""):lower()
+                    local attach = source:FindFirstChild("Head", true)
+                    if not lowered:find("hair") and not lowered:find("face") and not lowered:find("hat") and not lowered:find("eye") then
+                        attach = source:FindFirstChild("UpperTorso", true) or source:FindFirstChild("Torso", true) or source:FindFirstChild("HumanoidRootPart", true)
+                        if lowered:find("waist") then attach = source:FindFirstChild("LowerTorso", true) or attach end
+                    end
+                    if handle and attach then
+                        local relative = CFrame.new()
+                        for _, joint in ipairs(cloned:GetDescendants()) do
+                            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
+                                local other = joint.Part0 == handle and joint.Part1 or joint.Part1 == handle and joint.Part0 or nil
+                                if other and other:IsA("BasePart") then relative = other.CFrame:ToObjectSpace(handle.CFrame) end
+                                pcall(function() joint:Destroy() end)
+                            end
+                        end
+                        handle.CFrame = attach.CFrame * relative
+                        local weld = Instance.new("Weld")
+                        weld.Part0 = handle
+                        weld.Part1 = attach
+                        weld.C0 = CFrame.new()
+                        weld.C1 = attach.CFrame:ToObjectSpace(handle.CFrame)
+                        weld.Parent = handle
+                    end
+                    found = true
+                end
+            end
+        end
+        return found
+    end
+    state._avatarLoadModel = function(userId)
+        userId = tonumber(userId)
+        if not userId then return nil, "invalid user id" end
+        local char = LocalPlayer.Character
+        if not char then return nil, "no character" end
+        local avatar = _charFetchAvatar(userId)
+        if not avatar then return nil, "avatar data unavailable" end
+        local oldArchivable = char.Archivable
+        pcall(function() char.Archivable = true end)
+        local okClone, source = pcall(function() return char:Clone() end)
+        pcall(function() char.Archivable = false end)
+        pcall(function() char.Archivable = oldArchivable end)
+        if not okClone or not source then return nil, "avatar clone unavailable" end
+        source.Parent = nil
+        for _, object in ipairs(source:GetDescendants()) do
+            if object:IsA("Script") or object:IsA("LocalScript") or object:IsA("ModuleScript") then
+                pcall(function() object:Destroy() end)
+            end
+        end
+        _charSetAvatarColors(source, avatar)
+        local loaded = 0
+        for _, asset in ipairs(avatar.assets) do
+            if type(asset) == "table" then
+                local id = tonumber(asset.id)
+                local kind = type(asset.assetType) == "table" and tostring(asset.assetType.name or "") or ""
+                if id and kind ~= "" then
+                    local objects = _charObjects(id)
+                    if objects then
+                        local normalized = kind:gsub("%s+", ""):gsub("_", ""):lower()
+                        if normalized == "shirt" or normalized == "pants" then
+                            if _charApplyClothingAsset(source, normalized == "shirt" and "Shirt" or "Pants", objects) then loaded = loaded + 1 end
+                        elseif normalized:find("accessory") then
+                            if _charApplyAccessoryAsset(source, kind, objects) then loaded = loaded + 1 end
+                        else
+                            if _charApplyMeshAsset(source, kind, objects) then loaded = loaded + 1 end
+                        end
+                    end
+                end
+            end
+        end
+        if loaded == 0 and #avatar.assets > 0 then
+            pcall(function() source:Destroy() end)
+            return nil, "avatar assets unavailable"
+        end
+        return source
+    end
     state._avatarApply = function(userId)
         local char = LocalPlayer.Character
         if not char then
@@ -10671,24 +10954,13 @@ do
         end
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return false, "no character" end
-        local okModel, sourceModel = pcall(function()
-            if Players.CreateHumanoidModelFromUserId then
-                return Players:CreateHumanoidModelFromUserId(userId)
-            end
-            if Players.CreateHumanoidModelFromUserIdAsync then
-                return Players:CreateHumanoidModelFromUserIdAsync(userId)
-            end
-            error("avatar model API unavailable")
-        end)
-        if not okModel or not sourceModel then
-            return false, "avatar model unavailable: " .. tostring(sourceModel)
-        end
+        local sourceModel, loadError = state._avatarLoadModel(userId)
+        if not sourceModel then return false, tostring(loadError or "avatar model unavailable") end
         local okTransfer, transferError = pcall(_charTransferModel, sourceModel, char)
         if not okTransfer then
             pcall(function() sourceModel:Destroy() end)
             return false, "avatar transfer failed: " .. tostring(transferError)
         end
-        if sourceModel.Parent == workspace then sourceModel.Parent = nil end
         if state._avatarPreviewModel and state._avatarPreviewModel ~= sourceModel then
             pcall(function() state._avatarPreviewModel:Destroy() end)
         end
@@ -10720,6 +10992,9 @@ do
             if not callOk then
                 _charLog("failed: " .. tostring(ok))
             elseif ok then
+                if state._novaAvatarPreview then
+                    pcall(function() state._novaAvatarPreview:SetCharacter(state._avatarPreviewModel or LocalPlayer.Character) end)
+                end
                 _charLog("applied visual avatar for " .. nick)
             else
                 _charLog("failed: " .. tostring(err))
@@ -10747,7 +11022,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/969fa6874c1f02690fe551a0eec5a9a280111995/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/6a33a7e773d873bdb87657269db1d884e30e6d00/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -11959,6 +12234,9 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
     end
     local _hbEnabled = settings.Hitbox.Enabled
     local _hbBig = services._mathClamp(services._tonumber(settings.Hitbox.HeadSize) or 5, 1, 30)
+    local _hbWidth = services._mathClamp(services._tonumber(settings.Hitbox.Width) or _hbBig, 1, 30)
+    local _hbHeight = services._mathClamp(services._tonumber(settings.Hitbox.Height) or _hbBig, 1, 30)
+    local _hbDepth = services._mathClamp(services._tonumber(settings.Hitbox.Depth) or _hbBig, 1, 30)
     local _hbTransparency = services._mathClamp(services._tonumber(settings.Hitbox.Transparency) or 0.5, 0, 1)
     local _hbColor = settings.Hitbox.Color
     for _, v in services._pairs(state._hbPl or {}) do
@@ -11997,14 +12275,14 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                             c = { color = nil, ol = false, part = nil, size = nil }
                             state.HitboxCache[root] = c
                         end
-                        local big = _hbBig
+                        local big = { x = _hbWidth, y = _hbHeight, z = _hbDepth }
                         local hbTransparency = _hbTransparency
                         local hbColor = _hbColor or root.Color
-                        if not c.part or not c.part.Parent or c.size ~= big then
+                        if not c.part or not c.part.Parent or type(c.size) ~= "table" or c.size.x ~= big.x or c.size.y ~= big.y or c.size.z ~= big.z then
                             state._hbDestroyVisual(c)
                             local hbPart = services._instanceNew(services._strPart)
                             hbPart.Name = services._strHitbox
-                            hbPart.Size = services._vector3New(big, big, big)
+                            hbPart.Size = services._vector3New(big.x, big.y, big.z)
                             hbPart.CFrame = root.CFrame
                             hbPart.Anchored = true
                             hbPart.CanCollide = false
@@ -12084,42 +12362,51 @@ do
         end
         for _, bone in ipairs(bones) do pcall(function() bone:Destroy() end) end
     end
+    local function restoreLeg(char)
+        for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
+            local part = char:FindFirstChild(name, true)
+            local cached = part and state.KorbloxCache[part]
+            if part and cached then
+                pcall(function()
+                    part.Material = cached.mat
+                    part.Color = cached.col
+                    part.Transparency = cached.tr or 0
+                    part.LocalTransparencyModifier = cached.ltm or 0
+                end)
+                state.KorbloxCache[part] = nil
+            end
+        end
+    end
     local function createBone(char, torso, leg)
-        if not torso then return end
+        local anchor = leg or torso
+        if not anchor then return end
         local bone = Instance.new("Part")
         bone.Name = "_VavilonKorbloxBone"
-        local size = Vector3.new(1, 3, 1)
-        if leg then
-            size = Vector3.new(
-                math.max(leg.Size.X * 0.9, 0.75),
-                math.max(leg.Size.Y * 1.5, 2.5),
-                math.max(leg.Size.Z * 0.9, 0.75)
-            )
-        end
-        bone.Size = size
+        bone.Size = Vector3.new(0.7, math.max(anchor.Size.Y * 1.35, 2.5), 0.7)
         bone.Color = Color3.fromRGB(25, 25, 30)
         bone.Material = Enum.Material.SmoothPlastic
         bone.Transparency = 0
         bone.LocalTransparencyModifier = 0
         bone.CanCollide = false
         bone.CanQuery = false
+        bone.CanTouch = false
         bone.Massless = true
         bone.Anchored = false
         bone.CastShadow = false
-        bone.CFrame = leg and leg.CFrame or torso.CFrame * CFrame.new(0, -2, 0)
+        bone.CFrame = anchor.CFrame * CFrame.Angles(math.rad(90), 0, 0)
         local mesh = Instance.new("SpecialMesh")
         mesh.MeshType = Enum.MeshType.FileMesh
-        mesh.MeshId = "rbxassetid://101851696"
-        mesh.TextureId = "rbxassetid://101851259"
+        mesh.MeshId = "rbxassetid://902942096"
+        mesh.TextureId = "rbxassetid://902843398"
         mesh.Scale = Vector3.new(1, 1, 1)
         mesh.Parent = bone
         bone.Parent = char
         local weld = Instance.new("Weld")
         weld.Name = "VavilonKorbloxWeld"
         weld.Part0 = bone
-        weld.Part1 = torso
+        weld.Part1 = leg or torso or anchor
         weld.C0 = CFrame.new()
-        weld.C1 = torso.CFrame:ToObjectSpace(bone.CFrame)
+        weld.C1 = weld.Part1.CFrame:ToObjectSpace(bone.CFrame)
         weld.Parent = bone
     end
     state._korbloxClearBone = removeBone
@@ -12127,44 +12414,42 @@ do
         if not char then return end
         if not settings.Avatar.Korblox then
             removeBone(char)
-            for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
-                local part = char:FindFirstChild(name, true)
-                local cached = part and state.KorbloxCache[part]
-                if part and cached then
-                    pcall(function()
-                        part.Material = cached.mat
-                        part.Color = cached.col
-                        part.Transparency = cached.tr or 0
-                        part.LocalTransparencyModifier = cached.ltm or 0
-                    end)
-                    state.KorbloxCache[part] = nil
-                end
-            end
+            restoreLeg(char)
             return
         end
-        local firstLeg
-        for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
-            local part = char:FindFirstChild(name, true)
-            if part then
-                local cached = state.KorbloxCache[part]
-                if not cached then
-                    cached = { mat = part.Material, col = part.Color, tr = part.Transparency, ltm = part.LocalTransparencyModifier }
-                    state.KorbloxCache[part] = cached
-                end
-                pcall(function()
-                    part.Transparency = 1
-                    part.LocalTransparencyModifier = 1
-                end)
-                if not firstLeg then firstLeg = part end
+        local rightUpper = char:FindFirstChild("RightUpperLeg", true)
+        local rightLower = char:FindFirstChild("RightLowerLeg", true)
+        local rightFoot = char:FindFirstChild("RightFoot", true)
+        local rightLeg = char:FindFirstChild("Right Leg", true)
+        local legParts = {}
+        for _, part in pairs({ rightUpper = rightUpper, rightLower = rightLower, rightFoot = rightFoot, rightLeg = rightLeg }) do
+            if part then table.insert(legParts, part) end
+        end
+        for _, part in ipairs(legParts) do
+            local cached = state.KorbloxCache[part]
+            if not cached then
+                cached = { mat = part.Material, col = part.Color, tr = part.Transparency, ltm = part.LocalTransparencyModifier }
+                state.KorbloxCache[part] = cached
             end
+            pcall(function()
+                part.Transparency = 1
+                part.LocalTransparencyModifier = 1
+            end)
         end
         local torso = char:FindFirstChild("UpperTorso", true)
             or char:FindFirstChild("LowerTorso", true)
             or char:FindFirstChild("Torso", true)
             or char:FindFirstChild("HumanoidRootPart", true)
-        if torso and not char:FindFirstChild("_VavilonKorbloxBone", true) then
-            createBone(char, torso, firstLeg)
+        local leg = rightLower or rightLeg or rightUpper
+        local existing = char:FindFirstChild("_VavilonKorbloxBone", true)
+        if existing then
+            local mesh = existing:FindFirstChildOfClass("SpecialMesh")
+            if not mesh or mesh.MeshId ~= "rbxassetid://902942096" or mesh.TextureId ~= "rbxassetid://902843398" then
+                removeBone(char)
+                existing = nil
+            end
         end
+        if not existing then createBone(char, torso, leg) end
     end
 end
 
