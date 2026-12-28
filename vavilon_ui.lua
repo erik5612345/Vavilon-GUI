@@ -8745,8 +8745,12 @@ local function buildPageScene(scene, config, options, tab)
 		for index = 1, 16 do tracers[index] = rect(fx, 0, 0, 1, 1, Color3.fromRGB(255, 40, 60), 8, 0.35) end
 		local healthBack = rect(fx, -12, 3, 24, 2, "1", 8)
 		local healthFill = rect(fx, -11, 4, 22, 1, "F", 9)
+		local armorBack = rect(fx, -12, 0, 24, 2, "1", 8)
+		local armorFill = rect(fx, -11, 1, 22, 1, Color3.fromRGB(88, 155, 255), 9)
 		local nameLabel = text("Small", "Right", 8, 54, 280, "Accent")
 		nameLabel.Text = "PLAYER // 100 HP"
+		local distanceLabel = text("Small", "Left", 8, 54, 200, "Accent")
+		distanceLabel.Text = "DIST 42m"
 		update = function(dt, now)
 			moveFog(mist, now)
 			local master = read({ "ESP", "Enabled" }, false) == true
@@ -8755,6 +8759,8 @@ local function buildPageScene(scene, config, options, tab)
 			local showName = master and read({ "ESP", "Name" }, false) == true
 			local showHealth = master and read({ "ESP", "Health" }, false) == true
 			local showTracers = master and read({ "ESP", "Tracer" }, false) == true
+			local showArmor = master and read({ "ESP", "Armor" }, false) == true
+			local showDistance = master and read({ "ESP", "Distance" }, false) == true
 			local edges = { { -10, 5, 20, 1 }, { -10, 20, 20, 1 }, { -10, 5, 1, 15 }, { 10, 5, 1, 15 } }
 			for index, edge in ipairs(edges) do
 				scene:Put(box[index], edge[1], edge[2], edge[3], edge[4])
@@ -8772,26 +8778,34 @@ local function buildPageScene(scene, config, options, tab)
 				scene:Put(frame, -70 + 70 * t, 28 + (14 - 28) * t)
 			end
 			nameLabel.Visible = showName
+			distanceLabel.Visible = showDistance
 			healthBack.Visible, healthFill.Visible = showHealth, showHealth
+			armorBack.Visible, armorFill.Visible = showArmor, showArmor
 			status.Text = showTracers and "TRACERS: CLIPPED TO SCENE" or "NIGHT ALLEY // ESP"
 		end
 	elseif config.Kind == "visuals" then
-		sky(Color3.fromRGB(5, 5, 10), Color3.fromRGB(20, 17, 29), 8)
-		for index = 0, 4 do
-			for column = 0, 5 do
-				local color = Core.mix(Color3.fromRGB(35, 38, 52), Color3.fromRGB(74, 82, 105), (index + column) % 3 / 2)
-				rect(back, -45 + column * 18, 3 + index * 5, 16, 4, color, 3, 0.15)
-			end
+		sky(Color3.fromRGB(4, 4, 8), Color3.fromRGB(16, 13, 22), 6)
+		rect(back, -120, 4, 240, 24, Color3.fromRGB(12, 11, 17), 2)
+		for index = 1, 6 do
+			rect(back, -110 + index * 38, 6 + index % 2 * 3, 30, 18, Color3.fromRGB(18, 16, 24), 3)
 		end
 		rect(front, -65, 23, 130, 4, Color3.fromRGB(38, 31, 35), 5)
 		rect(front, -60, 20, 120, 3, Color3.fromRGB(58, 45, 48), 6)
-		local flasks = {}
+		for _, lx in ipairs({ -55, 50 }) do rect(front, lx, 27, 5, 5, Color3.fromRGB(30, 25, 28), 5) end
+		local flaskColors = {
+			Color3.fromRGB(88, 220, 120), Color3.fromRGB(88, 155, 255), Color3.fromRGB(173, 120, 255),
+			Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 190, 70),
+		}
+		local flasks, glows = {}, {}
 		for index = 1, 5 do
 			local x = -42 + index * 21
-			rect(front, x - 3, 14, 6, 7, Color3.fromRGB(70, 78, 94), 6)
-			rect(front, x - 2, 11, 4, 4, index % 2 == 0 and VAVILON_ICE or Color3.fromRGB(143, 112, 160), 7, 0.25)
-			rect(front, x - 1, 9, 2, 3, "A", 7)
-			flasks[index] = rect(fx, x - 2, 15, 4, 4, VAVILON_ICE, 8, 0.35)
+			local w = index % 2 == 0 and 7 or 6
+			rect(front, x - 1, 8, 2, 4, Color3.fromRGB(70, 78, 94), 6)
+			rect(front, x - w / 2, 12, w, 8, Color3.fromRGB(52, 58, 72), 6, 0.35)
+			local glow = rect(fx, x - w / 2 - 1, 11, w + 2, 10, flaskColors[index], 7, 0.75)
+			local liquid = rect(fx, x - w / 2 + 1, 14, w - 2, 5, flaskColors[index], 8, 0.25)
+			flasks[index] = liquid
+			glows[index] = glow
 		end
 		local flash = rect(fx, -65, 3, 130, 25, read({ "HitEffect", "Color" }, VAVILON_ICE), 9, 0.75)
 		flash.Visible = false
@@ -8800,8 +8814,18 @@ local function buildPageScene(scene, config, options, tab)
 			flash.Visible = enabled and math.sin(now * 5) > 0.75
 			local color = read({ "HitEffect", "Color" }, VAVILON_ICE)
 			if typeof(color) == "Color3" then flash.BackgroundColor3 = color end
-			for index, flask in ipairs(flasks) do flask.BackgroundTransparency = 0.25 + 0.2 * math.sin(now * 2 + index) end
-			status.Text = enabled and "HIT EFFECT // ACTIVE" or "ALCHEMY TABLE // STANDBY"
+			for index = 1, 5 do
+				local pulse = 0.5 + 0.5 * math.sin(now * (enabled and 6 or 2) + index)
+				flasks[index].BackgroundTransparency = 0.15 + 0.35 * (1 - pulse)
+				glows[index].BackgroundTransparency = 0.85 - 0.45 * pulse
+				local base = flaskColors[index]
+				if enabled and typeof(color) == "Color3" then
+					base = Core.mix(base, color, 0.5)
+				end
+				flasks[index].BackgroundColor3 = base
+				glows[index].BackgroundColor3 = base
+			end
+			status.Text = enabled and "HIT EFFECT // ALCHEMY REACTING" or "ALCHEMY TABLE // STANDBY"
 		end
 	elseif config.Kind == "shop" then
 		rect(back, -180, 0, 360, 32, Color3.fromRGB(24, 18, 18), 1)
@@ -8810,12 +8834,25 @@ local function buildPageScene(scene, config, options, tab)
 		rect(front, -75, 8, 150, 3, Color3.fromRGB(70, 48, 37), 5)
 		rect(front, -75, 22, 150, 3, Color3.fromRGB(70, 48, 37), 5)
 		local names = { "Glock", "Silencer", "SMG", "Shotgun", "Rifle" }
+		local shapes = {
+			{ { -8, -4, 16, 3, "D", true }, { 8, -3, 2, 2, "A", true }, { -3, -1, 6, 8, "7", true }, { -6, 0, 3, 1, "A", false } },
+			{ { -11, -4, 14, 3, "D", true }, { 3, -3, 11, 2, "A", true }, { -6, -1, 6, 8, "7", true }, { -9, 0, 3, 1, "A", false } },
+			{ { -9, -3, 18, 4, "D", true }, { 9, -2, 4, 2, "A", true }, { -14, -2, 5, 3, "6", true }, { -2, 1, 4, 7, "7", true }, { -7, 1, 3, 5, "6", false } },
+			{ { -9, -4, 21, 2, "D", true }, { -2, -1, 7, 2, "A", true }, { -15, -3, 6, 4, "6", true }, { -7, -2, 8, 3, "7", false } },
+			{ { -11, -4, 23, 2, "D", true }, { -8, -2, 15, 3, "7", true }, { -17, -3, 6, 4, "6", true }, { -2, 1, 4, 6, "7", true }, { -4, -7, 7, 2, "A", true } },
+		}
 		local weapons, zones = {}, {}
 		local selectWeapon
 		for index, name in ipairs(names) do
 			local x = -56 + (index - 1) * 28
-			local weapon, lit = gun(fx, x, 15, 6, index % 2 == 0 and "A" or "D")
-			weapons[index] = { group = weapon, lit = lit, name = name }
+			local weaponGroup = scene:Group(fx, 6)
+			local lit = {}
+			for _, piece in ipairs(shapes[index]) do
+				local frame = rect(weaponGroup, piece[1], piece[2], piece[3], piece[4], piece[5], 6)
+				if piece[6] then lit[#lit + 1] = frame end
+			end
+			scene:Put(weaponGroup, x, 15)
+			weapons[index] = { group = weaponGroup, lit = lit, name = name }
 			local zone = rect(overlay, x - 13, 5, 26, 22, Color3.fromRGB(10, 11, 15), 8, 0.72)
 			local stroke = Instance.new("UIStroke")
 			stroke.Color = VAVILON_ICE
@@ -8885,16 +8922,19 @@ local function buildPageScene(scene, config, options, tab)
 	elseif config.Kind == "misc" then
 		sky(Color3.fromRGB(3, 5, 13), Color3.fromRGB(18, 23, 38), 28)
 		scene:Shapes(back, scene.disc(7, "A"), 65, 6, 2)
-		for _, data in ipairs({ { -120, 24, 18 }, { -72, 30, 23 }, { -18, 22, 16 }, { 28, 34, 25 }, { 82, 26, 19 } }) do
-			local x, width, height = data[1], data[2], data[3]
-			rect(front, x, 28 - height, width, height, Color3.fromRGB(12, 16, 25), 5)
-			rect(front, x - 2, 27 - height, width + 4, 2, Color3.fromRGB(42, 48, 63), 6)
-		end
+		rect(front, -150, 27, 300, 2, Color3.fromRGB(30, 36, 50), 5)
+		local trajectory = {}
+		for index = 1, 24 do trajectory[index] = rect(fx, 0, 27, 1, 1, VAVILON_ICE, 7, 0.35) end
 		local runner = body(fx, -60, 2, 7, false)
 		local travel = 0
 		update = function(dt, now)
 			local speed = math.clamp((tonumber(read({ "Speed", "Value" }, 50)) or 50) / 50, 0.2, 4)
 			local jumpPower = math.clamp((tonumber(read({ "Jump", "Value" }, 100)) or 100) / 100, 0.2, 3)
+			for index = 1, 24 do
+				local t = (index - 1) / 23
+				local jumpArc = math.max(0, math.sin(t * math.pi * 3)) * 7 * jumpPower
+				scene:Put(trajectory[index], -65 + t * 130, 27 - jumpArc)
+			end
 			travel = (travel + math.max(dt, 0.001) * speed * 0.08) % 1
 			local x = -65 + travel * 130
 			local jump = math.max(0, math.sin(travel * math.pi * 3)) * 7 * jumpPower
