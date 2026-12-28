@@ -6827,168 +6827,295 @@ function Section.AddAvatarPreview(self, options)
 		Name = "AvatarPreview",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Size = UDim2.new(1, 0, 0, 250),
+		Size = UDim2.new(1, 0, 0, 290),
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
 	Look.fill(theme, container, "Pit", 1)
 	Look.outline(theme, container, { Token = "Edge", Top = "EdgeLit", Thickness = 1 })
-	previewText(container, theme, "INTERACTIVE AVATAR", UDim2.fromOffset(10, 7), UDim2.new(1, -20, 0, 18), "Accent")
-	local stage = Core.new("Frame", {
-		Name = "Stage",
-		Position = UDim2.fromOffset(8, 30),
-		Size = UDim2.new(1, -16, 0, 190),
-		BackgroundColor3 = theme:Color("Pit"),
-		BackgroundTransparency = 0.12,
-		ClipsDescendants = true,
-		Active = true,
-		Parent = container,
-	})
-	local gridColor = theme:Color("Edge")
-	for index = 1, 5 do
-		Core.new("Frame", {
-			Name = "Grid",
-			Position = UDim2.fromScale(index / 6, 0),
-			Size = UDim2.fromOffset(1, 1),
-			BackgroundColor3 = gridColor,
-			BackgroundTransparency = 0.82,
-			Parent = stage,
-		})
-		Core.new("Frame", {
-			Name = "Grid",
-			Position = UDim2.fromScale(0, index / 6),
-			Size = UDim2.fromOffset(1, 1),
-			BackgroundColor3 = gridColor,
-			BackgroundTransparency = 0.82,
-			Parent = stage,
-		})
+	previewText(container, theme, "LIVE 3D AVATAR", UDim2.fromOffset(10, 7), UDim2.new(1, -20, 0, 18), "Accent")
+	local viewport = Instance.new("ViewportFrame")
+	viewport.Name = "AvatarViewport"
+	viewport.Position = UDim2.fromOffset(8, 30)
+	viewport.Size = UDim2.new(1, -16, 0, 235)
+	viewport.BackgroundColor3 = theme:Color("Pit")
+	viewport.BackgroundTransparency = 0.08
+	viewport.Active = true
+	pcall(function() viewport.Ambient = Color3.fromRGB(155, 155, 155) end)
+	pcall(function() viewport.LightColor = Color3.fromRGB(255, 255, 255) end)
+	pcall(function() viewport.LightDirection = Vector3.new(-0.5, -1, -1) end)
+	viewport.Parent = container
+	local world
+	local okWorld, createdWorld = pcall(function() return Instance.new("WorldModel") end)
+	if okWorld and createdWorld then
+		world = createdWorld
+		world.Name = "AvatarWorld"
+		pcall(function() world.Parent = viewport end)
+		pcall(function() viewport.WorldModel = world end)
+	else
+		world = viewport
 	end
-	local model = Core.new("Frame", {
-		Name = "Model",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.27, 0, 0, 12),
-		Size = UDim2.fromOffset(120, 170),
-		BackgroundTransparency = 1,
-		Parent = stage,
-	})
-	local function group(name, parent)
-		return Core.new("Frame", {
-			Name = name,
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Parent = parent or model,
-		})
+	local camera
+	local okCamera, createdCamera = pcall(function() return Instance.new("Camera") end)
+	if okCamera and createdCamera then
+		camera = createdCamera
+		camera.Name = "AvatarCamera"
+		camera.Parent = viewport
+		pcall(function() viewport.CurrentCamera = camera end)
+	else
+		camera = viewport.CurrentCamera
 	end
-	local function part(parent, name, x, y, width, height, color, rounded)
-		local frame = Core.new("Frame", {
-			Name = name,
-			Position = UDim2.fromOffset(x, y),
-			Size = UDim2.fromOffset(width, height),
-			BackgroundColor3 = color,
-			Parent = parent,
-		})
-		if rounded then
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, rounded)
-			corner.Parent = frame
-		end
-		return frame
-	end
-	local skin = Color3.fromRGB(215, 170, 145)
-	local hair = Color3.fromRGB(35, 30, 45)
-	local shirt = accent
-	local pants = theme:Color("EdgeLit")
-	local shoes = Color3.fromRGB(35, 35, 45)
-	local headGroup = group("Head")
-	part(headGroup, "Head", 45, 12, 30, 28, skin, 2)
-	part(headGroup, "Jaw", 49, 36, 22, 6, skin, 1)
-	part(headGroup, "EyeL", 51, 22, 4, 4, Color3.fromRGB(20, 20, 25))
-	part(headGroup, "EyeR", 65, 22, 4, 4, Color3.fromRGB(20, 20, 25))
-	local accessoryGroup = group("Accessories")
-	part(accessoryGroup, "Hair", 42, 5, 36, 11, hair, 1)
-	part(accessoryGroup, "HairSide", 42, 14, 5, 15, hair)
-	part(accessoryGroup, "Hat", 47, 1, 26, 5, accent, 1)
-	local bodyGroup = group("Body")
-	part(bodyGroup, "Torso", 35, 42, 50, 52, shirt, 2)
-	part(bodyGroup, "Chest", 40, 48, 40, 8, theme:Color("Text"), 1)
-	part(bodyGroup, "ArmL", 17, 44, 16, 50, skin, 2)
-	part(bodyGroup, "ArmR", 87, 44, 16, 50, skin, 2)
-	part(bodyGroup, "HandL", 17, 94, 16, 10, skin, 1)
-	part(bodyGroup, "HandR", 87, 94, 16, 10, skin, 1)
-	part(bodyGroup, "LegL", 40, 96, 18, 58, pants, 2)
-	part(bodyGroup, "FootL", 37, 154, 24, 10, shoes, 1)
-	local rightLegGroup = group("RightLeg")
-	part(rightLegGroup, "LegR", 64, 96, 18, 58, pants, 2)
-	part(rightLegGroup, "FootR", 61, 154, 24, 10, shoes, 1)
-	local boneGroup = group("KorbloxBone")
-	local boneColor = Color3.fromRGB(235, 235, 215)
-	part(boneGroup, "Shaft", 70, 111, 6, 34, boneColor, 2)
-	part(boneGroup, "Top", 64, 101, 18, 13, boneColor, 6)
-	part(boneGroup, "Bottom", 64, 140, 18, 13, boneColor, 6)
-	part(boneGroup, "Joint", 67, 116, 12, 24, boneColor, 4)
-	previewText(stage, theme, "PIXEL RIG", UDim2.new(0.27, -60, 0, 3), UDim2.fromOffset(120, 16), "TextDim")
-	previewText(stage, theme, "ROBLOX SKIN", UDim2.new(0.74, -50, 0, 3), UDim2.fromOffset(100, 16), "TextDim")
-	local photo = Core.new("ImageLabel", {
-		Name = "RobloxSkin",
-		Position = UDim2.new(0.74, -50, 0, 24),
-		Size = UDim2.fromOffset(100, 145),
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Fit,
-		Parent = stage,
-	})
-	local scan = Core.new("Frame", {
-		Name = "Scan",
-		Size = UDim2.new(1, 0, 0, 2),
-		BackgroundColor3 = accent,
-		BackgroundTransparency = 0.5,
-		ZIndex = 20,
-		Parent = stage,
-	})
-	local status = previewText(container, theme, "DRAG TO ROTATE", UDim2.fromOffset(10, 226), UDim2.new(1, -20, 0, 16), "TextDim")
+	if camera then pcall(function() camera.FieldOfView = 35 end) end
+	local status = previewText(container, theme, "DRAG TO ROTATE", UDim2.fromOffset(10, 268), UDim2.new(1, -20, 0, 16), "TextDim")
 	local state = {
 		Headless = options.Headless == true,
 		NoAccessories = options.NoAccessories == true,
 		Korblox = options.Korblox == true,
 	}
-	local preview = { Frame = container, Stage = stage, Photo = photo, State = state }
-	function preview:Refresh()
-		headGroup.Visible = not self.State.Headless
-		accessoryGroup.Visible = not self.State.Headless and not self.State.NoAccessories
-		rightLegGroup.Visible = not self.State.Korblox
-		boneGroup.Visible = self.State.Korblox
-		status.Text = self.State.Korblox and "KORBLOX // RIGHT LEG BONE" or "DRAG TO ROTATE"
-		status.TextColor3 = self.State.Korblox and accent or theme:Color("TextDim")
+	local sourceModel, clone, bonePart
+	local originalParts = {}
+	local yaw = math.rad(35)
+	local function updateCamera()
+		if not camera then return end
+		local distance = 8
+		local offset = Vector3.new(math.sin(yaw) * distance, 1.2, math.cos(yaw) * distance)
+		pcall(function() camera.CFrame = CFrame.lookAt(offset, Vector3.new(0, 0, 0)) end)
 	end
+	local function clearClone()
+		if clone then pcall(function() clone:Destroy() end) end
+		clone = nil
+		bonePart = nil
+		originalParts = {}
+	end
+	local function remember(part)
+		if not originalParts[part] then
+			originalParts[part] = { tr = part.Transparency, ltm = part.LocalTransparencyModifier }
+		end
+	end
+	local function hidePart(part)
+		if not part then return end
+		remember(part)
+		pcall(function()
+			part.Transparency = 1
+			part.LocalTransparencyModifier = 1
+		end)
+	end
+	local function removeBone()
+		if not clone then return end
+		local bones = {}
+		for _, object in ipairs(clone:GetDescendants()) do
+			if object.Name == "_VavilonKorbloxBone" then table.insert(bones, object) end
+		end
+		for _, bone in ipairs(bones) do pcall(function() bone:Destroy() end) end
+		bonePart = nil
+	end
+	local function restoreParts()
+		for part, values in pairs(originalParts) do
+			if part and part.Parent then
+				pcall(function()
+					part.Transparency = values.tr
+					part.LocalTransparencyModifier = values.ltm
+				end)
+			end
+		end
+		originalParts = {}
+		removeBone()
+	end
+	local function createBone(model, torso, leg)
+		if not torso then return end
+		local bone = Instance.new("Part")
+		bone.Name = "_VavilonKorbloxBone"
+		local size = Vector3.new(1, 3, 1)
+		if leg then
+			size = Vector3.new(
+				math.max(leg.Size.X * 0.9, 0.75),
+				math.max(leg.Size.Y * 1.5, 2.5),
+				math.max(leg.Size.Z * 0.9, 0.75)
+			)
+		end
+		bone.Size = size
+		bone.Color = Color3.fromRGB(25, 25, 30)
+		bone.Material = Enum.Material.SmoothPlastic
+		bone.CanCollide = false
+		bone.CanQuery = false
+		bone.Massless = true
+		bone.Anchored = true
+		bone.CastShadow = false
+		bone.CFrame = leg and leg.CFrame or torso.CFrame * CFrame.new(0, -2, 0)
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.FileMesh
+		mesh.MeshId = "rbxassetid://101851696"
+		mesh.TextureId = "rbxassetid://101851259"
+		mesh.Scale = Vector3.new(1, 1, 1)
+		mesh.Parent = bone
+		bone.Parent = model
+		local weld = Instance.new("Weld")
+		weld.Name = "VavilonKorbloxWeld"
+		weld.Part0 = bone
+		weld.Part1 = torso
+		weld.C0 = CFrame.new()
+		weld.C1 = torso.CFrame:ToObjectSpace(bone.CFrame)
+		weld.Parent = bone
+		bonePart = bone
+	end
+	local function applyState()
+		if not clone then return end
+		restoreParts()
+		if state.Headless then
+			hidePart(clone:FindFirstChild("Head", true))
+			hidePart(clone:FindFirstChild("Face", true))
+		end
+		if state.NoAccessories then
+			for _, object in ipairs(clone:GetDescendants()) do
+				if object:IsA("Accessory") then
+					for _, part in ipairs(object:GetDescendants()) do
+						if part:IsA("BasePart") then hidePart(part) end
+					end
+				end
+			end
+		end
+		if state.Korblox then
+			local firstLeg
+			for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
+				local part = clone:FindFirstChild(name, true)
+				if part then
+					hidePart(part)
+					if not firstLeg then firstLeg = part end
+				end
+			end
+			local torso = clone:FindFirstChild("UpperTorso", true)
+				or clone:FindFirstChild("LowerTorso", true)
+				or clone:FindFirstChild("Torso", true)
+				or clone:FindFirstChild("HumanoidRootPart", true)
+			createBone(clone, torso, firstLeg)
+		end
+		status.Text = state.Korblox and "KORBLOX BONE // LIVE" or "DRAG TO ROTATE"
+		status.TextColor3 = state.Korblox and accent or theme:Color("TextDim")
+	end
+	local function prepareClone(source)
+		clearClone()
+		if not source then return end
+		local ok, cloned = pcall(function() return source:Clone() end)
+		if not ok or not cloned then return end
+		clone = cloned
+		for _, object in ipairs(clone:GetDescendants()) do
+			if object:IsA("Script") or object:IsA("LocalScript") or object:IsA("ModuleScript") then
+				pcall(function() object:Destroy() end)
+			elseif object:IsA("BasePart") then
+				pcall(function()
+					object.Anchored = true
+					object.CanCollide = false
+					object.CanQuery = false
+					object.Massless = true
+				end)
+			end
+		end
+		pcall(function() clone.Parent = world end)
+		local root = clone:FindFirstChild("HumanoidRootPart", true)
+			or clone:FindFirstChild("UpperTorso", true)
+			or clone:FindFirstChild("Torso", true)
+		if root then
+			if clone:IsA("Model") then pcall(function() clone.PrimaryPart = root end) end
+			local okPivot = pcall(function() clone:PivotTo(CFrame.new(0, 0, 0)) end)
+			if not okPivot then
+				local rootFrame = root.CFrame
+				for _, part in ipairs(clone:GetDescendants()) do
+					if part:IsA("BasePart") then
+						pcall(function() part.CFrame = rootFrame:ToObjectSpace(part.CFrame) end)
+					end
+				end
+			end
+		end
+		for _, name in ipairs({ "Head", "Face", "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
+			local part = clone:FindFirstChild(name, true)
+			if part then
+				pcall(function()
+					part.Transparency = 0
+					part.LocalTransparencyModifier = 0
+				end)
+			end
+		end
+		for _, object in ipairs(clone:GetDescendants()) do
+			if object:IsA("Accessory") then
+				for _, part in ipairs(object:GetDescendants()) do
+					if part:IsA("BasePart") then
+						pcall(function()
+							part.Transparency = 0
+							part.LocalTransparencyModifier = 0
+						end)
+					end
+				end
+			end
+		end
+		removeBone()
+		applyState()
+	end
+	local preview = { Frame = container, Viewport = viewport, WorldModel = world, Camera = camera, State = state }
 	function preview:SetState(next)
 		for key in pairs(state) do
 			if type(next) == "table" and next[key] ~= nil then state[key] = next[key] == true end
 		end
-		self:Refresh()
+		applyState()
+	end
+	function preview:Refresh()
+		applyState()
+	end
+	function preview:SetCharacter(model)
+		sourceModel = model or Players.LocalPlayer.Character
+		prepareClone(sourceModel)
 	end
 	function preview:SetThumbnail(userId)
 		if not userId then return end
-		self.UserId = tostring(userId)
-		photo.Image = "rbxthumb://type=AvatarThumbnail&id=" .. self.UserId .. "&w=150&h=150"
+		if tonumber(userId) == tonumber(Players.LocalPlayer.UserId) then
+			self:SetCharacter(Players.LocalPlayer.Character)
+			return
+		end
 		task.spawn(function()
-			local ok, url = pcall(function()
-				return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size150x150)
+			local ok, model = pcall(function()
+				if Players.CreateHumanoidModelFromUserId then
+					return Players:CreateHumanoidModelFromUserId(userId)
+				end
+				if Players.CreateHumanoidModelFromUserIdAsync then
+					return Players:CreateHumanoidModelFromUserIdAsync(userId)
+				end
+				error("avatar model API unavailable")
 			end)
-			if not ok or not url then
-				ok, url = pcall(function()
-					return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
-				end)
-			end
-			if ok and url and photo.Parent and self.UserId == tostring(userId) then photo.Image = url end
+			if ok and model then self:SetCharacter(model) end
 		end)
 	end
-	previewRotate(self, stage, model)
-	local elapsed = 0
+	local grip = Core.new("TextButton", {
+		Name = "ViewportDrag",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 10,
+		Parent = viewport,
+	})
+	grip.InputBegan:Connect(function(input)
+		if not Core.isPress(input) then return end
+		local start = input.Position
+		Core.drag(input, function(position)
+			yaw = yaw - (position.X - start.X) * 0.01
+			updateCamera()
+		end)
+	end)
+	local checkElapsed = 0
 	previewHeartbeat(self, function(deltaTime)
 		if not container.Parent then return end
-		elapsed = elapsed + deltaTime
-		scan.Position = UDim2.new(0, 0, (elapsed * 0.18) % 1, 0)
+		checkElapsed = checkElapsed + deltaTime
+		if checkElapsed < 0.5 then return end
+		checkElapsed = 0
+		local nextSource
+		if options.GetCharacter then
+			nextSource = options.GetCharacter()
+		elseif not sourceModel or sourceModel == Players.LocalPlayer.Character then
+			nextSource = Players.LocalPlayer.Character
+		end
+		if (nextSource and nextSource ~= sourceModel) or (options.GetCharacter and nextSource ~= sourceModel) then
+			self:SetCharacter(nextSource)
+		end
 	end)
-	preview:Refresh()
+	updateCamera()
+	preview:SetCharacter(options.GetCharacter and options.GetCharacter() or Players.LocalPlayer.Character)
 	return preview
 end
 
@@ -8101,112 +8228,235 @@ local function buildInterface(window, tab)
 end
 
 local PAGE_SCENES = {
-	["Silent Aim"] = { Label = "TARGET ACQUIRED", Kind = "crosshair" },
-	Combat = { Label = "CAMLOCK ONLINE", Kind = "combat" },
+	["Silent Aim"] = { Label = "PIXEL RANGE", Kind = "aim" },
+	Combat = { Label = "CAMLOCK ARENA", Kind = "combat" },
 	Rage = { Label = "HITBOX LAB", Kind = "hitbox" },
-	Shop = { Label = "LOADOUT STORE", Kind = "shop" },
-	Visuals = { Label = "VISUAL SPECTRUM", Kind = "visuals" },
-	ESP = { Label = "SIGNAL TRACKING", Kind = "esp" },
+	Shop = { Label = "NIGHT MARKET", Kind = "shop" },
+	Visuals = { Label = "COLOR LABORATORY", Kind = "visuals" },
+	ESP = { Label = "SCAN CORRIDOR", Kind = "esp" },
 	Misc = { Label = "MOVEMENT LAB", Kind = "misc" },
-	Whitelist = { Label = "TRUSTED SIGNALS", Kind = "whitelist" },
+	Whitelist = { Label = "TRUST GATE", Kind = "whitelist" },
+	["Skin Changer"] = { Label = "WEAPON SHOWCASE", Kind = "skin" },
 	Animations = { Label = "MOTION STUDIO", Kind = "animations" },
-	Settings = { Label = "SYSTEM CONTROL", Kind = "settings" },
+	Settings = { Label = "CONTROL ROOM", Kind = "settings" },
 	Configs = { Label = "CONFIG VAULT", Kind = "configs" },
 }
+
+local PAGE_SCENE_ROWS = 32
 
 local function buildPageScene(scene, config)
 	local theme = scene.Window.Theme
 	local accent = theme:Color("Accent")
-	local dim = theme:Color("TextDim")
-	local icon = scene:Group(scene.Middle, 3)
-	local function rect(x, y, width, height, color, layer)
-		return scene:Rect(icon, x, y, width, height, color or accent, layer or 3)
+	local ROWS = PAGE_SCENE_ROWS
+	local back = scene:Group(scene.Middle, 1)
+	local middle = scene:Group(scene.Middle, 2)
+	local front = scene:Group(scene.Middle, 4)
+	local fx = scene:Group(scene.Middle, 6)
+	local palettes = {
+		default = { top = Color3.fromRGB(8, 10, 24), bottom = Color3.fromRGB(40, 35, 65), star = Color3.fromRGB(220, 225, 255), moon = Color3.fromRGB(225, 225, 205), hillFar = Color3.fromRGB(30, 35, 60), hillNear = Color3.fromRGB(18, 22, 38), ground = Color3.fromRGB(10, 12, 22), window = Color3.fromRGB(250, 205, 115), accent = accent },
+		misc = { top = Color3.fromRGB(5, 8, 20), bottom = Color3.fromRGB(35, 20, 65), star = Color3.fromRGB(210, 220, 255), moon = Color3.fromRGB(220, 225, 240), hillFar = Color3.fromRGB(25, 30, 55), hillNear = Color3.fromRGB(12, 16, 32), ground = Color3.fromRGB(7, 9, 18), window = Color3.fromRGB(250, 190, 90), accent = accent },
+		aim = { top = Color3.fromRGB(12, 18, 30), bottom = Color3.fromRGB(40, 55, 75), star = Color3.fromRGB(220, 240, 255), moon = Color3.fromRGB(210, 230, 240), hillFar = Color3.fromRGB(35, 50, 65), hillNear = Color3.fromRGB(18, 28, 40), ground = Color3.fromRGB(12, 18, 28), window = Color3.fromRGB(100, 230, 255), accent = accent },
+		esp = { top = Color3.fromRGB(10, 12, 28), bottom = Color3.fromRGB(25, 40, 60), star = Color3.fromRGB(180, 230, 255), moon = Color3.fromRGB(180, 220, 240), hillFar = Color3.fromRGB(20, 40, 55), hillNear = Color3.fromRGB(12, 22, 35), ground = Color3.fromRGB(8, 14, 24), window = Color3.fromRGB(80, 220, 255), accent = accent },
+		skin = { top = Color3.fromRGB(15, 10, 25), bottom = Color3.fromRGB(55, 30, 65), star = Color3.fromRGB(255, 220, 245), moon = Color3.fromRGB(240, 210, 240), hillFar = Color3.fromRGB(45, 30, 60), hillNear = Color3.fromRGB(25, 18, 38), ground = Color3.fromRGB(15, 10, 25), window = Color3.fromRGB(255, 180, 220), accent = accent },
+	}
+	local palette = palettes[config.Kind] or palettes.default
+	local function rect(parent, x, y, width, height, color, layer, transparency)
+		local frame = scene:Rect(parent, x, y, width, height, color, layer or 1)
+		if transparency then frame.BackgroundTransparency = transparency end
+		return frame
 	end
-	if config.Kind == "crosshair" then
-		rect(-14, -1, 9, 2)
-		rect(5, -1, 9, 2)
-		rect(-1, -14, 2, 9)
-		rect(-1, 5, 2, 9)
-		rect(-2, -2, 4, 4, theme:Color("Text"))
-	elseif config.Kind == "hitbox" then
-		rect(-11, -11, 22, 2)
-		rect(-11, 9, 22, 2)
-		rect(-11, -9, 2, 18)
-		rect(9, -9, 2, 18)
-		local fill = rect(-7, -7, 14, 14, theme:Color("Card"))
-		fill.BackgroundTransparency = 0.45
-	elseif config.Kind == "visuals" then
-		rect(-14, 2, 5, 10, theme:Color("Text"))
-		rect(-5, -8, 5, 20, accent)
-		rect(4, -3, 5, 15, theme:Color("Text"))
-		rect(13, -12, 5, 24, accent)
+	for index = 0, 7 do
+		rect(back, -160, index * 3, 320, 3, Core.mix(palette.top, palette.bottom, index / 7), 1)
+	end
+	local stars = {}
+	for index = 1, 28 do
+		local x = (scene.scatter(index, 3) - 0.5) * 190
+		local y = 2 + scene.scatter(index, 7) * 14
+		local size = index % 6 == 0 and 2 or 1
+		stars[index] = { frame = rect(back, x, y, size, size, palette.star, 2), x = x, y = y }
+	end
+	local moon = scene:Shapes(back, scene.disc(5, "A"), 65, 5, 2)
+	for _, frame in ipairs(moon.Frames) do frame.BackgroundColor3 = palette.moon end
+	local function hill(base, amplitude, color, layer, phase)
+		for x = -160, 159, 4 do
+			local top = base + math.sin(x * 0.07 + phase) * amplitude + math.sin(x * 0.19 + phase) * 1.5
+			rect(back, x, top, 4, ROWS - top, color, layer)
+		end
+	end
+	hill(20, 4, palette.hillFar, 1, 0)
+	hill(25, 3, palette.hillNear, 2, 2)
+	rect(back, -160, 28, 320, 4, palette.ground, 3)
+	local drag = 0
+	local update = function() end
+	local function building(x, width, height, color)
+		local top = 28 - height
+		rect(front, x, top, width, height, color, 4)
+		rect(front, x - 1, top - 1, width + 2, 1, palette.accent, 5)
+		for row = 0, math.floor((height - 3) / 4) do
+			for column = 0, math.floor((width - 3) / 4) do
+				if (row + column) % 3 ~= 0 then
+					rect(front, x + 2 + column * 4, top + 3 + row * 4, 2, 2, palette.window, 5)
+				end
+			end
+		end
+	end
+	local function target(x, y, color)
+		rect(front, x - 3, y - 10, 6, 10, color, 5)
+		rect(front, x - 2, y - 14, 4, 4, color, 5)
+		rect(front, x - 5, y - 7, 10, 1, palette.accent, 6)
+	end
+	local function runner(x, y, color)
+		local group = scene:Group(front, 6)
+		rect(group, -2, -12, 4, 4, color, 6)
+		rect(group, -3, -8, 6, 8, color, 6)
+		local armA = rect(group, -6, -7, 2, 7, color, 6)
+		local armB = rect(group, 4, -7, 2, 7, color, 6)
+		local legA = rect(group, -3, 0, 2, 7, color, 6)
+		local legB = rect(group, 1, 0, 2, 7, color, 6)
+		scene:Put(group, x, y)
+		return group, armA, armB, legA, legB
+	end
+	local function gun(x, y)
+		local group = scene:Group(front, 6)
+		local lit = {}
+		local function part(px, py, width, height, color, glow)
+			local frame = rect(group, px, py, width, height, color, 7)
+			if glow then table.insert(lit, frame) end
+		end
+		part(-24, -3, 42, 6, theme:Color("Text"), true)
+		part(-8, 3, 24, 10, palette.accent, true)
+		part(5, 12, 8, 18, theme:Color("Edge"), false)
+		part(-12, 12, 6, 10, palette.accent, true)
+		part(-18, -8, 8, 5, theme:Color("Edge"), false)
+		scene:Put(group, x, y)
+		return group, lit
+	end
+	if config.Kind == "misc" then
+		for _, data in ipairs({ { -88, 16, 15 }, { -60, 12, 20 }, { -28, 18, 12 }, { 8, 14, 22 }, { 42, 20, 16 }, { 76, 13, 19 } }) do
+			building(data[1], data[2], data[3], Color3.fromRGB(22, 27, 48))
+		end
+		rect(front, -72, 23, 38, 2, palette.hillNear, 5)
+		rect(front, 24, 19, 42, 2, palette.hillNear, 5)
+		local actor, armA, armB, legA, legB = runner(-60, 25, palette.accent)
+		local dots = {}
+		for index = 0, 12 do
+			local x = -55 + index * 8
+			local y = 22 - math.sin(index / 12 * math.pi) * 10
+			dots[index + 1] = rect(fx, x, y, 1.5, 1.5, palette.accent, 7)
+		end
+		update = function(now)
+			local t = (now * 0.08 + drag * 0.01) % 1
+			local x = -65 + t * 130
+			local jump = math.max(0, math.sin(t * math.pi * 3)) * 7
+			scene:Put(actor, x, 25 - jump)
+			scene:Put(armA, -6 + math.sin(now * 8) * 2, -7)
+			scene:Put(armB, 4 - math.sin(now * 8) * 2, -7)
+			scene:Put(legA, -3 + math.sin(now * 8) * 2, 0)
+			scene:Put(legB, 1 - math.sin(now * 8) * 2, 0)
+			for index, dot in ipairs(dots) do dot.BackgroundTransparency = math.clamp(0.3 + 0.35 * math.sin(now * 3 + index), 0, 1) end
+		end
+	elseif config.Kind == "aim" then
+		for x = -80, 80, 10 do rect(middle, x, 23, 1, 9, palette.hillFar, 3) end
+		for y = 24, 30, 3 do rect(middle, -90, y, 180, 1, palette.hillFar, 3) end
+		target(-48, 23, palette.hillNear)
+		target(0, 23, palette.hillNear)
+		target(48, 23, palette.hillNear)
+		local cross = scene:Group(fx, 7)
+		rect(cross, -8, 0, 16, 1, palette.accent, 7)
+		rect(cross, 0, -8, 1, 16, palette.accent, 7)
+		local projectile = rect(fx, -60, 18, 2, 2, palette.window, 8)
+		update = function(now)
+			scene:Put(cross, math.sin(now * 0.8 + drag * 0.05) * 45, 14)
+			local t = (now * 0.25) % 1
+			scene:Put(projectile, -60 + t * 120, 22 - math.sin(t * math.pi) * 8)
+		end
 	elseif config.Kind == "esp" then
-		rect(-14, -12, 9, 2)
-		rect(-14, -12, 2, 9)
-		rect(5, -12, 9, 2)
-		rect(12, -12, 2, 9)
-		rect(-14, 10, 9, 2)
-		rect(-14, 3, 2, 9)
-		rect(5, 10, 9, 2)
-		rect(12, 3, 2, 9)
-		rect(-3, -3, 6, 6, accent)
-	elseif config.Kind == "misc" then
-		rect(-13, -10, 10, 10, accent)
-		rect(3, -10, 10, 10, theme:Color("Text"))
-		rect(-13, 3, 10, 10, theme:Color("Text"))
-		rect(3, 3, 10, 10, accent)
-		rect(-20, -1, 6, 2, dim)
-		rect(14, -1, 6, 2, dim)
-	elseif config.Kind == "combat" then
-		rect(-2, -15, 4, 24, accent)
-		rect(-8, 7, 16, 3, theme:Color("Text"))
-		rect(-2, 10, 4, 8, dim)
-		rect(-5, -18, 10, 3, theme:Color("Text"))
-	elseif config.Kind == "shop" then
-		rect(-12, -5, 24, 17, accent)
-		rect(-7, -12, 14, 3, theme:Color("Text"))
-		rect(-7, -9, 3, 7, theme:Color("Text"))
-		rect(4, -9, 3, 7, theme:Color("Text"))
-		rect(-3, 1, 6, 6, theme:Color("Text"))
-	elseif config.Kind == "whitelist" then
-		rect(-11, -13, 22, 4, accent)
-		rect(-11, -9, 4, 14, accent)
-		rect(7, -9, 4, 14, accent)
-		rect(-7, 5, 14, 4, accent)
-		rect(-3, 9, 6, 4, accent)
-		rect(-2, -5, 4, 9, theme:Color("Text"))
-	elseif config.Kind == "animations" then
-		rect(-4, -15, 8, 8, accent)
-		rect(-6, -6, 12, 12, theme:Color("Text"))
-		rect(-13, -4, 6, 13, accent)
-		rect(7, -4, 6, 13, accent)
-		rect(-5, 6, 4, 12, accent)
-		rect(1, 6, 4, 12, accent)
-	elseif config.Kind == "settings" then
-		rect(-11, -11, 22, 22, accent)
-		rect(-4, -15, 8, 30, theme:Color("Text"))
-		rect(-15, -4, 30, 8, theme:Color("Text"))
-		rect(-4, -4, 8, 8, dim)
+		for index = 0, 7 do
+			rect(middle, -90 + index * 24, 20 + index % 2 * 2, 18, 8, palette.hillFar, 3)
+			rect(middle, -90 + index * 24, 20 + index % 2 * 2, 18, 1, palette.accent, 4)
+		end
+		for x = -80, 80, 16 do rect(front, x, 25, 1, 7, palette.hillNear, 5) end
+		local scanner = rect(fx, -1, 4, 2, 24, palette.accent, 7, 0.45)
+		target(-42, 23, palette.hillNear)
+		target(38, 23, palette.hillNear)
+		update = function(now)
+			scene:Put(scanner, math.sin(now * 1.3 + drag * 0.05) * 55, 4)
+			scanner.BackgroundTransparency = 0.3 + 0.25 * math.sin(now * 4)
+		end
+	elseif config.Kind == "skin" then
+		rect(front, -42, 25, 84, 3, palette.hillNear, 5)
+		rect(front, -32, 28, 64, 2, palette.accent, 6)
+		local spotlightA = rect(fx, -40, 3, 18, 22, palette.accent, 5, 0.82)
+		local spotlightB = rect(fx, 22, 3, 18, 22, palette.accent, 5, 0.82)
+		local weapon, lit = gun(0, 20)
+		local currentSkin = tab.Page:GetAttribute("VavilonSkin") or "Default"
+		local selectionLabel = scene:Text("Small", "Right", 8, 72, 240, "Accent")
+		local function skinColor(name)
+			local hash = 0
+			for index = 1, #name do hash = (hash * 33 + string.byte(name, index)) % 997 end
+			local colors = { accent, Color3.fromRGB(244, 114, 182), Color3.fromRGB(56, 189, 248), Color3.fromRGB(163, 230, 53), Color3.fromRGB(251, 191, 36) }
+			return colors[hash % #colors + 1]
+		end
+		local function paint()
+			for _, frame in ipairs(lit) do frame.BackgroundColor3 = skinColor(currentSkin) end
+			selectionLabel.Text = "SKIN // " .. tostring(currentSkin)
+		end
+		scene.SetSkin = function(_, skin)
+			currentSkin = skin or "Default"
+			paint()
+		end
+		update = function(now)
+			scene:Put(weapon, math.sin(now * 0.8) * 2, 20 + math.sin(now * 2))
+			spotlightA.BackgroundTransparency = 0.72 + 0.12 * math.sin(now * 2)
+			spotlightB.BackgroundTransparency = 0.72 + 0.12 * math.cos(now * 2)
+		end
+		paint()
 	else
-		rect(-14, -8, 28, 20, accent)
-		rect(-14, -13, 12, 5, theme:Color("Text"))
-		rect(-10, -3, 20, 2, dim)
-		rect(-10, 2, 14, 2, dim)
+		if config.Kind == "combat" or config.Kind == "hitbox" then
+			target(-40, 23, palette.hillNear)
+			target(40, 23, palette.hillNear)
+			rect(front, -8, 17, 16, 11, palette.accent, 5)
+		elseif config.Kind == "shop" then
+			building(-55, 22, 13, palette.hillNear)
+			building(30, 25, 16, palette.hillNear)
+			for index = 0, 5 do rect(fx, -20 + index * 8, 18 - index % 2 * 2, 4, 4, palette.window, 7) end
+		elseif config.Kind == "visuals" then
+			for index = 0, 6 do rect(front, -45 + index * 14, 12 + index % 3 * 3, 8, 16 - index % 3 * 3, Core.mix(palette.accent, palette.window, index / 6), 5) end
+		elseif config.Kind == "whitelist" then
+			rect(front, -30, 12, 60, 4, palette.accent, 5)
+			rect(front, -30, 16, 5, 12, palette.accent, 5)
+			rect(front, 25, 16, 5, 12, palette.accent, 5)
+			rect(front, -5, 17, 10, 7, palette.window, 6)
+		elseif config.Kind == "animations" then
+			runner(0, 25, palette.accent)
+			for index = 0, 5 do rect(fx, -50 + index * 20, 27, 12, 1, palette.window, 7) end
+		elseif config.Kind == "settings" then
+			rect(front, -15, 14, 30, 14, palette.accent, 5)
+			rect(front, -5, 10, 10, 22, palette.window, 6)
+			rect(front, -20, 18, 40, 6, palette.hillNear, 6)
+		else
+			rect(front, -28, 15, 56, 13, palette.hillNear, 5)
+			rect(front, -20, 12, 40, 4, palette.accent, 6)
+			rect(front, -15, 19, 30, 2, palette.window, 7)
+		end
+		local dot = rect(fx, -50, 20, 3, 3, palette.accent, 8)
+		update = function(now) scene:Put(dot, math.sin(now + drag * 0.05) * 55, 20 + math.cos(now * 1.4) * 4) end
 	end
-	local scan = scene:Rect(scene.Stage, -50, 0, 100, 1, accent, 20)
-	scan.BackgroundTransparency = 0.65
-	local dot = scene:Rect(scene.Right, -4, -4, 8, 8, accent, 4)
-	local label = scene:Text("Strong", "Right", 4, 4, 240, "Accent")
+	local scan = rect(fx, -160, 0, 320, 1, palette.accent, 9, 0.65)
+	local label = scene:Text("Strong", "Right", 8, 4, 260, "Accent")
 	label.Text = config.Label
-	local hint = scene:Text("Small", "Left", 4, 38, 240, "TextDim")
+	local hint = scene:Text("Small", "Left", 8, 72, 260, "TextDim")
 	hint.Text = "DRAG TO INSPECT"
 	scene.Step = function(_, now)
-		scene:Put(icon, math.sin(now * 1.4) * 2, math.sin(now * 2) * 2)
-		scene:Put(scan, -50, (now * 7) % 24)
-		scene:Put(dot, math.sin(now * 1.7) * 18, math.cos(now * 1.3) * 8)
+		for index, star in ipairs(stars) do
+			star.frame.BackgroundTransparency = math.clamp(0.25 + 0.35 * math.sin(now * (0.7 + index % 4 * 0.2) + index), 0, 1)
+		end
+		scene:Put(scan, -160, (now * 5) % 28)
+		update(now)
 	end
 	scene:OnDrag(function() end, function(x)
-		pcall(function() icon.Rotation = icon.Rotation + x * 3 end)
+		drag = drag + x * 0.15
+		update(0)
 	end)
 end
 
