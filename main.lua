@@ -3987,7 +3987,7 @@ local function _killAll()
             local char = LocalPlayer.Character
             state._setHeadless(char, false)
             -- v126: Korblox hides the RIGHT leg, so restore the RIGHT leg (from cache values)
-            for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
+            for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
                 local part = char:FindFirstChild(pn)
                 if part then
                     local kc = state.KorbloxCache[part]
@@ -3996,6 +3996,7 @@ local function _killAll()
                         pcall(function() part.Color = kc.col end)
                     end
                     pcall(function() part.Transparency = (kc and kc.tr) or 0 end)
+                    if kc then pcall(function() part.LocalTransparencyModifier = kc.ltm or 0 end) end
                 end
             end
             state.KorbloxCache = setmetatable({}, { __mode = "k" })
@@ -5924,7 +5925,10 @@ end
 
 -- v307: external-style groupbox - a titled strip above each content panel
 local function _buildPageContent(page, tabName)
-    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer")
+    if state.NovaUI and state.NovaUI.BuildTabScene then
+        state.NovaUI:BuildTabScene(page, tabName)
+    end
+    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer" or tabName == "avatar")
     local panelTitle = "Options"
     if tabName == "Combat" then
         panelTitle = "CAMLOCK"
@@ -5936,6 +5940,8 @@ local function _buildPageContent(page, tabName)
     local panelOrbit, panelResolver
     if twoCol and tabName ~= "Silent Aim" and tabName ~= "Rage" then
         local rightTitle = tabName == "Combat" and "CAMLOCK PREDICTION" or "Extra"
+        if tabName == "Skin Changer" then rightTitle = "SKIN LAB" end
+        if tabName == "avatar" then rightTitle = "LIVE AVATAR" end
         panelR = page:AddCard(rightTitle, 1)
     end
     local triggerPanel, rapidPanel
@@ -5948,6 +5954,8 @@ local function _buildPageContent(page, tabName)
     local yOff = 0
     state._novaSilentPreview = nil
     state._novaHitboxPreview = nil
+    state._novaAvatarPreview = nil
+    state._novaWeaponPreview = nil
     if tabName == "Silent Aim" then
         panelR = page:AddCard("FOV PREVIEW", 1)
         local previewCard = panelR
@@ -6772,214 +6780,93 @@ end
             end
 
         elseif tabName == "Skin Changer" then
-            -- v314: the Avatar tab merged in - avatar toggles sit in the left
-            -- column so they are visible immediately, skins stay on the right
-            do
-    (function()
-    local value = tostring("━━━ Avatar ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-    (function()
-    local control
-    local callback = function(v)
-                settings.Avatar.Headless = v
-                if LocalPlayer.Character then
-                    state._setHeadless(LocalPlayer.Character, v)
-                end
-            end
-    local onMode = nil
-    control = (panel):AddToggle("Headless", settings.Avatar.Headless, function(nextValue)
-        state.Values["avatar_headless"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 37
-            do
-    (function()
-    local control
-    local callback = function(v)
-                settings.Avatar.NoAccessories = v
-                -- v152: reversible hide (transparency), Eject can fully restore it
-                if LocalPlayer.Character then
-                    state._accSetHidden(LocalPlayer.Character, v)
-                end
-            end
-    local onMode = nil
-    control = (panel):AddToggle("Hide Accessories", settings.Avatar.NoAccessories, function(nextValue)
-        state.Values["avatar_noacc"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 37
-            do
-    (function()
-    local control
-    local callback = function(v) settings.Avatar.Korblox = v end
-    local onMode = nil
-    control = (panel):AddToggle("Korblox (Right Leg)", settings.Avatar.Korblox, function(nextValue)
-        state.Values["avatar_korblox"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if nil then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 37
-            -- v394: the gun-skin loader hooks Da Hood skin modules that
-            -- do not exist in Hood Customs - the whole skins column is
-            -- Da Hood only; HC gets just the Avatar toggles above
-            leftYOff = yOff
-            if state.GameProfile ~= "HoodCustoms" then
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
-            panel = panelR
-            yOff = 0
-            do
-    (function()
-    local control
-    local callback = function(v)
-                if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
-                    shared.Saved.GunModifiers.SkinChanger.Enabled = v
+            if _scTab and type(_scTab.Skins) ~= "table" then _scTab.Skins = {} end
+            if state.GameProfile == "HoodCustoms" then
+                panel:AddLabel("AVATAR CONTROLS", 13)
+                panel:AddLabel("Headless, accessories and Korblox live in the avatar tab.", 13)
+                panel:AddButton({
+                    Name = "Open Avatar",
+                    Primary = true,
+                    Callback = function() if _showPageFn then _showPageFn("avatar") end end,
+                })
+                panelR:AddLabel("SKIN CHANGER", 13)
+                panelR:AddLabel("Weapon skins are available in Da Hood.", 13)
+            else
+                panel:AddLabel("WEAPON SKINS", 13)
+                panel:AddLabel("Choose a skin. Drag the preview to inspect it.", 13)
+                panel:AddToggle({
+                    Name = "Enable Skin Changer",
+                    Default = _scTab and _scTab.Enabled == true or false,
+                    Callback = function(value)
+                        if shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger then
+                            shared.Saved.GunModifiers.SkinChanger.Enabled = value
+                        end
+                        _novaPreviewChanged()
+                        if _novaRequestRefresh then _novaRequestRefresh() end
+                    end,
+                })
+                panel:AddButton({
+                    Name = "Reset All Skins",
+                    Callback = function()
+                        if _scTab and _scTab.Skins then
+                            for key in pairs(_scTab.Skins) do _scTab.Skins[key] = "Default" end
+                        end
+                        if _novaRequestRefresh then _novaRequestRefresh() end
+                    end,
+                })
+                local _wcfg = state.SkinWeaponConfigs or {}
+                local _scGroups = {
+                    { "Pistols", { "[Revolver]", "[Glock]", "[Silencer]", "[Deagle]", "[Flintlock]" } },
+                    { "SMG & Rifles", { "[SMG]", "[AK47]", "[AR]", "[SilencerAR]", "[AUG]", "[P90]", "[LMG]", "[DrumGun]", "[Rifle]" } },
+                    { "Shotguns", { "[Shotgun]", "[TacticalShotgun]", "[Double-Barrel SG]", "[Drum-Shotgun]" } },
+                    { "Knife", { "[Knife]" } },
+                }
+                local function currentSkin(key)
+                    return (_scTab and _scTab.Skins and _scTab.Skins[key]) or "Default"
                 end
-            end
-    local onMode = nil
-    control = (panel):AddToggle("Enable Skin Changer", _scTab and _scTab.Enabled or false, function(nextValue)
-        state.Values["skin_enabled"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local value = tostring("Pick a skin for each weapon - changes apply live.")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            local _wcfg = state.SkinWeaponConfigs or {}
-            local function _normSkin(s)
-                return tostring(s or ""):lower():gsub(" ", ""):gsub("-", ""):gsub("_", ""):gsub("%[", ""):gsub("%]", "")
-            end
-            local _scGroups = {
-                { "Pistols", { "[Revolver]", "[Glock]", "[Silencer]", "[Deagle]", "[Flintlock]" } },
-                { "SMG & Rifles", { "[SMG]", "[AK47]", "[AR]", "[SilencerAR]", "[AUG]", "[P90]", "[LMG]", "[DrumGun]", "[Rifle]" } },
-                { "Shotguns", { "[Shotgun]", "[TacticalShotgun]", "[Double-Barrel SG]", "[Drum-Shotgun]" } },
-                { "Knife", { "[Knife]" } },
-            }
-            for _, _scg in ipairs(_scGroups) do
-                do
-    (function()
-    local value = tostring("━━━ " .. _scg[1] .. " ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-                for _, _wkey in ipairs(_scg[2]) do
-                    local _wdef = _wcfg[_wkey]
-                    if _wdef then
-                        local _cur = (_scTab and _scTab.Skins and _scTab.Skins[_wkey]) or "Default"
-                        local _curIdx = 1
-                        for _i, _n in ipairs(_wdef.skins) do
-                            if _normSkin(_n) == _normSkin(_cur) then _curIdx = _i break end
+                local weaponPreview = panelR:AddWeaponPreview({ Weapon = "Revolver", Skin = currentSkin("[Revolver]") })
+                state._novaWeaponPreview = weaponPreview
+                for _, group in ipairs(_scGroups) do
+                    panelR:AddLabel(group[1], 13)
+                    for _, key in ipairs(group[2]) do
+                        local definition = _wcfg[key]
+                        if definition then
+                            local weaponKey = key
+                            local weaponDefinition = definition
+                            panelR:AddDropdown({
+                                Name = weaponDefinition.name,
+                                Options = weaponDefinition.skins,
+                                Default = currentSkin(weaponKey),
+                                Callback = function(value)
+                                    if _scTab then _scTab.Skins[weaponKey] = value end
+                                    weaponPreview:SetWeapon(weaponDefinition.name, value)
+                                    _novaPreviewChanged()
+                                end,
+                            })
                         end
-                        do
-    (function()
-    local callback = function(i, v)
-                            if _scTab then _scTab.Skins[_wkey] = v end
-                        end
-    return (panel):AddDropdown(_wdef.name, _wdef.skins, _curIdx, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 42
                     end
                 end
-            end
-            do
-    (function()
-    local callback = function()
-                if _scTab and _scTab.Skins then
-                    for _wkey in pairs(_scTab.Skins) do _scTab.Skins[_wkey] = "Default" end
-                end
-            end
-    return (panel):AddButton("Reset All Skins", "Secondary", function()
-        _playClick()
-        if callback then callback() end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 37
             end
         elseif tabName == "avatar" then
-            local preview, nickBox
-            local function setPreview(userId)
-                if not preview or not userId then return end
-                preview:SetAttribute("AvatarUserId", tostring(userId))
-                preview.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(userId) .. "&w=150&h=150"
-                task.spawn(function()
-                    local ok, url = pcall(function()
-                        return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size150x150)
-                    end)
-                    if not ok or not url then
-                        ok, url = pcall(function()
-                            return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
-                        end)
-                    end
-                    if ok and url and preview.Parent and preview:GetAttribute("AvatarUserId") == tostring(userId) then
-                        preview.Image = url
-                    end
-                end)
-            end
+            local preview = panelR:AddAvatarPreview({
+                Headless = settings.Avatar.Headless,
+                NoAccessories = settings.Avatar.NoAccessories,
+                Korblox = settings.Avatar.Korblox,
+            })
+            state._novaAvatarPreview = preview
+            local nickValue, nickTouched = "", false
+            panel:AddLabel("AVATAR LOOK", 13)
+            local nickBox = panel:AddInput({
+                Name = "Nickname",
+                Placeholder = "Roblox username",
+                Default = "",
+                Typing = function(text) nickValue, nickTouched = text, true end,
+                Callback = function(text) nickValue, nickTouched = text, true end,
+            })
             local function applyFromBox()
-                local nick = nickBox and nickBox.Text:match("%S+")
+                local source = nickTouched and nickValue or (nickBox:Get() or "")
+                local nick = source:match("%S+")
                 if not nick then
                     state._toast("Avatar: enter a nickname")
                     return
@@ -6990,6 +6877,7 @@ end
                         state._toast("Avatar: user not found: " .. nick)
                         return
                     end
+                    preview:SetThumbnail(userId)
                     if not state._avatarApply then
                         state._toast("Avatar: engine not initialized")
                         return
@@ -6998,36 +6886,51 @@ end
                     if not callOk then
                         state._toast("Avatar: " .. tostring(ok))
                     elseif ok then
-                        setPreview(userId)
+                        state._toast("Avatar: applied")
                     else
                         state._toast("Avatar: " .. tostring(err or "apply failed"))
                     end
                 end)
             end
-            nickBox = panel:AddTextBox("Nickname", "", function(text, enterPressed)
-                if enterPressed then applyFromBox() end
-            end)
-            yOff = yOff + 58
-            panel:AddButton("Apply avatar", "Primary", applyFromBox)
-            yOff = yOff + 44
-            preview = Instance.new("ImageLabel")
-            preview.Name = "AvatarPreview"
-            preview.BackgroundColor3 = panel.Window.Theme:Color("Card")
-            preview.BackgroundTransparency = 0
-            preview.BorderSizePixel = 0
-            preview.ImageTransparency = 0
-            preview.ScaleType = Enum.ScaleType.Fit
-            panel:_addControl(preview, 150)
-            preview.Size = UDim2.new(1, 0, 0, 150)
-            local corner = Instance.new("UICorner")
-            corner.CornerRadius = UDim.new(0, 4)
-            corner.Parent = preview
-            local stroke = Instance.new("UIStroke")
-            stroke.Color = panel.Window.Theme:Color("Edge")
-            stroke.Thickness = 1
-            stroke.Parent = preview
-            setPreview(LocalPlayer.UserId)
-            yOff = yOff + 160
+            panel:AddButton({ Name = "Apply avatar", Primary = true, Callback = applyFromBox })
+            local function syncPreview()
+                preview:SetState({
+                    Headless = settings.Avatar.Headless,
+                    NoAccessories = settings.Avatar.NoAccessories,
+                    Korblox = settings.Avatar.Korblox,
+                })
+            end
+            panel:AddToggle({
+                Name = "Headless",
+                Default = settings.Avatar.Headless,
+                Callback = function(value)
+                    settings.Avatar.Headless = value
+                    if LocalPlayer.Character then state._setHeadless(LocalPlayer.Character, value) end
+                    syncPreview()
+                    _novaPreviewChanged()
+                end,
+            })
+            panel:AddToggle({
+                Name = "Hide Accessories",
+                Default = settings.Avatar.NoAccessories,
+                Callback = function(value)
+                    settings.Avatar.NoAccessories = value
+                    if LocalPlayer.Character then state._accSetHidden(LocalPlayer.Character, value) end
+                    syncPreview()
+                    _novaPreviewChanged()
+                end,
+            })
+            panel:AddToggle({
+                Name = "Korblox Bone (Right Leg)",
+                Default = settings.Avatar.Korblox,
+                Callback = function(value)
+                    settings.Avatar.Korblox = value
+                    syncPreview()
+                    _novaPreviewChanged()
+                end,
+            })
+            syncPreview()
+            preview:SetThumbnail(LocalPlayer.UserId)
         elseif tabName == "Shop" then
             do
     (function()
@@ -10472,6 +10375,102 @@ do
         if okS then return resS end
         return nil
     end
+    local function _charGet(url)
+        local req = request or http_request or (syn and syn.request) or (http and http.request)
+        if req then
+            local ok, res = pcall(req, { Url = url, Method = "GET" })
+            if ok and res and res.StatusCode == 200 and type(res.Body) == "string" then return res.Body end
+        end
+        local okHttp, body = pcall(function() return game:HttpGet(url) end)
+        if okHttp and type(body) == "string" then return body end
+        local okAsync, response = pcall(function()
+            return game:GetService("HttpService"):GetAsync(url)
+        end)
+        if okAsync and type(response) == "string" then return response end
+        return nil
+    end
+    local function _charSet(object, property, value)
+        return pcall(function() object[property] = value end)
+    end
+    local function _charColor(id, fallback)
+        local ok, color = pcall(function()
+            local brick = BrickColor.palette(tonumber(id) or 0)
+            return brick and brick.Color or nil
+        end)
+        if ok and color then return color end
+        return fallback
+    end
+    local function _charDescription(avatar)
+        local desc = Instance.new("HumanoidDescription")
+        local scales = type(avatar.scales) == "table" and avatar.scales or {}
+        _charSet(desc, "HeightScale", tonumber(scales.height) or 1)
+        _charSet(desc, "WidthScale", tonumber(scales.width) or 1)
+        _charSet(desc, "DepthScale", tonumber(scales.depth) or 1)
+        _charSet(desc, "HeadScale", tonumber(scales.head) or 1)
+        _charSet(desc, "ProportionsScale", tonumber(scales.proportion) or 0)
+        local colors = type(avatar.bodyColors) == "table" and avatar.bodyColors or {}
+        local skin = Color3.fromRGB(220, 170, 140)
+        local cloth = Color3.fromRGB(150, 150, 160)
+        local trousers = Color3.fromRGB(75, 75, 85)
+        local headColor = _charColor(colors.headColorId, skin)
+        local torsoColor = _charColor(colors.torsoColorId, cloth)
+        local legColor = _charColor(colors.leftLegColorId, trousers)
+        _charSet(desc, "HeadColor", headColor)
+        _charSet(desc, "TorsoColor", torsoColor)
+        _charSet(desc, "LeftArmColor", _charColor(colors.leftArmColorId, skin))
+        _charSet(desc, "RightArmColor", _charColor(colors.rightArmColorId, skin))
+        _charSet(desc, "LeftLegColor", legColor)
+        _charSet(desc, "RightLegColor", _charColor(colors.rightLegColorId, trousers))
+        _charSet(desc, "DefaultShirtColor", torsoColor)
+        _charSet(desc, "DefaultPantsColor", legColor)
+        local direct = {
+            Hair = "Hair", Face = "Face", Head = "Head", DynamicHead = "Head",
+            Torso = "Torso", LeftArm = "LeftArm", RightArm = "RightArm",
+            LeftLeg = "LeftLeg", RightLeg = "RightLeg", Shirt = "Shirt",
+            Pants = "Pants", Backpack = "Backpack", Hat = "Hat",
+        }
+        local accessories = {
+            HairAccessory = "HairAccessory", FaceAccessory = "FaceAccessory",
+            NeckAccessory = "NeckAccessory", ShoulderAccessory = "ShoulderAccessory",
+            WaistAccessory = "WaistAccessory", FrontAccessory = "FrontAccessory",
+            BackAccessory = "BackAccessory", ClimbingAccessory = "ClimbingAccessory",
+            MovementAccessory = "MovementAccessory",
+        }
+        local animations = {
+            ClimbAnimation = "ClimbAnimation", FallAnimation = "FallAnimation",
+            IdleAnimation = "IdleAnimation", JumpAnimation = "JumpAnimation",
+            RunAnimation = "RunAnimation", SwimAnimation = "SwimAnimation",
+            WalkAnimation = "WalkAnimation", MoodAnimation = "MoodAnimation",
+        }
+        for _, asset in ipairs(type(avatar.assets) == "table" and avatar.assets or {}) do
+            if type(asset) == "table" then
+                local id = tonumber(asset.id)
+                local kind = type(asset.assetType) == "table" and tostring(asset.assetType.name or ""):gsub(" ", "") or nil
+                if id and kind then
+                    if direct[kind] then
+                        _charSet(desc, direct[kind], id)
+                    elseif accessories[kind] then
+                        if desc.AddAccessory then
+                            pcall(function() desc:AddAccessory(id) end)
+                        else
+                            _charSet(desc, accessories[kind], id)
+                        end
+                    elseif animations[kind] then
+                        _charSet(desc, animations[kind], id)
+                    end
+                end
+            end
+        end
+        if type(avatar.emotes) == "table" and desc.AddEmote then
+            for _, emote in ipairs(avatar.emotes) do
+                local id = type(emote) == "table" and tonumber(emote.assetId) or nil
+                if id then
+                    pcall(function() desc:AddEmote(tostring(emote.assetName or "Emote"), id) end)
+                end
+            end
+        end
+        return desc
+    end
     state._avatarResolveUserId = function(nick)
         local okP, plr = pcall(function() return Players:GetPlayerByName(nick) end)
         if okP and plr then return plr.UserId end
@@ -10485,35 +10484,43 @@ do
         return nil
     end
     state._avatarApply = function(userId)
-        local okAvatar, avatarText = pcall(function()
-            return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
-        end)
-        local avatar = okAvatar and _charJsonDecode(avatarText) or nil
-        local okDesc, desc = pcall(function()
+        local avatarText = _charGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
+        local avatar = avatarText and _charJsonDecode(avatarText) or nil
+        local desc
+        local okDesc, descResult = pcall(function()
+            if not Players.GetHumanoidDescriptionFromUserIdAsync then error("description API unavailable") end
             return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
         end)
-        if not okDesc or not desc then return false, "description API unavailable" end
-        if type(avatar) == "table" and type(avatar.emotes) == "table" and desc.AddEmote then
-            for _, e in ipairs(avatar.emotes) do
-                if type(e) == "table" and e.assetId then
-                    pcall(function() desc:AddEmote(e.assetName or "Emote", e.assetId) end)
-                end
+        if okDesc and descResult then
+            desc = descResult
+        elseif type(avatar) == "table" then
+            local okBuild, built = pcall(_charDescription, avatar)
+            if okBuild then
+                desc = built
+                VAVILON_LOG("[Vavilon] avatar: HTTP description fallback")
             end
         end
+        if not desc then return false, "avatar description unavailable" end
         local char = LocalPlayer.Character
+        if not char then
+            local okWait, waited = pcall(function() return LocalPlayer:WaitForChild("Character", 5) end)
+            char = okWait and waited or nil
+        end
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return false, "no character" end
         local function applyDesc()
             if hum.ApplyDescriptionAsync then
-                hum:ApplyDescriptionAsync(desc)
-            else
-                hum:ApplyDescription(desc)
+                local okAsync, errAsync = pcall(function() hum:ApplyDescriptionAsync(desc) end)
+                if okAsync then return true end
+                if not hum.ApplyDescription then return false, errAsync end
             end
+            local okLegacy, errLegacy = pcall(function() hum:ApplyDescription(desc) end)
+            return okLegacy, errLegacy
         end
-        local okApply, errApply = pcall(applyDesc)
+        local okApply, errApply = applyDesc()
         if not okApply then
             if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) end
-            local ok2, err2 = pcall(applyDesc)
+            local ok2, err2 = applyDesc()
             if not ok2 then return false, tostring(err2 or errApply) end
         end
         return true
@@ -10566,7 +10573,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/ddc25991bd2f5111f53a046a89691d23bad88d05/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/2c9ad47438afb7c15d516b0bf1d2e6c72a6c566c/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -10714,6 +10721,16 @@ do
     state._novaLivePreviewRefresh = function()
         if state._novaSilentPreview then pcall(state._novaSilentPreview.Refresh) end
         if state._novaHitboxPreview then pcall(state._novaHitboxPreview.Refresh) end
+        if state._novaAvatarPreview then
+            pcall(function()
+                state._novaAvatarPreview:SetState({
+                    Headless = settings.Avatar.Headless,
+                    NoAccessories = settings.Avatar.NoAccessories,
+                    Korblox = settings.Avatar.Korblox,
+                })
+            end)
+        end
+        if state._novaWeaponPreview and state._novaWeaponPreview.Refresh then pcall(state._novaWeaponPreview.Refresh) end
     end
     state._novaRequestRefresh = function()
         if building or refreshQueued then return end
@@ -11894,20 +11911,22 @@ end))
         if not settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
         if LocalPlayer.Character then
             local char = LocalPlayer.Character
-            for _, pn in services._ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
+            for _, pn in services._ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
                 local p = char:FindFirstChild(pn)
                 if p then
                     local kc = state.KorbloxCache[p]
                     if settings.Avatar.Korblox then
                         if not kc then
-                            kc = { mat = p.Material, col = p.Color, tr = p.Transparency }
+                            kc = { mat = p.Material, col = p.Color, tr = p.Transparency, ltm = p.LocalTransparencyModifier }
                             state.KorbloxCache[p] = kc
                         end
                         if p.Transparency ~= 1 then p.Transparency = 1 end
+                        pcall(function() p.LocalTransparencyModifier = 1 end)
                     elseif kc then
                         p.Material = kc.mat
                         p.Color = kc.col
                         p.Transparency = kc.tr or 0
+                        pcall(function() p.LocalTransparencyModifier = kc.ltm or 0 end)
                         state.KorbloxCache[p] = nil
                     end
                 end
@@ -15357,7 +15376,7 @@ if type(getgenv) == "function" then
                     state._setHeadless(_lch, false)
                 end)
                 pcall(function() state._accSetHidden(_lch, false) end)
-                for _, _pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
+                for _, _pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
                     pcall(function()
                         local _p = _lch:FindFirstChild(_pn)
                         local _kc = _p and state.KorbloxCache[_p]
@@ -15365,6 +15384,7 @@ if type(getgenv) == "function" then
                             _p.Material = _kc.mat
                             _p.Color = _kc.col
                             _p.Transparency = _kc.tr or 0
+                            _p.LocalTransparencyModifier = _kc.ltm or 0
                             state.KorbloxCache[_p] = nil
                         end
                     end)
