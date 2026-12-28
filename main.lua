@@ -301,9 +301,103 @@ local state = {
     HitboxCache = setmetatable({}, { __mode = "k" }),
     LastConfig = "",
     PlayerTags = {},
+    PriorityTags = {},
+    AutoTargetTags = {},
     KorbloxCache = setmetatable({}, { __mode = "k" }),
     AccT = setmetatable({}, { __mode = "k" }),
 }
+
+local function _tagUserId(playerOrId)
+    if type(playerOrId) == "number" then return playerOrId end
+    if type(playerOrId) == "table" and type(playerOrId.UserId) == "number" then return playerOrId.UserId end
+    return nil
+end
+
+state._isWhitelisted = function(playerOrId)
+    local userId = _tagUserId(playerOrId)
+    return userId ~= nil and state.PlayerTags[userId] == "whitelist"
+end
+
+state._isPriority = function(playerOrId)
+    local userId = _tagUserId(playerOrId)
+    if userId == nil or state.PlayerTags[userId] == "whitelist" then return false end
+    return state.PriorityTags[userId] == true or state.PlayerTags[userId] == "priority"
+end
+
+state._isAutoTarget = function(playerOrId)
+    local userId = _tagUserId(playerOrId)
+    if userId == nil or state.PlayerTags[userId] == "whitelist" then return false end
+    return state.AutoTargetTags[userId] == true or state.PlayerTags[userId] == "autotarget"
+end
+
+state._syncLegacyPlayerTag = function(userId)
+    if userId == nil or state.PlayerTags[userId] == "whitelist" then return end
+    if state.PriorityTags[userId] then
+        state.PlayerTags[userId] = "priority"
+    elseif state.AutoTargetTags[userId] then
+        state.PlayerTags[userId] = "autotarget"
+    else
+        state.PlayerTags[userId] = nil
+    end
+end
+
+state._clearPlayerTags = function(playerOrId)
+    local userId = _tagUserId(playerOrId)
+    if userId == nil then return end
+    state.PlayerTags[userId] = nil
+    state.PriorityTags[userId] = nil
+    state.AutoTargetTags[userId] = nil
+end
+
+state._setPlayerTag = function(playerOrId, mode)
+    local userId = _tagUserId(playerOrId)
+    if userId == nil then return end
+    mode = type(mode) == "string" and string.lower(mode) or nil
+    if mode == "whitelist" then
+        state._clearPlayerTags(userId)
+        state.PlayerTags[userId] = "whitelist"
+        return
+    end
+    if mode == "priority" then
+        state.PlayerTags[userId] = nil
+        state.PriorityTags[userId] = true
+        state._syncLegacyPlayerTag(userId)
+        return
+    end
+    if mode == "autotarget" or mode == "auto target" then
+        state.PlayerTags[userId] = nil
+        state.AutoTargetTags[userId] = true
+        state._syncLegacyPlayerTag(userId)
+        return
+    end
+    state._clearPlayerTags(userId)
+end
+
+state._setPlayerPriority = function(playerOrId, enabled)
+    local userId = _tagUserId(playerOrId)
+    if userId == nil then return end
+    if enabled then
+        state.PlayerTags[userId] = nil
+        state.PriorityTags[userId] = true
+    else
+        state.PriorityTags[userId] = nil
+        if state.PlayerTags[userId] == "priority" then state.PlayerTags[userId] = nil end
+    end
+    state._syncLegacyPlayerTag(userId)
+end
+
+state._setPlayerAutoTarget = function(playerOrId, enabled)
+    local userId = _tagUserId(playerOrId)
+    if userId == nil then return end
+    if enabled then
+        state.PlayerTags[userId] = nil
+        state.AutoTargetTags[userId] = true
+    else
+        state.AutoTargetTags[userId] = nil
+        if state.PlayerTags[userId] == "autotarget" then state.PlayerTags[userId] = nil end
+    end
+    state._syncLegacyPlayerTag(userId)
+end
 
 state._hbDestroyVisual = function(c)
     if not c then return end
@@ -607,11 +701,16 @@ local function _playClick()
     end
 end
 
+local _initialGameSeen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
+local _initialGameStorm = __ctnEnv.CTN_STORM_GET()
+state._gameSelectOpen = _initialGameSeen ~= true and not (_initialGameStorm and os.clock() < (_initialGameStorm.t or 0))
+
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "VavilonHUD"
 ScreenGui.DisplayOrder = 100
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
+ScreenGui.Enabled = not state._gameSelectOpen
 
 -- =====================================================================
 -- v303: game profiles - Da Hood and Hood Customs. Both drive the same
@@ -1005,7 +1104,7 @@ state._loadHcLayer = function()
                         _wp = _wp.Parent
                     end
                     if _wplr then
-                        if hcState.PlayerTags and hcState.PlayerTags[_wplr.UserId] == "whitelist" then
+                        if hcState._isWhitelisted(_wplr) then
                             return false
                         end
                         return false
@@ -1136,8 +1235,7 @@ state._loadHcLayer = function()
                 if _atPlr and _atPlr ~= lp and _atPlr.Parent then
                     local _achar = _atPlr.Character
                     local _ahum = _achar and _achar:FindFirstChildOfClass("Humanoid")
-                    local _atag = hcState.PlayerTags and hcState.PlayerTags[_atPlr.UserId] or nil
-                    if _ahum and _ahum.Health > 0 and _atag ~= "whitelist" and not isDowned(_achar) then
+                    if _ahum and _ahum.Health > 0 and not hcState._isWhitelisted(_atPlr) and not isDowned(_achar) then
                         local _apart = aimPartOf(_achar)
                         if _apart and _originHC and (_apart.Position - _originHC).Magnitude <= _md and (not s.Wall or _hcWallClear(_apart, _achar)) then
                             _lastTarget = _atPlr
@@ -1154,13 +1252,15 @@ state._loadHcLayer = function()
                 -- v488: a sticky NON-priority target must not survive a
                 -- priority/autotarget player entering the FOV - shots kept
                 -- going at a "none" standing right next to the priority one
-                local _stag = (hcState.PlayerTags and _lastTarget.UserId) and hcState.PlayerTags[_lastTarget.UserId] or nil
-                if s.PriorityOnly or not (_stag == "priority" or _stag == "autotarget") then
+                local _stagPriority = hcState._isPriority(_lastTarget)
+                local _stagAutoTarget = hcState._isAutoTarget(_lastTarget)
+                if s.PriorityOnly or not (_stagPriority or _stagAutoTarget) then
                     local _priIn = false
                     for _, _pp in ipairs(players:GetPlayers()) do
                         if _pp ~= lp then
-                            local _ptag = hcState.PlayerTags and hcState.PlayerTags[_pp.UserId] or nil
-                            if _ptag == "priority" or _ptag == "autotarget" then
+                            local _ptagPriority = hcState._isPriority(_pp)
+                            local _ptagAutoTarget = hcState._isAutoTarget(_pp)
+                            if _ptagPriority or _ptagAutoTarget then
                                 local _pc = _pp.Character
                                 local _ppart = _pc and _pc.Parent and aimPartOf(_pc) or nil
                                 if _ppart then
@@ -1236,9 +1336,11 @@ state._loadHcLayer = function()
                         if not (c and c.Parent) then return end
                         local hum = c:FindFirstChildOfClass("Humanoid")
                         if not hum or hum.Health <= 0 then return end
-                        local _ptag = hcState.PlayerTags and hcState.PlayerTags[plr.UserId] or nil
-                        if _ptag == "whitelist" then return end
-                        if s.PriorityOnly and _ptag ~= "priority" and _ptag ~= "autotarget" then return end
+                        local _ptagWhitelisted = hcState._isWhitelisted(plr)
+                        local _ptagPriority = hcState._isPriority(plr)
+                        local _ptagAutoTarget = hcState._isAutoTarget(plr)
+                        if _ptagWhitelisted then return end
+                        if s.PriorityOnly and not _ptagPriority and not _ptagAutoTarget then return end
                         if isDowned(c) then return end
                         local part = aimPartOf(c)
                         if not part then return end
@@ -1269,7 +1371,7 @@ state._loadHcLayer = function()
                             end
                             return
                         end
-                        if _ptag == "priority" or _ptag == "autotarget" then
+                        if _ptagPriority or _ptagAutoTarget then
                             if not bestPriDist or d < bestPriDist then
                                 bestPriDist = d
                                 bestPriPart = part
@@ -1846,14 +1948,6 @@ if state._isCopy then
 end
 
 
-local _tagOf = CTN_NO_VIRTUALIZE(function(plr)
-    if not plr then return nil end
-    local tag = state.PlayerTags[plr.UserId]
-    -- v145: "autotarget" must pass through or the Auto Target engine never sees tagged players
-    if tag == "whitelist" or tag == "priority" or tag == "autotarget" then return tag end
-    return nil
-end)
-
 local function _charPlayer(inst)
     local model = inst
     while model and model ~= workspace do
@@ -1885,7 +1979,7 @@ local function _avoidWhitelist(origin, direction, maxDist)
         local hit = workspace:Raycast(origin, dir * dist, _wlParams)
         if not hit then return dir end
         local plr = _charPlayer(hit.Instance)
-        if not plr or _tagOf(plr) ~= "whitelist" then return dir end
+        if not plr or not state._isWhitelisted(plr) then return dir end
         local angle = math.rad(6 + attempt * 4)
         local side = Vector3.new(0, 1, 0):Cross(dir)
         if side.Magnitude < 0.001 then side = Vector3.new(1, 0, 0) else side = side.Unit end
@@ -2187,7 +2281,7 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart") or nil
     local allowAirborne = settings.Hitbox.Enabled and not settings.Camlock.Conditions.Knocked
     for _, plr in services._ipairs(services._players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr ~= excludePlayer and plr.Character and _tagOf(plr) ~= "whitelist" then
+        if plr ~= LocalPlayer and plr ~= excludePlayer and plr.Character and not state._isWhitelisted(plr) then
             local Character = plr.Character
             local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
             if HumanoidRootPart and aliveOnly then
@@ -2214,7 +2308,7 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                         else
                             Magnitude = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
                         end
-                        local useP = (_tagOf(plr) == "priority")
+                        local useP = (state._isPriority(plr))
                         local lim = useP and pDistance or Distance
                         if Magnitude < lim then
                             if useP then pClosest = plr pDistance = Magnitude else Closest = plr Distance = Magnitude end
@@ -2619,7 +2713,7 @@ local function _getTarget(fov, forceScan)
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
         if shum and (not settings.Silent.Live or (shum.Health > 0 and not _checkKnock(schar)))
-            and _tagOf(_strafeTarget) ~= "whitelist" then
+            and not state._isWhitelisted(_strafeTarget) then
             local spart = _aimPartOf(schar)
             if spart and (spart.Position - _origin).Magnitude <= _maxDist and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
                 state._lastSilentPlr = _strafeTarget
@@ -2632,7 +2726,7 @@ local function _getTarget(fov, forceScan)
             local cchar = _Camlock.Target.Character
             local chum = cchar:FindFirstChildOfClass("Humanoid")
             if chum and (not settings.Silent.Live or (chum.Health > 0 and not _checkKnock(cchar)))
-                and _tagOf(_Camlock.Target) ~= "whitelist" then
+                and not state._isWhitelisted(_Camlock.Target) then
                 local cpart = _aimPartOf(cchar)
                 if cpart and (cpart.Position - _origin).Magnitude <= _maxDist and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
                     state._lastSilentPlr = _Camlock.Target
@@ -2654,7 +2748,7 @@ local function _getTarget(fov, forceScan)
     local hasPri = false
     if priOnly then
         for _, v in services._ipairs(players) do
-            if v ~= LocalPlayer and _tagOf(v) == "priority" then hasPri = true break end
+            if v ~= LocalPlayer and state._isPriority(v) then hasPri = true break end
         end
     end
     -- v488: HC-style target stickiness - the full player loop re-picked the
@@ -2664,7 +2758,7 @@ local function _getTarget(fov, forceScan)
     -- FOV hysteresis band, wall-clear); a priority player always wins it back.
     do
         local _lp = state._lastSilentPlr
-        if _lp and _lp.Parent and (not priOnly or _tagOf(_lp) == "priority") then
+        if _lp and _lp.Parent and (not priOnly or state._isPriority(_lp)) then
             local _lc = _lp.Character
             local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
             if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
@@ -2673,18 +2767,18 @@ local function _getTarget(fov, forceScan)
                     local _lpos, _lon = camera:WorldToViewportPoint(_lpart.Position)
                     if _lon and _lpos.Z > 0 then
                         local _ld = (services._vector2New(_lpos.X, _lpos.Y) - mpos).Magnitude
-                        local _stickyRadius = (fov or settings.Silent.FOV) * (_tagOf(_lp) == "priority" and 1 or 1.2)
+                        local _stickyRadius = (fov or settings.Silent.FOV) * (state._isPriority(_lp) and 1 or 1.2)
                     if _ld <= _stickyRadius
                             and ((not settings.Silent.Wall or _silentWallClear(_lpart)) or (settings.Silent.VoidTarget and _voidLike(_lpart))) then
                             -- v489: a non-priority sticky target yields the
                             -- moment a priority player is on screen inside the
                             -- FOV - the sticky kept shooting a "none" standing
                             -- next to the priority one
-                            if _tagOf(_lp) == "priority" then return _lpart end
+                            if state._isPriority(_lp) then return _lpart end
                             do
                                 local _priNow = false
                                 for _, _pv in services._ipairs(players) do
-                                    if _pv ~= LocalPlayer and _tagOf(_pv) == "priority" then
+                                    if _pv ~= LocalPlayer and state._isPriority(_pv) then
                                         local _pc2 = _pv.Character
                                         local _pp2 = _pc2 and _aimPartOf(_pc2)
                                         if _pp2 and (_pp2.Position - _origin).Magnitude <= _maxDist then
@@ -2707,11 +2801,10 @@ local function _getTarget(fov, forceScan)
     end
     local closestPartMode = (settings.Silent.AimPart == "Closest Part")
     for _, v in services._ipairs(players) do
-        local tag = _tagOf(v)
-        if tag ~= "whitelist" and (not hasPri or tag == "priority") and v ~= LocalPlayer and v.Character then
+        local useP = state._isPriority(v)
+        if not state._isWhitelisted(v) and (not hasPri or useP) and v ~= LocalPlayer and v.Character then
             local hum = v.Character:FindFirstChildOfClass("Humanoid")
             if hum and (not settings.Silent.Live or (hum.Health > 0 and not _checkKnock(v.Character))) then
-                local useP = (tag == "priority")
                 local lim = useP and pBestDist or bestDist
                 local nearEnough = true
                 if closestPartMode then
@@ -2756,7 +2849,7 @@ local function _strafePick(selRadius)
     local mpos = _mouseViewportPosition()
     local best, bestDist = nil, selRadius or settings.Strafe.SelectRadius
     for _, v in services._ipairs(services._players:GetPlayers()) do
-        if v ~= LocalPlayer and _tagOf(v) ~= "whitelist" and v.Character then
+        if v ~= LocalPlayer and not state._isWhitelisted(v) and v.Character then
             local ch = v.Character
             local hum = ch:FindFirstChildOfClass("Humanoid")
             local hrp = ch:FindFirstChild("HumanoidRootPart")
@@ -3490,91 +3583,144 @@ state._toast = function(text, accent)
 end
 state._modSeen = state._modSeen or {}
 state._modActive = state._modActive or {}
+state._modRoles = state._modRoles or {}
+state._modTestUntil = state._modTestUntil or 0
 local MOD_KEYWORDS = { "mod", "admin", "staff", "owner", "dev", "creator", "helper", "trial", "support" }
 local ROBLOX_ADMIN_GROUP_ID = 1200769
 local function moderatorReason(plr)
-    if not settings.ModDetect.Enabled then return nil end
     local groupId
+    local creatorOk, rankOk, roleOk, memberOk = true, true, true, true
     local okCreator, creatorType = pcall(function() return game.CreatorType end)
-    if okCreator and creatorType == Enum.CreatorType.Group then
+    if not okCreator then
+        creatorOk = false
+    elseif creatorType == Enum.CreatorType.Group then
         local okId, id = pcall(function() return game.CreatorId end)
-        if okId and type(id) == "number" then groupId = id end
+        if okId and type(id) == "number" then
+            groupId = id
+        else
+            creatorOk = false
+        end
     end
     if groupId then
         local okRank, rank = pcall(function() return plr:GetRankInGroup(groupId) end)
-        if okRank and type(rank) == "number" and rank >= 100 then
-            return "game group rank " .. rank
+        if not okRank then
+            rankOk = false
+        elseif type(rank) == "number" and rank > 1 then
+            return "game group rank " .. tostring(rank), true
         end
         local okRole, role = pcall(function() return plr:GetRoleInGroup(groupId) end)
-        if okRole and type(role) == "string" and role ~= "" and role ~= "Guest" then
+        if not okRole then
+            roleOk = false
+        elseif type(role) == "string" and role ~= "" and role ~= "Guest" then
             local lowerRole = string.lower(role)
-            for _, kw in ipairs(MOD_KEYWORDS) do
-                if lowerRole:find(kw, 1, true) then
-                    return "staff role " .. role
-                end
+            for _, keyword in ipairs(MOD_KEYWORDS) do
+                if string.find(lowerRole, keyword, 1, true) then return role, true end
             end
         end
     end
     local okMember, member = pcall(function() return plr:IsInGroup(ROBLOX_ADMIN_GROUP_ID) end)
-    if okMember and member then
-        return "Roblox admin group"
+    if not okMember then
+        memberOk = false
+    elseif member then
+        return "Roblox admin group", true
     end
-    return nil
+    return nil, creatorOk and rankOk and roleOk and memberOk
+end
+state._modAlarmActive = function()
+    if os.clock() < (state._modTestUntil or 0) then return true end
+    for _, active in pairs(state._modActive) do
+        if active then return true end
+    end
+    return false
 end
 local function refreshModeratorEyes()
-    local active = false
-    for _, value in pairs(state._modActive) do
-        if value then active = true break end
-    end
     if state._novaWindow and state._novaWindow.SetReaperAlarm then
-        pcall(function() state._novaWindow:SetReaperAlarm(active) end)
+        pcall(function() state._novaWindow:SetReaperAlarm(state._modAlarmActive()) end)
     end
 end
-local function checkModeratorPlayer(plr)
-    if not plr or plr == LocalPlayer or not settings.ModDetect.Enabled then return end
-    local userId = plr.UserId
-    if state._modActive[userId] then return end
-    local reason = moderatorReason(plr)
-    if not reason then return end
-    state._modActive[userId] = true
-    state._modSeen[userId] = true
-    VAVILON_LOG("[Vavilon] MOD DETECTED: " .. plr.Name .. " (" .. reason .. ")")
-    pcall(function() state._toast("MOD: " .. plr.Name .. " - " .. reason, Color3.fromRGB(201, 74, 90)) end)
-    refreshModeratorEyes()
+local function announceModerator(plr, reason)
+    state._modSeen[plr.UserId] = true
+    local text = "MOD DETECTED: " .. plr.Name .. " [" .. reason .. "]"
+    VAVILON_LOG("[Vavilon] " .. text)
+    pcall(function() state._toast(text, Color3.fromRGB(201, 74, 90)) end)
     if settings.ModDetect.AutoLeave then
         pcall(function() LocalPlayer:Kick("Vavilon: moderator detected - " .. plr.Name) end)
     end
 end
+local function clearModeratorPlayer(userId)
+    state._modActive[userId] = nil
+    state._modRoles[userId] = nil
+end
+local function checkModeratorPlayer(plr)
+    if not plr or plr == LocalPlayer or plr.Parent ~= services.Players then return end
+    local userId = plr.UserId
+    if not settings.ModDetect.Enabled then
+        if state._modActive[userId] then
+            clearModeratorPlayer(userId)
+            refreshModeratorEyes()
+        end
+        return
+    end
+    local reason, scanOk = moderatorReason(plr)
+    if reason then
+        local wasActive = state._modActive[userId] == true
+        local previousRole = state._modRoles[userId]
+        state._modActive[userId] = true
+        state._modRoles[userId] = reason
+        if not wasActive or previousRole ~= reason then announceModerator(plr, reason) end
+        refreshModeratorEyes()
+    elseif scanOk and state._modActive[userId] then
+        clearModeratorPlayer(userId)
+        refreshModeratorEyes()
+    end
+end
 local function scanModerators()
     if not settings.ModDetect.Enabled then
-        for userId in pairs(state._modActive) do state._modActive[userId] = nil end
+        for userId in pairs(state._modActive) do clearModeratorPlayer(userId) end
         refreshModeratorEyes()
         return
     end
     local present = {}
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        present[plr.UserId] = plr
-        checkModeratorPlayer(plr)
+        present[plr.UserId] = true
+        task.spawn(function()
+            local ok, err = pcall(checkModeratorPlayer, plr)
+            if not ok then VAVILON_LOG("[Vavilon] mod scan skipped " .. plr.Name .. ": " .. tostring(err)) end
+            refreshModeratorEyes()
+        end)
     end
     for userId in pairs(state._modActive) do
-        if not present[userId] then state._modActive[userId] = nil end
+        if not present[userId] then clearModeratorPlayer(userId) end
     end
     refreshModeratorEyes()
 end
 table.insert(state.Connections, services.Players.PlayerAdded:Connect(function(plr)
     task.spawn(function()
         task.wait(1)
-        checkModeratorPlayer(plr)
+        local ok, err = pcall(checkModeratorPlayer, plr)
+        if not ok then VAVILON_LOG("[Vavilon] mod check skipped " .. plr.Name .. ": " .. tostring(err)) end
         refreshModeratorEyes()
     end)
 end))
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
-    state._modActive[plr.UserId] = nil
+    if not plr then return end
+    clearModeratorPlayer(plr.UserId)
     refreshModeratorEyes()
 end))
+state._testModAlert = function()
+    state._modTestUntil = os.clock() + 4
+    local text = "MOD DETECTED: Test Player [Test Role]"
+    VAVILON_LOG("[Vavilon] " .. text)
+    pcall(function() state._toast(text, Color3.fromRGB(201, 74, 90)) end)
+    refreshModeratorEyes()
+    task.delay(4, function()
+        if os.clock() >= (state._modTestUntil or 0) then refreshModeratorEyes() end
+    end)
+end
 task.spawn(function()
     while not state._killed do
-        pcall(scanModerators)
+        local ok, err = pcall(scanModerators)
+        if not ok then VAVILON_LOG("[Vavilon] mod scan error: " .. tostring(err)) end
         task.wait(2)
     end
 end)
@@ -6565,7 +6711,9 @@ end
 end)()
 end
  yOff = yOff + 22
-                panel:AddPriorityPicker(function(player) return state.PlayerTags[player.UserId] end, function(player, tag) state.PlayerTags[player.UserId] = tag end)
+                panel:AddPriorityPicker(function(player) return state._isPriority(player) and "priority" or nil end, function(player, tag)
+                    state._setPlayerPriority(player, tag == "priority")
+                end)
             end
             end
             if panelR then
@@ -8376,14 +8524,26 @@ end
                 if state._atRetaliate then state._atRetaliate[userId] = nil end
             end
             local function tgtTagName(v)
-                local cur = state.PlayerTags[v.UserId]
-                return cur == "whitelist" and "Whitelist" or (cur == "priority" or cur == "autotarget") and "Priority" or "None"
+                if state._isWhitelisted(v) then return "Whitelist" end
+                local priority = state._isPriority(v)
+                local autoTarget = state._isAutoTarget(v)
+                if priority and autoTarget then return "Priority + Auto" end
+                if priority then return "Priority" end
+                if autoTarget then return "Auto Target" end
+                return "None"
+            end
+            local function tgtSelectedIndex(v)
+                if state._isWhitelisted(v) then return 2 end
+                if state._isPriority(v) then return 3 end
+                if state._isAutoTarget(v) then return 4 end
+                return 1
             end
             local tgtRebuild
             local tgtSearch = panel:AddTextBox("Search players", "", nil)
             local tgtHolder = panel:AddScrollingList(240)
             tgtRebuild = function()
                 if not tgtHolder.Parent then return end
+                local selectedPlayerId = panel._selectedPlayerId
                 for _, child in ipairs(tgtHolder:GetChildren()) do child:Destroy() end
                 local filter = string.lower(tgtSearch.Text or "")
                 local players = {}
@@ -8398,38 +8558,77 @@ end
                 end
                 for index, player in ipairs(players) do
                     local tagName = tgtTagName(player)
-                    local selected = tagName == "Priority" and 3 or tagName == "Whitelist" and 2 or 1
-                    local row = panel:AddPlayerRow(player.Name, { "None", "Whitelist", "Priority" }, selected, function()
+                    local row = panel:AddPlayerRow(player.Name, { "None", "Whitelist", "Priority", "Auto Target" }, tgtSelectedIndex(player), function()
                         _playClick()
-                        local current = state.PlayerTags[player.UserId]
                         state._tgtSel = state._tgtSel or {}
-                        if current == "priority" or current == "autotarget" then
-                            state.PlayerTags[player.UserId] = nil
+                        if state._tgtSel[player.UserId] then
+                            state._tgtSel[player.UserId] = nil
+                            if state._isPriority(player) then
+                                state._setPlayerPriority(player, false)
+                            elseif state._isAutoTarget(player) then
+                                state._setPlayerAutoTarget(player, false)
+                            end
                             clearTargetState(player)
                         else
-                            state.PlayerTags[player.UserId] = "priority"
                             state._tgtSel[player.UserId] = true
+                            if not state._isPriority(player) and not state._isAutoTarget(player) then state._setPlayerTag(player, "Priority") end
                             if state._atTagAt then state._atTagAt[player.UserId] = nil end
                             if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
                         end
                         tgtRebuild()
                     end, function(_, mode)
                         if mode == "Whitelist" then
-                            state.PlayerTags[player.UserId] = "whitelist"
+                            if state._isWhitelisted(player) then
+                                state._setPlayerTag(player, "None")
+                            else
+                                state._setPlayerTag(player, "Whitelist")
+                            end
                         elseif mode == "Priority" then
-                            state.PlayerTags[player.UserId] = "priority"
+                            if state._isPriority(player) then
+                                state._setPlayerPriority(player, false)
+                            else
+                                state._setPlayerTag(player, "Priority")
+                            end
+                        elseif mode == "Auto Target" then
+                            if state._isAutoTarget(player) then
+                                state._setPlayerAutoTarget(player, false)
+                            else
+                                state._setPlayerTag(player, "Auto Target")
+                            end
                         else
-                            state.PlayerTags[player.UserId] = nil
+                            state._setPlayerTag(player, "None")
                         end
                         clearTargetState(player)
+                        state._tgtSel = state._tgtSel or {}
+                        if state._isAutoTarget(player) then
+                            state._tgtSel[player.UserId] = true
+                            state._atTagAt = state._atTagAt or {}
+                            state._atTagAt[player.UserId] = os.clock()
+                        elseif state._isPriority(player) then
+                            state._tgtSel[player.UserId] = true
+                        end
                         tgtRebuild()
                     end, player, tgtHolder)
                     row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 36)
-                    row.Frame.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+                    local activeModes = {}
+                    if state._isWhitelisted(player) then activeModes.Whitelist = true end
+                    if state._isPriority(player) then activeModes.Priority = true end
+                    if state._isAutoTarget(player) then activeModes["Auto Target"] = true end
+                    row:SetStatusText(tagName)
+                    row:SetActiveModes(activeModes)
+                    row:SetBaseBackground(Color3.fromRGB(14, 16, 22))
                     if row.TagButton then
-                        row.TagButton.TextColor3 = tagName == "Whitelist" and Color3.fromRGB(107, 163, 139)
-                            or (tagName == "Priority" and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(110, 120, 140))
+                        local statusColor = Color3.fromRGB(110, 120, 140)
+                        if state._isWhitelisted(player) then
+                            statusColor = Color3.fromRGB(107, 163, 139)
+                        elseif state._isPriority(player) then
+                            statusColor = Color3.fromRGB(158, 176, 204)
+                        elseif state._isAutoTarget(player) then
+                            statusColor = Color3.fromRGB(201, 74, 90)
+                        end
+                        row.TagButton.TextColor3 = statusColor
                     end
+                    if selectedPlayerId == player.UserId then row:SetSelected(true) end
                     tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 36 + 12)
                 end
             end
@@ -8483,9 +8682,8 @@ end
                 settings.AutoTarget.Enabled = not settings.AutoTarget.Enabled
                 if settings.AutoTarget.Enabled then
                     for _, player in ipairs(selectedPlayers()) do
-                        local current = _tagOf(player)
-                        if current ~= "whitelist" and current ~= "priority" then
-                            state.PlayerTags[player.UserId] = "autotarget"
+                        if not state._isWhitelisted(player) then
+                            state._setPlayerTag(player, "Auto Target")
                             state._atTagAt = state._atTagAt or {}
                             state._atTagAt[player.UserId] = os.clock()
                         end
@@ -9590,13 +9788,21 @@ end
                 for name, row in pairs(configRows) do
                     local selected = name == state.LastConfig
                     row.BackgroundColor3 = selected and Color3.fromRGB(22, 27, 38) or Color3.fromRGB(14, 16, 22)
-                    row.TextColor3 = selected and Color3.fromRGB(214, 228, 255) or Color3.fromRGB(110, 120, 140)
-                    row.TextTruncate = Enum.TextTruncate.AtEnd
-                    row.TextScaled = false
-                    local stroke = row:FindFirstChildOfClass("UIStroke")
+                    local stroke = row:FindFirstChild("ConfigStroke")
                     if stroke then
                         stroke.Color = selected and Color3.fromRGB(158, 176, 204) or panel.Window.Theme:Color("Edge")
                         stroke.Thickness = 1
+                    end
+                    if row.ConfigIndicator then
+                        row.ConfigIndicator.BackgroundColor3 = selected and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(31, 33, 43)
+                    end
+                    if row.ConfigLabel then
+                        row.ConfigLabel.TextColor3 = selected and Color3.fromRGB(214, 228, 255) or Color3.fromRGB(110, 120, 140)
+                        row.ConfigLabel.TextStrokeTransparency = 1
+                        row.ConfigLabel.TextSize = 12
+                        row.ConfigLabel.TextScaled = false
+                        row.ConfigLabel.TextTruncate = Enum.TextTruncate.AtEnd
+                        row.ConfigLabel.ZIndex = 3
                     end
                 end
             end
@@ -9647,7 +9853,7 @@ end
             else
                 local list = panel:AddScrollingList(220)
                 for index, name in ipairs(saved) do
-                    local row = panel:AddButton(name, "Secondary", function()
+                    local row = panel:AddButton("", "Secondary", function()
                         state.LastConfig = name
                         configBox:Set(name, true)
                         refreshConfigSelection()
@@ -9655,11 +9861,41 @@ end
                     configRows[name] = row
                     row.Position = UDim2.fromOffset(0, (index - 1) * 36)
                     row.Size = UDim2.new(1, 0, 0, 30)
-                    row.TextXAlignment = Enum.TextXAlignment.Left
-                    row.TextSize = 12
-                    row.TextTruncate = Enum.TextTruncate.AtEnd
-                    row.TextScaled = false
+                    row.Text = ""
+                    row.TextTransparency = 1
                     row.BackgroundTransparency = 0
+                    row.ClipsDescendants = true
+                    local stroke = row:FindFirstChildOfClass("UIStroke")
+                    if stroke then
+                        stroke.Name = "ConfigStroke"
+                        stroke.Color = panel.Window.Theme:Color("Edge")
+                        stroke.Thickness = 1
+                    end
+                    local indicator = Instance.new("Frame")
+                    indicator.Name = "ConfigIndicator"
+                    indicator.BackgroundColor3 = Color3.fromRGB(31, 33, 43)
+                    indicator.BorderSizePixel = 0
+                    indicator.Position = UDim2.fromOffset(0, 0)
+                    indicator.Size = UDim2.new(0, 2, 1, 0)
+                    indicator.ZIndex = 2
+                    indicator.Parent = row
+                    local label = Instance.new("TextLabel")
+                    label.Name = "ConfigLabel"
+                    label.Text = name
+                    label.TextSize = 12
+                    label.Font = Enum.Font.Code
+                    label.TextColor3 = Color3.fromRGB(110, 120, 140)
+                    label.TextStrokeTransparency = 1
+                    label.TextScaled = false
+                    label.TextTruncate = Enum.TextTruncate.AtEnd
+                    label.BackgroundTransparency = 1
+                    label.TextXAlignment = Enum.TextXAlignment.Left
+                    label.Position = UDim2.fromOffset(10, 0)
+                    label.Size = UDim2.new(1, -12, 1, 0)
+                    label.ZIndex = 3
+                    label.Parent = row
+                    row.ConfigIndicator = indicator
+                    row.ConfigLabel = label
                 end
                 refreshConfigSelection()
                 list.CanvasSize = UDim2.fromOffset(0, #saved * 36 + 12)
@@ -9676,6 +9912,25 @@ end
             panel:AddLabel("Use Load Config to apply a saved config.", 13)
 
         elseif tabName == "Settings" then
+            panel:AddLabel("MODERATOR DETECTION", 13)
+            panel:AddToggle("Mod Detector", settings.ModDetect.Enabled ~= false, function(value)
+                settings.ModDetect.Enabled = value == true
+                state.Values["set_moddetect"] = settings.ModDetect.Enabled
+                _playClick()
+                if not settings.ModDetect.Enabled then
+                    for userId in pairs(state._modActive) do
+                        state._modActive[userId] = nil
+                        state._modRoles[userId] = nil
+                    end
+                    refreshModeratorEyes()
+                else
+                    task.spawn(function() pcall(scanModerators) end)
+                end
+            end)
+            panel:AddButton("Test Mod Alert", "Secondary", function()
+                _playClick()
+                if state._testModAlert then state._testModAlert() end
+            end)
             -- v207: keybinds HUD controls (previously Misc-only toggle)
             do
     (function()
@@ -10103,7 +10358,15 @@ _saveConfig = function(name)
     local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
         local targetTags = {}
+        local priorityTags = {}
+        local autoTargetTags = {}
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
+        for uid, enabled in pairs(state.PriorityTags) do
+            if enabled then priorityTags[tostring(uid)] = true end
+        end
+        for uid, enabled in pairs(state.AutoTargetTags) do
+            if enabled then autoTargetTags[tostring(uid)] = true end
+        end
         local data = {
             Theme = state.Current,
             Accent = col(state._novaWindow and state._novaWindow.Accent or state._novaAccentOverride or themes[state.Current].Accent),
@@ -10144,6 +10407,8 @@ _saveConfig = function(name)
             UISound = { Enabled = settings.UISound.Enabled, Preset = settings.UISound.Preset, Volume = settings.UISound.Volume },
             CustomAvatar = { Enabled = settings.CustomAvatar.Enabled, Image = settings.CustomAvatar.Image, Name = settings.CustomAvatar.Name },
             TargetTags = targetTags,
+            PriorityTags = priorityTags,
+            AutoTargetTags = autoTargetTags,
             ESP = { Enabled = settings.ESP.Enabled, Bind = settings.ESP.Bind, Box = settings.ESP.Box, Name = settings.ESP.Name, Health = settings.ESP.Health, Armor = settings.ESP.Armor, Tracer = settings.ESP.Tracer, Distance = settings.ESP.Distance, Look = settings.ESP.Look, Skeleton = settings.ESP.Skeleton, HeadDot = settings.ESP.HeadDot, RenderDist = settings.ESP.RenderDist, ForceFrames = settings.ESP.ForceFrames, DmgNumbers = settings.ESP.DmgNumbers ~= false, DmgColor = col(settings.ESP.DmgColor), Color = col(settings.ESP.Color) },
             Speed = { Enabled = settings.Speed.Enabled, Value = settings.Speed.Value, Bind = settings.Speed.Bind },
             Jump = { Enabled = settings.Jump.Enabled, Value = settings.Jump.Value, Bind = settings.Jump.Bind },
@@ -10294,10 +10559,10 @@ _loadConfig = function(name)
         end
         if type(data.AntiStomp) == "table" then
             if data.AntiStomp.Enabled ~= nil then settings.AntiStomp.Enabled = data.AntiStomp.Enabled end
-            if type(data.ModDetect) == "table" then
-                if data.ModDetect.Enabled ~= nil then settings.ModDetect.Enabled = data.ModDetect.Enabled and true or false end
-                if data.ModDetect.AutoLeave ~= nil then settings.ModDetect.AutoLeave = data.ModDetect.AutoLeave and true or false end
-            end
+        end
+        if type(data.ModDetect) == "table" then
+            if data.ModDetect.Enabled ~= nil then settings.ModDetect.Enabled = data.ModDetect.Enabled and true or false end
+            if data.ModDetect.AutoLeave ~= nil then settings.ModDetect.AutoLeave = data.ModDetect.AutoLeave and true or false end
         end
         if type(data.Sky) == "table" then
             if type(data.Sky.Preset) == "string" then settings.Sky.Preset = data.Sky.Preset end
@@ -10319,11 +10584,38 @@ _loadConfig = function(name)
             if type(data.CustomAvatar.Image) == "string" then settings.CustomAvatar.Image = data.CustomAvatar.Image end
             if type(data.CustomAvatar.Name) == "string" then settings.CustomAvatar.Name = data.CustomAvatar.Name end
         end
-        if type(data.TargetTags) == "table" then
-            for k, tg in pairs(data.TargetTags) do
-                local uid = tonumber(k)
-                if uid and (tg == "whitelist" or tg == "priority") then state.PlayerTags[uid] = tg end
+        if type(data.TargetTags) == "table" or type(data.PriorityTags) == "table" or type(data.AutoTargetTags) == "table" then
+            state.PlayerTags = {}
+            state.PriorityTags = {}
+            state.AutoTargetTags = {}
+            if type(data.TargetTags) == "table" then
+                for k, tg in pairs(data.TargetTags) do
+                    local uid = tonumber(k)
+                    if uid then
+                        if tg == "whitelist" then
+                            state.PlayerTags[uid] = "whitelist"
+                        elseif tg == "priority" then
+                            state.PriorityTags[uid] = true
+                        elseif tg == "autotarget" then
+                            state.AutoTargetTags[uid] = true
+                        end
+                    end
+                end
             end
+            if type(data.PriorityTags) == "table" then
+                for k, enabled in pairs(data.PriorityTags) do
+                    local uid = tonumber(k)
+                    if uid and enabled then state.PriorityTags[uid] = true end
+                end
+            end
+            if type(data.AutoTargetTags) == "table" then
+                for k, enabled in pairs(data.AutoTargetTags) do
+                    local uid = tonumber(k)
+                    if uid and enabled then state.AutoTargetTags[uid] = true end
+                end
+            end
+            for uid in pairs(state.PriorityTags) do state._syncLegacyPlayerTag(uid) end
+            for uid in pairs(state.AutoTargetTags) do state._syncLegacyPlayerTag(uid) end
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
@@ -10565,6 +10857,11 @@ _resetToDefaults = function()
         if d[k] == nil then settings[k] = nil end
     end
     state.PlayerTags = {}
+    state.PriorityTags = {}
+    state.AutoTargetTags = {}
+    state._tgtSel = {}
+    state._atTagAt = {}
+    state._atRetaliate = {}
     state.LastConfig = ""
     _deleteConfig("")
     local lighting = services.Lighting
@@ -11662,12 +11959,7 @@ do
         end,
     })
     local hud = _hudController.Frame
-    local _hudSeen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
-    local _hudStorm = __ctnEnv.CTN_STORM_GET()
-    if _hudSeen ~= true and not (_hudStorm and os.clock() < (_hudStorm.t or 0)) then
-        state._gameSelectOpen = true
-        hud.Visible = false
-    end
+    hud.Visible = not state._gameSelectOpen and settings.Misc.KeybindsHUD ~= false
     state._kbHud = hud
     state._kbHudController = _hudController
     local hudScale = _hudController.Scale
@@ -11742,15 +12034,19 @@ do
     local window = state.NovaUI:CreateWindow({
         Accent = themes[state.Current].Accent,
         OnClick = _playClick,
+        Visible = not state._gameSelectOpen,
     })
     window.ScreenGui.DisplayOrder = 2000
     state._novaWindow = window
+    if state._gameSelectOpen and window.ScreenGui then
+        window.ScreenGui.Enabled = false
+    end
     local function setMenuVisible(visible)
         window:setMenuVisible(visible == true, true, true)
     end
     state.setMenuVisible = setMenuVisible
-    if state._modActive and next(state._modActive) and window.SetReaperAlarm then
-        pcall(function() window:SetReaperAlarm(true) end)
+    if window.SetReaperAlarm then
+        pcall(function() window:SetReaperAlarm(state._modAlarmActive and state._modAlarmActive() or false) end)
     end
     window:_registerFPSCallback(function(fps)
         state._fpsVal = tostring(math.floor(fps + 0.5))
@@ -11865,9 +12161,7 @@ end
 -- the game profile live. (v390: the Settings dropdown is gone - the profile is auto-detected and cannot be mis-picked mid-game.)
 -- =====================================================================
 do
-    local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
-    local _stGS = __ctnEnv.CTN_STORM_GET()
-    if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
+    if state._gameSelectOpen then
         state._gameSelectOpen = true
         pcall(function()
             if state.setMenuVisible then state.setMenuVisible(false) elseif state._novaWindow then state._novaWindow:SetVisible(false) end
@@ -11904,7 +12198,7 @@ do
         local _picked = false
         assert(state.NovaUI, "VAVILON UI module is not loaded")
         state._modeSelector = state.NovaUI:CreateModeSelector({
-            Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui,
+            Parent = PlayerGui,
             Cards = _cards,
             OnHover = _playHover,
             OnClick = _playClick,
@@ -11916,6 +12210,10 @@ do
                 pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function()
+                    ScreenGui.Enabled = true
+                    if state._novaWindow and state._novaWindow.ScreenGui then
+                        state._novaWindow.ScreenGui.Enabled = true
+                    end
                     if state.setMenuVisible then state.setMenuVisible(true) elseif state._novaWindow then state._novaWindow:SetVisible(true) end
                     if state._kbHud then state._kbHud.Visible = settings.Misc.KeybindsHUD ~= false end
                 end)
@@ -12897,7 +13195,7 @@ services._tableInsert(state.Connections, services._runService.RenderStepped:Conn
                         end
                     end
                 end
-                if not grabbed and _hbEnabled and _hbMatch and _tagOf(v) ~= services._tagWhitelist then
+                if not grabbed and _hbEnabled and _hbMatch and not state._isWhitelisted(v) then
                     local hum = v.Character:FindFirstChildOfClass(services._strHumanoid)
                     local hbe = v.Character:FindFirstChild(services._strBodyEffects)
                     local hko = hbe and (hbe:FindFirstChild(services._strKO) or hbe:FindFirstChild(services._strKOAlt))
@@ -13209,10 +13507,12 @@ local function _espText(v, tag, hum, showHp, showDist, myRoot, root)
     if showDist and myRoot then
         txt = txt .. " [" .. tostring(services._mathFloor((myRoot.Position - root.Position).Magnitude + 0.5)) .. "m]"
     end
-    if tag == "priority" then
+    if state._isPriority(v) then
         txt = "[PRI] " .. txt
-    elseif tag == "whitelist" then
+    elseif state._isWhitelisted(v) then
         txt = "[WL] " .. txt
+    elseif state._isAutoTarget(v) then
+        txt = "[AT] " .. txt
     end
     return txt
 end
@@ -13958,15 +14258,14 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
                 if o then services._esp.cacheParts(o, char, _nowPL) end
                 local root = (o and o.root) or char:FindFirstChild(services._strHRP)
                 if root then
-                    local tag = _tagOf(v)
                     local espColor = settings.ESP.Color
                     if state._modSeen and state._modSeen[v.UserId] then
                         espColor = settings.ESP.ModColor
-                    elseif tag == services._tagPriority then
+                    elseif state._isPriority(v) then
                         espColor = _color3FromRGB(255, 200, 90)
-                    elseif tag == services._tagWhitelist then
+                    elseif state._isWhitelisted(v) then
                         espColor = _color3FromRGB(80, 255, 180)
-                    elseif tag == services._tagAutoTarget then
+                    elseif state._isAutoTarget(v) then
                         espColor = _color3FromRGB(255, 90, 90)
                     end
                     if not o or not o.d or previousRoot ~= root then
@@ -14198,10 +14497,12 @@ state._espRender = CTN_NO_VIRTUALIZE(function()
                             if now >= o.nextText then
                                 o.nextText = now + 0.2
                                 local nm = v.Name
-                                if tag == services._tagPriority then
+                                if state._isPriority(v) then
                                     nm = services._tagPRI .. nm
-                                elseif tag == services._tagWhitelist then
+                                elseif state._isWhitelisted(v) then
                                     nm = services._tagWL .. nm
+                                elseif state._isAutoTarget(v) then
+                                    nm = "[AT] " .. nm
                                 end
                                 if o.lastText ~= nm then
                                     o.lastText = nm
@@ -15101,7 +15402,7 @@ do
             local bt, btD, ba, baD = nil, nil, nil, nil
             if root then
                 for _, plr in ipairs(services.Players:GetPlayers()) do
-                    if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" then
+                    if plr ~= LocalPlayer and not state._isWhitelisted(plr) then
                         local c = plr.Character
                         local h2 = c and c:FindFirstChildOfClass("Humanoid")
                         local hd = c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart"))
@@ -15257,7 +15558,7 @@ state._triggerFindTarget = function(tool)
     local mousePos = _mouseViewportPosition()
     local bestDist = tb.FOV
     for _, plr in services._ipairs(services._players:GetPlayers()) do
-        if plr ~= LocalPlayer and _tagOf(plr) ~= "whitelist" and plr.Character then
+        if plr ~= LocalPlayer and not state._isWhitelisted(plr) and plr.Character then
             local c = plr.Character
             local hum = c:FindFirstChildOfClass("Humanoid")
             local part = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Head")
@@ -15292,7 +15593,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     local tmodel = tpart and tpart:FindFirstAncestorOfClass("Model")
     local tplr = tmodel and services.Players:GetPlayerFromCharacter(tmodel)
     local hum = tmodel and tmodel:FindFirstChildOfClass("Humanoid")
-    local ready = tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" and hum and hum.Health > 0 and tpart
+    local ready = tplr and tplr ~= LocalPlayer and not state._isWhitelisted(tplr) and hum and hum.Health > 0 and tpart
     if ready then
         local pos, on = camera:WorldToViewportPoint(tpart.Position)
         if on then
@@ -15307,7 +15608,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
         tmodel = tpart and tpart.Parent
         tplr = tmodel and services.Players:GetPlayerFromCharacter(tmodel)
         hum = tmodel and tmodel:FindFirstChildOfClass("Humanoid")
-        ready = tplr and tplr ~= LocalPlayer and _tagOf(tplr) ~= "whitelist" and hum and hum.Health > 0 and tpart
+        ready = tplr and tplr ~= LocalPlayer and not state._isWhitelisted(tplr) and hum and hum.Health > 0 and tpart
     end
     if ready and state._triggerCanFire(tpart, tool) then
         _triggerNext = os.clock() + math.max(tb.Delay, 0.05)
@@ -15350,7 +15651,7 @@ end
 table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(plr)
     local uidL = plr and plr.UserId
     if not uidL then return end
-    if state.PlayerTags[uidL] == "autotarget" then state.PlayerTags[uidL] = nil end
+    state._setPlayerAutoTarget(uidL, false)
     if state._atTagAt then state._atTagAt[uidL] = nil end
     if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
     if state._atRetaliate then state._atRetaliate[uidL] = nil end
@@ -15390,7 +15691,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     -- gate (a killer is always answered, even with nothing tagged)
     local _hasTagged = false
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
+        if plr ~= LocalPlayer and state._isAutoTarget(plr) then
             _hasTagged = true
             break
         end
@@ -15398,8 +15699,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not _hasTagged and not _lethal then return end
     local best, bestD
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        local _tg = _tagOf(plr)
-        if plr ~= LocalPlayer and _tg ~= "whitelist" and _tg ~= "autotarget" then
+        if plr ~= LocalPlayer and not state._isWhitelisted(plr) and not state._isAutoTarget(plr) then
             local c = plr.Character
             local tr = c and c:FindFirstChild("HumanoidRootPart")
             local h = c and c:FindFirstChildOfClass("Humanoid")
@@ -15459,7 +15759,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     -- marks (players who shot me while AT was armed, 15s TTL)
     local _atRetal = state._atRetaliate
     local function _atIsTarget(plr)
-        if _tagOf(plr) == "autotarget" then return true end
+        if state._isAutoTarget(plr) then return true end
         local _rt = _atRetal and _atRetal[plr.UserId]
         return _rt ~= nil and _rt > nowAT
     end
