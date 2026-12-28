@@ -2340,8 +2340,20 @@ function Tab:_createButton(options)
 		ZIndex = 2,
 	})
 	local iconName = options.Icon or "Skull"
-	local textIcon = not Icons.Shapes[iconName]
-	if textIcon then
+	local isAsset = type(iconName) == "string" and iconName:sub(1, 14) == "rbxassetid://"
+	local textIcon = not isAsset and not Icons.Shapes[iconName]
+	if isAsset then
+		self._icon = Core.new("ImageLabel", {
+			Name = "Icon",
+			Image = iconName,
+			BackgroundTransparency = 1,
+			ImageTransparency = 0,
+			Size = UDim2.fromOffset(18, 18),
+			ScaleType = Enum.ScaleType.Fit,
+			Parent = self.Button,
+		})
+		self._iconFrames = {}
+	elseif textIcon then
 		self._icon = Look.text(theme, "Strong", {
 			Name = "Icon",
 			Text = options.Name,
@@ -6020,6 +6032,20 @@ Adapter.Accents = {
 
 local ICONS = {
 	Home = "Skull",
+	["Silent Aim"] = "rbxassetid://8997386861",
+	Combat = "rbxassetid://7733765307",
+	Rage = "rbxassetid://7733798747",
+	Shop = "rbxassetid://7734056813",
+	Visuals = "rbxassetid://7733774602",
+	ESP = "Moon",
+	SkyBox = "rbxassetid://7733746880",
+	Misc = "rbxassetid://7733970390",
+	Whitelist = "rbxassetid://7743876054",
+	["Skin Changer"] = "rbxassetid://7734056672",
+	avatar = "rbxassetid://7733655755",
+	Animations = "rbxassetid://7734020554",
+	Settings = "rbxassetid://7734053495",
+	Configs = "rbxassetid://7733799185",
 }
 
 local function iconFor(name)
