@@ -6210,7 +6210,6 @@ local ICONS = {
 	Shop = "VavilonBag",
 	Visuals = "VavilonSparkle",
 	ESP = "VavilonBrackets",
-	SkyBox = "VavilonCloud",
 	Misc = "VavilonPuzzle",
 	Whitelist = "VavilonShield",
 	["Skin Changer"] = "VavilonPalette",
@@ -6330,9 +6329,9 @@ function Adapter.CreateWindow(self, options)
 		if visible <= 0 then visible = self._stripWidth or 800 end
 		local current = self._tabScroll.CanvasPosition.X
 		if x < current then
-			self._tabScroll.CanvasPosition = UDim2.fromOffset(x, 0)
+			self._tabScroll.CanvasPosition = Vector2.new(x, 0)
 		elseif x + VAVILON_TAB_WIDTH > current + visible then
-			self._tabScroll.CanvasPosition = UDim2.fromOffset(x + VAVILON_TAB_WIDTH - visible, 0)
+			self._tabScroll.CanvasPosition = Vector2.new(x + VAVILON_TAB_WIDTH - visible, 0)
 		end
 	end
 
@@ -6781,29 +6780,52 @@ function Section.AddFovPreview(self, radius, circleVisible)
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
+	Look.fill(theme, container, "Pit", 1)
+	Look.outline(theme, container, { Token = "Edge", Top = "EdgeLit", Thickness = 1 })
 	local circle = Core.new("Frame", {
 		Name = "Circle",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		BackgroundColor3 = theme:Color("Accent"),
-		BackgroundTransparency = 0.75,
+		BackgroundTransparency = 0.65,
 		Parent = container,
 	})
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(1, 0)
 	corner.Parent = circle
+	local crossH = Core.new("Frame", {
+		Name = "CrossH",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(28, 2),
+		BackgroundColor3 = theme:Color("Text"),
+		Parent = container,
+	})
+	local crossV = Core.new("Frame", {
+		Name = "CrossV",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(2, 28),
+		BackgroundColor3 = theme:Color("Text"),
+		Parent = container,
+	})
 	local preview = { Frame = container, Radius = radius or 150, CircleVisible = circleVisible ~= false, UseAccent = true }
 	function preview:SetRadius(value)
-		self.Radius = value
-		local size = math.clamp(value * 0.5, 20, 160)
+		self.Radius = tonumber(value) or 150
+		local size = math.clamp(self.Radius * 0.5, 20, 160)
 		circle.Size = UDim2.fromOffset(size, size)
 	end
 	function preview:SetCircleVisible(value)
-		self.CircleVisible = value
-		circle.Visible = value
+		self.CircleVisible = value ~= false
+		circle.Visible = self.CircleVisible
 	end
-	function preview:SetColor(value) circle.BackgroundColor3 = value end
-	function preview:SetAccent() circle.BackgroundColor3 = self.Color or theme:Color("Accent") end
+	function preview:SetColor(value)
+		self.Color = value
+		circle.BackgroundColor3 = value
+	end
+	function preview:SetAccent()
+		circle.BackgroundColor3 = self.Color or theme:Color("Accent")
+	end
 	preview:SetRadius(preview.Radius)
 	preview:SetCircleVisible(preview.CircleVisible)
 	return preview
@@ -6819,6 +6841,8 @@ function Section.AddHitboxPreview(self)
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
+	Look.fill(theme, container, "Pit", 1)
+	Look.outline(theme, container, { Token = "Edge", Top = "EdgeLit", Thickness = 1 })
 	local box = Core.new("Frame", {
 		Name = "Box",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -6831,23 +6855,31 @@ function Section.AddHitboxPreview(self)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 6)
 	corner.Parent = box
-	local preview = { Frame = container, Enabled = true, Color = theme:Color("Accent"), UseAccent = true }
+	local preview = { Frame = container, Enabled = true, Color = theme:Color("Accent"), UseAccent = true, _opacity = 100 }
+	local function paint()
+		box.Visible = true
+		local opacity = preview.Enabled and ((preview._opacity or 100) / 100) or 0.25
+		box.BackgroundTransparency = 1 - math.clamp(opacity, 0, 1) * 0.65
+	end
 	function preview:SetDimensions(x, y, z, opacity, enabled)
-		self.Enabled = enabled
-		box.Visible = enabled
+		self._opacity = opacity or 100
+		if enabled ~= nil then self.Enabled = not not enabled end
 		local size = math.clamp(((x or 5) + (y or 5) + (z or 5)) / 3 * 10, 10, 140)
 		box.Size = UDim2.fromOffset(size, size)
-		box.BackgroundTransparency = 1 - ((opacity or 100) / 100) * 0.5
+		paint()
 	end
 	function preview:SetEnabled(value)
-		self.Enabled = value
-		box.Visible = value
+		self.Enabled = not not value
+		paint()
 	end
 	function preview:SetColor(value)
 		self.Color = value
 		box.BackgroundColor3 = value
 	end
-	function preview:SetAccent() box.BackgroundColor3 = self.Color or theme:Color("Accent") end
+	function preview:SetAccent()
+		box.BackgroundColor3 = self.Color or theme:Color("Accent")
+	end
+	paint()
 	return preview
 end
 
@@ -7277,13 +7309,28 @@ function Adapter.CreateKeybindHUD(self, options)
 		_theme = theme,
 		_transparency = 0,
 	}
+	local dragConnection = hud.InputBegan:Connect(function(input)
+		if not Core.isPress(input) then return end
+		local inputStart = input.Position
+		local hudStart = hud.Position
+		Core.drag(input, function(position)
+			if not hud.Parent then return end
+			local delta = position - inputStart
+			hud.Position = UDim2.new(
+				hudStart.X.Scale, hudStart.X.Offset + delta.X,
+				hudStart.Y.Scale, hudStart.Y.Offset + delta.Y
+			)
+		end)
+	end)
 	function controller:SetTransparency(value)
 		value = math.clamp(tonumber(value) or 0, 0, 0.9)
 		self._transparency = value
-		self.Frame.BackgroundTransparency = 0
-		self.Stroke.Transparency = 0
+		self.Frame.BackgroundTransparency = value
+		self.Stroke.Transparency = value
 		for _, entry in ipairs(self.Rows) do
-			entry.Frame.BackgroundTransparency = value * 0.25
+			entry.Frame.BackgroundTransparency = value
+			entry.Frame.TextTransparency = value
+			entry.Stroke.Transparency = value
 		end
 	end
 	function controller:AddRow(order, label, bindFn, activeFn, always)
@@ -7296,7 +7343,8 @@ function Adapter.CreateKeybindHUD(self, options)
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			BackgroundColor3 = theme:Color("Card"),
-			BackgroundTransparency = self._transparency * 0.25,
+			BackgroundTransparency = self._transparency,
+			TextTransparency = self._transparency,
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.fromOffset(0, 28),
 			LayoutOrder = order or (#self.Rows + 1),
@@ -7307,6 +7355,7 @@ function Adapter.CreateKeybindHUD(self, options)
 		rowStroke.Name = "Stroke"
 		rowStroke.Color = theme:Color("Edge")
 		rowStroke.Thickness = 1
+		rowStroke.Transparency = self._transparency
 		rowStroke.Parent = row
 		local rowPadding = Instance.new("UIPadding")
 		rowPadding.Name = "Padding"
@@ -7373,6 +7422,7 @@ function Adapter.CreateKeybindHUD(self, options)
 	function controller:Destroy()
 		if self._destroyed then return end
 		self._destroyed = true
+		if dragConnection then dragConnection:Disconnect() end
 		if self._theme then
 			pcall(function() self._theme:Release(self.Frame) end)
 			self._theme:Destroy()
@@ -7568,16 +7618,6 @@ local function buildWorld(window, tab)
 			window._controller:Notify({ Title = "World", Text = "Original light restored" })
 		end,
 	})
-	local sinceSync = 0
-	tab:_registerDemoCleanup(window:_addAnimator(function(deltaTime)
-		sinceSync = sinceSync + deltaTime
-		if sinceSync >= 0.5 then
-			sinceSync = 0
-			if worldControls.ClockTime and math.abs(Lighting.ClockTime - worldControls.ClockTime:Get()) > 0.25 then
-				worldControls.ClockTime:Set(Lighting.ClockTime, true)
-			end
-		end
-	end))
 end
 
 local function buildInterface(window, tab)
