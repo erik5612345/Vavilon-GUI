@@ -6963,17 +6963,41 @@ end
         elseif tabName == "avatar" then
             local preview, nickBox
             local function setPreview(userId)
-                if not preview then return end
-                preview.Image = "https://www.roblox.com/headshot-thumbnail/image?userId=" .. tostring(userId) .. "&width=150&height=150&format=png"
+                if not preview or not userId then return end
+                preview:SetAttribute("AvatarUserId", tostring(userId))
+                preview.Image = "rbxthumb://type=AvatarThumbnail&id=" .. tostring(userId) .. "&w=150&h=150"
+                task.spawn(function()
+                    local ok, url = pcall(function()
+                        return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size150x150)
+                    end)
+                    if not ok or not url then
+                        ok, url = pcall(function()
+                            return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+                        end)
+                    end
+                    if ok and url and preview.Parent and preview:GetAttribute("AvatarUserId") == tostring(userId) then
+                        preview.Image = url
+                    end
+                end)
             end
             local function applyFromBox()
                 local nick = nickBox and nickBox.Text:match("%S+")
-                if not nick then return end
+                if not nick then
+                    state._toast("Avatar: enter a nickname")
+                    return
+                end
                 task.spawn(function()
                     local userId = state._avatarResolveUserId and state._avatarResolveUserId(nick)
-                    if not userId then return end
-                    local ok = state._avatarApply and state._avatarApply(userId)
-                    if ok then setPreview(userId) end
+                    if not userId then
+                        state._toast("Avatar: user not found: " .. nick)
+                        return
+                    end
+                    local ok, err = state._avatarApply and state._avatarApply(userId)
+                    if ok then
+                        setPreview(userId)
+                    else
+                        state._toast("Avatar: " .. tostring(err or "apply failed"))
+                    end
                 end)
             end
             nickBox = panel:AddTextBox("Nickname", "", function(text, enterPressed)
@@ -6984,17 +7008,21 @@ end
             yOff = yOff + 44
             preview = Instance.new("ImageLabel")
             preview.Name = "AvatarPreview"
-            preview.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-            preview.BorderSizePixel = 1
-            preview.BorderColor3 = Color3.fromRGB(50, 50, 60)
+            preview.BackgroundColor3 = panel.Window.Theme:Color("Card")
+            preview.BackgroundTransparency = 0
+            preview.BorderSizePixel = 0
             preview.ImageTransparency = 0
             preview.ScaleType = Enum.ScaleType.Fit
-            preview.Parent = panel.Frame
             panel:_addControl(preview, 150)
-            preview.Size = UDim2.fromOffset(150, 150)
+            preview.Size = UDim2.new(1, 0, 0, 150)
             local corner = Instance.new("UICorner")
-            corner.CornerRadius = UDim.new(0, 8)
+            corner.CornerRadius = UDim.new(0, 4)
             corner.Parent = preview
+            local stroke = Instance.new("UIStroke")
+            stroke.Color = panel.Window.Theme:Color("Edge")
+            stroke.Thickness = 1
+            stroke.Parent = preview
+            setPreview(LocalPlayer.UserId)
             yOff = yOff + 160
         elseif tabName == "Shop" then
             do
@@ -9569,64 +9597,6 @@ end)()
 end
 
         elseif tabName == "Settings" then
-            -- v561: interface theme picker (the themes table existed but was
-            -- never selectable from the UI) + Terminal scanlines toggle
-            do
-    (function()
-    local value = tostring("━━━ Interface ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-                local _tNames = {}
-                for _tn in pairs(themes) do _tNames[#_tNames + 1] = _tn end
-                table.sort(_tNames)
-                local _tIdx = 1
-                for _ti, _tn in ipairs(_tNames) do
-                    if _tn == state.Current then _tIdx = _ti break end
-                end
-                do
-    (function()
-    local callback = function(_i, _v)
-                    state._novaAccentOverride = nil
-                    pcall(_applyTheme, _v)
-                end
-    return (panel):AddDropdown("Interface Theme", _tNames, _tIdx, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 38
-            end
-            do
-    (function()
-    local callback = function(v) settings.MenuKey = v end
-    local control = (panel):AddKeybind("Menu Toggle", settings.MenuKey, function(key)
-        _playClick()
-        if callback then callback(key) end
-        _novaPreviewChanged()
-    end)
-    local startListening = control.StartListening
-    local stopListening = control.StopListening
-    control.StartListening = function(self)
-        _keybindCapture = true
-        startListening(self)
-    end
-    control.StopListening = function(self)
-        _keybindCapture = false
-        stopListening(self)
-    end
-    return control
-end)()
-end
- yOff = yOff + 44
-
             -- v207: keybinds HUD controls (previously Misc-only toggle)
             do
     (function()
@@ -9681,7 +9651,7 @@ end
             do
     (function()
     local callback = function(v) settings.Misc.KeybindsHUDTransparency = v end
-    return (panel):AddSlider("HUD Transparency", 0, 0.9, settings.Misc.KeybindsHUDTransparency or 0.25, function(value)
+    return (panel):AddSlider("HUD Row Transparency", 0, 0.9, settings.Misc.KeybindsHUDTransparency or 0.25, function(value)
         state.Values["set_kbhudtr"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
@@ -10152,6 +10122,9 @@ _loadConfig = function(name)
         end
         if type(data.MenuKey) == "string" then
             settings.MenuKey = data.MenuKey
+            if state._novaWindow then
+                state._novaWindow:SetToggleKey(_camGetKeyCode(settings.MenuKey))
+            end
         end
         if type(data.UIScale) == "number" then
             settings.UIScale = math.clamp(data.UIScale, 0.8, 2)
@@ -10605,7 +10578,7 @@ local _tabDescriptions = {
     ["Skin Changer"] = "Headless, Korblox, hide accessories and per-weapon skins",
     avatar = "Apply a public avatar visually by nickname with preview",
     Theme = "Accent color for the interface",
-    Settings = "Menu keybind",
+    Settings = "Keybinds HUD and interface options",
     Configs = "Save and load your setup",
     Animations = "Dance emotes and your own animation IDs",
 }
@@ -10633,7 +10606,7 @@ end
 do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/e22e006f05e0bed321807e64a0a1c3c8366dc03c/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/aa51866a5a6fa8711ab97245a36368630e429214/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -10657,7 +10630,6 @@ do
     state._kbHud = hud
     state._kbHudController = _hudController
     local hudScale = _hudController.Scale
-    local hudSt = _hudController.Stroke
     local hudList = _hudController.List
     hudScale.Scale = math.clamp(tonumber(settings.Misc.KeybindsHUDScale) or 0.85, 0.7, 2)
 
@@ -10701,12 +10673,9 @@ do
         pcall(function()
             hud.Visible = settings.Misc.KeybindsHUD ~= false and not state._gameSelectOpen
             if hud.Visible then
-                -- v207: configurable panel opacity (0 = solid, 0.9 = almost invisible)
                 local _tr = tonumber(settings.Misc.KeybindsHUDTransparency)
-                if _tr then
-                    _tr = math.clamp(_tr, 0, 0.9)
-                    hud.BackgroundTransparency = _tr
-                    pcall(function() hudSt.Transparency = math.clamp(0.5 + _tr, 0, 1) end)
+                if _tr and _hudController.SetTransparency then
+                    _hudController:SetTransparency(_tr)
                 end
                 -- v281: live HUD size
                 local _hsc = tonumber(settings.Misc.KeybindsHUDScale)
@@ -10754,6 +10723,13 @@ do
     state._novaBuilt = {}
     window.OnClose = function() window:SetVisible(false) end
     window.OnAccentChanged = function(accent) state._novaAccentOverride = accent end
+    window.OnMenuKeyChanged = function(key)
+        if key then
+            settings.MenuKey = type(key) == "string" and key or key.Name
+            if state._kbHudController then state._kbHudController:Refresh() end
+        end
+    end
+    window:SetToggleKey(_camGetKeyCode(settings.MenuKey))
 
     local building = false
     local refreshQueued = false
@@ -15137,10 +15113,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
         local key = _mouseBtnName or input.KeyCode.Name
-        if key == settings.MenuKey then
-            if state._novaWindow then state._novaWindow:ToggleVisible() end
-            return
-        end
+        if key == settings.MenuKey then return end
         if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
             if settings.Silent.Mode == "Hold" then
                 settings.Silent.Active = true
@@ -15548,44 +15521,7 @@ do
         local okDesc, desc = pcall(function()
             return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
         end)
-        if not okDesc or not desc then
-            if type(avatar) ~= "table" then return false, "description API unavailable" end
-            desc = {
-                Assets = {},
-                emotes = {},
-                bodyColors = {},
-                scales = {},
-                playerAvatarType = avatar.playerAvatarType or "R15",
-            }
-            for _, a in ipairs(avatar.assets or {}) do
-                if type(a) == "table" and a.id and type(a.assetType) == "table" and a.assetType.id then
-                    table.insert(desc.Assets, { Id = a.id, AssetType = a.assetType.id })
-                end
-            end
-            for _, e in ipairs(avatar.emotes or {}) do
-                if type(e) == "table" and e.assetId then
-                    table.insert(desc.emotes, { assetId = e.assetId, assetType = 61 })
-                end
-            end
-            local bc = avatar.bodyColors or {}
-            desc.bodyColors = {
-                head = bc.headColorId,
-                torso = bc.torsoColorId,
-                leftArm = bc.leftArmColorId,
-                rightArm = bc.rightArmColorId,
-                leftLeg = bc.leftLegColorId,
-                rightLeg = bc.rightLegColorId,
-            }
-            local sc = avatar.scales or {}
-            desc.scales = {
-                Height = sc.height,
-                Width = sc.width,
-                Head = sc.head,
-                Depth = sc.depth,
-                Proportion = sc.proportion,
-                BodyType = sc.bodyType,
-            }
-        end
+        if not okDesc or not desc then return false, "description API unavailable" end
         if type(avatar) == "table" and type(avatar.emotes) == "table" and desc.AddEmote then
             for _, e in ipairs(avatar.emotes) do
                 if type(e) == "table" and e.assetId then
@@ -15597,12 +15533,15 @@ do
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return false, "no character" end
         local function applyDesc()
-            if hum.ApplyDescription then hum:ApplyDescription(desc)
-            else hum:ApplyDescriptionAsync(desc) end
+            if hum.ApplyDescriptionAsync then
+                hum:ApplyDescriptionAsync(desc)
+            else
+                hum:ApplyDescription(desc)
+            end
         end
         local okApply, errApply = pcall(applyDesc)
         if not okApply then
-            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) else desc.emotes = {} end
+            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) end
             local ok2, err2 = pcall(applyDesc)
             if not ok2 then return false, tostring(err2 or errApply) end
         end
