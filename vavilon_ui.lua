@@ -7090,8 +7090,8 @@ function Adapter.CreateModeSelector(self, options)
 	local panelScale = Instance.new("UIScale")
 	panelScale.Name = "Scale"
 	panelScale.Parent = panel
-	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	local screen = playerGui and playerGui.AbsoluteSize
+	local camera = workspace.CurrentCamera
+	local screen = camera and camera.ViewportSize
 	if screen and screen.X > 0 and screen.Y > 0 then
 		panelScale.Scale = math.max(0.5, math.min(1, (screen.X - 40) / 600, (screen.Y - 40) / 320))
 	end
