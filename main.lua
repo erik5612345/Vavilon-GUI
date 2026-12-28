@@ -11725,6 +11725,10 @@ do
     })
     window.ScreenGui.DisplayOrder = 2000
     state._novaWindow = window
+    local function setMenuVisible(visible)
+        window:setMenuVisible(visible == true, true, true)
+    end
+    state.setMenuVisible = setMenuVisible
     if state._modActive and next(state._modActive) and window.SetReaperAlarm then
         pcall(function() window:SetReaperAlarm(true) end)
     end
@@ -11746,7 +11750,7 @@ do
     end
     state._novaTabs = {}
     state._novaBuilt = {}
-    window.OnClose = function() window:SetVisible(false) end
+    window.OnClose = function() setMenuVisible(false) end
     window.OnAccentChanged = function(accent) state._novaAccentOverride = accent end
     window.OnMenuKeyChanged = function(key)
         if key then
@@ -11825,7 +11829,7 @@ do
     state.CurrentTab = "Overview"
     buildTab("Overview")
     window:SelectTab(state._novaTabs.Overview, true)
-    if state._gameSelectOpen then window:SetVisible(false) end
+    if state._gameSelectOpen then setMenuVisible(false) end
 end
 
 -- v391: GAME SELECT RESTORED - the start popup stays. The profile is
@@ -11846,7 +11850,7 @@ do
     if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
         state._gameSelectOpen = true
         pcall(function()
-            if state._novaWindow then state._novaWindow:SetVisible(false) end
+            if state.setMenuVisible then state.setMenuVisible(false) elseif state._novaWindow then state._novaWindow:SetVisible(false) end
             if state._kbHud then state._kbHud.Visible = false end
         end)
         local _gameIcons = {
@@ -11892,7 +11896,7 @@ do
                 pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function()
-                    if state._novaWindow then state._novaWindow:SetVisible(true) end
+                    if state.setMenuVisible then state.setMenuVisible(true) elseif state._novaWindow then state._novaWindow:SetVisible(true) end
                     if state._kbHud then state._kbHud.Visible = settings.Misc.KeybindsHUD ~= false end
                 end)
                 pcall(function()

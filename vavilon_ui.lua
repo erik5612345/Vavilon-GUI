@@ -4172,7 +4172,14 @@ function Window.new(gui, options)
 		_time = 0,
 		_collapsed = false,
 		_shown = false,
-		_toggleKey = options.ToggleKey or Enum.KeyCode.RightShift,
+		isMenuOpen = true,
+		isAnimating = false,
+		_visibilityToken = 0,
+		_throwTweens = {},
+		_activeThrowState = nil,
+		_pendingMenuVisible = nil,
+		_hasShown = false,
+		_toggleKey = options.ToggleKey or Enum.KeyCode.F6,
 	}, Window)
 
 	self.Root = Core.new("Frame", {
@@ -4182,7 +4189,10 @@ function Window.new(gui, options)
 		ZIndex = 1,
 		Parent = gui,
 	})
+	self.mainContainer = self.Root
 	self.Reaper = Character.new(self.Root)
+	self.reaperContainer = self.Reaper.Back
+	self.reaperFrontContainer = self.Reaper.Front
 	self:_createPanel()
 	self:_createHeader(options)
 	self:_createStrip()
@@ -4300,12 +4310,12 @@ function Window:_createHeader(options)
 		Parent = self._header,
 	})
 	local fold = self:_createControl(controls, "Fold", 0, function()
-		self:ToggleThrow()
+		self:setMenuVisible(false)
 	end)
 	self._foldIcons = { (Icons.centered(theme, "Minus", 1, "TextDim", fold)), (Icons.centered(theme, "Plus", 1, "TextDim", fold)) }
 	self._foldIcons[2].Visible = false
 	local close = self:_createControl(controls, "Close", 32, function()
-		self:Hide()
+		self:setMenuVisible(false)
 	end)
 	Icons.centered(theme, "Close", 1, "TextDim", close)
 	close.Modal = true -- frees the cursor in first person while the window is open
@@ -4453,7 +4463,7 @@ function Window:_createOpener()
 	Look.outline(theme, self._opener, { Token = "Edge", Top = "EdgeLit", Thickness = 2 })
 	Icons.centered(theme, "Skull", 3, "Accent", self._opener)
 	self._opener.Activated:Connect(function()
-		self:Show()
+		self:setMenuVisible(true)
 	end)
 end
 
@@ -4631,7 +4641,15 @@ local function captureThrowGui(object, items)
 	end
 end
 
+local function stopThrowTweens(window)
+	for _, tween in ipairs(window._throwTweens or {}) do
+		if tween then pcall(function() tween:Cancel() end) end
+	end
+	window._throwTweens = {}
+end
+
 local function captureThrowState(window)
+	stopThrowTweens(window)
 	if window._stopTimeline then
 		window._stopTimeline()
 		window._stopTimeline = nil
@@ -4682,93 +4700,192 @@ local function restoreThrowState(window, state)
 	window._y:Set(state.homeY)
 end
 
-local function tweenThrowPosition(instance, position, duration, style, direction)
+local function tweenThrowPosition(window, instance, position, duration, style, direction)
 	if not instance or not instance.Parent then return end
 	local tween = TweenService:Create(instance, TweenInfo.new(math.max(duration, 0.01), style, direction), { Position = position })
+	table.insert(window._throwTweens, tween)
 	tween:Play()
+	return tween
 end
 
-function Window:_throwClose()
+local function setMenuContainersVisible(window, visible)
+	if window.mainContainer then window.mainContainer.Visible = visible end
+	if window.reaperContainer then window.reaperContainer.Visible = visible end
+	if window.reaperFrontContainer then window.reaperFrontContainer.Visible = visible end
+	if window.Reaper and window.Reaper._flameLayer then
+		window.Reaper._flameLayer.Visible = visible
+	end
+end
+
+function Window:_throwClose(expectedToken)
+	local token = expectedToken or self._visibilityToken
+	if self._visibilityToken ~= token then return end
 	local state = captureThrowState(self)
+	self._activeThrowState = state
 	self._shown = false
+	self.isMenuOpen = false
 	local durationScale = self.Motion.Enabled and 1 or 0.2
 	local alarm = self.Reaper._eyeAlarm
 	self.Reaper:FlashEyes(alarm and Color3.fromRGB(255, 59, 59) or Color3.fromRGB(158, 176, 204), 0.18)
 	self.Reaper:EmitFlame()
-	local captureTime = 0.18 * durationScale
+	local captureTime = 0.12 * durationScale
 	local shift = math.max(24, self._width * 0.22)
-	tweenThrowPosition(self.Reaper.Back, throwPositionOffset(state.backPosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-	tweenThrowPosition(self.Reaper.Front, throwPositionOffset(state.frontPosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	tweenThrowPosition(self, self.Reaper.Back, throwPositionOffset(state.backPosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	tweenThrowPosition(self, self.Reaper.Front, throwPositionOffset(state.frontPosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	if self.Reaper._flameLayer and state.flamePosition then
-		tweenThrowPosition(self.Reaper._flameLayer, throwPositionOffset(state.flamePosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		tweenThrowPosition(self, self.Reaper._flameLayer, throwPositionOffset(state.flamePosition, shift, 0), captureTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	end
 	self.Root.Rotation = -1.2
 	task.wait(captureTime)
-	if self._destroyed then return end
-	local throwTime = 0.3 * durationScale
-	tweenThrowPosition(self.Root, UDim2.fromOffset(-self._width - 80, state.homeY), throwTime, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+	if self._destroyed or self._visibilityToken ~= token then return end
+	local throwTime = 0.18 * durationScale
+	tweenThrowPosition(self, self.Root, UDim2.fromOffset(-self._width - 80, state.homeY), throwTime, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 	task.wait(throwTime)
-	if self._destroyed then return end
-	local fadeTime = 0.27 * durationScale
+	if self._destroyed or self._visibilityToken ~= token then return end
+	local fadeTime = 0.15 * durationScale
 	for step = 0, 10 do
 		local share = step / 10
 		setThrowFade(state, 1 - share)
 		moveThrowReaper(self, state, shift, -54 * share)
 		if step < 10 then task.wait(fadeTime / 10) end
-		if self._destroyed then return end
+		if self._destroyed or self._visibilityToken ~= token then return end
 	end
 	restoreThrowState(self, state)
-	self.Root.Visible = false
-	self:_rest()
-	self.isAnimating = false
+	self._activeThrowState = nil
 end
 
-function Window:_throwOpen()
+function Window:_throwOpen(expectedToken)
+	local token = expectedToken or self._visibilityToken
+	if self._visibilityToken ~= token then return end
 	local state = captureThrowState(self)
+	self._activeThrowState = state
 	self._shown = true
+	self.isMenuOpen = true
 	self._opener.Visible = false
 	self.Root.Visible = true
+	setMenuContainersVisible(self, true)
+	self:_pose()
 	local durationScale = self.Motion.Enabled and 1 or 0.2
 	setThrowFade(state, 0)
 	moveThrowReaper(self, state, 0, -54)
 	local startX = -self._width - 80
 	self.Root.Position = UDim2.fromOffset(startX, state.homeY)
-	local travelTime = 0.48 * durationScale
-	tweenThrowPosition(self.Root, UDim2.fromOffset(state.homeX, state.homeY), travelTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local travelTime = 0.32 * durationScale
+	tweenThrowPosition(self, self.Root, UDim2.fromOffset(state.homeX, state.homeY), travelTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	for step = 0, 10 do
 		local share = step / 10
 		setThrowFade(state, share)
 		moveThrowReaper(self, state, 0, -54 * (1 - share))
 		if step < 10 then task.wait(travelTime / 10) end
-		if self._destroyed then return end
+		if self._destroyed or self._visibilityToken ~= token then return end
 	end
-	task.wait(math.max(0, 0.27 * durationScale - travelTime))
-	if self._destroyed then return end
 	restoreThrowState(self, state)
+	self._activeThrowState = nil
 	self._time = Character.Duration
 	self:_pose()
 	self._loop:SetActive(true)
-	self.isAnimating = false
+end
+
+local function finishMenuVisibility(window, token, visible, force)
+	if window._destroyed or window._visibilityToken ~= token then return end
+	if not force and not window.isAnimating then return end
+	window._visibilityToken = token + 1
+	local state = window._activeThrowState
+	if state then
+		restoreThrowState(window, state)
+		window._activeThrowState = nil
+	end
+	window.isAnimating = false
+	window._shown = visible
+	window.isMenuOpen = visible
+	local pending = window._pendingMenuVisible
+	window._pendingMenuVisible = nil
+	if visible then
+		window._hasShown = true
+		window.Root.Visible = true
+		setMenuContainersVisible(window, true)
+		window._opener.Visible = false
+		window._loop:SetActive(true)
+		window._time = Character.Duration
+		window:_pose()
+	else
+		window.Root.Visible = false
+		setMenuContainersVisible(window, false)
+		window:_rest()
+	end
+	if pending ~= nil and pending ~= visible and not window._destroyed then
+		task.defer(function()
+			if not window._destroyed then window:setMenuVisible(pending, true, true) end
+		end)
+	end
+end
+
+function Window:setMenuVisible(visible, silent, queued)
+	if self._destroyed then return end
+	visible = visible == true
+	if self.isAnimating then
+		if queued then self._pendingMenuVisible = visible end
+		return
+	end
+	self._pendingMenuVisible = nil
+	if visible == self._shown then
+		self.isMenuOpen = visible
+		if visible then
+			self._hasShown = true
+			self.Root.Visible = true
+			setMenuContainersVisible(self, true)
+			self:_pose()
+			self._opener.Visible = false
+			self._loop:SetActive(true)
+		else
+			self.Root.Visible = false
+			setMenuContainersVisible(self, false)
+			self:_rest()
+		end
+		return
+	end
+	if visible and not self._hasShown then
+		self._hasShown = true
+		self._shown = true
+		self.isMenuOpen = true
+		self.Root.Visible = true
+		setMenuContainersVisible(self, true)
+		self:_pose()
+		self._opener.Visible = false
+		self._loop:SetActive(true)
+		self:_play(1)
+		return
+	end
+	self._cancelInteractions()
+	self.isAnimating = true
+	self._visibilityToken = self._visibilityToken + 1
+	local token = self._visibilityToken
+	self._shown = visible
+	self.isMenuOpen = visible
+	if not visible and not silent and self.Toasts then
+		pcall(function()
+			self.Toasts:Push({
+				Title = "Vavilon",
+				Text = "Menu hidden — press F6 to restore",
+				Duration = 3,
+			})
+		end)
+	end
+	task.spawn(function()
+		local ok, err = pcall(function()
+			if visible then self:_throwOpen(token) else self:_throwClose(token) end
+		end)
+		if not ok then warn("Vavilon window animation: " .. tostring(err)) end
+		finishMenuVisibility(self, token, visible, false)
+	end)
+	task.delay(0.5, function()
+		finishMenuVisibility(self, token, visible, true)
+	end)
 end
 
 function Window:ToggleThrow()
 	if self._destroyed or self.isAnimating then return end
-	local closing = self._shown
-	self._cancelInteractions()
-	self.isAnimating = true
-	task.spawn(function()
-		local ok, err = pcall(function()
-			if closing then self:_throwClose() else self:_throwOpen() end
-		end)
-		if not ok then
-			warn("Vavilon window animation: " .. tostring(err))
-			self.isAnimating = false
-			if not self._destroyed then
-				self.Root.Visible = self._shown
-				self._loop:SetActive(self._shown)
-			end
-		end
-	end)
+	self:setMenuVisible(not self.isMenuOpen)
 end
 
 function Window:_pose()
@@ -4815,29 +4932,17 @@ end
 
 function Window:_rest()
 	self.Root.Visible = false
+	setMenuContainersVisible(self, false)
 	self._loop:SetActive(false)
 	self._opener.Visible = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 end
 
 function Window:Show()
-	if self._destroyed or self._shown or self.isAnimating then
-		return
-	end
-	self._shown = true
-	self._opener.Visible = false
-	self.Root.Visible = true
-	self._loop:SetActive(true)
-	self:_play(1)
+	self:setMenuVisible(true, false, true)
 end
 
 function Window:Hide()
-	if self._destroyed or not self._shown or self.isAnimating then
-		return
-	end
-	self._shown = false
-	self._replaying = false
-	self:_cancelInteractions()
-	self:_play(-1)
+	self:setMenuVisible(false, false, true)
 end
 
 function Window:IsVisible()
@@ -5009,22 +5114,22 @@ function Window:_onKey(handler)
 end
 
 function Window:_handleInput(input, processed)
-	if processed or self._capture or input.UserInputType ~= Enum.UserInputType.Keyboard then
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+	local focused
+	pcall(function() focused = UserInputService:GetFocusedTextBox() end)
+	if input.KeyCode == self._toggleKey and not focused and not self._capture then
+		self:setMenuVisible(not self.isMenuOpen)
 		return
 	end
-	if input.KeyCode == self._toggleKey then
-		if self.isAnimating then return end
-		self:ToggleThrow()
-		return
-	end
+	if focused or processed or self._capture then return end
 	for _, handler in ipairs(self._keyHandlers) do
 		handler(input.KeyCode)
 	end
 end
 
 function Window:SetToggleKey(key)
-	self._toggleKey = key
-	self._hint.Text = key.Name .. " hides and shows the menu"
+	self._toggleKey = typeof(key) == "EnumItem" and key or Enum.KeyCode.F6
+	self._hint.Text = self._toggleKey.Name .. " hides and shows the menu"
 end
 
 -- keepGui: the gui is already being destroyed by someone else.
@@ -5034,7 +5139,11 @@ function Window:Destroy(keepGui)
 	end
 	self:_cancelInteractions()
 	self._destroyed = true
+	self._visibilityToken = self._visibilityToken + 1
+	stopThrowTweens(self)
 	self._shown = false
+	self.isMenuOpen = false
+	self.isAnimating = false
 	self._loop:Destroy()
 	self.Motion:Destroy()
 	self._maid:Clean()
@@ -7763,7 +7872,7 @@ function Adapter.CreateWindow(self, options)
 		Title = options.Title or "Vavilon",
 		Subtitle = options.Subtitle or "",
 		Theme = options.Theme or "Reaper",
-		ToggleKey = options.ToggleKey or Enum.KeyCode.RightShift,
+		ToggleKey = options.ToggleKey or Enum.KeyCode.F6,
 	})
 	local window = controller.Window
 	window._controller = controller
@@ -7832,11 +7941,11 @@ function Adapter.CreateWindow(self, options)
 	end
 
 	function window:SetVisible(visible)
-		if visible then self:Show() else self:Hide() end
+		self:setMenuVisible(visible == true, true, true)
 	end
 
 	function window:ToggleVisible()
-		if baseIsVisible(self) then self:Hide() else self:Show() end
+		self:setMenuVisible(not self.isMenuOpen)
 	end
 
 	function window:IsVisible()
@@ -9476,40 +9585,12 @@ function Adapter.CreateKeybindHUD(self, options)
 	outer.Padding = UDim.new(0, 3)
 	outer.SortOrder = Enum.SortOrder.LayoutOrder
 	outer.Parent = content
-	local header = Core.new("TextLabel", {
-		Name = "Header",
-		Text = "VAVILON // BINDS",
-		TextSize = 11,
-		Font = Enum.Font.Code,
-		TextColor3 = ice,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		BackgroundTransparency = 1,
-		TextTransparency = 0,
-		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 18),
-		LayoutOrder = 0,
-		ZIndex = 41,
-		Parent = content,
-	})
-	local headerPadding = Instance.new("UIPadding")
-	headerPadding.PaddingRight = UDim.new(0, 8)
-	headerPadding.Parent = header
-	local headerLine = Core.new("Frame", {
-		Name = "AccentLine",
-		BackgroundColor3 = ice,
-		BackgroundTransparency = 0.25,
-		Size = UDim2.new(1, 0, 0, 1),
-		LayoutOrder = 1,
-		ZIndex = 41,
-		Parent = content,
-	})
 	local listHolder = Core.new("Frame", {
 		Name = "Rows",
 		AutomaticSize = Enum.AutomaticSize.XY,
 		Size = UDim2.fromOffset(0, 30),
 		BackgroundTransparency = 1,
-		LayoutOrder = 2,
+		LayoutOrder = 1,
 		Parent = content,
 	})
 	local list = Instance.new("UIListLayout")
@@ -9541,6 +9622,16 @@ function Adapter.CreateKeybindHUD(self, options)
 	innerStroke.Thickness = 1
 	innerStroke.Transparency = 0
 	innerStroke.Parent = inner
+	local accentLine = Core.new("Frame", {
+		Name = "AccentLine",
+		Position = UDim2.fromOffset(2, 0),
+		Size = UDim2.new(1, -4, 0, 1),
+		BackgroundColor3 = ice,
+		BackgroundTransparency = 0.25,
+		Active = false,
+		ZIndex = 44,
+		Parent = hud,
+	})
 	local corners = {}
 	for _, spec in ipairs({
 		{ UDim2.new(0, 3, 0, 3), UDim2.fromOffset(5, 1) },
@@ -9599,8 +9690,7 @@ function Adapter.CreateKeybindHUD(self, options)
 		self.Frame.BackgroundTransparency = value
 		self.Stroke.Transparency = value
 		innerStroke.Transparency = value
-		header.TextTransparency = value
-		headerLine.BackgroundTransparency = math.clamp(0.25 + value, 0, 1)
+		accentLine.BackgroundTransparency = math.clamp(0.25 + value, 0, 1)
 		for _, corner in ipairs(corners) do corner.BackgroundTransparency = value end
 		for _, entry in ipairs(self.Rows) do
 			entry.Frame.BackgroundTransparency = value
@@ -9718,10 +9808,161 @@ function Adapter.CreateKeybindHUD(self, options)
 	return controller
 end
 
+local function styleSettingsControl(root)
+	if not root or not root.Parent or root:GetAttribute("VavilonSettingsStyled") then return end
+	root:SetAttribute("VavilonSettingsStyled", true)
+	local ice = Color3.fromRGB(158, 176, 204)
+	local steel = Color3.fromRGB(122, 132, 153)
+	local dark = Color3.fromRGB(11, 12, 16)
+	local darkAlt = Color3.fromRGB(14, 16, 22)
+	local hover = Color3.fromRGB(20, 24, 36)
+	local border = Color3.fromRGB(31, 33, 43)
+	local dangerBorder = Color3.fromRGB(58, 36, 43)
+	local dangerText = Color3.fromRGB(201, 122, 132)
+	local function walk(instance, callback)
+		callback(instance)
+		for _, child in ipairs(instance:GetChildren()) do walk(child, callback) end
+	end
+	local function hasAncestor(instance, names)
+		local parent = instance.Parent
+		while parent do
+			if names[parent.Name] then return true end
+			parent = parent.Parent
+		end
+		return false
+	end
+	local function paint(instance, color)
+		if instance:IsA("Frame") or instance:IsA("TextButton") or instance:IsA("TextBox") then
+			instance.BackgroundColor3 = color
+			instance.BackgroundTransparency = 0
+		end
+	end
+	local function outline(instance, color)
+		local stroke = instance:FindFirstChildOfClass("UIStroke")
+		if not stroke then
+			stroke = Instance.new("UIStroke")
+			stroke.Parent = instance
+		end
+		stroke.Color = color
+		stroke.Thickness = 1
+	end
+	local function square(instance)
+		for _, child in ipairs(instance:GetChildren()) do
+			if child:IsA("UICorner") then child.CornerRadius = UDim.new(0, 0) end
+		end
+	end
+	local function findDescendant(instance, name)
+		for _, child in ipairs(instance:GetChildren()) do
+			if child.Name == name then return child end
+			local found = findDescendant(child, name)
+			if found then return found end
+		end
+		return nil
+	end
+	local function danger(button)
+		if button.Text == "Eject" then return true end
+		for _, descendant in ipairs(button:GetDescendants()) do
+			if (descendant:IsA("TextLabel") or descendant:IsA("TextButton")) and descendant.Text == "Eject" then return true end
+		end
+		return false
+	end
+	local function paintButton(button, hovered)
+		local isDanger = danger(button)
+		local background = hovered and hover or (isDanger and darkAlt or dark)
+		local line = hovered and ice or (isDanger and dangerBorder or border)
+		local caption = hovered and (isDanger and dangerText or ice) or ice
+		paint(button, background)
+		outline(button, line)
+		square(button)
+		button.Font = Enum.Font.Code
+		button.TextColor3 = caption
+		for _, descendant in ipairs(button:GetDescendants()) do
+			if descendant:IsA("UICorner") then
+				descendant.CornerRadius = UDim.new(0, 0)
+			elseif descendant:IsA("Frame") and descendant.Name == "Fill" then
+				paint(descendant, background)
+			elseif descendant:IsA("Frame") and descendant.Name == "Line" then
+				descendant.BackgroundColor3 = line
+			elseif descendant:IsA("TextLabel") or descendant:IsA("TextButton") then
+				descendant.Font = Enum.Font.Code
+				descendant.TextColor3 = caption
+			end
+		end
+	end
+	walk(root, function(instance)
+		if instance:IsA("UICorner") then
+			instance.CornerRadius = UDim.new(0, 0)
+		elseif instance:IsA("TextBox") then
+			paint(instance, dark)
+			instance.Font = Enum.Font.Code
+			instance.TextColor3 = ice
+			instance.PlaceholderColor3 = steel
+			outline(instance, border)
+			square(instance)
+			instance.MouseEnter:Connect(function()
+				paint(instance, hover)
+				outline(instance, ice)
+			end)
+			instance.MouseLeave:Connect(function()
+				paint(instance, dark)
+				outline(instance, border)
+			end)
+			instance.Focused:Connect(function() outline(instance, ice) end)
+			instance.FocusLost:Connect(function() outline(instance, border) end)
+		elseif instance:IsA("TextLabel") then
+			instance.Font = Enum.Font.Code
+			local interactive = hasAncestor(instance, { Button = true, Face = true, Keybind = true, Cap = true, Key = true, Box = true })
+			instance.TextColor3 = interactive and ice or steel
+		elseif instance:IsA("TextButton") then
+			instance.Font = Enum.Font.Code
+			if instance.Name == "Button" or instance.Name == "Face" or instance.Name == "Keybind" then
+				paintButton(instance, false)
+				instance.MouseEnter:Connect(function() paintButton(instance, true) end)
+				instance.MouseLeave:Connect(function() paintButton(instance, false) end)
+			else
+				local container = findDescendant(instance, "Cap") or findDescendant(instance, "Key") or findDescendant(instance, "Box")
+				if container then
+					local function hoverContainer(hovered)
+						paint(container, hovered and hover or darkAlt)
+						outline(container, hovered and ice or border)
+						for _, descendant in ipairs(container:GetDescendants()) do
+							if descendant:IsA("Frame") and descendant.Name == "Fill" then
+								paint(descendant, hovered and hover or darkAlt)
+							elseif descendant:IsA("Frame") and descendant.Name == "Line" then
+								descendant.BackgroundColor3 = hovered and ice or border
+							end
+						end
+					end
+					instance.MouseEnter:Connect(function() hoverContainer(true) end)
+					instance.MouseLeave:Connect(function() hoverContainer(false) end)
+				end
+			end
+		elseif instance:IsA("Frame") then
+			local container = instance.Name == "Box" or instance.Name == "Niche" or instance.Name == "Key" or instance.Name == "Cap" or instance.Name == "Side"
+			if container then
+				paint(instance, darkAlt)
+				outline(instance, border)
+				square(instance)
+			elseif instance.Name == "Fill" and not hasAncestor(instance, { Face = true, Button = true, Keybind = true }) and hasAncestor(instance, { Box = true, Niche = true, Key = true, Cap = true, Side = true }) then
+				paint(instance, darkAlt)
+			elseif instance.Name == "Line" and not hasAncestor(instance, { Face = true, Button = true, Keybind = true }) and hasAncestor(instance, { Box = true, Niche = true, Key = true, Cap = true, Side = true }) then
+				instance.BackgroundColor3 = border
+			end
+		end
+	end)
+end
+
 local baseSectionNew = Section.new
 function Section.new(tab, options, order, column)
 	local section = baseSectionNew(tab, options, order, column)
 	section.Frame = section.Instance
+	if tab.Name == "Settings" or (tab.Page and tab.Page.Name == "Settings") then
+		section.List.ChildAdded:Connect(function(child)
+			task.defer(function()
+				if child.Parent == section.List then styleSettingsControl(child) end
+			end)
+		end)
+	end
 	return section
 end
 
