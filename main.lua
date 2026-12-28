@@ -3573,6 +3573,7 @@ local _mouseBtnNameOf = function(uin)
     return nil
 end
 state._toast = function(text, accent)
+    if state._gameSelectOpen then return end
     state._toastSeq = (state._toastSeq or 0) + 1
     state._toastLog = state._toastLog or {}
     table.insert(state._toastLog, { t = os.clock(), text = tostring(text) })
@@ -12038,8 +12039,9 @@ do
     })
     window.ScreenGui.DisplayOrder = 2000
     state._novaWindow = window
-    if state._gameSelectOpen and window.ScreenGui then
-        window.ScreenGui.Enabled = false
+    if state._gameSelectOpen and window.SetHandOnly then
+        window:SetHandOnly(true)
+        window.ScreenGui.DisplayOrder = 4000
     end
     local function setMenuVisible(visible)
         window:setMenuVisible(visible == true, true, true)
@@ -12210,8 +12212,12 @@ do
                 pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function()
+                    if state._novaWindow and state._novaWindow.SetHandOnly then
+                        state._novaWindow:SetHandOnly(false)
+                    end
                     ScreenGui.Enabled = true
                     if state._novaWindow and state._novaWindow.ScreenGui then
+                        state._novaWindow.ScreenGui.DisplayOrder = 2000
                         state._novaWindow.ScreenGui.Enabled = true
                     end
                     if state.setMenuVisible then state.setMenuVisible(true) elseif state._novaWindow then state._novaWindow:SetVisible(true) end
