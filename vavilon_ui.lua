@@ -1,0 +1,6154 @@
+-- Built from src/ by tools/bundle.js. Edit the sources, not this file.
+local modules, loaded = {}, {}
+local function import(name)
+	if loaded[name] == nil then
+		loaded[name] = modules[name]()
+	end
+	return loaded[name]
+end
+
+modules["Character"] = function()
+--[[
+	Character: the Reaper himself.
+	  Back layer  (ZIndex 1)  hood and skull, shoulders and scythe, smoke, the moving eyes
+	  Front layer (ZIndex 4)  the bone hand, five parts, on top of the window edge
+
+	character:Pose(t) places everything for the moment t of the entrance (seconds). It keeps
+	no state between calls, so the entrance can be reversed at any point without a jump.
+	character:Animate(deltaTime) runs what lives on its own: gaze, breathing and smoke.
+
+	Distances are in matrix cells unless a comment says otherwise.
+]]
+
+local GuiService = game:GetService("GuiService")
+local UserInputService = game:GetService("UserInputService")
+
+local Core = import("Core")
+local PixelArt = import("PixelArt")
+local Smoke = import("Smoke")
+local Sprite = import("ReaperSprite")
+
+local BACK_LAYER = 1
+local FRONT_LAYER = 4
+
+local HEADROOM = 6 -- free rows above the scythe for the breathing
+local OVERLAP = 2 -- rows of the back layer that lie under the window edge
+
+local HAND_LIFT = 26 -- raises the claws clear of the window edge
+local FINGER_LIFT = 4 -- extra rows, so the fingers close after the palm
+
+-- seconds
+local RISE_START, RISE_TIME = 0.18, 0.95
+local GRIP_START, GRIP_TIME = 0.98, 0.28
+local FINGER_DELAY = 0.06
+local EYES_START, EYES_TIME = 0.70, 0.35
+
+local GLOW, GLOW_INHALED = 0.20, 0.34 -- opacity
+local GLOW_STEP = 0.02
+local EYE_SHIFT_X = 3 -- leaves a cell to the rim of the socket
+local EYE_SHIFT_UP, EYE_SHIFT_DOWN = 1, 2
+local EYE_REACH = 110 -- distance from the eyes to the cursor for the full shift
+local EYE_SPEED = 11
+
+local BREATH_TIME = 4.6 -- seconds for one breath
+local INHALED, EXHALING, EXHALED = 0.36, 0.44, 0.84 -- shares of a breath
+local HEAD_LAG = 0.03
+local SHOULDER_RISE, HEAD_RISE = 2, 3
+local SMOKE_FROM, SMOKE_TO = 0.45, 0.74
+local SMOKE_GAP = 0.024 -- seconds between puffs
+
+local FINGERS = { Pinky = 0, Ring = 1, Middle = 2, Index = 3 }
+
+-- The eye, cell by cell: name, colour, x, y, width, height. The first two are its glow.
+local EYE = {
+	{ "Glow", "E", -2, 0, 10, 4 },
+	{ "Glow", "E", -1, -1, 8, 6 },
+	{ "Iris", "D", 1, 0, 4, 4 },
+	{ "Iris", "E", 2, 0, 2, 4 },
+	{ "Iris", "E", 0, 1, 6, 2 },
+	{ "Pupil", "F", 2, 1, 2, 2 },
+}
+
+local Character = {}
+Character.__index = Character
+
+Character.Duration = GRIP_START + GRIP_TIME + 4 * FINGER_DELAY
+Character.Columns = Sprite.Columns
+Character.Rows = Sprite.EdgeRow + Sprite.HandReach
+
+local function progress(t, start, duration)
+	return math.clamp((t - start) / duration, 0, 1)
+end
+
+local function easeOutCubic(x)
+	return 1 - (1 - x) ^ 3
+end
+
+local function easeInOutQuad(x)
+	if x < 0.5 then
+		return 2 * x * x
+	end
+	return 1 - (2 - 2 * x) ^ 2 / 2
+end
+
+local function easeInOutSine(x)
+	return 0.5 - math.cos(math.pi * x) / 2
+end
+
+-- How full the chest is, 0 to 1, at a given share of the breath.
+local function chest(phase)
+	phase = phase % 1
+	if phase < INHALED then
+		return easeInOutSine(phase / INHALED)
+	elseif phase < EXHALING then
+		return 1
+	elseif phase < EXHALED then
+		return 1 - easeInOutSine((phase - EXHALING) / (EXHALED - EXHALING))
+	end
+	return 0
+end
+
+-- The meshes never change, so they are computed once per game session.
+local meshCache
+
+local function getMeshes()
+	if not meshCache then
+		meshCache = {
+			Head = PixelArt.mesh(Sprite.Head, Sprite.HeadOrder),
+			Torso = PixelArt.mesh(Sprite.Torso, Sprite.TorsoOrder),
+			Hand = {},
+		}
+		for _, part in ipairs(Sprite.Hand) do
+			meshCache.Hand[part.Name] = PixelArt.mesh(part.Pixels, Sprite.HandOrder)
+		end
+	end
+	return meshCache
+end
+
+function Character.new(root)
+	local self = setmetatable({
+		_pixel = 0,
+		_time = 0,
+		_tracking = true,
+		_enabled = true,
+		_breathing = true,
+		_smoking = true,
+		_lookX = 0,
+		_lookY = 0,
+		_phase = 0,
+		_depth = 1, -- 0 to 1, fades the breathing in and out
+		_puffDelay = 0,
+		_lit = 0,
+		FrameCount = 0,
+	}, Character)
+
+	local colors = {}
+	for key, hex in pairs(Sprite.Palette) do
+		colors[key] = Color3.fromHex(hex)
+	end
+	local meshes = getMeshes()
+
+	-- Cut off just under the window edge, so nothing shows below a folded window.
+	self.Back = Core.new("Frame", {
+		Name = "ReaperBody",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = BACK_LAYER,
+		Parent = root,
+	})
+	self._figure = Core.new("Frame", {
+		Name = "Figure",
+		BackgroundTransparency = 1,
+		ZIndex = BACK_LAYER,
+		Parent = self.Back,
+	})
+	self._head = self:_addSprite("Head", meshes.Head, colors, BACK_LAYER, self._figure)
+	self._torso = self:_addSprite("Torso", meshes.Torso, colors, BACK_LAYER, self._figure)
+	self._smoke = Smoke.new(self._figure, BACK_LAYER)
+	self.FrameCount = self.FrameCount + self._smoke.FrameCount
+	self:_createEyes(colors) -- after the smoke: the eyes shine through it
+
+	self.Front = Core.new("Frame", {
+		Name = "ReaperHand",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = FRONT_LAYER,
+		Parent = root,
+	})
+	self._hand = {}
+	for _, part in ipairs(Sprite.Hand) do
+		local sprite = self:_addSprite(part.Name, meshes.Hand[part.Name], colors, FRONT_LAYER, self.Front)
+		table.insert(self._hand, { sprite = sprite, row = part.FirstRow, finger = FINGERS[part.Name] })
+	end
+	return self
+end
+
+function Character:_addSprite(name, mesh, colors, layer, parent)
+	local sprite = PixelArt.newSprite(mesh, colors, layer)
+	sprite.Instance.Name = name
+	sprite.Instance.Parent = parent
+	self.FrameCount = self.FrameCount + #sprite.Frames
+	return sprite
+end
+
+function Character:_createEyes(colors)
+	self._face = Core.new("Frame", {
+		Name = "Face",
+		BackgroundTransparency = 1,
+		ZIndex = BACK_LAYER,
+		Parent = self._figure,
+	})
+	self._eyes = {}
+	for _, socket in ipairs(Sprite.Eyes) do
+		local clip = Core.new("Frame", {
+			Name = "Socket",
+			BackgroundTransparency = 1,
+			ClipsDescendants = true,
+			ZIndex = BACK_LAYER,
+			Parent = self._face,
+		})
+		local iris = Core.new("Frame", {
+			Name = "Eye",
+			BackgroundTransparency = 1,
+			ZIndex = BACK_LAYER,
+			Parent = clip,
+		})
+		local frames = {}
+		for index, cells in ipairs(EYE) do
+			frames[index] = Core.new("Frame", {
+				Name = cells[1],
+				BackgroundColor3 = colors[cells[2]],
+				BackgroundTransparency = 1,
+				ZIndex = BACK_LAYER,
+				Parent = iris,
+			})
+		end
+		self.FrameCount = self.FrameCount + #frames
+		table.insert(self._eyes, { socket = socket, clip = clip, iris = iris, frames = frames })
+	end
+end
+
+-- x is the left side of the matrix inside the root; the window edge is at y = 0.
+function Character:Layout(x, pixel)
+	self._x = x
+	if self._pixel ~= pixel then
+		self._pixel = pixel
+		self._eyeX, self._breathOffset = nil, nil
+		self._head:SetPixelSize(pixel)
+		self._torso:SetPixelSize(pixel)
+		self._smoke:SetPixelSize(pixel)
+		for _, part in ipairs(self._hand) do
+			part.sprite:SetPixelSize(pixel)
+		end
+		for _, eye in ipairs(self._eyes) do
+			local socket = eye.socket
+			eye.clip.Position = UDim2.fromOffset(Core.round(socket.Column * pixel), Core.round(socket.Row * pixel))
+			eye.clip.Size = UDim2.fromOffset(Core.round(socket.Width * pixel), Core.round(socket.Height * pixel))
+			for index, frame in ipairs(eye.frames) do
+				local cells = EYE[index]
+				local left, top = Core.round(cells[3] * pixel), Core.round(cells[4] * pixel)
+				frame.Position = UDim2.fromOffset(left, top)
+				frame.Size = UDim2.fromOffset(
+					Core.round((cells[3] + cells[5]) * pixel) - left,
+					Core.round((cells[4] + cells[6]) * pixel) - top
+				)
+			end
+		end
+	end
+	local above = Core.round((Sprite.EdgeRow + HEADROOM) * pixel)
+	self.Back.Position = UDim2.fromOffset(x, -above)
+	self.Back.Size = UDim2.fromOffset(Core.round(Sprite.Columns * pixel), above + Core.round(OVERLAP * pixel))
+	self:Pose(self._time)
+	self:_placeEyes()
+	self:_placeBreath()
+end
+
+---------------------------------------------------------------------------
+-- Entrance
+
+function Character:Pose(t)
+	self._time = t
+	local pixel = self._pixel
+	local edge = Sprite.EdgeRow
+	local visible = self._enabled and t > RISE_START
+	self.Back.Visible = visible
+	self.Front.Visible = visible
+	if not visible then
+		self._phase, self._puffDelay = 0, 0
+		self._smoke:Clear()
+		return
+	end
+
+	local depth = edge + OVERLAP + HEAD_RISE
+	local sunk = (1 - easeOutCubic(progress(t, RISE_START, RISE_TIME))) * depth * pixel
+	self._figure.Position = UDim2.fromOffset(0, Core.round(HEADROOM * pixel + sunk))
+
+	-- Until the grip begins the hand exists only above the edge, as if it came from behind.
+	local top = (edge + OVERLAP) * pixel
+	local below = t < GRIP_START and 0 or (HAND_LIFT + 2) * pixel
+	self.Front.Position = UDim2.fromOffset(self._x, -Core.round(top))
+	self.Front.Size = UDim2.fromOffset(Core.round(Sprite.HandColumns * pixel), Core.round(top + below))
+
+	local palmLift = (1 - easeInOutQuad(progress(t, GRIP_START, GRIP_TIME))) * HAND_LIFT
+	for _, part in ipairs(self._hand) do
+		local lift = palmLift
+		if part.finger then
+			local start = GRIP_START + (part.finger + 1) * FINGER_DELAY
+			lift = lift + (1 - easeInOutQuad(progress(t, start, GRIP_TIME))) * FINGER_LIFT
+		end
+		local y = (part.row - edge - lift) * pixel + sunk + top
+		part.sprite.Instance.Position = UDim2.fromOffset(0, Core.round(y))
+	end
+
+	self._lit = easeInOutQuad(progress(t, EYES_START, EYES_TIME))
+	self:_paintEyes()
+end
+
+---------------------------------------------------------------------------
+-- Eyes
+
+function Character:_paintEyes()
+	local full = self._breathing and chest(self._phase) * self._depth or 0
+	local glow = Core.round((GLOW + (GLOW_INHALED - GLOW) * full) / GLOW_STEP) * GLOW_STEP
+	if glow == self._paintedGlow and self._lit == self._paintedLit then
+		return
+	end
+	self._paintedGlow, self._paintedLit = glow, self._lit
+	for _, eye in ipairs(self._eyes) do
+		for index, frame in ipairs(eye.frames) do
+			frame.BackgroundTransparency = 1 - (EYE[index][1] == "Glow" and glow or 1) * self._lit
+		end
+	end
+end
+
+-- Moves both eyes by the same amount, so they never cross or drift apart.
+function Character:_placeEyes()
+	local pixel = self._pixel
+	local vertical = self._lookY < 0 and EYE_SHIFT_UP or EYE_SHIFT_DOWN
+	local x = Core.round((Sprite.EyeRest.Column + self._lookX * EYE_SHIFT_X) * pixel)
+	local y = Core.round((Sprite.EyeRest.Row + self._lookY * vertical) * pixel)
+	if x == self._eyeX and y == self._eyeY then
+		return
+	end
+	self._eyeX, self._eyeY = x, y
+	for _, eye in ipairs(self._eyes) do
+		eye.iris.Position = UDim2.fromOffset(x, y)
+	end
+end
+
+function Character:_track(deltaTime)
+	local goalX, goalY = 0, 0
+	if self._tracking then
+		-- GetMouseLocation counts from the screen corner, AbsolutePosition from below the top bar.
+		local mouse = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+		local pixel = self._pixel
+		local origin = self.Back.AbsolutePosition
+		local deltaX = mouse.X - (origin.X + Sprite.SkullColumn * pixel)
+		local deltaY = mouse.Y - (origin.Y + (HEADROOM + Sprite.EyeRow) * pixel)
+		local distance = math.sqrt(deltaX * deltaX + deltaY * deltaY)
+		if distance > 0 then
+			local strength = math.min(1, distance / (EYE_REACH * pixel))
+			goalX = deltaX / distance * strength
+			goalY = deltaY / distance * strength
+		end
+	end
+	local blend = 1 - math.exp(-EYE_SPEED * deltaTime)
+	self._lookX = self._lookX + (goalX - self._lookX) * blend
+	self._lookY = self._lookY + (goalY - self._lookY) * blend
+	self:_placeEyes()
+end
+
+---------------------------------------------------------------------------
+-- Breathing
+
+-- The shoulders lift with the chest, the head follows a moment later and a little higher.
+function Character:_placeBreath()
+	local pixel = self._pixel
+	local shoulders = Core.round(chest(self._phase) * SHOULDER_RISE * self._depth * pixel)
+	local head = Core.round(chest(self._phase - HEAD_LAG) * HEAD_RISE * self._depth * pixel)
+	if shoulders ~= self._shoulderOffset or self._breathOffset == nil then
+		self._shoulderOffset = shoulders
+		self._torso.Instance.Position = UDim2.fromOffset(0, -shoulders)
+	end
+	if head ~= self._breathOffset then
+		self._breathOffset = head
+		self._head.Instance.Position = UDim2.fromOffset(0, -head)
+		self._face.Position = UDim2.fromOffset(0, -head)
+	end
+end
+
+function Character:_breathe(deltaTime)
+	local standing = self._time >= Character.Duration
+	-- The first breath waits for the grip; one that has begun goes on while he sinks.
+	if standing or self._phase > 0 then
+		self._phase = (self._phase + deltaTime / BREATH_TIME) % 1
+	end
+	local goal = self._breathing and 1 or 0
+	if self._depth ~= goal then
+		local change = deltaTime / 0.6
+		self._depth = goal > self._depth and math.min(1, self._depth + change) or math.max(0, self._depth - change)
+	end
+	self:_placeBreath()
+	self:_paintEyes()
+
+	local exhaling = self._phase >= SMOKE_FROM and self._phase < SMOKE_TO
+	if standing and exhaling and self._smoking and self._breathing then
+		self._puffDelay = self._puffDelay - deltaTime
+		while self._puffDelay <= 0 do
+			self._puffDelay = self._puffDelay + SMOKE_GAP
+			local mouth = Sprite.Mouth
+			local column = mouth.Column + (math.random() - 0.5) * mouth.Width
+			self._smoke:Emit(column, mouth.Row - self._breathOffset / self._pixel)
+		end
+	end
+	self._smoke:Step(deltaTime)
+end
+
+-- Animator callback, once per frame.
+function Character:Animate(deltaTime)
+	if self.Back.Visible then
+		self:_track(deltaTime)
+		self:_breathe(deltaTime)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Switches
+
+function Character:SetTracking(enabled)
+	self._tracking = enabled
+end
+
+function Character:SetBreathing(enabled)
+	self._breathing = enabled
+end
+
+function Character:SetSmoke(enabled)
+	self._smoking = enabled
+end
+
+function Character:SetEnabled(enabled)
+	self._enabled = enabled
+	self:Pose(self._time)
+end
+
+return Character
+end
+
+modules["Core"] = function()
+--[[
+	Core: the small tools every other module is built on.
+	  Core.new     creates an instance from a property table (Parent is applied last)
+	  Core.Maid    owns connections and callbacks, releases them all at once
+	  Core.Loop    one RenderStepped connection shared by every animator
+	  Core.drag    follows one pointer press until it is released
+]]
+
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Core = {}
+
+---------------------------------------------------------------------------
+-- Instances
+
+local DEFAULTS = {
+	Frame = { BorderSizePixel = 0 },
+	TextLabel = { BorderSizePixel = 0, BackgroundTransparency = 1, Text = "" },
+	TextButton = { BorderSizePixel = 0, AutoButtonColor = false, Text = "" },
+	TextBox = { BorderSizePixel = 0, ClearTextOnFocus = false, Text = "" },
+	ScrollingFrame = { BorderSizePixel = 0, BackgroundTransparency = 1 },
+}
+
+function Core.new(className, properties)
+	local instance = Instance.new(className)
+	for key, value in pairs(DEFAULTS[className] or {}) do
+		instance[key] = value
+	end
+	for key, value in pairs(properties) do
+		if key ~= "Parent" then
+			instance[key] = value
+		end
+	end
+	instance.Parent = properties.Parent
+	return instance
+end
+
+function Core.padding(parent, left, top, right, bottom)
+	return Core.new("UIPadding", {
+		PaddingLeft = UDim.new(0, left),
+		PaddingTop = UDim.new(0, top),
+		PaddingRight = UDim.new(0, right or left),
+		PaddingBottom = UDim.new(0, bottom or top),
+		Parent = parent,
+	})
+end
+
+function Core.list(parent, gap, direction)
+	return Core.new("UIListLayout", {
+		FillDirection = direction or Enum.FillDirection.Vertical,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, gap or 0),
+		Parent = parent,
+	})
+end
+
+---------------------------------------------------------------------------
+-- Maid
+
+local Maid = {}
+Maid.__index = Maid
+
+function Maid.new()
+	return setmetatable({ _tasks = {} }, Maid)
+end
+
+-- Accepts a connection, a function or an instance.
+function Maid:Give(item)
+	table.insert(self._tasks, item)
+	return item
+end
+
+function Maid:Clean()
+	local tasks = self._tasks
+	self._tasks = {}
+	for index = #tasks, 1, -1 do
+		local item = tasks[index]
+		if type(item) == "function" then
+			item()
+		elseif typeof(item) == "RBXScriptConnection" then
+			item:Disconnect()
+		else
+			item:Destroy()
+		end
+	end
+end
+
+Core.Maid = Maid
+
+---------------------------------------------------------------------------
+-- Loop: connected only while it is active and has something to animate
+
+local Loop = {}
+Loop.__index = Loop
+
+function Loop.new()
+	return setmetatable({ _entries = {}, _active = false, _connection = nil }, Loop)
+end
+
+function Loop:_sync()
+	local needed = self._active and #self._entries > 0
+	if needed and not self._connection then
+		self._connection = RunService.RenderStepped:Connect(function(deltaTime)
+			self:_step(deltaTime)
+		end)
+	elseif not needed and self._connection then
+		self._connection:Disconnect()
+		self._connection = nil
+	end
+end
+
+function Loop:_step(deltaTime)
+	-- _entries is replaced, never edited, so callbacks may add or remove animators freely
+	for _, entry in ipairs(self._entries) do
+		if entry.alive then
+			entry.callback(deltaTime)
+		end
+	end
+end
+
+function Loop:Add(callback)
+	local entry = { callback = callback, alive = true }
+	local entries = {}
+	for _, other in ipairs(self._entries) do
+		table.insert(entries, other)
+	end
+	table.insert(entries, entry)
+	self._entries = entries
+	self:_sync()
+
+	return function()
+		if not entry.alive then
+			return
+		end
+		entry.alive = false
+		local remaining = {}
+		for _, other in ipairs(self._entries) do
+			if other ~= entry then
+				table.insert(remaining, other)
+			end
+		end
+		self._entries = remaining
+		self:_sync()
+	end
+end
+
+function Loop:SetActive(active)
+	self._active = active
+	self:_sync()
+end
+
+function Loop:Destroy()
+	for _, entry in ipairs(self._entries) do
+		entry.alive = false
+	end
+	self._entries = {}
+	self:SetActive(false)
+end
+
+Core.Loop = Loop
+
+---------------------------------------------------------------------------
+-- Pointer helpers
+
+function Core.isPress(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Calls onMove(position) while the press that started with `input` lasts.
+-- Returns a function that ends the drag early.
+function Core.drag(input, onMove, onEnd)
+	local moved, ended
+	local finished = false
+
+	local function finish()
+		if finished then
+			return
+		end
+		finished = true
+		moved:Disconnect()
+		ended:Disconnect()
+		if onEnd then
+			onEnd()
+		end
+	end
+
+	moved = UserInputService.InputChanged:Connect(function(changed)
+		local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+			and changed.UserInputType == Enum.UserInputType.MouseMovement
+		if isMouse or changed == input then
+			onMove(changed.Position)
+		end
+	end)
+	ended = UserInputService.InputEnded:Connect(function(released)
+		if released == input or (released.UserInputType == input.UserInputType
+			and input.UserInputType == Enum.UserInputType.MouseButton1) then
+			finish()
+		end
+	end)
+
+	onMove(input.Position)
+	return finish
+end
+
+function Core.round(value)
+	return math.floor(value + 0.5)
+end
+
+function Core.lerp(from, to, share)
+	return from + (to - from) * share
+end
+
+function Core.mix(from, to, share)
+	return Color3.new(Core.lerp(from.R, to.R, share), Core.lerp(from.G, to.G, share), Core.lerp(from.B, to.B, share))
+end
+
+return Core
+end
+
+modules["Icons"] = function()
+--[[
+	Icons: 9x9 one-colour pixel icons, drawn with the same mesher as the Reaper.
+	Icons.new returns a transparent frame and the list of Frames to recolour.
+]]
+
+local Core = import("Core")
+local PixelArt = import("PixelArt")
+
+local Icons = {}
+
+Icons.Shapes = {
+	Skull = {
+		"..#####..",
+		".#######.",
+		"#########",
+		"#..###..#",
+		"#..###..#",
+		"####.####",
+		".#######.",
+		"..#.#.#..",
+		"..#.#.#..",
+	},
+	Eye = {
+		".........",
+		"..#####..",
+		".#.....#.",
+		"#..###..#",
+		"#..###..#",
+		"#..###..#",
+		".#.....#.",
+		"..#####..",
+		".........",
+	},
+	Moon = {
+		"...####..",
+		".####....",
+		".###.....",
+		"####.....",
+		"####.....",
+		"####....#",
+		".####..##",
+		".#######.",
+		"...####..",
+	},
+	Sliders = {
+		".#.......",
+		"###.#####",
+		".#.......",
+		".....#...",
+		"####.###.",
+		".....#...",
+		"..#......",
+		"##.######",
+		"..#......",
+	},
+	Scythe = {
+		"..#####..",
+		".#######.",
+		"##...####",
+		"......##.",
+		".....##..",
+		"....##...",
+		"...##....",
+		"..##.....",
+		".##......",
+	},
+	Close = {
+		"##.....##",
+		"###...###",
+		".###.###.",
+		"..#####..",
+		"...###...",
+		"..#####..",
+		".###.###.",
+		"###...###",
+		"##.....##",
+	},
+	Minus = {
+		".........",
+		".........",
+		".........",
+		".#######.",
+		".#######.",
+		".#######.",
+		".........",
+		".........",
+		".........",
+	},
+	Plus = {
+		".........",
+		"...###...",
+		"...###...",
+		".#######.",
+		".#######.",
+		".#######.",
+		"...###...",
+		"...###...",
+		".........",
+	},
+	Down = {
+		".........",
+		".........",
+		"##.....##",
+		"###...###",
+		".###.###.",
+		"..#####..",
+		"...###...",
+		"....#....",
+		".........",
+	},
+}
+
+function Icons.new(theme, name, pixel, token)
+	local shape = Icons.Shapes[name]
+	if not shape then
+		error("Unknown icon: " .. tostring(name), 2)
+	end
+	local sprite = PixelArt.newSprite(PixelArt.mesh(shape, "#"), { ["#"] = theme:Color(token) }, 1)
+	sprite:SetPixelSize(pixel)
+	sprite.Instance.Name = name .. "Icon"
+	sprite.Instance.Size = UDim2.fromOffset(9 * pixel, 9 * pixel)
+	for _, frame in ipairs(sprite.Frames) do
+		theme:Paint(frame, { BackgroundColor3 = token })
+	end
+	return sprite.Instance, sprite.Frames
+end
+
+function Icons.shift(theme, frames, token)
+	for _, frame in ipairs(frames) do
+		theme:Shift(frame, { BackgroundColor3 = token })
+	end
+end
+
+-- A sprite centred in its parent.
+function Icons.centered(theme, name, pixel, token, parent)
+	local icon, frames = Icons.new(theme, name, pixel, token)
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.5)
+	icon.Parent = parent
+	return icon, frames
+end
+
+return Icons
+end
+
+modules["Look"] = function()
+--[[
+	Look: the parts every surface of the interface is made of.
+	  Look.fill      the face of a plate, drawn under everything else in its parent
+	  Look.outline   a pixel border with stepped corners
+	  Look.text      a label in one of the styles of Theme.Type
+	  Look.entry     a text field
+	  Look.states    tells a button when it is pointed at or pressed
+]]
+
+local Core = import("Core")
+local Theme = import("Theme")
+
+local Look = {}
+
+local LINE_LAYER = 5
+
+-- Reports "Idle", "Hover" or "Press" for a button. The connections die with the button.
+function Look.states(button, onState)
+	local inside = false
+	button.MouseEnter:Connect(function()
+		inside = true
+		onState("Hover")
+	end)
+	button.MouseLeave:Connect(function()
+		inside = false
+		onState("Idle")
+	end)
+	button.InputBegan:Connect(function(input)
+		if Core.isPress(input) then
+			onState("Press")
+		end
+	end)
+	button.InputEnded:Connect(function(input)
+		if Core.isPress(input) then
+			onState(inside and input.UserInputType ~= Enum.UserInputType.Touch and "Hover" or "Idle")
+		end
+	end)
+end
+
+function Look.fill(theme, parent, token, inset)
+	inset = inset or 1
+	local fill = Core.new("Frame", {
+		Name = "Fill",
+		Position = UDim2.fromOffset(inset, inset),
+		Size = UDim2.new(1, -inset * 2, 1, -inset * 2),
+		ZIndex = 0,
+		Parent = parent,
+	})
+	return theme:Paint(fill, { BackgroundColor3 = token })
+end
+
+local Outline = {}
+Outline.__index = Outline
+
+--[[
+	options.Token        colour of the lines
+	options.Top, Bottom  other colours for the upper and the lower side
+	options.Thickness    1 by default
+	options.Inset        distance from the sides of the parent
+	The parent must have no layout and no padding.
+]]
+function Look.outline(theme, parent, options)
+	local t, inset = options.Thickness or 1, options.Inset or 0
+	local corner, start = inset + t, inset + t * 2
+	local side = options.Token
+	local top, bottom = options.Top or side, options.Bottom or side
+	local self = setmetatable({ _theme = theme, Frames = {} }, Outline)
+	for _, line in ipairs({
+		{ top, UDim2.new(0, start, 0, inset), UDim2.new(1, -start * 2, 0, t) },
+		{ bottom, UDim2.new(0, start, 1, -inset - t), UDim2.new(1, -start * 2, 0, t) },
+		{ side, UDim2.new(0, inset, 0, start), UDim2.new(0, t, 1, -start * 2) },
+		{ side, UDim2.new(1, -inset - t, 0, start), UDim2.new(0, t, 1, -start * 2) },
+		{ top, UDim2.new(0, corner, 0, corner), UDim2.fromOffset(t, t) },
+		{ top, UDim2.new(1, -corner - t, 0, corner), UDim2.fromOffset(t, t) },
+		{ bottom, UDim2.new(0, corner, 1, -corner - t), UDim2.fromOffset(t, t) },
+		{ bottom, UDim2.new(1, -corner - t, 1, -corner - t), UDim2.fromOffset(t, t) },
+	}) do
+		local frame = Core.new("Frame", {
+			Name = "Line",
+			Position = line[2],
+			Size = line[3],
+			ZIndex = options.ZIndex or LINE_LAYER,
+			Parent = parent,
+		})
+		theme:Paint(frame, { BackgroundColor3 = line[1] })
+		table.insert(self.Frames, frame)
+	end
+	return self
+end
+
+function Outline:Shift(token, duration)
+	for _, frame in ipairs(self.Frames) do
+		self._theme:Shift(frame, { BackgroundColor3 = token }, duration)
+	end
+end
+
+local function style(instance, kind, properties)
+	for key, value in pairs(Theme.Type[kind]) do
+		instance[key] = value
+	end
+	for key, value in pairs(properties) do
+		if key ~= "Parent" then
+			instance[key] = value
+		end
+	end
+end
+
+function Look.text(theme, kind, properties, token)
+	local label = Core.new("TextLabel", {
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	style(label, kind, properties)
+	theme:Paint(label, { TextColor3 = token or "Text" })
+	label.Parent = properties.Parent
+	return label
+end
+
+function Look.entry(theme, properties, token)
+	local entry = Core.new("TextBox", {
+		Name = "Entry",
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	style(entry, "Label", properties)
+	theme:Paint(entry, { TextColor3 = token or "Text", PlaceholderColor3 = "TextDim" })
+	entry.Parent = properties.Parent
+	return entry
+end
+
+return Look
+end
+
+modules["Motion"] = function()
+--[[
+	Motion: numbers that glide to their goal.
+		local x = motion:Value(0, 18, function(now) frame.Position = ... end)
+		x:To(120)     glides there; a new goal on the way keeps the speed, so nothing jerks
+		x:Set(120)    jumps there
+		x:Nudge(30)   pushes the value aside, it glides back to its goal
+		x:Stop()      forgets it, for things that are about to be destroyed
+
+	Every value is a critically damped spring: quick start, soft landing, no overshoot. The
+	result does not depend on the frame rate, and nothing runs while every value rests.
+	motion.Enabled = false turns all glides into jumps.
+]]
+
+local Core = import("Core")
+
+local LONGEST_FRAME = 1 / 20
+local PRECISION = 0.002
+
+local Value = {}
+Value.__index = Value
+
+function Value:Set(goal)
+	self.now, self.goal, self._speed = goal, goal, 0
+	self._active, self._done = false, nil
+	self._apply(goal)
+end
+
+-- onDone runs once, when the value has arrived. A newer call replaces it.
+function Value:To(goal, onDone)
+	self.goal = goal
+	if not self._motion.Enabled or (self.now == goal and self._speed == 0) then
+		self:Set(goal)
+		if onDone then
+			onDone()
+		end
+		return
+	end
+	self._done = onDone
+	self._active = true
+	self._motion:_list(self)
+end
+
+function Value:Nudge(distance)
+	if self._motion.Enabled then
+		self.now = self.now + distance
+		self._apply(self.now)
+		self:To(self.goal)
+	end
+end
+
+function Value:Stop()
+	self._active, self._done = false, nil
+end
+
+function Value:_advance(deltaTime)
+	local rate = self._rate
+	local distance = self.now - self.goal
+	local pull = (self._speed + rate * distance) * deltaTime
+	local decay = math.exp(-rate * deltaTime)
+	self.now = self.goal + (distance + pull) * decay
+	self._speed = (self._speed - rate * pull) * decay
+
+	if math.abs(self.now - self.goal) < self._precision and math.abs(self._speed) < self._precision * rate then
+		local done = self._done
+		self._listed = false
+		self:Set(self.goal)
+		if done then
+			done()
+		end
+		return false
+	end
+	self._apply(self.now)
+	return true
+end
+
+local Motion = {}
+Motion.__index = Motion
+
+function Motion.new()
+	local loop = Core.Loop.new()
+	loop:SetActive(true)
+	return setmetatable({ Enabled = true, _loop = loop, _moving = {} }, Motion)
+end
+
+-- rate: how quickly it follows; 10 is calm, 18 is brisk, 30 is almost at once.
+-- precision: how close counts as arrived; about 0.2 for pixels.
+function Motion:Value(start, rate, apply, precision)
+	local value = setmetatable({
+		now = start,
+		goal = start,
+		_speed = 0,
+		_rate = rate,
+		_precision = precision or PRECISION,
+		_apply = apply,
+		_motion = self,
+		_active = false,
+		_listed = false,
+	}, Value)
+	apply(start)
+	return value
+end
+
+function Motion:_list(value)
+	if value._listed then
+		return
+	end
+	value._listed = true
+	table.insert(self._moving, value)
+	if not self._stop then
+		self._stop = self._loop:Add(function(deltaTime)
+			self:_step(math.min(deltaTime, LONGEST_FRAME))
+		end)
+	end
+end
+
+function Motion:_step(deltaTime)
+	local current, kept = self._moving, {}
+	self._moving = kept -- a callback may start more values, they join the new list
+	for _, value in ipairs(current) do
+		if not value._active then
+			value._listed = false
+		elseif value:_advance(deltaTime) then
+			table.insert(kept, value)
+		end
+	end
+	if #self._moving == 0 and self._stop then
+		self._stop()
+		self._stop = nil
+	end
+end
+
+function Motion:Destroy()
+	self._loop:Destroy()
+	self._moving = {}
+	self.Enabled = false
+end
+
+return Motion
+end
+
+modules["PixelArt"] = function()
+--[[
+	PixelArt: turns a character matrix into as few Frames as possible.
+
+	Colours are painted one after another in `order`. A rectangle of an early colour may
+	run underneath cells that a later colour will repaint, so it can stay large instead of
+	being cut around every detail. The visible result is identical to the matrix.
+]]
+
+local Core = import("Core")
+
+local PixelArt = {}
+
+-- Returns a list of { x, y, width, height, key } in matrix cells, in paint order.
+function PixelArt.mesh(rows, order)
+	local rank = {}
+	for index = 1, #order do
+		rank[string.sub(order, index, index)] = index
+	end
+
+	local height, width = #rows, #rows[1]
+	local grid, done = {}, {}
+	local cells = {} -- for every level, the cells of that colour from the top left on
+	for level = 1, #order do
+		cells[level] = {}
+	end
+	for y = 1, height do
+		grid[y], done[y] = {}, {}
+		for x = 1, width do
+			local key = string.sub(rows[y], x, x)
+			if key == "." then
+				grid[y][x] = 0
+			else
+				local level = rank[key] or error("Colour " .. key .. " is missing from the paint order")
+				grid[y][x] = level
+				table.insert(cells[level], { x, y })
+			end
+		end
+	end
+
+	local rectangles = {}
+
+	-- Best rectangle that starts on row y and contains column x: grow it down row by row,
+	-- narrowing the free span, and keep the size that settles the most new cells.
+	local function place(x, y, level)
+		local low, high = 1, width
+		local bestCount, bestLeft, bestRight, bestBottom = 0, x, x, y
+		local count, left, right = 0, width, 1
+
+		local bottom = y
+		while bottom <= height and grid[bottom][x] >= level do
+			local row = grid[bottom]
+			local spanLow, spanHigh = x, x
+			while spanLow > low and row[spanLow - 1] >= level do
+				spanLow = spanLow - 1
+			end
+			while spanHigh < high and row[spanHigh + 1] >= level do
+				spanHigh = spanHigh + 1
+			end
+
+			local narrowed = spanLow > low or spanHigh < high
+			low, high = spanLow, spanHigh
+			local firstRow = bottom
+			if narrowed then
+				-- the span shrank, so earlier rows must be counted again
+				count, left, right, firstRow = 0, width, 1, y
+			end
+			for cellY = firstRow, bottom do
+				for cellX = low, high do
+					if grid[cellY][cellX] == level and not done[cellY][cellX] then
+						count = count + 1
+						left = math.min(left, cellX)
+						right = math.max(right, cellX)
+					end
+				end
+			end
+			if count > bestCount then
+				bestCount, bestLeft, bestRight, bestBottom = count, left, right, bottom
+			end
+			bottom = bottom + 1
+		end
+
+		for cellY = y, bestBottom do
+			for cellX = bestLeft, bestRight do
+				if grid[cellY][cellX] == level then
+					done[cellY][cellX] = true
+				end
+			end
+		end
+		table.insert(rectangles, {
+			x = bestLeft - 1,
+			y = y - 1,
+			width = bestRight - bestLeft + 1,
+			height = bestBottom - y + 1,
+			key = string.sub(order, level, level),
+		})
+	end
+
+	for level = 1, #order do
+		for _, cell in ipairs(cells[level]) do
+			if not done[cell[2]][cell[1]] then
+				place(cell[1], cell[2], level)
+			end
+		end
+	end
+	return rectangles
+end
+
+-- Sprite: a transparent container with one Frame per rectangle.
+local Sprite = {}
+Sprite.__index = Sprite
+
+-- colors maps a key to a Color3.
+function PixelArt.newSprite(rectangles, colors, zIndex)
+	local container = Core.new("Frame", { Name = "Pixels", BackgroundTransparency = 1, ZIndex = zIndex })
+	local frames = {}
+	-- Equal ZIndex siblings are drawn in the order they were added, which is the paint order.
+	for index, rectangle in ipairs(rectangles) do
+		frames[index] = Core.new("Frame", {
+			Name = "Pixel",
+			BackgroundColor3 = colors[rectangle.key],
+			ZIndex = zIndex,
+			Parent = container,
+		})
+	end
+	return setmetatable({ Instance = container, Frames = frames, _rectangles = rectangles, _pixel = 0 }, Sprite)
+end
+
+-- pixel may be fractional. Both edges of a rectangle are rounded to whole screen pixels, so
+-- neighbours always meet on the same line and no seams open between them.
+function Sprite:SetPixelSize(pixel)
+	if self._pixel == pixel then
+		return
+	end
+	self._pixel = pixel
+	for index, rectangle in ipairs(self._rectangles) do
+		local frame = self.Frames[index]
+		local left, top = Core.round(rectangle.x * pixel), Core.round(rectangle.y * pixel)
+		local right = Core.round((rectangle.x + rectangle.width) * pixel)
+		local bottom = Core.round((rectangle.y + rectangle.height) * pixel)
+		frame.Position = UDim2.fromOffset(left, top)
+		frame.Size = UDim2.fromOffset(right - left, bottom - top)
+	end
+end
+
+return PixelArt
+end
+
+modules["ReaperSprite"] = function()
+--[[
+	ReaperSprite: pixel data only, no logic.
+
+	One character is one logical pixel: "." is empty, anything else is a key of Palette. A small
+	letter repeats the character before it: "4a" is "44", "4b" is "444", up to "4z", 27 times.
+	Head and Torso share one 232x136 grid and are drawn on top of each other, Torso in front.
+	They are separate so they can move by different amounts when the Reaper breathes; each
+	continues a little beneath the other, so no gap opens between them. The last 8 rows lie
+	below the window edge for the same reason. The hand uses the same grid, cut into parts so
+	that each finger can settle on the edge on its own.
+]]
+
+local ReaperSprite = {}
+
+ReaperSprite.Columns = 232
+ReaperSprite.Rows = 136
+ReaperSprite.EdgeRow = 128 -- number of rows above the window edge
+ReaperSprite.SkullColumn = 97.5
+ReaperSprite.EyeRow = 80
+ReaperSprite.Mouth = { Column = 97.5, Row = 107, Width = 18 }
+
+-- The part of the hand that hangs over the window: columns [HandLeft, HandRight), rows below the edge.
+ReaperSprite.HandLeft = 17
+ReaperSprite.HandRight = 57
+ReaperSprite.HandReach = 24
+
+ReaperSprite.Palette = {
+	["0"] = "#020204",
+	["1"] = "#07070B",
+	["2"] = "#0D0E14",
+	["3"] = "#12131B",
+	["4"] = "#181924",
+	["5"] = "#26242E",
+	["6"] = "#2F2D39",
+	["7"] = "#3B3847",
+	["8"] = "#545063",
+	["9"] = "#726D82",
+	["A"] = "#908BA0",
+	["B"] = "#383C4D",
+	["C"] = "#565C73",
+	["D"] = "#7A8298",
+	["E"] = "#A8B8D0",
+	["F"] = "#F2F6FF",
+}
+
+-- Colours are painted in this order; see PixelArt.mesh for why the order matters.
+ReaperSprite.HeadOrder = "2314507689A"
+ReaperSprite.TorsoOrder = "42365DB7EC81F"
+ReaperSprite.HandOrder = "089A5746D2C"
+
+ReaperSprite.Head = {
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.m3e.z.z.z.z.v",
+	".z.z.z.k3k.z.z.z.z.r",
+	".z.z.z.h2a3n.z.z.z.z.p",
+	".z.z.z.e2d3d4c3f.z.z.z.z.o",
+	".z.z.z.c2d3f4c3h.z.z.z.z.m",
+	".z.z.z.b2b3g4g3a2a3c.z.z.z.z.l",
+	".z.z.z.2b3d4m32b3d.z.z.z.z.j",
+	".z.z.z2c3d4o3a2b3a2.z.z.z.z.i",
+	".z.z.y2a3c4v2f.z.z.z.z.g",
+	".z.z.w2c3a4x2g.z.z.z.z.f",
+	".z.z.v3f4l5a4j3b2d.z.z.z.z.e",
+	".z.z.u23f4k5c4i3b2e.z.z.z.z.d",
+	".z.z.t2c3d4k5c4i3b2f.z.z.z.z.c",
+	".z.z.s2d3d4k5c4l3a2e.z.z.z.z.b",
+	".z.z.s2b3c4n5d4k3a2e.z.z.z.z.b",
+	".z.z.r2c3c4n5d4l32f.z.z.z.z.a",
+	".z.z.q2c3c4m5f4h3a4b3b2d.z.z.z.z.",
+	".z.z.p32c3a4o5f4h3b4a3b2d3.z.z.z.z",
+	".z.z.p32b3b4n5g4i3g2c3.z.z.z.z",
+	".z.z.o3a2b3b4n5g4d3b4a3g2c3a.z.z.z.y",
+	".z.z.o3a2a3e4l5g4d3l2c3a.z.z.z.y",
+	".z.z.n3a2b3e4l5b6b5b4c3n2b3a.z.z.z.x",
+	".z.z.n3a2b3e4j5d6b5b4c3n2b3a.z.z.z.x",
+	".z.z.m3a2b3d4l5d6b5b4c3n2c3a.z.z.z.w",
+	".z.z.m3a2b3d4i5n4c3m2d3.z.z.z.w",
+	".z.z.m32c32a4k5g3e54c3n2c3.z.z.z.w",
+	".z.z.l3a2f4k5c3d1e4d3m2c32.z.z.z.v",
+	".z.z.l232f4k5c3d1e4d3n2d.z.z.z.v",
+	".z.z.l2e14n0o4b3n2d.z.z.z.v",
+	".z.z.l2e14m0q4a3j4a3a2e.z.z.z.u",
+	".z.z.l2f4d5c4c0s43d4a3c4a32f.z.z.z.u",
+	".z.z.k32f4c5d4b0g3f0f3d4a3c4a32f.z.z.z.u",
+	".z.z.k32e4c5a2a5a3a0e34j2b0b3a53g4a2f.z.z.z.u",
+	".z.z.k32e4c50a25a0d3c4c5d4d30b35a23e4a202e.z.z.z.t",
+	".z.z.k32c124b5a0a250d3c4a5i4b3a0b5a203g02c3a.z.z.z.t",
+	".z.z.j3a2c14c5a0f3c5a4a5m3b015203g012b3a.z.z.z.t",
+	".z.z.j3a2a0a24c5b0d3a5f7h4b5b3b0c3g202d.z.z.z.t",
+	".z.z.j3a2a0a4d5a0d3b5c7m5f30c4b3c202d.z.z.z.t",
+	".z.z.i3a2c4e530b24c5c7o5d3b0b4a3c412d.z.z.z.t",
+	".z.z.i3a2c4f0c245f7r5b3b0b43c412d.z.z.z.t",
+	".z.z.i3a2c4c540a342b5d7t5b4d0a3c42f.z.z.z.s",
+	".z.z.h3a2d4b5a20a34c5d7q6b5b4d0a3c4a2e.z.z.z.s",
+	".z.z.h3a2d4b5a0b354a6a7u6c75d40b3534a2e.z.z.z.s",
+	".z.z.h3a2c4c510b3546a7a8c7p8c75d40b3534a2f.z.z.z.r",
+	".z.z.g3b2c4b520b367e8c7b57j8f5d40c354a2f.z.z.z.r",
+	".z.z.g3a2d4b520b6a7e8b9a8a76b7b6c89a8d58a7a460b354a2g.z.z.z.q",
+	".z.z.f3b2c4d0b2678a9a878c9d6a7b6a89c8c68d7610a354a2g.z.z.z.q",
+	".z.z.f3b2c4d0b467a6a78a7b8b9b76a76a79b8c767b5b7640b24a3a2e.z.z.z.q",
+	".z.z.f3a2c4e0b462a1c6b78b9b86a76a89b8a7b6720b5b410a24a3a2f.z.z.z.p",
+	".z.z.e3b2c4b5a0b4a61k8d5a6b898b1k3b0b4b3a2e.z.z.z.p",
+	".z.z.e3c2b4b5a0b4a1e0e1b7b4a64a5781b0e1d2b0b4c32f.z.z.z.o",
+	".z.z.d3d2b4b50b24a1b0j1a5a2d571a0h1c0720b4c32g.z.z.z.n",
+	".z.z.d3a2c3a4b50b2471b0j1b2b6a2a1b0j1a0730b4b3a2g.z.z.z.n",
+	".z.z.c3a2d3a4c0b3481b0j1b2576b21b0j1a08420b4a3a2g.z.z.z.n",
+	".z.z.c3a2d3a4b0c3481b0j1b458a9641b0j1a38420c43b2g.z.z.z.m",
+	".z.z.b3a2e34c0c34751c0h1a5a7A897541a0h1c48420c43b2g.z.z.z.m",
+	".z.z.b3a2a3d4b0d3478021d0a1d45a7A9a854a1d0a1f7a430c4c2h.z.z.z.l",
+	".z.z.b32b3b4d0b423458323a1f217a5a9A9a865b121f2303743a0c154a3a2f.z.z.z.l",
+	".z.z.a2d3b4b0d4a3458723a2c0a2a57c9897865a6a1a0a2f8a453b0b5a3b2a1a2c.z.z.z.k",
+	".z.z.a2c3c4b0d4a6c8a41a2d687e0106a5a68a52d1a49a75b430b153b2a1a2c.z.z.z.k",
+	".z.z.a2c3c4b0d246c89c6b9b878a7a10b17675a8b6c9c7a865420b154b321a2c.z.z.z.k",
+	".z.z.a2d3a4b0f2468a67a5a8Ab87b8a670d7675a7bAc67d86420f4a32a1a2b1b.z.z.z.h",
+	".z.z.a2d3a4b0f246a8b6a8a7g690a10c7f6a7d8a76a420f4a3a21a2b1c.z.z.z.g",
+	".z.z.a2d3a4a0h4b7a68b752b7e0a1a0b7e2a5a7a8a7b43a20f4b321a2b1c3.z.z.z.f",
+	".z.z.a2d34b0h24a5a7b6b5a248a7810a1210a187b5245b7b5a4a30h4b321a2b1c3a.z.z.z.e",
+	".z.z.b2c34b0h24c7a5f47b810a1210b867a5a45g4a30h4b321a2a1c3a.z.z.z.f",
+	".z.x3a1b2c34a0k15a4a1a2b5b78781c21b0867a5a3c1a4c10i4b321a2a1b3c.z.z.z.e",
+	".z.x3a1b2c34a0s2b5a78782c721a2867a53c0q4b321a2a1b3c1.z.z.z.d",
+	".z.y21b2c34a0s14b5787a80a8950a87c535a0s4a321a21a2a3b1c.z.z.z.b",
+	".z.y21c2b34a0m20f645787a8768686787c5350c40a30l4a321a21a2a3a.z.z.z.g",
+	".z.y21c3c4a0m23b0c65a78e6b87b87a5350c42b0l4a32c132a3a.z.z.z.g",
+	".z.z2a3e4a0n3b0c5b78e7678b78757450c43a0n432c3a231a.z.z.z.g",
+	".z.z2a3e4a0n34520b5a7a8b98b69a7978757450c54a0n432a3b2a31a.z.z.z.g",
+	".z.z2a3d4b0n34520b4a7a87898b79a798b5a4a0b25420n432a3b2a1b.z.z.z.g",
+	".z.z.23d4c0m34520b2a53878b9a7a878c2a4a0b25420n3a2a3d1b.z.z.z.g",
+	".z.z.23a1b34b0m4a540b4a5b4a85787657a5c4b0b5a40n3a2a3d1b.z.z.z.h",
+	".z.z.2b1b34b0m34560b26a78395d674354875a10b5a40n3a2a3c1c.z.z.z.h",
+	".z.z.a2a1b3d0l4a5640b368a69479748a4784874a10a354a20m3a203b1d.z.z.z.h",
+	".z.z.a2a1b2a3b0l454642141a8749389859a75847a0a40a354540l3a2a03a1b.z.z.z.k",
+	".z.z.a2a1b2a3b0l454653a42a4a06089849a7150352542a754540l3a0b3a1b.z.z.z.k",
+	".z.z.b2d0a3b0a2b0f354674c60d194a7a20d5a124754540l3a0b31b.z.z.z.l",
+	".z.z.b2d0a3b0a2b0f14b75c61530i14a25d74a50i20a3b0b1b.z.z.z.m",
+	".z.z.b2d0a3b0a2c0f25475c417a26b70c637a235b7a43a0f2c0a30d1b.z.z.z.m",
+	".z.z.c2c0a1a3a0a2b0g2457a47a47a486a75847a37a4a5b75420g2b0a230d1a.z.z.z.n",
+	".z.z.c2c1c3c2c10f357a645454a84a7286a7246a456b520g2b0b2a0d1.z.z.z.o",
+	".z.z.d2a1d3c2c10g36b5a75476a12a3a4a756a456b30h2a30a30f.z.z.z.p",
+	".z.z.d2a1c3d2d0h36b5787a6a85b684756a56b30i2a3c0f.z.z.z.p",
+	".z.z.e2a1a3g2b0i2675457576a7b6a45a745b40h2a3d0f.z.z.z.q",
+	".z.z.e2b3h232c0g47a457576a7b6a46c75a0h2b3b0g.z.z.z.r",
+	".z.z.f2a3d1c23b2a0g157g8b7g3a0h2a43a0h.z.z.z.r",
+	".z.z.f2b3c1c2a3b2a0f1a57a8d9b87d5a30i4b30h.z.z.z.s",
+	".z.z.g2a3a1e2c34b0h7a8d9b87d50i34b20d20b.z.z.z.t",
+	".z.z.h2b1b2e0a4b0i58k7a30g23c0e2a0b.z.z.z.t",
+	".z.z.h2b1b2d10b4a0i257b5d7c0i23a0f2a0b.z.z.z.u",
+	".z.z.i1d2d10d2b0h4b2d4b0j20f2b0b.z.z.z.v",
+	".z.z.i1c2f0z0i2b0e2a0d.z.z.z.v",
+	".z.z.j1a2i0z0g2b0d20d2.z.z.z.w",
+	".z.z.k2d1b2b0z0m2b0d.z.z.z.x",
+	".z.z.l2b1d0z0o2b0c.z.z.z.y",
+	".z.z.l2b1d0z0v.z.z.z.y",
+	".z.z.m2a1d0z0u.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+	".z.z.m1c0z0x.z.z.z.z",
+}
+
+ReaperSprite.Torso = {
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.z.z.o",
+	".z.z.z.z.z.z.j2b.z.z.a",
+	".z.z.z.z.z.z.j28a2b.z.y",
+	".z.z.z.z.z.z.i28b6a2.z.y",
+	".z.z.z.z.z.z.i28a6b2.z.y",
+	".z.z.z.z.z.z.f4a8c6b2.z.y",
+	".z.z.z.z.z.z.f4DEbD6b.z.z",
+	".z.z.z.z.z.z.f4aEbDaBa.z.z",
+	".z.z.z.z.z.z.f4Da4DbBa4a.z.x",
+	".z.z.z.z.z.z.f4DaCB4aBa4.z.y",
+	".z.z.z.z.z.z.f4DCaBb4b.z.y",
+	".z.z.z.z.z.z.e4DaC4Bb4a.z.z",
+	".z.z.z.z.z.z.e4DC4F4Ba4.z.z.",
+	".z.z.z.z.z.z.d4DaC4F4Ba4b.z.y",
+	".z.z.z.z.z.z.d4DaCBc4Da4b.z.w",
+	".z.z.z.z.z.z.d4DCaBc4CaDb4b.z.t",
+	".z.z.z.z.z.z.b4Da4CBd4CcDb4b.z.r",
+	".z.z.z.z.z.z.b4DEb4aB4aBCdBaDa4b.z.p",
+	".z.z.z.z.z.z.b4aEbDaB4aBCdBcDa4b.z.n",
+	".z.z.z.z.z.z.b4Da4aDaBa4BcCdBbDa4a.z.m",
+	".z.z.z.z.z.z.b4DCaBa4Ba4BcChDb4a.z.k",
+	".z.z.z.z.z.z.a4DaCaBc4bBbCjDa4a.z.j",
+	".z.z.z.z.z.z.a4Da4aBb41CaBdCbBdCbDa4a.z.h",
+	".z.z.z.z.z.z.a4DC4F4Ba417bBmCaDC4a.z.g",
+	".z.z.z.z.z.z.4DaC4F4Ba41Da7cBlCaDa4a.z.e",
+	".z.z.z.z.z.z.4DaCB4Ba41De7bBfCgD4a.z.d",
+	".z.z.z.z.z.z4aDCaBc41EaDeBgCgDa4a.z.c",
+	".z.z.z.z.z.y4aEDCBc41aEdDeBfCh4a.z.b",
+	".z.z.z.z.z.y4DE4aBc41EhDd7aBdCfDa4.z.a",
+	".z.z.z.z.z.x4DaEaDa4Ba41.aEa.aEdDc7bBcCgD4.z.",
+	".z.z.z.z.z.zDEaDbB4a1.eEfCc7BdCfDa4.z",
+	".z.z.z.z.z.z.1aDaBb4.gEfDbCa7aBcCdDb4.y",
+	".z.z.z.z.z.z.1615aB4a.jEfCb7BdCaBaCaD4a.x",
+	".z.z.z.z.z.z.161a531.oEcDCb7aBbCbBc4a.w",
+	".z.z.z.z.z.z16b1531.pEdCb7BcCbBbD4a.v",
+	".z.z.z.z.z.z16b1a31.qEbDaCaDbBfCDa4.v",
+	".z.z.z.z.z.z1a5b13.uEDeBfCaDa4.u",
+	".z.z.z.z.z.y1615b1a.vEbDbBfCbDa4.t",
+	".z.z.z.z.z.y16a153a1.wEcDcBdCbD4a.s",
+	".z.z.z.z.z.y16a153a.yEdDaB7BbCbDa4.s",
+	".z.z.z.z.z.x16c131.zFaDEaDa7aBbCaBDa4.r",
+	".z.z.z.z.z.x186b131.z.aFDEaDa7BcCBaD4a.q",
+	".z.z.z.z.z.x186b1a.z.cFDEbDBfDa4.q",
+	".z.z.z.z.z.w18a6b41.z.dFaEaDBhD4.p",
+	".z.z.z.z.z.w18a6a4a1.z.eFaEDcBeD4a.o",
+	".z.z.z.z.z.w186b41.z.gFaEaDaBdCDa4.o",
+	".z.z.z.z.z.v18a6b41.z.jEbCBcCaD4a.n",
+	".z.z.z.z.z.v18a6a4a1.z.jFEaCaBbCbD4.n",
+	".z.z.z.z.z.v186b41.z.kFaEDCBcCaD4a.m",
+	".z.z.z.z.z.u18a56a41.z.lFaDCaBcCaD4.m",
+	".z.z.z.z.z.u18a5a4a1.z.mFaECDBbCaD4a.l",
+	".z.z.z.z.z.u185b41.z.oFEbBcCaD4.l",
+	".z.z.z.z.z.t18a2a541.z.pEbBdCD4a.k",
+	".z.z.z.z.z.t1852a541.z.qEaDaBbCDa4.k",
+	".z.z.z.z.z.t1852a51.z.sFDaBcCD4.k",
+	".z.z.z.z.z.s18a5a241.z.sFaEBcCDa4.j",
+	".z.z.z.z.z.s18a754a1.z.tFEDaBbCD4.j",
+	".z.z.z.z.z.s187a641.z.wDaBbCD4a.i",
+	".z.z.z.z.z.r18a76a41.z.xEDBaCDa4.i",
+	".z.z.z.z.z.r17b64a1.z.xEDBaCaD4.i",
+	".z.z.z.z.z.r17b641.z.yFDaBaCD4a.h",
+	".z.z.z.z.z.q187b641.z.yFaDBaCBD4.h",
+	".z.z.z.z.z.q187b4a1.z.zFDCBbD4.h",
+	".z.z.z.z.z.q17c41.z.z.aDCBbD4a.g",
+	".z.z.z.z.z.p187c41.z.z.aDbBaDa4.g",
+	".z.z.z.z.z.p187564a1.z.z.bEDBbD4.g",
+	".z.z.z.z.z.p175a641.z.z.cEaDBaD4.g",
+	".z.z.z.z.z.o1875a641.z.z.dEDBaDa4.f",
+	".z.z.z.z.z.o1875a4a1.z.z.dEaDBaD4.f",
+	".z.z.z.z.z.o1875a41.z.z.fEaBaD4.f",
+	".z.z.z.z.z.n18a6b41.z.z.fEaDBD4.f",
+	".z.z.z.z.z.n18a6b41.z.z.gDaBDa4.e",
+	".z.z.z.z.z.n17a6a4a1.z.z.iBaD4.e",
+	".z.z.z.z.z.m17b6a41.z.z.jDBD4.e",
+	".z.z.z.z.z.m17b6a41.z.z.jDBD4.e",
+	".z.z.z.z.z.m17b64a1.z.z.jEBD4.e",
+	".z.z.z.z.z.l17b6a41.z.z.kEDb4.d",
+	".z.z.z.z.z.l187a6a41.z.z.lEDa4.d",
+	".z.z.z.z.z.l187a64a1.z.z.lE7D4.d",
+	".z.z.z.z.z.k187a6a41.z.z.mEDa4.d",
+	".z.z.z.z.z.k187a6a41.z.z.nED4.d",
+	".z.z.z.z.z.k187a54a1.z.z.nED4.d",
+	".z.z.z.z.z.j18a5b41.z.z.oEa4a.c",
+	".z.z.z.z.z.j18a5b41.z.z.pED4.c",
+	".z.z.z.z.z.j1852a541.z.z.pED4.c",
+	".z.z.z.z.z.i18a52a51.z.z.qEa4.c",
+	".z.z.z.z.z.i18a52a41.z.z.rE4.c",
+	".z.z.z.z.z.i18a564a1.z.z.rE4.c",
+	".z.z.z.z.z.c4.c18a75641.z.z.sE4.c",
+	".z.z.z.z.z.c4b.a18a76a41.z.z.tE.c",
+	".z.y4c.z.z.z.4c.17b64a1.z.z.tE.c",
+	".z.x4d.z.z.z.4c17c641.z.z.uE.c",
+	".z.w4e.z.z.z.4c17c641.z.z.vE.b",
+	".z.v4c24b.z.z.z4c17c4a1.z.z.vE.b",
+	".z.u4a64a2a4a.z.z.z4b187c41.z.z.z.",
+	".z.n6b4e6a42a4a.z.z.z4b187c414a.z.z.y",
+	".z.m6c4b1a46a42a4b.z.z.y4b185a64a14b.z.z.x",
+	".z.k6b4e1b6a42a4b.z.z.x4b18a5a6414d.z.z.w",
+	".z.h6a46a4b6a4a1b464a24b.z.z.x2b18a76a414e.z.z.v",
+	".z.d6b46a4e6b41b46a42a4b.z.z.w2b187a64a14b14c.z.z.t",
+	".z.6f4d5a4b6a4a1a46a42a4b.z.z.t1a2c8a76a414b1a4e.z.z.r",
+	".w6d4g24a5a2a46c1b6b2b4a.z.z.t1a2c8a76a414b1a4h6a.z.z.m",
+	".y4j2a45b24a6b41a6b2b4b.z.z.r1b2c87a64a14a1a4b6a4f6a.z.z.k",
+	".z.a4g2b5b2a46b41b6a2c4a.z.z.q1c2b8a76a414b1a4b6a2a454d6a.z.z.i",
+	".z.4i2a5c24b6b1a6c2a4a.z.z.q1b2c8a76a414b1a4a6b25b4f6a.z.z.g",
+	".z.b3c4d25c2a4a6b1b6b2b4a.z.z.o1c2c87a64a14a1a4b6a2a5b4i6a.z.z.d",
+	".z3f4e2a5a2c6c1a6b2b4a.z.z.n1d2b8a7a6414a1b4a6b2a5b4k6a.z.z.b",
+	".x6a3b5b34f2a5b2c6a1b46b2a4a.z.z.l1d2c8a7a6414a1a4a6b2a5c2a4k6a.z.z.",
+	".w6a3a5d3a4e2a5b2c6c146b2a4a.z.z.l1d2c87b41e4a6b2a5c2a4m6b.z.x",
+	".v6a5e3c1b3a1a4b5a2b6c1a6b2a4b.z.z.j1e2a1787b41d4a6a2b5c2b4i.z.z.d",
+	".t6a5e3a1f3b4d5a2a6d1a46b2a4.z.z.i1e2a61787b41d46b2a5c2a35j6a.z.z.b",
+	".r56a5d3a1f3d4e5a2c6a1a46b2a4a.z.z.h1e2a61785a4a1b4a6c2a5c2a3f5c36b.z.z.a",
+	".q65e3a1f3b5c4f5a2b6b1a6c24a.z.z.g1f6a17a5b41c46c2a5b2c3a1b3a5c3b6b.z.z",
+	".o6b5b3b1f3a5f4g5a2a6c1a6b2b5.z.z.e1f6b1752a541b4a6b25d24c3b1b3a5c3a6b.z.y",
+	".n565d3a1e3a5d3a1b3b4i6b1a6a2b5a.z.z.d1f6b1752a541b46b2a5c2a4c3b1e5d3a6b.z.w",
+	".l6a5d31e3c5c3a1d3e54g6a1a46a2a5.z.z.c1e6c18752a51b6d25c24e5a3a1d3b5b3a6b.z.v",
+	".k6b5c3a1e3a5c3b1d3f54g6b146a2b5.z.z.a1f6b4187a64a14a6c2a5b2a4e5c1d3b5d3a6a.z.u",
+	".j16a5c3a1d3b5c3b1b3i4i6b4a6a2a5.z.z.a1e6c4187a64a146c2a5b4c3b135e3a1b3b5c3a6a.z.t",
+	".i5e3b1d3b5a3d1c3m1a4c6c4a6a2b.z.z1f6c18a76a41a46a2b5b4d3a1b3a5c3a1d3a5c36c.z.r",
+	".h65d3b1e3a5b3d1b3o1b4a6c416b2b.z.x1e6b4a1a8a76a416c2a5b4f3a1b35c3a1e3a5c36c.z.q",
+	".g165c3a1d3c5b3d1c3o1b4d6a1a6b2a5.z.v1f6b4a1a87a64a16b425b4g3a1b3b5b3c1b3b5c36c.z.p",
+	".f6b5a3c1c3d5a3e1b3q1c4c6a1a6a2a5.z.v1d6b4c18a76a416c4a5a4a3i1b3b5b3b1c3b5b3b6b.z.o",
+	".f6a5b3b1c3d5b3e1b3q1c4e61a4a24a.z.t1e6b4a1418a76a416a4b5a4b3i1b3b5b3c1c3a5b3b6c.z.n",
+	".e6a5b3c1b3e5a3e1b3r1e4c6a1a4d.z.r1f6b41c87a64a16a4e3l1a3b5b3d1c3c5a3b6a1.z.m",
+	".d1635b3b1b3e5a3f1b3s1e4c6a14d.z.r1c4f1b8a76a4164g3l1b3c5a3d1b3c5a3c61a.z.l",
+	".d1635a3c1b3e5a3f1a3t1i4h.z.p1c4f1c8a76a4164e3n1b3c5a3e1b3h631.z.l",
+	".c3i1a3f53z3d1l4a1a4a.z.n1c4g1c7b641a4f3o1a3l1a3l.z.k",
+	".c3z3x1r.z.n14l17c6414f3z3s.z.k",
+	".c3z3x1r.z.n14l17b6a414f3z3s.z.k",
+	".c3z3x1r.z.n14l187a6414g3z3s.z.k",
+	".c3z3x1r.z.n14k18a76a414g3z3s.z.k",
+	".c3z3x1r.z.n14k18a764a14g3z3s.z.k",
+	".c3z3x1r.z.n14k187a6414h3z3s.z.k",
+	".c3z3x1r.z.n14j18a7a6414h3z3s.z.k",
+	".c3z3x1r.z.n14j18a7a4a14h3z3s.z.k",
+}
+
+-- Hand parts are cropped to the first HandColumns columns; FirstRow is a zero-based matrix row.
+ReaperSprite.HandColumns = 76
+ReaperSprite.Hand = {
+	{ Name = "Palm", FirstRow = 118, Pixels = {
+		".z.d57.f6a45.z.c",
+		".z.d5a.g040.z.c",
+		".z.d5a.g0c.h6.s",
+		".x4.e40.g0c.i86.q",
+		".x4.e0a4.g0c.i8a9a8.m",
+		".x0.e0b.g0d.h78b798.k",
+		".w0a.f0a.g0e.h7a.789a7a.h",
+		".w0a.f0b.f0f.j7a8a9a8.6.e",
+		".w0a.f0b.g0e.k6a7c5.7.d",
+	} },
+	{ Name = "Pinky", FirstRow = 118, Pixels = {
+		".t46a4.z.w",
+		".t8987a.z.v",
+		".t5a7a.z.w",
+		".r28A97.z.x",
+		".r689a75.z.w",
+		".r68987.z.x",
+		".r79a7a.z.x",
+		".r79a75.z.x",
+		".r9b7.z.y",
+		".q59a8.z.z",
+		".p09b0.z.z",
+		".p09a80.z.z",
+		".r6a.z.z.",
+		".q898.z.z.",
+		".q9b7.z.z",
+		".q78a7.z.z",
+		".q5787.z.z",
+		".r7984.z.y",
+		".r5987.z.y",
+		".r5987.z.y",
+		".s9a8.z.y",
+		".r58b6.z.x",
+		".s7c4.z.w",
+		".t7b5.z.w",
+		".t6a4.z.x",
+		".u26a.z.w",
+		".v6a4.z.v",
+		".v46a.z.v",
+	} },
+	{ Name = "Ring", FirstRow = 115, Pixels = {
+		".z26a4.z.q",
+		".z7Aa97.z.p",
+		".y59b87.z.p",
+		".y7c8a.z.p",
+		".y78aAa9.z.p",
+		".y79Aa98.z.p",
+		".y78Aa8a.z.p",
+		".y589A86.z.p",
+		".z79A96.z.p",
+		".z79A96.z.p",
+		".z79A96.z.p",
+		".z79A96.z.p",
+		".z68Aa8.z.p",
+		".y06Ab90.z.o",
+		".y08A8a90.z.o",
+		".z8a5a7.z.p",
+		".z.8a9a.z.p",
+		".z.8Ab8.z.o",
+		".z689b6.z.o",
+		".z.789a6.z.o",
+		".z.789a6.z.o",
+		".z.a79a7.z.o",
+		".z.a4897.z.o",
+		".z.b8986.z.n",
+		".z.b89a6.z.n",
+		".z.b89a8.z.n",
+		".z.b7898.z.n",
+		".z.b75b.z.n",
+		".z.c57b.z.m",
+		".z.c57b2.z.l",
+		".z.d746a.z.l",
+		".z.d464a.z.l",
+		".z.e6a4.z.l",
+		".z.e6a.z.m",
+		".z.fD.z.m",
+		".z.fC.z.m",
+	} },
+	{ Name = "Middle", FirstRow = 113, Pixels = {
+		".z.g5Aa94.z.h",
+		".z.g9Aa98.z.h",
+		".z.f78d7.z.g",
+		".z.f7a89aA8.z.g",
+		".z.f58aAb9.z.g",
+		".z.g8a9A9a.z.g",
+		".z.g7a9A9a5.z.f",
+		".z.g5789A9.z.g",
+		".z.h789A9.z.g",
+		".z.h289A96.z.f",
+		".z.i78Aa8.z.f",
+		".z.i58Aa9.z.f",
+		".z.i28Aa97.z.e",
+		".z.j8Ac.z.e",
+		".z.j9A9b.z.e",
+		".z.i08a5a780.z.c",
+		".z.j079A80.z.d",
+		".z.k9Ab9.z.d",
+		".z.k9Ab8.z.d",
+		".z.k8c7.z.d",
+		".z.k789a7.z.d",
+		".z.k589a7.z.d",
+		".z.l89a7.z.d",
+		".z.l79a8.z.d",
+		".z.l79a8.z.d",
+		".z.l79a8.z.d",
+		".z.l79b4.z.c",
+		".z.l89b7.z.c",
+		".z.l687b.z.c",
+		".z.l6a7b.z.c",
+		".z.l78987.z.c",
+		".z.l7b87.z.c",
+		".z.l6a457.z.c",
+		".z.l6b5a.z.c",
+		".z.n87.z.d",
+		".z.n87.z.d",
+		".z.nDa.z.d",
+		".z.nCD.z.d",
+		".z.nCa.z.d",
+	} },
+	{ Name = "Index", FirstRow = 113, Pixels = {
+		".z.p59A84.z",
+		".z.o89c84.y",
+		".z.p8789A8.y",
+		".z.p79Ab96.x",
+		".z.p789Aa96.x",
+		".z.q7a9Aa94.w",
+		".z.q6b9Aa82.v",
+		".z.r6b9Aa847.t",
+		".z.s6a8Ab957.s",
+		".z.t68Ab9847.r",
+		".z.u8985a745.r",
+		".z.u7a58984.s",
+		".z.v79Ab7.s",
+		".z.v79c8.s",
+		".z.w89b6.s",
+		".z.w09b0.s",
+		".z.w089a0.s",
+		".z.x89a.t",
+		".z.x89a.t",
+		".z.x79a7.s",
+		".z.w589b5.r",
+		".z.w58a9a7.r",
+		".z.w5c75.r",
+		".z.w259a7.s",
+		".z.w478b.s",
+		".z.w67a6a.s",
+		".z.w6a464.s",
+		".z.w6c.t",
+		".z.wDCDa.t",
+		".z.yDa.t",
+		".z.yDa.t",
+		".z.yC.u",
+	} },
+}
+
+-- Eye sockets in matrix cells: the area the glowing iris (6x4 cells) moves in, and its place at rest.
+ReaperSprite.Eyes = {
+	{ Column = 79, Row = 76, Width = 14, Height = 9 },
+	{ Column = 102, Row = 76, Width = 14, Height = 9 },
+}
+ReaperSprite.EyeRest = { Column = 4, Row = 2 }
+local function unpackRows(rows)
+	for index, row in ipairs(rows) do
+		rows[index] = string.gsub(row, "([%.%dA-F])(%l)", function(key, count)
+			return string.rep(key, string.byte(count) - 95)
+		end)
+	end
+end
+
+unpackRows(ReaperSprite.Head)
+unpackRows(ReaperSprite.Torso)
+for _, part in ipairs(ReaperSprite.Hand) do
+	unpackRows(part.Pixels)
+end
+
+return ReaperSprite
+end
+
+modules["Row"] = function()
+--[[
+	Row: one line of a card, the ground every control is built on. A row has no plate of its
+	own; pointing at it lights a small blade on the left and moves the name towards the control.
+]]
+
+local Core = import("Core")
+local Look = import("Look")
+
+local Row = {}
+
+Row.Height = 36
+local STEP = 7 -- how far the name moves
+
+--[[
+	options.Name     text on the left
+	options.Height   Row.Height by default; the name stays in the first Row.Height pixels
+	options.Reserve  width kept free on the right for the control itself
+	options.Class    "TextButton" by default; "Frame" for rows that only show something
+]]
+function Row.new(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local row = Core.new(options.Class or "TextButton", {
+		Name = options.Name or "Row",
+		BackgroundTransparency = 1,
+		LayoutOrder = section:_nextOrder(),
+		Size = UDim2.new(1, 0, 0, options.Height or Row.Height),
+	})
+	local label = Look.text(theme, "Label", {
+		Name = "Label",
+		Text = options.Name or "",
+		Size = UDim2.new(1, -(options.Reserve or 0) - STEP, 0, Row.Height),
+		Parent = row,
+	})
+
+	if row:IsA("TextButton") then
+		local blade = Core.new("Frame", {
+			Name = "Blade",
+			AnchorPoint = Vector2.new(0, 0.5),
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(-2, Row.Height / 2),
+			Parent = row,
+		})
+		theme:Paint(blade, { BackgroundColor3 = "Accent" })
+		local lit = window.Motion:Value(0, 22, function(share)
+			label.Position = UDim2.fromOffset(Core.round(share * STEP), 0)
+			blade.Size = UDim2.fromOffset(2, Core.round(share * 16))
+			blade.BackgroundTransparency = 1 - share
+		end, 0.02)
+		Look.states(row, function(state)
+			lit:To(state == "Idle" and 0 or 1)
+		end)
+	end
+	row.Parent = section.List
+	return row, label
+end
+
+--[[
+	Turns a table of parts into a control:
+	  control:Get()                  current value
+	  control:Set(value, silent)     changes it, calls the callback unless silent
+	  control:SetDisabled(flag)      dims the row and blocks the input
+]]
+function Row.control(section, row, options, methods)
+	local control = { Instance = row }
+	local theme = section.Window.Theme
+	local shade
+
+	function control:Get()
+		return methods.get()
+	end
+
+	function control:Set(value, silent)
+		methods.set(value)
+		if not silent then
+			control:_fire()
+		end
+	end
+
+	function control:_fire()
+		if options.Callback then
+			task.spawn(options.Callback, methods.get())
+		end
+	end
+
+	function control:SetDisabled(disabled)
+		if disabled and not shade then
+			shade = Core.new("TextButton", {
+				Name = "Shade",
+				BackgroundTransparency = 0.35,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 20,
+			})
+			theme:Paint(shade, { BackgroundColor3 = "Card" })
+			shade.Parent = row
+		elseif not disabled and shade then
+			theme:Release(shade)
+			shade:Destroy()
+			shade = nil
+		end
+	end
+
+	if options.Disabled then
+		control:SetDisabled(true)
+	end
+	return control
+end
+
+return Row
+end
+
+modules["Scene"] = function()
+--[[
+	Scene: a living pixel picture at the top of a page. It is drawn in cells of 3x3 pixels with
+	the colours of the Reaper, and moves only while it can be seen.
+
+		tab:AddScene({ Rows = 48, Build = function(scene) ... end })
+
+	Build may set
+		scene.Step(deltaTime, time)    every frame
+		scene.Layout(columns)          when the width changes; columns is a number of cells
+		scene:OnDrag(onStart, onMove)  makes the picture draggable, onMove(cells from the press)
+
+	scene.Left, scene.Middle and scene.Right are the origins to draw from: x = 0 is the left side,
+	the middle and the right side of the picture, whatever its width. Middle lies under the others.
+]]
+
+local Core = import("Core")
+local Look = import("Look")
+local PixelArt = import("PixelArt")
+local Palette = import("ReaperSprite").Palette
+
+local CELL = 3
+local RIM = 4
+local ROOM = 100 -- a page that has less than this left for its cards shows no picture
+
+local Scene = {}
+Scene.__index = Scene
+
+Scene.Cell = CELL
+Scene.Colors = {}
+for key, hex in pairs(Palette) do
+	Scene.Colors[key] = Color3.fromHex(hex)
+end
+
+function Scene.new(tab, options)
+	local theme = tab.Window.Theme
+	local height = options.Rows * CELL + RIM * 2
+	local self = setmetatable({
+		Tab = tab,
+		Window = tab.Window,
+		Rows = options.Rows,
+		Columns = 0,
+		Height = height,
+		_time = 0,
+	}, Scene)
+
+	self.Instance = Core.new("Frame", {
+		Name = "Scene",
+		BackgroundTransparency = 1,
+		LayoutOrder = 1,
+		Size = UDim2.new(1, 0, 0, height),
+		Parent = tab._content,
+	})
+	Look.fill(theme, self.Instance, "Pit", 2)
+	Look.outline(theme, self.Instance, { Token = "Edge", Top = "EdgeLit", Thickness = 2 })
+	self.Stage = Core.new("Frame", {
+		Name = "Stage",
+		BackgroundColor3 = Scene.Colors["1"],
+		ClipsDescendants = true,
+		Position = UDim2.fromOffset(RIM, RIM),
+		Size = UDim2.new(1, -RIM * 2, 1, -RIM * 2),
+		Parent = self.Instance,
+	})
+	for name, origin in pairs({ Middle = { 0.5, 1 }, Left = { 0, 2 }, Right = { 1, 2 } }) do
+		self[name] = self:Group(self.Stage, origin[2])
+		self[name].Position = UDim2.fromScale(origin[1], 0)
+	end
+	options.Build(self)
+	return self
+end
+
+---------------------------------------------------------------------------
+-- Drawing
+
+-- An invisible frame that carries a part of the picture.
+function Scene:Group(parent, layer)
+	return Core.new("Frame", { Name = "Group", BackgroundTransparency = 1, ZIndex = layer or 1, Parent = parent })
+end
+
+-- color: a key of the palette or a Color3. Later parts lie on top of earlier ones.
+function Scene:Rect(parent, x, y, width, height, color, layer)
+	local frame = Core.new("Frame", {
+		Name = "Cells",
+		BackgroundColor3 = Scene.Colors[color] or color,
+		ZIndex = layer or 1,
+		Parent = parent,
+	})
+	self:Put(frame, x, y, width, height)
+	return frame
+end
+
+function Scene:Put(frame, x, y, width, height)
+	local left, top = Core.round(x * CELL), Core.round(y * CELL)
+	frame.Position = UDim2.fromOffset(left, top)
+	if width then
+		frame.Size = UDim2.fromOffset(Core.round((x + width) * CELL) - left, Core.round((y + height) * CELL) - top)
+	end
+end
+
+-- rows: strings of palette keys, "." is empty. x, y: the left upper cell.
+function Scene:Sprite(parent, rows, x, y, layer)
+	local order, seen = "", {}
+	for _, row in ipairs(rows) do
+		for key in string.gmatch(row, "[^%.]") do
+			if not seen[key] then
+				seen[key] = true
+				order = order .. key
+			end
+		end
+	end
+	return self:Shapes(parent, PixelArt.mesh(rows, order), x, y, layer)
+end
+
+-- rectangles: { x, y, width, height, key } in cells. Used for outlines that are computed.
+function Scene:Shapes(parent, rectangles, x, y, layer)
+	local sprite = PixelArt.newSprite(rectangles, Scene.Colors, layer or 1)
+	sprite:SetPixelSize(CELL)
+	sprite.Instance.Position = UDim2.fromOffset(Core.round((x or 0) * CELL), Core.round((y or 0) * CELL))
+	sprite.Instance.Parent = parent
+	return sprite
+end
+
+-- A filled circle as a list for Shapes, its middle is at 0, 0.
+function Scene.disc(radius, key)
+	local rectangles = {}
+	for y = -radius, radius - 1 do
+		local half = Core.round(math.sqrt(radius * radius - (y + 0.5) * (y + 0.5)))
+		local last = rectangles[#rectangles]
+		if last and last.x == -half then
+			last.height = last.height + 1
+		elseif half > 0 then
+			table.insert(rectangles, { x = -half, y = y, width = half * 2, height = 1, key = key })
+		end
+	end
+	return rectangles
+end
+
+-- The same "random" number from 0 to 1 for the same index and salt: stars, moss, dust.
+function Scene.scatter(index, salt)
+	return math.sin(index * 12.9898 + salt * 78.233) * 43758.5453 % 1
+end
+
+-- A line of hills from column `from` to `to`: height(x) is its upper side, `floor` the lower one.
+function Scene.ridge(from, to, floor, key, height)
+	local rectangles = {}
+	for x = from, to - 1 do
+		local top = Core.round(height(x))
+		local last = rectangles[#rectangles]
+		if last and last.y == top then
+			last.width = last.width + 1
+		else
+			table.insert(rectangles, { x = x, y = top, width = 1, height = floor - top, key = key })
+		end
+	end
+	return rectangles
+end
+
+-- x, y are pixels from the corner of the picture that `side` names: "Left" or "Right".
+function Scene:Text(kind, side, x, y, width, token)
+	local right = side == "Right"
+	return Look.text(self.Window.Theme, kind, {
+		AnchorPoint = Vector2.new(right and 1 or 0, 0),
+		Position = UDim2.new(right and 1 or 0, right and -x or x, 0, y),
+		Size = UDim2.fromOffset(width, 30),
+		TextXAlignment = right and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left,
+		ZIndex = 20,
+		Parent = self.Stage,
+	}, token)
+end
+
+---------------------------------------------------------------------------
+-- Life
+
+function Scene:OnDrag(onStart, onMove)
+	local grip = Core.new("TextButton", {
+		Name = "Grip",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 30,
+		Parent = self.Stage,
+	})
+	grip.InputBegan:Connect(function(input)
+		if Core.isPress(input) then
+			local start = input.Position
+			onStart()
+			self.Window:_beginDrag(input, function(position)
+				onMove((position.X - start.X) / CELL, (position.Y - start.Y) / CELL)
+			end)
+		end
+	end)
+end
+
+function Scene:_layout(width, height)
+	self.Columns = (width - RIM * 2) / CELL
+	self.Instance.Visible = height >= self.Height + ROOM
+	if self.Layout then
+		self.Layout(self.Columns)
+	end
+end
+
+function Scene:_step(deltaTime)
+	self._time = self._time + deltaTime
+	if self.Step then
+		self.Step(deltaTime, self._time)
+	end
+end
+
+return Scene
+end
+
+modules["Section"] = function()
+--[[
+	Section: a card with a name and rows of controls.
+		section:AddToggle { Name, Default, Callback }   and so on, see src/Controls
+	Every control returns an object with Get, Set and SetDisabled.
+]]
+
+local Core = import("Core")
+local Look = import("Look")
+
+local HEAD = 46 -- from the upper side of the card to the first row
+local SIDE, FOOT = 18, 16
+
+local Section = {}
+Section.__index = Section
+
+function Section.new(tab, options, order, column)
+	local window = tab.Window
+	local theme = window.Theme
+	local self = setmetatable({ Tab = tab, Window = window, _order = 0 }, Section)
+
+	self.Instance = Core.new("Frame", {
+		Name = options.Name or "Section",
+		BackgroundTransparency = 1,
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, HEAD + FOOT),
+		Parent = column,
+	})
+	Look.fill(theme, self.Instance, "Card", 2)
+	Look.outline(theme, self.Instance, { Token = "Edge", Top = "EdgeLit", Thickness = 2 })
+	Look.outline(theme, self.Instance, { Token = "Stroke", Inset = 4 })
+	Look.text(theme, "Heading", {
+		Name = "Heading",
+		Text = options.Name or "",
+		Position = UDim2.fromOffset(SIDE, 10),
+		Size = UDim2.new(1, -SIDE * 2, 0, 32),
+		Parent = self.Instance,
+	}, "Accent")
+
+	self.List = Core.new("Frame", {
+		Name = "Rows",
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(SIDE, HEAD),
+		Size = UDim2.new(1, -SIDE * 2, 0, 0),
+		Parent = self.Instance,
+	})
+	Core.list(self.List, 2)
+	local function fit()
+		self.Instance.Size = UDim2.new(1, 0, 0, HEAD + FOOT + math.ceil(self.List.AbsoluteSize.Y))
+	end
+	self.List:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+	return self
+end
+
+function Section:_nextOrder()
+	self._order = self._order + 1
+	return self._order
+end
+
+for method, create in pairs({
+	AddToggle = import("Toggle"),
+	AddSlider = import("Slider"),
+	AddChoice = import("Choice"),
+	AddDropdown = import("Dropdown"),
+	AddKeybind = import("Keybind"),
+	AddColorPicker = import("ColorPicker"),
+	AddInput = import("Input"),
+	AddButton = import("Button"),
+	AddGraph = import("Graph"),
+	AddLabel = import("Text").Label,
+	AddParagraph = import("Text").Paragraph,
+	AddDivider = import("Text").Divider,
+}) do
+	Section[method] = function(self, options)
+		return create(self, options or {})
+	end
+end
+
+return Section
+end
+
+modules["Smoke"] = function()
+--[[
+	Smoke: white breath made of small square puffs. The puffs are created once and reused.
+	  smoke:Emit(column, row)   releases one puff, in matrix cells
+	  smoke:Step(deltaTime)     moves, grows and fades every live puff
+	One puff is almost clear; neighbours follow the same path and overlap, so together they
+	read as two white wisps, one on each side of the face. Everything snaps to the matrix
+	grid, so it looks drawn with the same pixels as the Reaper.
+]]
+
+local Core = import("Core")
+
+local WHITE = Color3.new(1, 1, 1)
+local COUNT = 64
+local STRIPS = 2
+local FADE_IN = 0.1 -- seconds
+local OPACITY = 0.32
+local OPACITY_STEP = 0.02
+local SPREAD = 19 -- sideways speed at the lips, cells per second
+local RISE = 25 -- the speed the smoke settles at, cells per second
+local DRAG, LIFT_RATE = 0.65, 1.5 -- how fast both speeds change
+local CURL, CURL_SPEED = 9, 2.3 -- sideways swirl, cells per second
+local DRIFT = 1.9 -- how fast the path of a wisp wanders
+
+local Smoke = {}
+Smoke.__index = Smoke
+
+local function between(low, high)
+	return low + (high - low) * math.random()
+end
+
+function Smoke.new(parent, zIndex)
+	local self = setmetatable({ _puffs = {}, _next = 1, _side = 1, _pixel = 1, _clock = 0, FrameCount = COUNT * STRIPS }, Smoke)
+	self.Instance = Core.new("Frame", {
+		Name = "Smoke",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = zIndex,
+		Parent = parent,
+	})
+	for index = 1, COUNT do
+		local holder = Core.new("Frame", {
+			Name = "Puff",
+			BackgroundTransparency = 1,
+			Visible = false,
+			ZIndex = zIndex,
+			Parent = self.Instance,
+		})
+		-- a wide strip and a shorter one on top of it; they never overlap
+		local strips = {}
+		for strip = 1, STRIPS do
+			strips[strip] = Core.new("Frame", {
+				Name = "Strip",
+				BackgroundColor3 = WHITE,
+				BackgroundTransparency = 1,
+				ZIndex = zIndex,
+				Parent = holder,
+			})
+		end
+		self._puffs[index] = { holder = holder, strips = strips, alive = false }
+	end
+	return self
+end
+
+function Smoke:SetPixelSize(pixel)
+	self._pixel = pixel
+	self:Clear()
+end
+
+function Smoke:Clear()
+	for _, puff in ipairs(self._puffs) do
+		puff.alive = false
+		puff.holder.Visible = false
+	end
+end
+
+function Smoke:Emit(column, row)
+	local puff = self._puffs[self._next]
+	self._next = self._next % COUNT + 1
+	self._side = -self._side -- the stream parts to both sides of the face
+
+	puff.alive = true
+	puff.age = 0
+	puff.life = between(3, 3.7)
+	puff.x, puff.y = column, row
+	-- the clock bends the whole wisp, chance only roughens its outline
+	puff.speedX = self._side * (SPREAD + math.sin(self._clock * DRIFT) * 4 + between(-2, 2))
+	puff.speedY = between(0, 3)
+	puff.sway = self._clock * DRIFT + self._side
+	puff.from, puff.to = between(1, 3), between(7, 13)
+	puff.lean = math.random() -- where the upper strip sits on the lower one
+
+	-- nothing is drawn yet
+	puff.size, puff.opacity, puff.cellX, puff.cellY = nil, nil, nil, nil
+end
+
+function Smoke:_draw(puff, size, opacity)
+	local pixel = self._pixel
+	local cellX, cellY = Core.round(puff.x - size / 2), Core.round(puff.y - size / 2)
+	if cellX ~= puff.cellX or cellY ~= puff.cellY then
+		puff.cellX, puff.cellY = cellX, cellY
+		puff.holder.Position = UDim2.fromOffset(Core.round(cellX * pixel), Core.round(cellY * pixel))
+	end
+	if size ~= puff.size then
+		puff.size = size
+		local split = math.floor(size / 2)
+		local short = math.max(1, Core.round(size * 0.6))
+		local shift = Core.round((size - short) * puff.lean)
+		local middle, whole = Core.round(split * pixel), Core.round(size * pixel)
+		local left, right = Core.round(shift * pixel), Core.round((shift + short) * pixel)
+		local upper, lower = puff.strips[1], puff.strips[2]
+		upper.Position, upper.Size = UDim2.fromOffset(left, 0), UDim2.fromOffset(right - left, middle)
+		lower.Position, lower.Size = UDim2.fromOffset(0, middle), UDim2.fromOffset(whole, whole - middle)
+	end
+	if opacity ~= puff.opacity then
+		puff.opacity = opacity
+		for _, strip in ipairs(puff.strips) do
+			strip.BackgroundTransparency = 1 - opacity
+		end
+	end
+	puff.holder.Visible = true
+end
+
+function Smoke:Step(deltaTime)
+	self._clock = self._clock + deltaTime
+	for _, puff in ipairs(self._puffs) do
+		if puff.alive then
+			puff.age = puff.age + deltaTime
+			if puff.age >= puff.life then
+				puff.alive = false
+				puff.holder.Visible = false
+			else
+				puff.speedX = puff.speedX * math.exp(-DRAG * deltaTime)
+				puff.speedY = puff.speedY + (-RISE - puff.speedY) * (1 - math.exp(-LIFT_RATE * deltaTime))
+				puff.x = puff.x + (puff.speedX + math.sin(puff.age * CURL_SPEED + puff.sway) * CURL * math.min(1, puff.age)) * deltaTime
+				puff.y = puff.y + puff.speedY * deltaTime
+
+				local spent = puff.age / puff.life
+				local size = Core.round(puff.from + (puff.to - puff.from) * math.sqrt(spent))
+				local opacity = OPACITY * math.min(1, puff.age / FADE_IN) * (1 - spent)
+				self:_draw(puff, size, Core.round(opacity / OPACITY_STEP) * OPACITY_STEP)
+			end
+		end
+	end
+end
+
+return Smoke
+end
+
+modules["Tab"] = function()
+--[[
+	Tab: a plate in the strip above and the page behind it.
+	The page is one scrolling column: an optional living picture, then two columns of cards.
+	Scrolling glides: the content first stays where it was, then follows the scroll bar.
+]]
+
+local UserInputService = game:GetService("UserInputService")
+
+local Core = import("Core")
+local Icons = import("Icons")
+local Look = import("Look")
+local Scene = import("Scene")
+local Section = import("Section")
+
+local PAD, GAP = 12, 12
+local BAR = 4 -- the scroll bar
+local BAR_IMAGE = "rbxasset://textures/ui/Scroll/scroll-middle.png"
+local TWO_COLUMNS_FROM = 520
+local SLIDE = 44 -- how far a new page comes from the side
+local BEAT = 0.11 -- seconds between two flickers of the flames
+
+local Tab = {}
+Tab.__index = Tab
+
+-- options: Name, Icon (a name from Icons.Shapes)
+function Tab.new(window, options, index)
+	local self = setmetatable({
+		Name = options.Name,
+		Window = window,
+		Index = index,
+		_sections = 0,
+		_flames = {},
+		_beat = 0,
+		_tick = 0,
+	}, Tab)
+	self:_createButton(options)
+	self:_createPage(options)
+	return self
+end
+
+function Tab:_createButton(options)
+	local theme = self.Window.Theme
+	self.Button = Core.new("TextButton", {
+		Name = options.Name,
+		BackgroundTransparency = 1,
+		ZIndex = 2,
+	})
+	self._icon, self._iconFrames = Icons.new(theme, options.Icon or "Skull", 2, "TextDim")
+	self._icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	self._icon.Parent = self.Button
+	self._label = Look.text(theme, "Strong", {
+		Name = "Label",
+		Text = options.Name,
+		Parent = self.Button,
+	}, "TextDim")
+
+	-- the icon hops up a little when it is pointed at
+	local motion = self.Window.Motion
+	self._hop = motion:Value(0, 24, function(height)
+		self._icon.Position = UDim2.new(0, self._icon.Position.X.Offset, 0.5, -Core.round(height))
+	end, 0.1)
+	self._x = motion:Value(0, 17, function(x)
+		self.Button.Position = UDim2.fromOffset(Core.round(x), 0)
+	end, 0.2)
+	self._iconX = motion:Value(0, 17, function(x)
+		self._icon.Position = UDim2.new(0, Core.round(x), 0.5, self._icon.Position.Y.Offset)
+	end, 0.2)
+	Look.states(self.Button, function(state)
+		self._hovered = state ~= "Idle"
+		self._hop:To(state == "Hover" and 2 or 0)
+		self:_paint()
+	end)
+	self.Button.Activated:Connect(function()
+		self.Window:SelectTab(self)
+	end)
+end
+
+function Tab:_createPage(options)
+	local theme = self.Window.Theme
+	self.Page = Core.new("Frame", {
+		Name = options.Name,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+	})
+	self._scroll = Core.new("ScrollingFrame", {
+		Name = "Scroll",
+		BottomImage = BAR_IMAGE,
+		CanvasSize = UDim2.new(),
+		MidImage = BAR_IMAGE,
+		ScrollBarThickness = BAR,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		Size = UDim2.fromScale(1, 1),
+		TopImage = BAR_IMAGE,
+		Parent = self.Page,
+	})
+	theme:Paint(self._scroll, { ScrollBarImageColor3 = "EdgeLit" })
+	self._content = Core.new("Frame", {
+		Name = "Content",
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -PAD * 2 - BAR, 0, 0),
+		Parent = self._scroll,
+	})
+	Core.list(self._content, GAP)
+
+	local function fit()
+		self._scroll.CanvasSize = UDim2.fromOffset(0, math.ceil(self._content.AbsoluteSize.Y) + PAD * 2)
+	end
+	self._content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+
+	self._columns = Core.new("Frame", {
+		Name = "Columns",
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		LayoutOrder = 2,
+		Size = UDim2.new(1, 0, 0, 0),
+		Parent = self._content,
+	})
+	self._columnsLayout = Core.list(self._columns, GAP, Enum.FillDirection.Horizontal)
+	for order, side in ipairs({ "Left", "Right" }) do
+		self[side] = Core.new("Frame", {
+			Name = side,
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			LayoutOrder = order,
+			Size = UDim2.new(0.5, -GAP / 2, 0, 0),
+			Parent = self._columns,
+		})
+		Core.list(self[side], GAP)
+	end
+	self:_createGlide()
+end
+
+function Tab:_createGlide()
+	local motion = self.Window.Motion
+	self._lag = motion:Value(0, 15, function(offset)
+		self._content.Position = UDim2.fromOffset(PAD, PAD + Core.round(offset))
+	end, 0.3)
+	self._slide = motion:Value(0, 15, function(offset)
+		self.Page.Position = UDim2.fromOffset(Core.round(offset), 0)
+	end, 0.3)
+
+	local last = 0
+	self._scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		local moved = self._scroll.CanvasPosition.Y - last
+		last = last + moved
+		-- a finger already moves the page smoothly
+		if self.Page.Visible and UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then
+			self._lag:Nudge(moved)
+		end
+	end)
+end
+
+function Tab:_paint()
+	local theme = self.Window.Theme
+	local lively = self._selected or self._hovered
+	Icons.shift(theme, self._iconFrames, self._selected and "Accent" or (self._hovered and "Text" or "TextDim"))
+	theme:Shift(self._label, { TextColor3 = lively and "Text" or "TextDim" })
+end
+
+-- direction: 1 when the page comes from the right, -1 from the left, 0 without a slide.
+function Tab:_setSelected(selected, direction)
+	self._selected = selected
+	self.Page.Visible = selected
+	if selected then
+		self._lag:Set(0)
+		self._slide:Set(direction * SLIDE)
+		self._slide:To(0)
+	end
+	self:_paint()
+end
+
+-- x, width: place in the strip. named: false leaves only the icon.
+function Tab:_place(x, width, named, atOnce)
+	self.Button.Size = UDim2.new(0, width, 1, 0)
+	self._label.Visible = named
+	self._label.Position = UDim2.fromOffset(42, 0)
+	self._label.Size = UDim2.new(1, -46, 1, -1)
+	local method = atOnce and "Set" or "To"
+	self._x[method](self._x, x)
+	self._iconX[method](self._iconX, named and 24 or math.floor(width / 2))
+end
+
+-- width, height: the visible part of the page.
+function Tab:_layout(width, height)
+	local free = width - PAD * 2 - BAR
+	local double = free >= TWO_COLUMNS_FROM
+	self._columnsLayout.FillDirection = double and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
+	local size = double and UDim2.new(0.5, -GAP / 2, 0, 0) or UDim2.new(1, 0, 0, 0)
+	self.Left.Size = size
+	self.Right.Size = size
+	self._width, self._height = free, height
+	if self.Scene then
+		self.Scene:_layout(free, height)
+	end
+end
+
+-- Runs every frame while the page is on screen.
+function Tab:_step(deltaTime)
+	if self.Scene and self.Scene.Instance.Visible and self._scroll.CanvasPosition.Y < self.Scene.Height + PAD then
+		self.Scene:_step(deltaTime)
+	end
+	self._beat = self._beat + deltaTime
+	if self._beat >= BEAT then
+		self._beat = 0
+		self._tick = self._tick + 1
+		for _, flicker in ipairs(self._flames) do
+			flicker(self._tick)
+		end
+	end
+end
+
+-- callback(tick) runs about nine times a second while the page is on screen.
+function Tab:_onFlicker(callback)
+	table.insert(self._flames, callback)
+end
+
+-- A living picture above the cards, see Scene.
+function Tab:AddScene(options)
+	self.Scene = Scene.new(self, options)
+	if self._width then
+		self.Scene:_layout(self._width, self._height)
+	end
+	return self.Scene
+end
+
+-- options: Name, Side = "Left" | "Right" (alternates when omitted)
+function Tab:AddSection(options)
+	if type(options) == "string" then
+		options = { Name = options }
+	end
+	self._sections = self._sections + 1
+	local side = options.Side or (self._sections % 2 == 1 and "Left" or "Right")
+	return Section.new(self, options, self._sections, assert(self[side], "Side must be Left or Right"))
+end
+
+return Tab
+end
+
+modules["Theme"] = function()
+--[[
+	Theme: colour tokens and the link between a token and an instance property.
+	  theme:Paint(instance, { BackgroundColor3 = "Card" })          sets it now
+	  theme:Shift(instance, { BackgroundColor3 = "Hover" }, 0.18)   tweens to it
+	Both remember the token, so theme:Apply("Other") recolours a live interface.
+]]
+
+local TweenService = game:GetService("TweenService")
+
+local Theme = {}
+Theme.__index = Theme
+
+Theme.Default = "Reaper"
+
+local RELIEF = { Shell = true, Pit = true, Edge = true, EdgeLit = true, Bone = true, Glow = true }
+
+Theme.Presets = {
+	Reaper = {
+		Background = Color3.fromHex("#050507"),
+		Card = Color3.fromHex("#0A0B0F"),
+		Stroke = Color3.fromHex("#1F212B"),
+		Accent = Color3.fromHex("#9EB0CC"),
+		TextDim = Color3.fromHex("#777D8B"),
+		Text = Color3.fromHex("#D5D9E2"),
+		Hover = Color3.fromHex("#151821"),
+		Active = Color3.fromHex("#9EB0CC"),
+		-- the relief of the frame, taken from the colours of the Reaper
+		Shell = Color3.fromHex("#12131B"),
+		Pit = Color3.fromHex("#020204"),
+		Edge = Color3.fromHex("#2F313E"),
+		EdgeLit = Color3.fromHex("#565C73"),
+		Bone = Color3.fromHex("#908BA0"),
+		Glow = Color3.fromHex("#F2F6FF"),
+	},
+}
+
+local function face(family, weight)
+	return Font.new("rbxasset://fonts/families/" .. family .. ".json", weight)
+end
+
+-- Blackletter for names, a plain steel-sign sans for everything that has to be read quickly.
+-- TextSize is the height of a whole line in Roblox, so the letters are much smaller than it.
+Theme.Type = {
+	Title = { FontFace = face("GrenzeGotisch", Enum.FontWeight.Bold), TextSize = 40 },
+	Heading = { FontFace = face("GrenzeGotisch", Enum.FontWeight.Bold), TextSize = 29 },
+	Label = { FontFace = face("TitilliumWeb", Enum.FontWeight.Regular), TextSize = 22 },
+	Strong = { FontFace = face("TitilliumWeb", Enum.FontWeight.Bold), TextSize = 22 },
+	Small = { FontFace = face("TitilliumWeb", Enum.FontWeight.Regular), TextSize = 19 },
+}
+
+function Theme.new(name)
+	local self = setmetatable({ _links = {} }, Theme)
+	self:Apply(name or Theme.Default)
+	return self
+end
+
+function Theme:Color(token)
+	local color = self._colors[token]
+	if not color then
+		error("Unknown theme token: " .. tostring(token), 2)
+	end
+	return color
+end
+
+function Theme:_link(instance, property, token)
+	local link = self._links[instance]
+	if not link then
+		link = {}
+		self._links[instance] = link
+	end
+	local changed = link[property] ~= token
+	link[property] = token
+	return changed
+end
+
+function Theme:Paint(instance, tokens)
+	for property, token in pairs(tokens) do
+		self:_link(instance, property, token)
+		instance[property] = self:Color(token)
+	end
+	return instance
+end
+
+function Theme:Shift(instance, tokens, duration)
+	local goal = {}
+	local changed = false
+	for property, token in pairs(tokens) do
+		if self:_link(instance, property, token) then
+			changed = true
+			goal[property] = self:Color(token)
+		end
+	end
+	if changed then
+		Theme.tween(instance, duration or 0.18, goal)
+	end
+end
+
+-- A zero duration applies the goal at once.
+function Theme.tween(instance, duration, goal)
+	if duration <= 0 then
+		for property, value in pairs(goal) do
+			instance[property] = value
+		end
+		return nil
+	end
+	local info = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local tween = TweenService:Create(instance, info, goal)
+	tween:Play()
+	return tween
+end
+
+-- Accepts a preset name or a table of tokens. The relief tokens may be left out.
+function Theme:Apply(theme)
+	local colors = theme
+	if type(theme) == "string" then
+		colors = Theme.Presets[theme]
+		if not colors then
+			error("Unknown theme: " .. theme, 2)
+		end
+	end
+	local complete = {}
+	for token, color in pairs(Theme.Presets.Reaper) do
+		if not colors[token] and not RELIEF[token] then
+			error("Theme is missing the token " .. token, 2)
+		end
+		complete[token] = colors[token] or color
+	end
+	colors = complete
+	self._colors = colors
+	for instance, link in pairs(self._links) do
+		for property, token in pairs(link) do
+			instance[property] = colors[token]
+		end
+	end
+end
+
+-- Forgets a branch that is about to be destroyed.
+function Theme:Release(root)
+	self._links[root] = nil
+	for _, instance in ipairs(root:GetDescendants()) do
+		self._links[instance] = nil
+	end
+end
+
+function Theme:Destroy()
+	self._links = {}
+end
+
+return Theme
+end
+
+modules["Toasts"] = function()
+--[[
+	Toasts: short notes in the lower right corner. They glide in, move up when a new one comes
+	and stay visible while the window is hidden. toasts:Push { Title, Text, Duration = 4 }
+]]
+
+local Core = import("Core")
+local Look = import("Look")
+
+local WIDTH, HEIGHT = 300, 76
+local GAP, MARGIN = 10, 16
+local LIMIT = 4
+local OUTSIDE = WIDTH + MARGIN + 8
+
+local Toasts = {}
+Toasts.__index = Toasts
+
+function Toasts.new(gui, theme, motion)
+	local holder = Core.new("Frame", {
+		Name = "Toasts",
+		AnchorPoint = Vector2.new(1, 1),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(1, -MARGIN, 1, -MARGIN),
+		Size = UDim2.fromOffset(WIDTH, 0),
+		ZIndex = 3,
+		Parent = gui,
+	})
+	return setmetatable({ _holder = holder, _theme = theme, _motion = motion, _items = {} }, Toasts)
+end
+
+-- The newest note is the lowest one.
+function Toasts:_arrange()
+	for index, item in ipairs(self._items) do
+		item.y:To(-(#self._items - index) * (HEIGHT + GAP))
+	end
+end
+
+function Toasts:Push(options)
+	local theme = self._theme
+	if #self._items >= LIMIT then
+		self._items[1].close()
+	end
+
+	local card = Core.new("TextButton", {
+		Name = "Toast",
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(WIDTH, HEIGHT),
+		Parent = self._holder,
+	})
+	Look.fill(theme, card, "Shell", 2)
+	Look.outline(theme, card, { Token = "Edge", Top = "EdgeLit", Thickness = 2 })
+	Look.text(theme, "Heading", {
+		Text = options.Title or "",
+		Position = UDim2.fromOffset(16, 6),
+		Size = UDim2.new(1, -32, 0, 32),
+		Parent = card,
+	}, "Accent")
+	Look.text(theme, "Label", {
+		Text = options.Text or "",
+		Position = UDim2.fromOffset(16, 36),
+		Size = UDim2.new(1, -32, 0, 26),
+		Parent = card,
+	})
+
+	local item = {}
+	local function place()
+		card.Position = UDim2.fromOffset(Core.round(item.x.now), Core.round(item.y.now))
+	end
+	item.x, item.y = { now = OUTSIDE }, { now = 0 }
+	item.x = self._motion:Value(OUTSIDE, 13, place, 0.3)
+	item.y = self._motion:Value(0, 13, place, 0.3)
+	table.insert(self._items, item)
+
+	function item.close()
+		if item.closed then
+			return
+		end
+		item.closed = true
+		for index, other in ipairs(self._items) do
+			if other == item then
+				table.remove(self._items, index)
+				break
+			end
+		end
+		self:_arrange()
+		item.x:To(OUTSIDE, function()
+			item.y:Stop()
+			theme:Release(card)
+			card:Destroy()
+		end)
+	end
+
+	item.x:To(0)
+	self:_arrange()
+	card.Activated:Connect(item.close)
+	task.delay(options.Duration or 4, item.close)
+	return item.close
+end
+
+return Toasts
+end
+
+modules["Window"] = function()
+--[[
+	Window: the frame the Reaper holds, the strip of tabs, the pages, popups and keys.
+
+	Layers inside the root:  1 Reaper  2 panel  3 rail (the edge he holds)  4 his hand
+	The root moves only when the user drags it; the entrance animates what is inside.
+]]
+
+local UserInputService = game:GetService("UserInputService")
+
+local Core = import("Core")
+local Character = import("Character")
+local Icons = import("Icons")
+local Look = import("Look")
+local Motion = import("Motion")
+local Sprite = import("ReaperSprite")
+local Tab = import("Tab")
+local Theme = import("Theme")
+local Toasts = import("Toasts")
+
+local MARGIN = 16
+local LOW_SCREEN, LOW_MARGIN = 420, 6 -- phones held sideways: less air, the tabs move into the header
+local BEZEL = 12 -- the frame around the strip and the page
+local HEADER_LOW = 46
+local STRIP = 44
+local GAP = 8
+local FOOT = 28
+local FOOT_FROM = 330 -- lower windows have no footer
+local SUBTITLE_FROM = 480 -- a narrower footer has room for the key only
+local CONTROLS_WIDTH = 60
+local TAB_NAMED, TAB_ICON = 122, 48 -- the least width of a tab with its name and without
+
+local PANEL_TIME = 0.18 -- the panel fades in, then its content
+local CONTENT_TIME = 0.25
+local HIDE_SPEED = 2.6
+local LONGEST_FRAME = 1 / 20 -- a hitch slows the entrance down instead of skipping it
+
+-- Screen pixels per matrix cell: the largest that still leaves a usable window is taken.
+local PIXEL_STEPS = {
+	{ pixel = 2, width = 520, height = 380 },
+	{ pixel = 1.5, width = 400, height = 320 },
+	{ pixel = 1.25, width = 300, height = 250 },
+	{ pixel = 1, width = 0, height = 0 },
+}
+local LOWEST_BODY = 120
+
+local Window = {}
+Window.__index = Window
+
+function Window.new(gui, options)
+	local theme = Theme.new(options.Theme)
+	local self = setmetatable({
+		Gui = gui,
+		Theme = theme,
+		Motion = Motion.new(),
+		Tabs = {},
+		_maid = Core.Maid.new(),
+		_loop = Core.Loop.new(),
+		_size = options.Size or Vector2.new(840, 600),
+		_offset = Vector2.new(0, 0),
+		_keyHandlers = {},
+		_time = 0,
+		_collapsed = false,
+		_shown = false,
+		_toggleKey = options.ToggleKey or Enum.KeyCode.RightShift,
+	}, Window)
+
+	self.Root = Core.new("Frame", {
+		Name = "Root",
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 1,
+		Parent = gui,
+	})
+	self.Reaper = Character.new(self.Root)
+	self:_createPanel()
+	self:_createHeader(options)
+	self:_createStrip()
+	self:_createPages(options)
+	self:_createOpener()
+	self:_createGlide()
+	self.Toasts = Toasts.new(gui, theme, self.Motion)
+
+	self:_addAnimator(function(deltaTime)
+		self.Reaper:Animate(deltaTime)
+		if self._current and self._content.Visible and self._main.Visible then
+			self._current:_step(math.min(deltaTime, LONGEST_FRAME))
+		end
+	end)
+
+	self._maid:Give(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_layout()
+	end))
+	self._maid:Give(UserInputService.InputBegan:Connect(function(input, processed)
+		self:_handleInput(input, processed)
+	end))
+	self:SetToggleKey(self._toggleKey)
+	self:_layout()
+	self:_pose()
+	return self
+end
+
+---------------------------------------------------------------------------
+-- Construction
+
+function Window:_createPanel()
+	local theme = self.Theme
+	self.Panel = Core.new("Frame", {
+		Name = "Panel",
+		Active = true, -- clicks on the window must not reach the game
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 2,
+		Parent = self.Root,
+	})
+	self.Rail = Core.new("Frame", {
+		Name = "Rail",
+		Position = UDim2.fromOffset(4, 0),
+		ZIndex = 3,
+		Parent = self.Root,
+	})
+	theme:Paint(self.Rail, { BackgroundColor3 = "EdgeLit" })
+	local shade = Core.new("Frame", {
+		Name = "Shade",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0.5, 0),
+		ZIndex = 3,
+		Parent = self.Rail,
+	})
+	theme:Paint(shade, { BackgroundColor3 = "Edge" })
+
+	-- Everything that fades in at once when the window opens.
+	self._shell = { Look.fill(theme, self.Panel, "Shell", 2), self.Rail, shade }
+	for _, border in ipairs({
+		Look.outline(theme, self.Panel, { Token = "Pit", Thickness = 2 }),
+		Look.outline(theme, self.Panel, { Token = "Edge", Inset = 2, Thickness = 2 }),
+	}) do
+		for _, frame in ipairs(border.Frames) do
+			table.insert(self._shell, frame)
+		end
+	end
+
+	self._content = Core.new("Frame", {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Parent = self.Panel,
+	})
+	-- Covers the content while it appears.
+	self._veil = Core.new("Frame", {
+		Name = "Veil",
+		Position = UDim2.fromOffset(4, 4),
+		Size = UDim2.new(1, -8, 1, -8),
+		ZIndex = 2,
+		Parent = self.Panel,
+	})
+	theme:Paint(self._veil, { BackgroundColor3 = "Shell" })
+end
+
+function Window:_createHeader(options)
+	local theme = self.Theme
+	self._header = Core.new("Frame", {
+		Name = "Header",
+		Active = true,
+		BackgroundTransparency = 1,
+		Parent = self._content,
+	})
+	self._title = Look.text(theme, "Title", {
+		Name = "Title",
+		Text = options.Title or "Reaper",
+		Parent = self._header,
+	}, "Accent")
+
+	local controls = Core.new("Frame", {
+		Name = "Controls",
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(1, -BEZEL - 2, 0.5, 2),
+		Size = UDim2.fromOffset(CONTROLS_WIDTH, 28),
+		Parent = self._header,
+	})
+	local fold = self:_createControl(controls, "Fold", 0, function()
+		self:SetCollapsed(not self._collapsed)
+	end)
+	self._foldIcons = { (Icons.centered(theme, "Minus", 1, "TextDim", fold)), (Icons.centered(theme, "Plus", 1, "TextDim", fold)) }
+	self._foldIcons[2].Visible = false
+	local close = self:_createControl(controls, "Close", 32, function()
+		self:Hide()
+	end)
+	Icons.centered(theme, "Close", 1, "TextDim", close)
+	close.Modal = true -- frees the cursor in first person while the window is open
+
+	self._header.InputBegan:Connect(function(input)
+		if not Core.isPress(input) then
+			return
+		end
+		self:_closePopup()
+		local start, offset = input.Position, self._offset
+		self:_beginDrag(input, function(position)
+			self._offset = offset + Vector2.new(position.X - start.X, position.Y - start.Y)
+			self:_place()
+		end)
+	end)
+end
+
+function Window:_createControl(parent, name, x, onPress)
+	local theme = self.Theme
+	local button = Core.new("TextButton", {
+		Name = name,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(x, 0),
+		Size = UDim2.fromOffset(28, 28),
+		Parent = parent,
+	})
+	local fill = Look.fill(theme, button, "Card", 1)
+	local border = Look.outline(theme, button, { Token = "Edge" })
+	Look.states(button, function(state)
+		theme:Shift(fill, { BackgroundColor3 = state == "Idle" and "Card" or "Edge" })
+		border:Shift(state == "Idle" and "Edge" or "EdgeLit")
+	end)
+	button.Activated:Connect(onPress)
+	return button
+end
+
+function Window:_createStrip()
+	local theme = self.Theme
+	self._main = Core.new("Frame", { Name = "Main", BackgroundTransparency = 1, Parent = self._content })
+	self._strip = Core.new("Frame", {
+		Name = "Strip",
+		BackgroundTransparency = 1,
+		Parent = self._main,
+	})
+	Look.fill(theme, self._strip, "Pit", 2)
+	Look.outline(theme, self._strip, { Token = "Stroke", Bottom = "Edge", Thickness = 2 })
+	self._tabScroll = Core.new("ScrollingFrame", {
+		Name = "Tabs",
+		CanvasSize = UDim2.new(),
+		Position = UDim2.fromOffset(4, 4),
+		ScrollBarThickness = 0,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		Size = UDim2.new(1, -8, 1, -8),
+		Parent = self._strip,
+	})
+
+	-- One lit plate for all tabs. It slides to the chosen one.
+	local marker = Core.new("Frame", { Name = "Marker", BackgroundTransparency = 1, Parent = self._tabScroll })
+	Look.fill(theme, marker, "Hover", 1)
+	Look.outline(theme, marker, { Token = "Edge", Top = "EdgeLit" })
+	local light = Core.new("Frame", {
+		Name = "Light",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.new(1, -20, 0, 2),
+		ZIndex = 6,
+		Parent = marker,
+	})
+	theme:Paint(light, { BackgroundColor3 = "Accent" })
+	self._markerX = self.Motion:Value(0, 17, function(x)
+		marker.Position = UDim2.fromOffset(Core.round(x), 0)
+	end, 0.2)
+	self._markerWidth = self.Motion:Value(0, 17, function(width)
+		marker.Size = UDim2.new(0, Core.round(width), 1, 0)
+	end, 0.2)
+end
+
+function Window:_createPages(options)
+	local theme = self.Theme
+	self._well = Core.new("Frame", {
+		Name = "Well",
+		BackgroundTransparency = 1,
+		Parent = self._main,
+	})
+	Look.fill(theme, self._well, "Background", 2)
+	Look.outline(theme, self._well, { Token = "Stroke", Bottom = "Edge", Thickness = 2 })
+	self._pages = Core.new("Frame", {
+		Name = "Pages",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Position = UDim2.fromOffset(4, 4),
+		Size = UDim2.new(1, -8, 1, -8),
+		Parent = self._well,
+	})
+	-- A new page comes out of the dark.
+	local curtain = Core.new("Frame", {
+		Name = "Curtain",
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = 10,
+		Parent = self._pages,
+	})
+	theme:Paint(curtain, { BackgroundColor3 = "Background" })
+	self._curtain = self.Motion:Value(0, 13, function(dark)
+		curtain.BackgroundTransparency = 1 - math.clamp(dark, 0, 1)
+		curtain.Visible = dark > 0.01
+	end, 0.01)
+
+	self._foot = Core.new("Frame", {
+		Name = "Foot",
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, BEZEL + 4, 1, -3),
+		Size = UDim2.new(1, -BEZEL * 2 - 8, 0, FOOT - 3),
+		Parent = self._main,
+	})
+	self._hint = Look.text(theme, "Small", {
+		Name = "Hint",
+		Size = UDim2.fromScale(0.6, 1),
+		Parent = self._foot,
+	}, "TextDim")
+	self._subtitle = Look.text(theme, "Small", {
+		Name = "Subtitle",
+		Position = UDim2.fromScale(0.6, 0),
+		Size = UDim2.fromScale(0.4, 1),
+		Text = options.Subtitle or "",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = self._foot,
+	}, "TextDim")
+end
+
+-- Touch devices have no toggle key, so a hidden window leaves a small button behind.
+function Window:_createOpener()
+	local theme = self.Theme
+	self._opener = Core.new("TextButton", {
+		Name = "Opener",
+		AnchorPoint = Vector2.new(0, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 12, 0.35, 0),
+		Size = UDim2.fromOffset(46, 46),
+		Visible = false,
+		Parent = self.Gui,
+	})
+	Look.fill(theme, self._opener, "Shell", 2)
+	Look.outline(theme, self._opener, { Token = "Edge", Top = "EdgeLit", Thickness = 2 })
+	Icons.centered(theme, "Skull", 3, "Accent", self._opener)
+	self._opener.Activated:Connect(function()
+		self:Show()
+	end)
+end
+
+function Window:_createGlide()
+	local function move()
+		self.Root.Position = UDim2.fromOffset(Core.round(self._x.now), Core.round(self._y.now))
+	end
+	self._x = { now = 0 }
+	self._y = { now = 0 }
+	self._x = self.Motion:Value(0, 26, move, 0.2)
+	self._y = self.Motion:Value(0, 26, move, 0.2)
+	-- 0 open, 1 folded up to the header
+	self._fold = { now = 0 }
+	self._fold = self.Motion:Value(0, 15, function(share)
+		if self._height then
+			self:_applyFold(share)
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Layout
+
+function Window:_layout()
+	local screen = self.Gui.AbsoluteSize
+	if screen.X < 1 or screen.Y < 1 then
+		return
+	end
+	self:_closePopup()
+
+	local low = screen.Y < LOW_SCREEN
+	local margin = low and LOW_MARGIN or MARGIN
+	local width = math.floor(math.clamp(screen.X - MARGIN * 2, 280, math.max(280, self._size.X)))
+	local pixel, height
+	for _, step in ipairs(PIXEL_STEPS) do
+		pixel = step.pixel
+		height = math.floor(math.min(self._size.Y, screen.Y - Sprite.EdgeRow * pixel - margin * 2))
+		if width >= step.width and height >= step.height then
+			break
+		end
+	end
+	-- the header is as high as the claws are long
+	local headerHeight = math.max(HEADER_LOW, Core.round((Sprite.HandReach + 4) * pixel))
+	height = math.max(height, headerHeight + LOWEST_BODY)
+	self._width, self._height, self._pixel, self._headerHeight = width, height, pixel, headerHeight
+
+	-- The skull stands in the middle unless the scythe would stick out on the right.
+	local reaperX = math.floor(math.min(width / 2 - Sprite.SkullColumn * pixel, width - Sprite.Columns * pixel - 4))
+
+	self.Rail.Size = UDim2.new(1, -8, 0, Core.round(3 * pixel))
+	self._header.Size = UDim2.new(1, 0, 0, headerHeight)
+	self._main.Position = UDim2.fromOffset(0, headerHeight)
+	self._main.Size = UDim2.new(1, 0, 0, height - headerHeight)
+	self._foot.Visible = height >= FOOT_FROM
+	self._subtitle.Visible = width >= SUBTITLE_FROM
+	self._hint.Size = UDim2.fromScale(self._subtitle.Visible and 0.6 or 1, 1)
+
+	local handEnd = math.ceil(reaperX + Sprite.HandRight * pixel) + 14
+	local besideHand = width - handEnd - CONTROLS_WIDTH - BEZEL * 2
+	local inHeader = low and besideHand >= TAB_NAMED + TAB_ICON * 3
+	self._stripWidth = inHeader and besideHand or width - BEZEL * 2
+	self._strip.Position = UDim2.fromOffset(inHeader and handEnd or BEZEL, inHeader and 4 - headerHeight or 0)
+	self._strip.Size = UDim2.fromOffset(self._stripWidth, inHeader and headerHeight - 5 or STRIP)
+	local pageTop = inHeader and 0 or STRIP + GAP
+	local below = self._foot.Visible and FOOT or BEZEL
+	self._well.Position = UDim2.fromOffset(BEZEL, pageTop)
+	self._well.Size = UDim2.new(1, -BEZEL * 2, 1, -pageTop - below)
+
+	-- The title stands left of the hand, or right of it when there is no room.
+	local left = BEZEL + 6
+	local room = reaperX + Sprite.HandLeft * pixel - left - 6
+	if room < 90 then
+		left = handEnd
+		room = width - BEZEL * 2 - CONTROLS_WIDTH - left
+	end
+	self._title.Position = UDim2.new(0, left, 0.5, -20)
+	self._title.Size = UDim2.fromOffset(math.max(0, math.floor(room)), 44)
+
+	self._pageWidth = width - BEZEL * 2 - 8
+	self._pageHeight = height - headerHeight - pageTop - below - 8
+	for _, tab in ipairs(self.Tabs) do
+		tab:_layout(self._pageWidth, self._pageHeight)
+	end
+	self:_fitTabs(true)
+	self.Reaper:Layout(reaperX, pixel)
+	self:_applyFold(self._fold.now)
+	self:_place(true)
+end
+
+-- The tabs share the strip. When their names do not fit, only the chosen tab keeps its name and
+-- the others shrink to their icons; if even that is too wide, the strip scrolls.
+function Window:_fitTabs(atOnce)
+	local count = #self.Tabs
+	if count == 0 or not self._stripWidth then
+		return
+	end
+	local free = self._stripWidth - 8
+	local allNamed = free / count >= TAB_NAMED
+	local icon = math.max(TAB_ICON, math.floor((free - TAB_NAMED) / math.max(1, count - 1)))
+	local plain = allNamed and math.floor(free / count) or icon
+	local chosen = allNamed and plain or math.max(TAB_NAMED, free - icon * (count - 1))
+
+	local x = 0
+	for _, tab in ipairs(self.Tabs) do
+		local current = tab == self._current
+		local width = current and chosen or plain
+		tab:_place(x, width, allNamed or current, atOnce)
+		if current then
+			local method = atOnce and "Set" or "To"
+			self._markerX[method](self._markerX, x)
+			self._markerWidth[method](self._markerWidth, width)
+		end
+		x = x + width
+	end
+	self._tabScroll.CanvasSize = UDim2.fromOffset(x, 0)
+end
+-- Folding moves only the lower side of the window; the edge he holds stays where it is.
+function Window:_applyFold(share)
+	local height = Core.round(Core.lerp(self._height, self._headerHeight, share))
+	self.Root.Size = UDim2.fromOffset(self._width, height)
+	self._main.Visible = share < 1
+end
+
+function Window:SetCollapsed(collapsed)
+	if self._destroyed or self._collapsed == collapsed then
+		return
+	end
+	self._collapsed = collapsed
+	self._foldIcons[1].Visible = not collapsed
+	self._foldIcons[2].Visible = collapsed
+	self:_closePopup()
+	self._fold:To(collapsed and 1 or 0)
+end
+
+-- Centres the window together with the Reaper, adds the drag offset, keeps the header on screen.
+function Window:_place(atOnce)
+	local screen = self.Gui.AbsoluteSize
+	local above = Sprite.EdgeRow * self._pixel
+	local baseX = (screen.X - self._width) / 2
+	local baseY = (screen.Y - self._height - above) / 2 + above
+	local x = math.clamp(baseX + self._offset.X, 80 - self._width, screen.X - 80)
+	local y = math.clamp(baseY + self._offset.Y, 0, math.max(0, screen.Y - self._headerHeight))
+	self._offset = Vector2.new(x - baseX, y - baseY)
+	if atOnce then
+		self._x:Set(x)
+		self._y:Set(y)
+	else
+		self._x:To(x)
+		self._y:To(y)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Entrance
+
+-- Registers callback(deltaTime), called every frame while the window is on screen.
+-- Returns a function that removes the animator.
+function Window:_addAnimator(callback)
+	return self._loop:Add(callback)
+end
+
+function Window:_pose()
+	-- during a replay only the Reaper moves, the panel stays fully open
+	local t = self._replaying and Character.Duration or self._time
+	local shell = math.clamp(t / PANEL_TIME, 0, 1)
+	if shell ~= self._shellShown then
+		self._shellShown = shell
+		for _, frame in ipairs(self._shell) do
+			frame.BackgroundTransparency = 1 - shell
+		end
+	end
+	local content = math.clamp((t - PANEL_TIME) / CONTENT_TIME, 0, 1)
+	self._content.Visible = t >= PANEL_TIME
+	self._veil.Visible = t >= PANEL_TIME and content < 1
+	self._veil.BackgroundTransparency = content
+	self.Reaper:Pose(self._time)
+end
+
+function Window:_play(direction)
+	self._direction = direction
+	if self._stopTimeline then
+		return
+	end
+	self._stopTimeline = self:_addAnimator(function(deltaTime)
+		local speed = self._direction > 0 and 1 or -HIDE_SPEED
+		local last = Character.Duration
+		self._time = math.clamp(self._time + math.min(deltaTime, LONGEST_FRAME) * speed, 0, last)
+		self:_pose()
+		if self._replaying and speed < 0 and self._time <= PANEL_TIME then
+			self._direction = 1 -- he is out of sight, bring him back up
+			return
+		end
+		if (speed > 0 and self._time >= last) or (speed < 0 and self._time <= 0) then
+			self._replaying = false
+			self._stopTimeline()
+			self._stopTimeline = nil
+			if speed < 0 then
+				self:_rest()
+			end
+		end
+	end)
+end
+
+function Window:_rest()
+	self.Root.Visible = false
+	self._loop:SetActive(false)
+	self._opener.Visible = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+end
+
+function Window:Show()
+	if self._destroyed or self._shown then
+		return
+	end
+	self._shown = true
+	self._opener.Visible = false
+	self.Root.Visible = true
+	self._loop:SetActive(true)
+	self:_play(1)
+end
+
+function Window:Hide()
+	if self._destroyed or not self._shown then
+		return
+	end
+	self._shown = false
+	self._replaying = false
+	self:_cancelInteractions()
+	self:_play(-1)
+end
+
+function Window:IsVisible()
+	return self._shown
+end
+
+-- Sends the Reaper down behind the window and back up; the panel stays where it is.
+function Window:ReplayEntrance()
+	if self._shown and not self._stopTimeline then
+		self._replaying = true
+		self:_play(-1)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Tabs
+
+-- options: Name, Icon
+function Window:AddTab(options)
+	local tab = Tab.new(self, options, #self.Tabs + 1)
+	tab.Button.Parent = self._tabScroll
+	tab.Page.Parent = self._pages
+	table.insert(self.Tabs, tab)
+	if self._pageWidth then
+		tab:_layout(self._pageWidth, self._pageHeight)
+	end
+	if not self._current then
+		self._current = tab
+		tab:_setSelected(true, 0)
+	end
+	self:_fitTabs(true)
+	return tab
+end
+
+function Window:SelectTab(tab)
+	local last = self._current
+	if last == tab then
+		return
+	end
+	self:_closePopup()
+	last:_setSelected(false)
+	self._current = tab
+	tab:_setSelected(true, tab.Index > last.Index and 1 or -1)
+	self._curtain:Set(1)
+	self._curtain:To(0)
+	self:_fitTabs()
+end
+
+---------------------------------------------------------------------------
+-- Popups, drags and keys
+
+-- Unrolls a frame under `anchor`. Returns it and a function that rolls it up again.
+function Window:_openPopup(anchor, width, height, onClose)
+	self:_closePopup()
+	local theme = self.Theme
+	local layer = Core.new("Frame", {
+		Name = "PopupLayer",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 2,
+		Parent = self.Gui,
+	})
+	local catcher = Core.new("TextButton", {
+		Name = "Catcher",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Parent = layer,
+	})
+
+	local screen = self.Gui.AbsoluteSize
+	local origin = anchor.AbsolutePosition - layer.AbsolutePosition
+	local size = anchor.AbsoluteSize
+	local x = math.clamp(origin.X + size.X - width, 4, math.max(4, screen.X - width - 4))
+	local y, upwards = origin.Y + size.Y + 5, false
+	if y + height > screen.Y - 4 then
+		y, upwards = math.max(4, origin.Y - height - 5), true
+	end
+
+	local sleeve = Core.new("Frame", {
+		Name = "Sleeve",
+		AnchorPoint = Vector2.new(0, upwards and 1 or 0),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Position = UDim2.fromOffset(x, upwards and y + height or y),
+		ZIndex = 2,
+		Parent = layer,
+	})
+	local popup = Core.new("Frame", {
+		Name = "Popup",
+		Active = true,
+		AnchorPoint = Vector2.new(0, upwards and 0 or 1),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0, upwards and 0 or 1),
+		Size = UDim2.fromOffset(width, height),
+		Parent = sleeve,
+	})
+	Look.fill(theme, popup, "Shell", 2)
+	Look.outline(theme, popup, { Token = "EdgeLit", Thickness = 2 })
+
+	local unrolled = self.Motion:Value(0, 24, function(now)
+		sleeve.Size = UDim2.fromOffset(width, Core.round(math.max(0, now)))
+	end, 0.3)
+	unrolled:To(height)
+
+	local open = true
+	local function close()
+		if not open then
+			return
+		end
+		open = false
+		self._popupClose = nil
+		catcher:Destroy()
+		onClose()
+		unrolled:To(0, function()
+			theme:Release(layer)
+			layer:Destroy()
+		end)
+	end
+	self._popupClose = close
+	catcher.Activated:Connect(close)
+	return popup, close
+end
+
+function Window:_closePopup()
+	if self._popupClose then
+		self._popupClose()
+	end
+end
+
+function Window:_beginDrag(input, onMove, onEnd)
+	if self._endDrag then
+		self._endDrag()
+	end
+	self._endDrag = Core.drag(input, onMove, function()
+		self._endDrag = nil
+		if onEnd then
+			onEnd()
+		end
+	end)
+end
+
+-- While a keybind listens, keys belong to it alone.
+function Window:_captureKeyboard(cancel)
+	local capture = { cancel = cancel }
+	self._capture = capture
+	return function()
+		capture.cancel = nil
+		-- the same key press must not reach the shortcuts, whatever the handler order
+		task.defer(function()
+			if self._capture == capture then
+				self._capture = nil
+			end
+		end)
+	end
+end
+
+function Window:_cancelInteractions()
+	self:_closePopup()
+	if self._endDrag then
+		self._endDrag()
+	end
+	if self._capture and self._capture.cancel then
+		self._capture.cancel()
+	end
+end
+
+function Window:_onKey(handler)
+	table.insert(self._keyHandlers, handler)
+end
+
+function Window:_handleInput(input, processed)
+	if processed or self._capture or input.UserInputType ~= Enum.UserInputType.Keyboard then
+		return
+	end
+	if input.KeyCode == self._toggleKey then
+		if self._shown then
+			self:Hide()
+		else
+			self:Show()
+		end
+		return
+	end
+	for _, handler in ipairs(self._keyHandlers) do
+		handler(input.KeyCode)
+	end
+end
+
+function Window:SetToggleKey(key)
+	self._toggleKey = key
+	self._hint.Text = key.Name .. " hides and shows the menu"
+end
+
+-- keepGui: the gui is already being destroyed by someone else.
+function Window:Destroy(keepGui)
+	if self._destroyed then
+		return
+	end
+	self:_cancelInteractions()
+	self._destroyed = true
+	self._shown = false
+	self._loop:Destroy()
+	self.Motion:Destroy()
+	self._maid:Clean()
+	self._keyHandlers = {}
+	self.Theme:Destroy()
+	if not keepGui then
+		self.Gui:Destroy()
+	end
+end
+
+return Window
+end
+
+modules["Button"] = function()
+-- Button { Name, Primary = false, Callback }
+-- A stone slab. A band of light crosses it when it is pointed at, a press pushes it down.
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local DEPTH = 4
+local BAND = 46
+local LOOKS = {
+	Plain = { Fill = "Hover", Lit = "Edge", Line = "Edge", Top = "EdgeLit", Side = "Edge", Text = "Text" },
+	Primary = { Fill = "Accent", Lit = "Text", Line = "Accent", Top = "Text", Side = "EdgeLit", Text = "Background" },
+}
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local look = options.Primary and LOOKS.Primary or LOOKS.Plain
+
+	local holder = Core.new("Frame", {
+		Name = options.Name,
+		BackgroundTransparency = 1,
+		LayoutOrder = section:_nextOrder(),
+		Size = UDim2.new(1, 0, 0, 48),
+		Parent = section.List,
+	})
+	local side = Core.new("Frame", {
+		Name = "Side",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 6 + DEPTH),
+		Size = UDim2.new(1, 0, 1, -10),
+		Parent = holder,
+	})
+	Look.fill(theme, side, look.Side, 1)
+	Look.outline(theme, side, { Token = look.Side })
+	local face = Core.new("TextButton", {
+		Name = "Face",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Size = UDim2.new(1, 0, 1, -10),
+		ZIndex = 6,
+		Parent = holder,
+	})
+	local fill = Look.fill(theme, face, look.Fill, 1)
+	Look.outline(theme, face, { Token = look.Line, Top = look.Top })
+	local band = Core.new("Frame", {
+		Name = "Band",
+		BackgroundTransparency = 0.82,
+		Size = UDim2.new(0, BAND, 1, -4),
+		Visible = false,
+		Parent = face,
+	})
+	theme:Paint(band, { BackgroundColor3 = "Glow" })
+	local caption = Look.text(theme, "Strong", {
+		Name = "Caption",
+		Size = UDim2.new(1, 0, 1, -1),
+		Text = options.Name,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		ZIndex = 2,
+		Parent = face,
+	}, look.Text)
+
+	local press = window.Motion:Value(0, 30, function(depth)
+		face.Position = UDim2.fromOffset(0, 6 + Core.round(depth))
+	end, 0.1)
+	local sweep = window.Motion:Value(0, 7, function(share)
+		band.Position = UDim2.new(share, -BAND * (1 - share), 0, 2)
+		band.Visible = share > 0.01 and share < 0.985
+	end, 0.01)
+
+	local last = "Idle"
+	Look.states(face, function(state)
+		if state == "Hover" and last == "Idle" then
+			sweep:Set(0)
+			sweep:To(1)
+		end
+		last = state
+		theme:Shift(fill, { BackgroundColor3 = state == "Idle" and look.Fill or look.Lit })
+		press:To(state == "Press" and DEPTH - 1 or 0)
+	end)
+
+	local control = Row.control(section, holder, options, {
+		get = function() end,
+		set = function() end,
+	})
+	face.Activated:Connect(function()
+		control:_fire()
+	end)
+
+	function control:SetText(text)
+		caption.Text = text
+	end
+	return control
+end
+end
+
+modules["Choice"] = function()
+-- Choice { Name, Options = { "A", "B" }, Default = first, Width = 200, Callback(string) }
+-- For two to four short options that should all be seen. A lit plate slides to the chosen one.
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local HEIGHT = 30
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local items = options.Options
+	assert(type(items) == "table" and #items > 1, "Choice needs at least two Options")
+	local width = options.Width or 200
+	local cell = math.floor((width - 6) / #items)
+	width = cell * #items + 6
+
+	local index = 1
+	for position, item in ipairs(items) do
+		if item == options.Default then
+			index = position
+		end
+	end
+
+	local row = Row.new(section, { Name = options.Name, Reserve = width + 8, Height = 40 })
+	local channel = Core.new("Frame", {
+		Name = "Channel",
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(width, HEIGHT),
+		Parent = row,
+	})
+	Look.fill(theme, channel, "Pit", 1)
+	Look.outline(theme, channel, { Token = "Edge" })
+	local plate = Core.new("Frame", {
+		Name = "Plate",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(cell, HEIGHT - 6),
+		Parent = channel,
+	})
+	Look.fill(theme, plate, "Accent", 1)
+	Look.outline(theme, plate, { Token = "Accent", Bottom = "EdgeLit" })
+	local glide = window.Motion:Value((index - 1) * cell, 20, function(x)
+		plate.Position = UDim2.fromOffset(3 + Core.round(x), 3)
+	end, 0.2)
+
+	local captions = {}
+	local function render()
+		glide:To((index - 1) * cell)
+		for position, caption in ipairs(captions) do
+			theme:Shift(caption, { TextColor3 = position == index and "Background" or "TextDim" })
+		end
+	end
+
+	local control = Row.control(section, row, options, {
+		get = function()
+			return items[index]
+		end,
+		set = function(new)
+			for position, item in ipairs(items) do
+				if item == new then
+					index = position
+				end
+			end
+			render()
+		end,
+	})
+
+	for position, item in ipairs(items) do
+		local button = Core.new("TextButton", {
+			Name = item,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(3 + (position - 1) * cell, 0),
+			Size = UDim2.fromOffset(cell, HEIGHT),
+			ZIndex = 6,
+			Parent = channel,
+		})
+		captions[position] = Look.text(theme, "Label", {
+			Size = UDim2.new(1, 0, 1, -1),
+			Text = item,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Parent = button,
+		}, "TextDim")
+		Look.states(button, function(state)
+			if position ~= index then
+				theme:Shift(captions[position], { TextColor3 = state == "Idle" and "TextDim" or "Text" })
+			end
+		end)
+		button.Activated:Connect(function()
+			if position ~= index then
+				control:Set(item)
+			end
+		end)
+	end
+	render()
+	return control
+end
+end
+
+modules["ColorPicker"] = function()
+-- ColorPicker { Name, Default = Color3, Callback(Color3) }
+-- The popup has a saturation/value field, a hue strip and a HEX field.
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local WIDTH, HEIGHT = 224, 214
+local PAD = 12
+local INNER = WIDTH - PAD * 2
+
+local function toHex(color)
+	return string.format("#%02X%02X%02X", Core.round(color.R * 255), Core.round(color.G * 255), Core.round(color.B * 255))
+end
+
+local function fromHex(text)
+	local digits = string.match(text, "^%s*#?(%x%x%x%x%x%x)%s*$")
+	return digits and Color3.fromHex("#" .. digits)
+end
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local hue, saturation, brightness = Color3.toHSV(options.Default or Color3.new(1, 1, 1))
+	local refresh, closePopup
+
+	local row = Row.new(section, { Name = options.Name, Reserve = 134 })
+	local frame = Core.new("Frame", {
+		Name = "Swatch",
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(44, 26),
+		Parent = row,
+	})
+	local border = Look.outline(theme, frame, { Token = "Edge", Thickness = 2 })
+	local swatch = Core.new("Frame", {
+		Name = "Color",
+		Position = UDim2.fromOffset(4, 4),
+		Size = UDim2.new(1, -8, 1, -8),
+		Parent = frame,
+	})
+	local code = Look.text(theme, "Label", {
+		Name = "Code",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -54, 0, 0),
+		Size = UDim2.new(0, 80, 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = row,
+	}, "TextDim")
+
+	local function current()
+		return Color3.fromHSV(hue, saturation, brightness)
+	end
+	local function render()
+		swatch.BackgroundColor3 = current()
+		code.Text = toHex(current())
+		if refresh then
+			refresh()
+		end
+	end
+	render()
+
+	local control = Row.control(section, row, options, {
+		get = current,
+		set = function(color)
+			local newHue
+			newHue, saturation, brightness = Color3.toHSV(color)
+			-- greys carry no hue; keep the chosen one so the strip does not jump
+			if saturation > 0 and brightness > 0 then
+				hue = newHue
+			end
+			render()
+		end,
+	})
+
+	local function dragArea(area, onMove)
+		area.InputBegan:Connect(function(input)
+			if Core.isPress(input) then
+				window:_beginDrag(input, function(position)
+					local origin, size = area.AbsolutePosition, area.AbsoluteSize
+					onMove(
+						math.clamp((position.X - origin.X) / math.max(1, size.X), 0, 1),
+						math.clamp((position.Y - origin.Y) / math.max(1, size.Y), 0, 1)
+					)
+					render()
+					control:_fire()
+				end)
+			end
+		end)
+	end
+
+	local function open()
+		local popup, close = window:_openPopup(frame, WIDTH, HEIGHT, function()
+			refresh, closePopup = nil, nil
+			border:Shift("Edge")
+		end)
+		closePopup = close
+		border:Shift("EdgeLit")
+
+		local field = Core.new("TextButton", {
+			Name = "Field",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			Position = UDim2.fromOffset(PAD, PAD),
+			Size = UDim2.fromOffset(INNER, 116),
+			Parent = popup,
+		})
+		local tint = Core.new("UIGradient", { Parent = field })
+		local shade = Core.new("Frame", {
+			Name = "Shade",
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			Size = UDim2.fromScale(1, 1),
+			Parent = field,
+		})
+		Core.new("UIGradient", {
+			Rotation = 90,
+			Transparency = NumberSequence.new(1, 0),
+			Parent = shade,
+		})
+		local cursor = Core.new("Frame", {
+			Name = "Cursor",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(12, 12),
+			ZIndex = 2,
+			Parent = field,
+		})
+		Look.outline(theme, cursor, { Token = "Text", Thickness = 2 })
+
+		local strip = Core.new("TextButton", {
+			Name = "Hue",
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			Position = UDim2.fromOffset(PAD, 140),
+			Size = UDim2.fromOffset(INNER, 14),
+			Parent = popup,
+		})
+		local stops = {}
+		for index = 0, 6 do
+			table.insert(stops, ColorSequenceKeypoint.new(index / 6, Color3.fromHSV(index / 6 % 1, 1, 1)))
+		end
+		Core.new("UIGradient", { Color = ColorSequence.new(stops), Parent = strip })
+		local pointer = Core.new("Frame", {
+			Name = "Pointer",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(4, 20),
+			Parent = strip,
+		})
+		theme:Paint(pointer, { BackgroundColor3 = "Text" })
+
+		local box = Core.new("Frame", {
+			Name = "Box",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(PAD, 168),
+			Size = UDim2.fromOffset(INNER, 32),
+			Parent = popup,
+		})
+		Look.fill(theme, box, "Pit", 1)
+		Look.outline(theme, box, { Token = "Edge" })
+		local hex = Look.entry(theme, {
+			Size = UDim2.new(1, 0, 1, -1),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Parent = box,
+		})
+
+		refresh = function()
+			tint.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHSV(hue, 1, 1))
+			cursor.BackgroundColor3 = current()
+			cursor.Position = UDim2.fromScale(saturation, 1 - brightness)
+			pointer.Position = UDim2.fromScale(hue, 0.5)
+			hex.Text = toHex(current())
+		end
+		refresh()
+
+		dragArea(field, function(x, y)
+			saturation, brightness = x, 1 - y
+		end)
+		dragArea(strip, function(x)
+			hue = math.min(x, 0.999)
+		end)
+		hex.FocusLost:Connect(function()
+			local color = fromHex(hex.Text)
+			if color then
+				control:Set(color)
+			elseif refresh then
+				refresh()
+			end
+		end)
+	end
+
+	row.Activated:Connect(function()
+		if closePopup then
+			closePopup()
+		else
+			open()
+		end
+	end)
+	return control
+end
+end
+
+modules["Dropdown"] = function()
+-- Dropdown { Name, Options = { "A", "B" }, Default, Multi = false, Placeholder = "Choose", Callback }
+-- Single: the value is a string or nil. Multi: the value is a list in the order of Options.
+
+local Core = import("Core")
+local Icons = import("Icons")
+local Look = import("Look")
+local Row = import("Row")
+local Theme = import("Theme")
+
+local WIDTH = 160
+local ITEM_HEIGHT = 30
+local MAX_ITEMS = 6
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local items = options.Options or {}
+	local selected = {} -- set of chosen options
+	local closePopup
+
+	local row = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 40 })
+	local box = Core.new("Frame", {
+		Name = "Box",
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(WIDTH, 30),
+		Parent = row,
+	})
+	Look.fill(theme, box, "Pit", 1)
+	local border = Look.outline(theme, box, { Token = "Edge" })
+	local text = Look.text(theme, "Label", {
+		Name = "Value",
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -34, 1, -1),
+		Parent = box,
+	})
+	local arrow, arrowFrames = Icons.new(theme, "Down", 1, "TextDim")
+	arrow.AnchorPoint = Vector2.new(1, 0.5)
+	arrow.Parent = box
+	local nod = window.Motion:Value(0, 24, function(y)
+		arrow.Position = UDim2.new(1, -10, 0.5, Core.round(y))
+	end, 0.1)
+
+	local function chosen()
+		local list = {}
+		for _, item in ipairs(items) do
+			if selected[item] then
+				table.insert(list, item)
+			end
+		end
+		return list
+	end
+
+	local function render()
+		local list = chosen()
+		text.Text = #list > 0 and table.concat(list, ", ") or (options.Placeholder or "Choose")
+		theme:Shift(text, { TextColor3 = #list > 0 and "Text" or "TextDim" })
+	end
+
+	local function assign(value)
+		selected = {}
+		if type(value) ~= "table" then
+			value = { value }
+		end
+		for _, item in ipairs(items) do
+			for _, wanted in pairs(value) do
+				if wanted == item and (options.Multi or next(selected) == nil) then
+					selected[item] = true
+				end
+			end
+		end
+		render()
+	end
+	assign(options.Default)
+
+	local control = Row.control(section, row, options, {
+		get = function()
+			local list = chosen()
+			if options.Multi then
+				return list
+			end
+			return list[1]
+		end,
+		set = assign,
+	})
+
+	local function addItem(scroll, index, item, close)
+		local entry = Core.new("TextButton", {
+			Name = item,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(0, (index - 1) * ITEM_HEIGHT),
+			Size = UDim2.new(1, 0, 0, ITEM_HEIGHT),
+			Parent = scroll,
+		})
+		theme:Paint(entry, { BackgroundColor3 = "Edge" })
+		local mark = Core.new("Frame", {
+			Name = "Mark",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 10, 0.5, 0),
+			Size = UDim2.fromOffset(2, 14),
+			Parent = entry,
+		})
+		theme:Paint(mark, { BackgroundColor3 = "Accent" })
+		local caption = Look.text(theme, "Label", {
+			Text = item,
+			Position = UDim2.fromOffset(20, 0),
+			Size = UDim2.new(1, -26, 1, -1),
+			Parent = entry,
+		})
+
+		local function paint()
+			mark.Visible = selected[item] == true
+			theme:Shift(caption, { TextColor3 = selected[item] and "Accent" or "Text" })
+		end
+		paint()
+		Look.states(entry, function(state)
+			Theme.tween(entry, 0.14, { BackgroundTransparency = state == "Idle" and 1 or 0.35 })
+		end)
+		entry.Activated:Connect(function()
+			if options.Multi then
+				selected[item] = not selected[item] or nil
+				paint()
+				render()
+				control:_fire()
+			else
+				control:Set(item)
+				close()
+			end
+		end)
+	end
+
+	local function open()
+		local visibleItems = math.clamp(#items, 1, MAX_ITEMS)
+		local popup, close = window:_openPopup(box, WIDTH, visibleItems * ITEM_HEIGHT + 8, function()
+			closePopup = nil
+			border:Shift("Edge")
+			Icons.shift(theme, arrowFrames, "TextDim")
+			nod:To(0)
+		end)
+		closePopup = close
+		border:Shift("EdgeLit")
+		Icons.shift(theme, arrowFrames, "Accent")
+		nod:To(3)
+
+		local scroll = Core.new("ScrollingFrame", {
+			Name = "Items",
+			CanvasSize = UDim2.fromOffset(0, #items * ITEM_HEIGHT),
+			ScrollBarThickness = #items > MAX_ITEMS and 3 or 0,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			Position = UDim2.fromOffset(4, 4),
+			Size = UDim2.new(1, -8, 1, -8),
+			Parent = popup,
+		})
+		theme:Paint(scroll, { ScrollBarImageColor3 = "EdgeLit" })
+		for index, item in ipairs(items) do
+			addItem(scroll, index, item, close)
+		end
+	end
+
+	row.Activated:Connect(function()
+		if closePopup then
+			closePopup()
+		elseif #items > 0 then
+			open()
+		end
+	end)
+
+	-- Replaces the list and keeps the choices that still exist.
+	function control:SetOptions(newItems)
+		if closePopup then
+			closePopup()
+		end
+		local keep = chosen()
+		items = newItems
+		assign(keep)
+	end
+	return control
+end
+end
+
+modules["Graph"] = function()
+-- Graph { Name, Suffix = "", Ceiling = 60 }
+-- The last measurements as a row of bars. graph:Push(number) adds one on the right.
+-- The scale grows with the highest bar and never sinks below Ceiling.
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local BARS = 40
+local HEIGHT = 44
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local suffix = options.Suffix or ""
+	local values = {}
+
+	local row, label = Row.new(section, { Name = options.Name, Height = Row.Height + HEIGHT + 6, Class = "Frame" })
+	theme:Paint(label, { TextColor3 = "TextDim" })
+	local number = Look.text(theme, "Label", {
+		Name = "Value",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(110, Row.Height),
+		Text = "",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = row,
+	}, "Accent")
+	local well = Core.new("Frame", {
+		Name = "Well",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, Row.Height),
+		Size = UDim2.new(1, 0, 0, HEIGHT),
+		Parent = row,
+	})
+	Look.fill(theme, well, "Pit", 1)
+	Look.outline(theme, well, { Token = "Stroke", Bottom = "Edge" })
+	local field = Core.new("Frame", {
+		Name = "Field",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(4, 4),
+		Size = UDim2.new(1, -8, 1, -7),
+		Parent = well,
+	})
+
+	local bars, tops = {}, {}
+	for index = 1, BARS do
+		bars[index] = Core.new("Frame", {
+			Name = "Bar",
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.fromScale((index - 1) / BARS, 1),
+			Size = UDim2.new(1 / BARS, -2, 0, 0),
+			Parent = field,
+		})
+		theme:Paint(bars[index], { BackgroundColor3 = "Edge" })
+		tops[index] = Core.new("Frame", { Name = "Top", Size = UDim2.new(1, 0, 0, 2), Visible = false, Parent = bars[index] })
+		theme:Paint(tops[index], { BackgroundColor3 = index == BARS and "Glow" or "Accent" })
+	end
+
+	-- Between two measurements the bars slide by one place, so the graph flows.
+	local flow = window.Motion:Value(0, 9, function(share)
+		field.Position = UDim2.new(share / BARS, 4, 0, 4)
+	end)
+
+	local function render()
+		local ceiling = options.Ceiling or 60
+		for _, value in ipairs(values) do
+			ceiling = math.max(ceiling, value)
+		end
+		for index = 1, BARS do
+			local value = values[#values - BARS + index]
+			tops[index].Visible = value ~= nil
+			bars[index].Size = UDim2.new(1 / BARS, -2, value and math.max(0.05, value / ceiling) or 0, 0)
+		end
+	end
+
+	local control = Row.control(section, row, options, {
+		get = function()
+			return values[#values]
+		end,
+		set = function() end,
+	})
+
+	function control:Push(value)
+		table.insert(values, value)
+		if #values > BARS then
+			table.remove(values, 1)
+		end
+		number.Text = tostring(Core.round(value)) .. suffix
+		render()
+		flow:Set(1)
+		flow:To(0)
+	end
+	return control
+end
+end
+
+modules["Input"] = function()
+-- Input { Name, Default = "", Placeholder = "", MaxLength, Typing(string), Callback(string) }
+-- Typing runs at every letter, Callback when the field loses focus and the text has changed.
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local FIELD_TOP = Row.Height - 2
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local value = options.Default or ""
+
+	local row = Row.new(section, { Name = options.Name, Height = FIELD_TOP + 38 })
+	local box = Core.new("Frame", {
+		Name = "Box",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Position = UDim2.fromOffset(0, FIELD_TOP),
+		Size = UDim2.new(1, 0, 0, 34),
+		Parent = row,
+	})
+	Look.fill(theme, box, "Pit", 1)
+	Look.outline(theme, box, { Token = "Edge" })
+	local entry = Look.entry(theme, {
+		PlaceholderText = options.Placeholder or "",
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -20, 1, -1),
+		Text = value,
+		Parent = box,
+	})
+	local line = Core.new("Frame", {
+		Name = "Focus",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 2, 1, 0),
+		ZIndex = 6,
+		Parent = box,
+	})
+	theme:Paint(line, { BackgroundColor3 = "Accent" })
+	local focus = window.Motion:Value(0, 14, function(share)
+		line.Size = UDim2.new(share, -4 * share, 0, 2)
+	end)
+
+	local function limit(text)
+		-- cut between characters, so letters of any alphabet stay whole
+		local cut = options.MaxLength and utf8.offset(text, options.MaxLength + 1)
+		return cut and string.sub(text, 1, cut - 1) or text
+	end
+
+	local control = Row.control(section, row, options, {
+		get = function()
+			return value
+		end,
+		set = function(new)
+			value = limit(tostring(new or ""))
+			entry.Text = value
+		end,
+	})
+
+	row.Activated:Connect(function()
+		entry:CaptureFocus()
+	end)
+	entry.Focused:Connect(function()
+		focus:To(1)
+	end)
+	entry.FocusLost:Connect(function()
+		focus:To(0)
+		if limit(entry.Text) ~= value then
+			control:Set(entry.Text)
+		else
+			entry.Text = value
+		end
+	end)
+	if options.Typing then
+		entry:GetPropertyChangedSignal("Text"):Connect(function()
+			options.Typing(limit(entry.Text))
+		end)
+	end
+	return control
+end
+end
+
+modules["Keybind"] = function()
+-- Keybind { Name, Default = Enum.KeyCode.X, AllowNone = true, Callback(KeyCode?), Pressed(KeyCode) }
+-- Click the key, then press the new one. Escape cancels, Backspace clears.
+-- Callback runs when the binding changes, Pressed runs every time the bound key goes down.
+
+local UserInputService = game:GetService("UserInputService")
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local WIDTH = 124
+local DEPTH = 4 -- the side of the key cap
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local value = options.Default
+	local listening = false
+	local stopListening
+
+	local row = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 42 })
+	local key = Core.new("Frame", {
+		Name = "Key",
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(WIDTH, 32),
+		Parent = row,
+	})
+	Look.fill(theme, key, "Edge", 1)
+	Look.outline(theme, key, { Token = "Pit" })
+	local cap = Core.new("Frame", {
+		Name = "Cap",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 1, -DEPTH),
+		ZIndex = 6,
+		Parent = key,
+	})
+	Look.fill(theme, cap, "Hover", 1)
+	local border = Look.outline(theme, cap, { Token = "Edge", Top = "EdgeLit" })
+	local text = Look.text(theme, "Label", {
+		Name = "Name",
+		Position = UDim2.fromOffset(6, 0),
+		Size = UDim2.new(1, -12, 1, -1),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Parent = cap,
+	})
+	local press = window.Motion:Value(0, 28, function(depth)
+		cap.Position = UDim2.fromOffset(0, Core.round(depth))
+	end, 0.1)
+
+	local function render()
+		text.Text = listening and "Press a key" or (value and value.Name or "None")
+		theme:Shift(text, { TextColor3 = listening and "Accent" or (value and "Text" or "TextDim") })
+		border:Shift(listening and "Accent" or "EdgeLit")
+		press:To(listening and DEPTH - 1 or 0)
+	end
+	render()
+
+	local control = Row.control(section, row, options, {
+		get = function()
+			return value
+		end,
+		set = function(new)
+			value = new
+			render()
+		end,
+	})
+
+	local function listen()
+		listening = true
+		render()
+		local release = window:_captureKeyboard(function()
+			stopListening()
+		end)
+		local connection = UserInputService.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Keyboard then
+				local pressed = input.KeyCode
+				stopListening()
+				if pressed == Enum.KeyCode.Backspace and options.AllowNone ~= false then
+					control:Set(nil)
+				elseif pressed ~= Enum.KeyCode.Escape and pressed ~= Enum.KeyCode.Backspace
+					and pressed ~= Enum.KeyCode.Unknown then
+					control:Set(pressed)
+				end
+			elseif Core.isPress(input) then
+				stopListening()
+			end
+		end)
+		stopListening = function()
+			stopListening = nil
+			listening = false
+			connection:Disconnect()
+			release()
+			render()
+		end
+	end
+
+	row.Activated:Connect(function()
+		if not listening then
+			listen()
+		end
+	end)
+
+	if options.Pressed then
+		window:_onKey(function(pressed)
+			if pressed == value then
+				press:Nudge(DEPTH) -- the cap dips together with the real key
+				task.spawn(options.Pressed, pressed)
+			end
+		end)
+	end
+	return control
+end
+end
+
+modules["Slider"] = function()
+-- Slider { Name, Min, Max, Step = 1, Default = Min, Suffix = "", Format, Parse, Callback(number) }
+-- A coffin on a rail. The number on the right is a text field, an exact value can be typed in.
+-- Format(number) and Parse(text) replace the usual number text, for example with a clock time.
+
+local Core = import("Core")
+local Look = import("Look")
+local PixelArt = import("PixelArt")
+local Row = import("Row")
+
+local KNOB = {
+	"..ooo..",
+	".o#+#o.",
+	"o##+##o",
+	"o#+++#o",
+	"o##+##o",
+	"o##+##o",
+	".o#+#o.",
+	".o###o.",
+	"..ooo..",
+}
+local KNOB_WIDTH, KNOB_HEIGHT = 14, 18
+local FIELD = 110
+local knobMesh
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local min, max = options.Min, options.Max
+	local step = options.Step or 1
+	local suffix = options.Suffix or ""
+	assert(type(min) == "number" and type(max) == "number" and max > min, "Slider needs Min < Max")
+	assert(step > 0, "Slider Step must be positive")
+
+	local decimals = 0
+	while decimals < 4 and math.abs(step * 10 ^ decimals - Core.round(step * 10 ^ decimals)) > 1e-6 do
+		decimals = decimals + 1
+	end
+
+	local function snap(number)
+		local snapped = min + Core.round((math.clamp(number, min, max) - min) / step) * step
+		local factor = 10 ^ decimals
+		return math.clamp(Core.round(snapped * factor) / factor, min, max)
+	end
+	local function plain(number)
+		return string.format("%." .. decimals .. "f", number)
+	end
+	local function format(number)
+		return options.Format and options.Format(number) or plain(number) .. suffix
+	end
+	local function parse(text)
+		if options.Parse then
+			return options.Parse(text)
+		end
+		return tonumber((string.gsub(string.gsub(text, ",", "."), "[^%d%.%-]", "")))
+	end
+
+	local value = snap(options.Default or min)
+
+	local row = Row.new(section, { Name = options.Name, Height = 58, Reserve = FIELD + 8 })
+	local field = Look.entry(theme, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(FIELD, Row.Height),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = row,
+	}, "Accent")
+	local underline = Core.new("Frame", {
+		Name = "Underline",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, Row.Height - 7),
+		Parent = row,
+	})
+	theme:Paint(underline, { BackgroundColor3 = "Accent" })
+	local editing = window.Motion:Value(0, 22, function(width)
+		underline.Size = UDim2.fromOffset(Core.round(width), 1)
+	end, 0.3)
+
+	-- The hit area is taller than the rail, so it is easy to grab, also with a finger.
+	local area = Core.new("TextButton", {
+		Name = "Area",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, Row.Height - 4),
+		Size = UDim2.new(1, 0, 0, 26),
+		Parent = row,
+	})
+	local rail = Core.new("Frame", {
+		Name = "Rail",
+		AnchorPoint = Vector2.new(0, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 0, 0.5, -3),
+		Size = UDim2.new(1, 0, 0, 8),
+		Parent = area,
+	})
+	Look.fill(theme, rail, "Pit", 1)
+	Look.outline(theme, rail, { Token = "Stroke", Bottom = "Edge" })
+	local fill = Core.new("Frame", { Name = "Steel", Position = UDim2.fromOffset(2, 2), Parent = rail })
+	local shine = Core.new("Frame", { Name = "Shine", Size = UDim2.new(1, 0, 0, 1), Parent = fill })
+	theme:Paint(fill, { BackgroundColor3 = "EdgeLit" })
+	theme:Paint(shine, { BackgroundColor3 = "Accent" })
+
+	-- The knob travels inside this frame, so it never sticks out at the ends.
+	local path = Core.new("Frame", {
+		Name = "Path",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(KNOB_WIDTH / 2, 0),
+		Size = UDim2.new(1, -KNOB_WIDTH, 1, 0),
+		ZIndex = 6,
+		Parent = rail,
+	})
+	knobMesh = knobMesh or PixelArt.mesh(KNOB, "o#+")
+	local knob = PixelArt.newSprite(knobMesh, {
+		o = theme:Color("Pit"),
+		["#"] = theme:Color("Accent"),
+		["+"] = theme:Color("EdgeLit"),
+	}, 1)
+	knob:SetPixelSize(2)
+	knob.Instance.Parent = path
+	local faces = {}
+	for index, rectangle in ipairs(knobMesh) do
+		local token = rectangle.key == "o" and "Pit" or (rectangle.key == "#" and "Accent" or "EdgeLit")
+		theme:Paint(knob.Frames[index], { BackgroundColor3 = token })
+		if token == "Accent" then
+			table.insert(faces, knob.Frames[index])
+		end
+	end
+
+	local dragging, hovered = false, false
+	local lift = 0
+	local glide
+	local function draw()
+		local ratio = glide.now
+		fill.Size = UDim2.new(ratio, -4 * ratio, 1, -4)
+		knob.Instance.Position = UDim2.new(
+			ratio, -KNOB_WIDTH / 2,
+			0.5, -KNOB_HEIGHT / 2 - Core.round(lift)
+		)
+	end
+	local function ratio()
+		return (value - min) / (max - min)
+	end
+	glide = { now = ratio() }
+	glide = window.Motion:Value(ratio(), 30, function()
+		draw()
+	end, 0.0015)
+	local raise = window.Motion:Value(0, 26, function(height)
+		lift = height
+		draw()
+	end, 0.1)
+
+	local typing = false
+	local function render()
+		glide:To(ratio())
+		if not typing then
+			field.Text = format(value)
+		end
+	end
+	render()
+
+	local control = Row.control(section, row, options, {
+		get = function()
+			return value
+		end,
+		set = function(new)
+			value = snap(new)
+			render()
+		end,
+	})
+
+	local function paint()
+		local lively = dragging or hovered
+		raise:To(lively and 2 or 0)
+		for _, frame in ipairs(faces) do
+			theme:Shift(frame, { BackgroundColor3 = lively and "Text" or "Accent" })
+		end
+	end
+	area.MouseEnter:Connect(function()
+		hovered = true
+		paint()
+	end)
+	area.MouseLeave:Connect(function()
+		hovered = false
+		paint()
+	end)
+	area.InputBegan:Connect(function(input)
+		if dragging or not Core.isPress(input) then
+			return
+		end
+		dragging = true
+		paint()
+		window:_beginDrag(input, function(position)
+			local share = (position.X - path.AbsolutePosition.X) / math.max(1, path.AbsoluteSize.X)
+			local new = snap(min + (max - min) * math.clamp(share, 0, 1))
+			if new ~= value then
+				control:Set(new)
+			end
+		end, function()
+			dragging = false
+			paint()
+		end)
+	end)
+
+	field.Focused:Connect(function()
+		typing = true
+		editing:To(FIELD)
+		field.Text = options.Format and format(value) or plain(value)
+	end)
+	field.FocusLost:Connect(function()
+		typing = false
+		editing:To(0)
+		local typed = parse(field.Text)
+		if typed and snap(typed) ~= value then
+			control:Set(typed)
+		else
+			render()
+		end
+	end)
+	return control
+end
+end
+
+modules["Text"] = function()
+-- Lines that only show something: Label { Name, Value }, Paragraph { Text }, Divider {}
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local Text = {}
+
+function Text.Label(section, options)
+	local theme = section.Window.Theme
+	local row, label = Row.new(section, { Name = options.Name, Height = 32, Class = "Frame" })
+	label.Size = UDim2.new(0.55, 0, 1, 0)
+	theme:Paint(label, { TextColor3 = "TextDim" })
+	local value = Look.text(theme, "Label", {
+		Name = "Value",
+		Position = UDim2.fromScale(0.55, 0),
+		Size = UDim2.fromScale(0.45, 1),
+		Text = tostring(options.Value or ""),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = row,
+	})
+	return Row.control(section, row, options, {
+		get = function()
+			return value.Text
+		end,
+		set = function(new)
+			value.Text = tostring(new)
+		end,
+	})
+end
+
+function Text.Paragraph(section, options)
+	local theme = section.Window.Theme
+	local holder = Core.new("Frame", {
+		Name = "Paragraph",
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		LayoutOrder = section:_nextOrder(),
+		Size = UDim2.new(1, 0, 0, 0),
+		Parent = section.List,
+	})
+	Core.padding(holder, 0, 4)
+	local label = Look.text(theme, "Small", {
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = UDim2.new(1, 0, 0, 0),
+		Text = options.Text or "",
+		TextTruncate = Enum.TextTruncate.None,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Parent = holder,
+	}, "TextDim")
+	return Row.control(section, holder, options, {
+		get = function()
+			return label.Text
+		end,
+		set = function(new)
+			label.Text = tostring(new)
+		end,
+	})
+end
+
+function Text.Divider(section)
+	local holder = Core.new("Frame", {
+		Name = "Divider",
+		BackgroundTransparency = 1,
+		LayoutOrder = section:_nextOrder(),
+		Size = UDim2.new(1, 0, 0, 13),
+		Parent = section.List,
+	})
+	local line = Core.new("Frame", {
+		Name = "Line",
+		Position = UDim2.fromOffset(0, 6),
+		Size = UDim2.new(1, 0, 0, 1),
+		Parent = holder,
+	})
+	section.Window.Theme:Paint(line, { BackgroundColor3 = "Edge" })
+	return { Instance = holder }
+end
+
+return Text
+end
+
+modules["Toggle"] = function()
+-- Toggle { Name, Default = false, Callback(boolean) }
+-- A candle in a niche. On: it burns. Off: the flame sinks and a thread of smoke rises.
+
+local Core = import("Core")
+local Look = import("Look")
+local Row = import("Row")
+
+local WIDTH, HEIGHT = 28, 32
+local MIDDLE = WIDTH / 2
+local WICK = 16 -- y of the flame's root
+local LEAN = { 0, 0, 1, 0, -1, 0, 1, 0 } -- how the flame bends from beat to beat
+local GROW = { 0, 1, 0, 2, 1, 0, 1, 2 }
+
+return function(section, options)
+	local window = section.Window
+	local theme = window.Theme
+	local value = options.Default == true
+
+	local row, label = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8 })
+	local niche = Core.new("Frame", {
+		Name = "Niche",
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(WIDTH, HEIGHT),
+		Parent = row,
+	})
+	Look.fill(theme, niche, "Pit", 1)
+	local border = Look.outline(theme, niche, { Token = "Edge" })
+
+	local function part(name, token, x, y, width, height, layer)
+		local frame = Core.new("Frame", {
+			Name = name,
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(width, height),
+			ZIndex = layer or 1,
+			Parent = niche,
+		})
+		return theme:Paint(frame, { BackgroundColor3 = token })
+	end
+	local halo = part("Halo", "Accent", 2, 2, WIDTH - 4, 22)
+	local glow = part("Glow", "Accent", 6, 4, WIDTH - 12, 16)
+	part("Dish", "EdgeLit", MIDDLE - 7, HEIGHT - 5, 14, 2, 2)
+	part("Wax", "Bone", MIDDLE - 3, WICK + 3, 6, HEIGHT - WICK - 8, 2)
+	part("Drip", "Bone", MIDDLE - 5, WICK + 5, 2, 4, 2)
+	part("Shadow", "EdgeLit", MIDDLE + 1, WICK + 5, 2, HEIGHT - WICK - 10, 3)
+	part("Wick", "Edge", MIDDLE - 1, WICK, 2, 3, 3)
+	local flame = part("Flame", "Accent", 0, 0, 0, 0, 4)
+	local tip = part("Tip", "Accent", 0, 0, 0, 0, 4)
+	local core = part("Core", "Glow", 0, 0, 0, 0, 5)
+	local thread = part("Thread", "Bone", 0, 0, 0, 0, 4)
+
+	local phase = section:_nextOrder() * 3 -- neighbours do not flicker together
+	local lean, grow = 0, 0
+	local power
+
+	local function draw(share)
+		local height = Core.round((8 + grow) * share)
+		local width = Core.round(6 * math.min(1, share * 1.4) / 2) * 2
+		flame.Position = UDim2.fromOffset(MIDDLE - width / 2, WICK + 1 - height)
+		flame.Size = UDim2.fromOffset(width, height)
+		local point = share > 0.5 and 3 or 0
+		tip.Position = UDim2.fromOffset(MIDDLE - 1 + lean, WICK + 1 - height - point)
+		tip.Size = UDim2.fromOffset(2, point)
+		local heart = Core.round(5 * share)
+		core.Position = UDim2.fromOffset(MIDDLE - 1, WICK + 1 - heart)
+		core.Size = UDim2.fromOffset(2, heart)
+		halo.BackgroundTransparency = 1 - 0.1 * share
+		glow.BackgroundTransparency = 1 - (0.16 + 0.02 * grow) * share
+	end
+	power = window.Motion:Value(value and 1 or 0, 15, draw, 0.02)
+
+	local wisp = window.Motion:Value(1, 4, function(share)
+		thread.Position = UDim2.fromOffset(MIDDLE - 1 + (share > 0.4 and share < 0.7 and 1 or 0), Core.round(WICK - 3 - share * 11))
+		thread.Size = UDim2.fromOffset(2, 4)
+		thread.BackgroundTransparency = math.min(1, 0.45 + share * 0.55)
+	end, 0.02)
+
+	local function render(quietly)
+		theme:Shift(label, { TextColor3 = value and "Text" or "TextDim" })
+		border:Shift(value and "EdgeLit" or "Edge")
+		power:To(value and 1 or 0)
+		if value then
+			wisp:Set(1)
+		elseif not quietly then
+			wisp:Set(0)
+			wisp:To(1)
+		end
+	end
+	render(true)
+
+	section.Tab:_onFlicker(function(tick)
+		if value and power.now > 0.9 then
+			local beat = (tick + phase) % #LEAN + 1
+			if lean ~= LEAN[beat] or grow ~= GROW[beat] then
+				lean, grow = LEAN[beat], GROW[beat]
+				draw(power.now)
+			end
+		end
+	end)
+
+	local control = Row.control(section, row, options, {
+		get = function()
+			return value
+		end,
+		set = function(new)
+			local changed = value ~= (new == true)
+			value = new == true
+			render(not changed)
+		end,
+	})
+	row.Activated:Connect(function()
+		control:Set(not value)
+	end)
+	return control
+end
+end
+
+modules["ReaperUI"] = function()
+--[[
+	ReaperUI: a window with a pixel Reaper leaning over its upper edge.
+
+		local ReaperUI = require(path.to.ReaperUI)
+		local controller = ReaperUI.new({ Title = "Reaper", Subtitle = "v1.0" })
+
+		local tab = controller:AddTab({ Name = "Camera", Icon = "Eye" })
+		local section = tab:AddSection("Field of view")
+		section:AddSlider({ Name = "Angle", Min = 40, Max = 110, Default = 70, Callback = print })
+
+		controller:Show()
+
+	src/Section.lua lists every control, src/Scene.lua explains the living pictures.
+
+	Options of ReaperUI.new (all optional):
+		Title, Subtitle   text in the header and in the lower right corner
+		ToggleKey         Enum.KeyCode, RightShift by default
+		Theme             preset name or a table of tokens, "Reaper" by default
+		Size              Vector2, 840x600 by default; shrinks on small screens
+		Parent            PlayerGui by default
+		Name              name of the ScreenGui, "ReaperUI" by default
+]]
+
+local Players = game:GetService("Players")
+
+local Core = import("Core")
+local Theme = import("Theme")
+local Window = import("Window")
+
+local ReaperUI = { Themes = Theme.Presets, DefaultTheme = Theme.Default }
+
+local Controller = {}
+Controller.__index = Controller
+
+function ReaperUI.new(options)
+	options = options or {}
+	local parent = options.Parent or Players.LocalPlayer:WaitForChild("PlayerGui")
+	local name = options.Name or "ReaperUI"
+
+	-- A second run replaces the first. Destroying the gui also destroys its controller.
+	local previous = parent:FindFirstChild(name)
+	if previous then
+		previous:Destroy()
+	end
+
+	local gui = Core.new("ScreenGui", {
+		Name = name,
+		DisplayOrder = 100,
+		IgnoreGuiInset = true,
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Parent = parent,
+	})
+	local controller = setmetatable({ Window = Window.new(gui, options) }, Controller)
+	gui.Destroying:Connect(function()
+		controller.Window:Destroy(true)
+	end)
+	return controller
+end
+
+function Controller:Show()
+	self.Window:Show()
+end
+
+function Controller:Hide()
+	self.Window:Hide()
+end
+
+function Controller:Toggle()
+	if self.Window:IsVisible() then
+		self.Window:Hide()
+	else
+		self.Window:Show()
+	end
+end
+
+function Controller:IsVisible()
+	return self.Window:IsVisible()
+end
+
+function Controller:AddTab(options)
+	return self.Window:AddTab(options)
+end
+
+-- options: Title, Text, Duration
+function Controller:Notify(options)
+	return self.Window.Toasts:Push(options)
+end
+
+function Controller:SetToggleKey(key)
+	self.Window:SetToggleKey(key)
+end
+
+function Controller:SetTheme(theme)
+	self.Window.Theme:Apply(theme)
+end
+
+-- false: everything jumps to its place at once
+function Controller:SetSmoothMotion(enabled)
+	self.Window.Motion.Enabled = enabled
+end
+
+function Controller:Destroy()
+	self.Window:Destroy()
+end
+
+return ReaperUI
+end
+
+
+modules["Crypt"] = function()
+--[[
+	Crypt: one candle burns for every player on the server, the big one on the altar is yours.
+	Pointing at a candle shows the name. A minute of the session runs through the hourglass.
+]]
+
+local Players = game:GetService("Players")
+
+local Core = import("Core")
+
+local FLOOR, ALTAR = 38, 33 -- the rows things stand on
+local REACH = 170 -- the wall is drawn this far to both sides
+local CAPTION, ALONE = "A candle for every player", "Your candle" -- ALONE: no room for the others
+local FIRST, GAP, SIDE = 19, 8, 29 -- small candles: distance from the middle, between them, to the sides
+local BEAT = 0.1
+local LEAN = { 0, 0, 0.34, 0, -0.34, 0, 0.34, 0 }
+local GROW = { 0, 0.34, 0, 0.67, 0.34, 0, 0.34, 0.67 }
+
+local BIG = {
+	"...AA98..",
+	"..AAA988.",
+	"..AAA988.",
+	"..AAA988.",
+	".AAAA988.",
+	".A.AA9888",
+	"...AA98.8",
+	"...AA98..",
+	"..AAA98..",
+	"..AAA988.",
+	".AAAA988.",
+	"AAAAA9888",
+	"CDDDDDDCC",
+	".BBCCBBB.",
+}
+local SKULL = {
+	"..AAAA99..",
+	".AAAAAA99.",
+	".AAAAAAA98",
+	".A00AA00A8",
+	".A00AA00A8",
+	".AAA00AA98",
+	"..A9A9A9..",
+	"..9.9.9...",
+}
+local BULB = { 9, 9, 9, 9, 7, 5, 3, 1 } -- width of the glass, row by row
+
+local function buildWall(scene)
+	scene:Rect(scene.Middle, -REACH, 0, REACH * 2, FLOOR, "3")
+	for course = 0, 4 do
+		scene:Rect(scene.Middle, -REACH, course * 8 + 7, REACH * 2, 1, "1")
+		for x = -REACH + course % 2 * 10, REACH, 20 do
+			scene:Rect(scene.Middle, x, course * 8, 1, 7, "1")
+			if (x * 7 + course * 5) % 3 == 0 then
+				scene:Rect(scene.Middle, x + 1, course * 8, 19, 1, "5")
+			end
+		end
+	end
+
+	-- the niche behind the altar
+	scene:Shapes(scene.Middle, scene.disc(17, "7"), 0, 20)
+	scene:Rect(scene.Middle, -17, 20, 34, ALTAR - 20, "6")
+	scene:Shapes(scene.Middle, scene.disc(15, "1"), 0, 20)
+	scene:Rect(scene.Middle, -15, 20, 30, ALTAR - 20, "1")
+
+	scene:Rect(scene.Middle, -REACH, FLOOR, REACH * 2, 10, "4")
+	scene:Rect(scene.Middle, -REACH, FLOOR, REACH * 2, 1, "8")
+	scene:Rect(scene.Middle, -REACH, FLOOR + 1, REACH * 2, 1, "6")
+	for x = -REACH + 6, REACH, 26 do
+		scene:Rect(scene.Middle, x, FLOOR + 2, 1, 8, "2")
+	end
+	scene:Rect(scene.Middle, -20, ALTAR, 40, 1, "9")
+	scene:Rect(scene.Middle, -20, ALTAR + 1, 40, 1, "7")
+	scene:Rect(scene.Middle, -18, ALTAR + 2, 36, FLOOR - ALTAR + 8, "5")
+	scene:Rect(scene.Middle, -14, ALTAR + 5, 28, 6, "4")
+end
+
+-- x, y: the wick. size: 1 for the small candles, 2 for the big one.
+local function newFlame(scene, group, x, y, size, phase)
+	local halos = {}
+	for _, halo in ipairs(size == 2 and { { 34, 0.045 }, { 21, 0.06 }, { 11, 0.12 } } or { { 10, 0.05 }, { 5, 0.1 } }) do
+		local sprite = scene:Shapes(group, scene.disc(halo[1], "E"), x, y - size * 2)
+		table.insert(halos, { frames = sprite.Frames, light = halo[2] })
+	end
+	local body, tip, core = scene:Rect(group, 0, 0, 0, 0, "E", 2), scene:Rect(group, 0, 0, 0, 0, "E", 2),
+		scene:Rect(group, 0, 0, 0, 0, "F", 3)
+	local flame = { power = 0, goal = 1 }
+
+	function flame.draw(tick)
+		local beat = (tick + phase) % #LEAN + 1
+		local power = flame.power
+		local width = (size + 1) * math.min(1, power * 1.5)
+		local height = (size * 2 + GROW[beat]) * power
+		local point = power > 0.4 and size * 0.67 or 0
+		scene:Put(body, x - width / 2, y - height, width, height)
+		scene:Put(tip, x - size * 0.34 + LEAN[beat], y - height - point, size * 0.67, point)
+		scene:Put(core, x - size * 0.34, y - height * 0.6, size * 0.67, height * 0.6)
+		for _, halo in ipairs(halos) do
+			for _, frame in ipairs(halo.frames) do
+				frame.BackgroundTransparency = 1 - halo.light * power * (0.8 + GROW[beat] * 0.4)
+			end
+		end
+	end
+	return flame
+end
+
+local function buildHourglass(scene)
+	local glass = scene:Group(scene.Left)
+	glass.Position = UDim2.fromOffset(7 * scene.Cell, (FLOOR - 22) * scene.Cell)
+	for _, y in ipairs({ 0, 20 }) do
+		scene:Rect(glass, 0, y, 15, 1, "D")
+		scene:Rect(glass, 0, y + 1, 15, 1, "B")
+	end
+	scene:Rect(glass, 1, 2, 1, 18, "C")
+	scene:Rect(glass, 13, 2, 1, 18, "B")
+	local upper, lower = {}, {}
+	for index, width in ipairs(BULB) do
+		for _, y in ipairs({ 2 + index, 19 - index }) do
+			scene:Rect(glass, 6.5 - width / 2, y, width + 2, 1, "7")
+			scene:Rect(glass, 7.5 - width / 2, y, width, 1, "4")
+		end
+		upper[index] = scene:Rect(glass, 7.5 - width / 2, 0, width, 0, "A", 2)
+		lower[index] = scene:Rect(glass, 7.5 - width / 2, 0, width, 0, "A", 2)
+	end
+	local stream = scene:Rect(glass, 0, 0, 0, 0, "A", 2)
+
+	-- share: how much of the sand has run through
+	return function(share, tick)
+		local rows = #BULB
+		for index, width in ipairs(BULB) do
+			local left = math.clamp((1 - share) * rows - (rows - index), 0, 1)
+			scene:Put(upper[index], 7.5 - width / 2, 3 + index - left, width, left)
+			local fallen = math.clamp(share * rows - (index - 1), 0, 1)
+			scene:Put(lower[index], 7.5 - width / 2, 20 - index - fallen, width, fallen)
+		end
+		local bottom = 19 - share * rows
+		scene:Put(stream, 7.17 + tick % 2 * 0.34, 10, 0.67, share < 0.99 and math.max(0, bottom - 10) or 0)
+	end
+end
+
+local function build(scene)
+	buildWall(scene)
+	local drawSand = buildHourglass(scene)
+	for _, place in ipairs({ { -26, 30 }, { -15, 30 }, { -21, 23 } }) do
+		scene:Sprite(scene.Right, SKULL, place[1], place[2])
+	end
+	local caption = scene:Text("Small", "Left", 10, 4, 320, "TextDim")
+	local title = CAPTION
+	caption.Text = title
+
+	local motes = {}
+	for index = 1, 9 do
+		local mote = scene:Rect(scene.Middle, 0, 0, 0.67, 0.67, "A", 4)
+		mote.BackgroundTransparency = 0.55
+		motes[index] = { frame = mote, x = scene.scatter(index, 1) * 2 - 1, y = scene.scatter(index, 2) * 40, speed = 1 + index % 3 * 0.6 }
+	end
+
+	local candles = {} -- in the order the players came
+	local shownSand = 0
+	local tick, sinceBeat, sinceCount = 0, 0, math.huge
+
+	local function add(player)
+		local own = player == Players.LocalPlayer
+		local group = scene:Group(scene.Middle, 3)
+		local height = own and #BIG or 5 + #candles * 5 % 4
+		if own then
+			scene:Sprite(group, BIG, -4, -height)
+		else
+			for index, key in ipairs({ "A", "9", "8" }) do
+				scene:Rect(group, index - 2, -height, 1, height, key)
+			end
+			scene:Rect(group, -2, 1 - height, 1, 3, "A")
+			scene:Rect(group, -3, -1, 7, 1, "C")
+		end
+		local reach = Core.new("Frame", {
+			Name = "Reach",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(-3 * scene.Cell, -(height + 6) * scene.Cell),
+			Size = UDim2.fromOffset(7 * scene.Cell, (height + 6) * scene.Cell),
+			ZIndex = 5,
+			Parent = group,
+		})
+		reach.MouseEnter:Connect(function()
+			caption.Text = own and player.Name .. ", that is you" or player.Name
+		end)
+		reach.MouseLeave:Connect(function()
+			caption.Text = title
+		end)
+		local flame = newFlame(scene, group, 0.5, -height - 0.34, own and 2 or 1, #candles * 3)
+		flame.draw(0)
+		table.insert(candles, { player = player, own = own, group = group, flame = flame })
+	end
+
+	local function place()
+		local index, limit = 0, scene.Columns / 2 - SIDE
+		for _, candle in ipairs(candles) do
+			local x, y = 0, ALTAR
+			if not candle.own then
+				x = FIRST + 6 + math.floor(index / 2) * GAP
+				candle.group.Visible = x <= limit
+				x = index % 2 == 0 and x or -x
+				index, y = index + 1, FLOOR
+			end
+			candle.group.Position = UDim2.fromOffset(Core.round(x * scene.Cell), y * scene.Cell)
+		end
+	end
+	scene.Layout = function(columns)
+		title = columns / 2 - SIDE >= FIRST + 6 and CAPTION or ALONE
+		caption.Text = title
+		place()
+	end
+
+	local function count()
+		local here, changed = {}, false
+		for _, player in ipairs(Players:GetPlayers()) do
+			here[player] = true
+		end
+		for _, candle in ipairs(candles) do
+			candle.flame.goal = here[candle.player] and 1 or 0
+			here[candle.player] = nil
+		end
+		for _, player in ipairs(Players:GetPlayers()) do
+			if here[player] then
+				add(player)
+				changed = true
+			end
+		end
+		if changed then
+			place()
+		end
+	end
+
+	-- true while the flame is growing or sinking
+	local function burn(flame, deltaTime)
+		if flame.power == flame.goal then
+			return false
+		end
+		flame.power = Core.lerp(flame.power, flame.goal, 1 - math.exp(-5 * deltaTime))
+		if math.abs(flame.power - flame.goal) < 0.02 then
+			flame.power = flame.goal
+		end
+		return true
+	end
+
+	scene.Step = function(deltaTime, time)
+		sinceCount = sinceCount + deltaTime
+		if sinceCount > 0.5 then
+			sinceCount = 0
+			count()
+		end
+		sinceBeat = sinceBeat + deltaTime
+		local beat = sinceBeat >= BEAT
+		if beat then
+			sinceBeat, tick = 0, tick + 1
+		end
+
+		for index = #candles, 1, -1 do
+			local candle = candles[index]
+			if burn(candle.flame, deltaTime) or beat then
+				candle.flame.draw(tick)
+			end
+			if candle.flame.goal == 0 and candle.flame.power == 0 then
+				candle.group:Destroy()
+				table.remove(candles, index)
+				place()
+			end
+		end
+
+		-- the sand flows back quickly when a new minute begins
+		local share = workspace.DistributedGameTime % 60 / 60
+		shownSand = Core.lerp(shownSand, share, 1 - math.exp(-7 * deltaTime))
+		if beat then
+			drawSand(shownSand, tick)
+		end
+
+		for _, mote in ipairs(motes) do
+			local y = (mote.y - time * mote.speed) % (FLOOR - 2)
+			local x = mote.x * scene.Columns / 2 + math.sin(time * 0.5 + mote.y) * 2
+			scene:Put(mote.frame, x, y)
+		end
+	end
+end
+
+return { Rows = 48, Build = build }
+end
+
+modules["Graveyard"] = function()
+--[[
+	Graveyard: the view through the camera. The landscape zooms with the real field of view,
+	the lantern stands where the player is: it gets smaller with the distance and leaves the
+	picture in first person. Dragging sideways turns the zoom.
+
+		Graveyard({ Fov = function() return number end, SetFov = function(number) end })
+]]
+
+local Players = game:GetService("Players")
+
+local Core = import("Core")
+
+local HORIZON = 33 -- the row everything zooms around
+local REACH = 232
+local FOLLOW = 9 -- how quickly the picture follows the settings
+local DRAG = 0.4 -- degrees for one cell
+
+local SKY = { { 0, 9, "3" }, { 9, 8, "4" }, { 17, 7, "5" }, { 24, 5, "6" }, { 29, 4, "7" } }
+local STONE = {
+	"..999..",
+	".9AA98.",
+	"9AAAA98",
+	"9A00A98",
+	"9AAAA88",
+	"9A00A88",
+	"9AAAA88",
+	"9AAA988",
+	"8888887",
+}
+local CROSS = {
+	"..99..",
+	"..98..",
+	"999998",
+	"999888",
+	"..98..",
+	"..98..",
+	"..98..",
+	"..98..",
+	".9988.",
+	"888887",
+}
+local CHURCH = {
+	".......2.......",
+	"......222......",
+	".......2.......",
+	"......222......",
+	".....22222.....",
+	".....22222.....",
+	"....2222222....",
+	"....22E2E22....",
+	"....22E2E22....",
+	"...222222222...",
+	"..22222222222..",
+	".2222222222222.",
+	".22E222E222E22.",
+	".22E222E222E22.",
+	".2222222222222.",
+}
+local TREE = {
+	"1......1....1...",
+	"11..1..1...11.1.",
+	".11.1.11..11.11.",
+	"..1111.1111.11..",
+	"...111..11111...",
+	"1...111.111.....",
+	"11...111111..11.",
+	".11111.1111111..",
+	"....11111111....",
+	"......1111......",
+	"......1111......",
+	".......111......",
+	".......111......",
+	".......1111.....",
+	"......11111.....",
+	".....1111111....",
+}
+local LANTERN = {
+	"....DC....",
+	"...D..C...",
+	"..DDCCCC..",
+	".DCCCCCCB.",
+	".D0EEEE0B.",
+	".D0EFFE0B.",
+	".D0EFFE0B.",
+	".D0EEEE0B.",
+	".DCCCCCCB.",
+	"...CCBB...",
+	"....CB....",
+	"....CB....",
+	"....CB....",
+	"....CB....",
+	"....CB....",
+	"....CB....",
+	"...CCBB...",
+}
+
+return function(options)
+	return {
+		Rows = 48,
+		Build = function(scene)
+			for _, band in ipairs(SKY) do
+				scene:Rect(scene.Middle, -REACH, band[1], REACH * 2, band[2], band[3])
+			end
+			scene:Rect(scene.Middle, -REACH, HORIZON, REACH * 2, 15, "5")
+
+			-- everything that zooms, far things first; coordinates start at the horizon
+			local world = scene:Group(scene.Middle)
+			world.Position = UDim2.fromOffset(0, HORIZON * scene.Cell)
+			local parts = {}
+			local function add(sprite, x, y)
+				table.insert(parts, { sprite = sprite, x = x, y = y })
+			end
+			for index = 1, 44 do
+				local star = { { x = 0, y = 0, width = 1, height = 1, key = index % 4 == 0 and "E" or "9" } }
+				add(scene:Shapes(world, star), Core.round(scene.scatter(index, 3) * 380 - 190), -13 - Core.round(scene.scatter(index, 5) * 42))
+			end
+			add(scene:Shapes(world, scene.disc(10, "9")), 58, -20)
+			add(scene:Shapes(world, scene.disc(9, "A")), 58, -20)
+			add(scene:Shapes(world, { { x = 0, y = 0, width = 4, height = 3, key = "9" }, { x = 6, y = 5, width = 3, height = 2, key = "9" } }), 52, -24)
+			add(scene:Shapes(world, scene.ridge(-REACH, REACH, 1, "4", function(x)
+				return -5 - 3 * math.sin(x * 0.045 + 1) - 2 * math.sin(x * 0.11)
+			end)), 0, 0)
+			add(scene:Sprite(world, CHURCH, 0, 0), -62, -20)
+			for index = 1, 40 do -- grass
+				local dark = { { x = 0, y = 0, width = 3, height = 1, key = "4" }, { x = 1, y = -1, width = 1, height = 1, key = "6" } }
+				add(scene:Shapes(world, dark), Core.round(scene.scatter(index, 7) * 360 - 180), 4 + Core.round(scene.scatter(index, 9) * 15))
+			end
+			for x = -REACH, REACH - 1, 8 do
+				add(scene:Shapes(world, {
+					{ x = 0, y = 0, width = 1, height = 6, key = "2" },
+					{ x = 4, y = 0, width = 1, height = 6, key = "2" },
+					{ x = 0, y = 2, width = 8, height = 1, key = "2" },
+				}), x, -4)
+			end
+			add(scene:Sprite(world, TREE, 0, 0), 28, -13)
+			for _, grave in ipairs({
+				{ STONE, -118, 0 }, { CROSS, -98, 2 }, { STONE, -40, 1 }, { CROSS, -24, -3 },
+				{ STONE, 16, -2 }, { CROSS, 60, 1 }, { STONE, 84, 3 }, { CROSS, 120, 0 }, { STONE, 150, 2 },
+			}) do
+				add(scene:Sprite(world, grave[1], 0, 0), grave[2], grave[3])
+			end
+
+			local lantern = scene:Group(scene.Middle, 3)
+			local glows = {}
+			for _, glow in ipairs({ { 13, 0.05 }, { 8, 0.09 } }) do
+				table.insert(glows, { sprite = scene:Shapes(lantern, scene.disc(glow[1], "E")), light = glow[2] })
+			end
+			local post = scene:Sprite(lantern, LANTERN, 0, 0)
+
+			-- the frame of the viewfinder
+			for side, x in pairs({ Left = { 3, 3 }, Right = { -10, -4 } }) do
+				for _, y in ipairs({ { 3, 3 }, { 44, 38 } }) do
+					scene:Rect(scene[side], x[1], y[1], 7, 1, "D", 5)
+					scene:Rect(scene[side], x[2], y[2], 1, 7, "D", 5)
+				end
+			end
+			local caption = scene:Text("Small", "Left", 20, 12, 240, "Text")
+			caption.Text = "Drag to change the angle"
+			local angle = scene:Text("Strong", "Right", 20, 12, 80, "Text")
+
+			local function goal()
+				local player = Players.LocalPlayer
+				local fov = math.clamp(options.Fov(), 20, 120)
+				local first = player.CameraMode == Enum.CameraMode.LockFirstPerson
+				return {
+					fov = fov,
+					scale = (math.tan(math.rad(35)) / math.tan(math.rad(fov / 2))) ^ 0.7,
+					size = (40 / math.clamp(player.CameraMaxZoomDistance, 10, 200)) ^ 0.4,
+					sunk = first and 60 or 0,
+				}
+			end
+			local shown = goal()
+
+			local function draw()
+				local pixel = scene.Cell * shown.scale
+				for _, part in ipairs(parts) do
+					part.sprite:SetPixelSize(pixel)
+					part.sprite.Instance.Position = UDim2.fromOffset(Core.round(part.x * pixel), Core.round(part.y * pixel))
+				end
+				local size = pixel * shown.size
+				post:SetPixelSize(size)
+				post.Instance.Position = UDim2.fromOffset(Core.round(-5 * size), Core.round(-17 * size))
+				for _, glow in ipairs(glows) do
+					glow.sprite:SetPixelSize(size)
+					glow.sprite.Instance.Position = UDim2.fromOffset(0, Core.round(-11 * size))
+				end
+				lantern.Position = UDim2.fromOffset(0, Core.round((HORIZON + 7 + shown.sunk) * scene.Cell))
+				angle.Text = Core.round(shown.fov) .. "°"
+			end
+			draw()
+
+			scene.Step = function(deltaTime, time)
+				local target, moved = goal(), false
+				local share = scene.Window.Motion.Enabled and 1 - math.exp(-FOLLOW * deltaTime) or 1
+				for key, value in pairs(target) do
+					if shown[key] ~= value then
+						moved = true
+						shown[key] = Core.lerp(shown[key], value, share)
+						if math.abs(shown[key] - value) < 0.002 then
+							shown[key] = value
+						end
+					end
+				end
+				if moved then
+					draw()
+				end
+				local flicker = 0.85 + 0.15 * math.sin(time * 7) * math.sin(time * 3.1)
+				for _, glow in ipairs(glows) do
+					local transparency = 1 - Core.round(glow.light * flicker * 200) / 200
+					for _, frame in ipairs(glow.sprite.Frames) do
+						frame.BackgroundTransparency = transparency
+					end
+				end
+			end
+
+			local start = 0
+			scene:OnDrag(function()
+				start = options.Fov()
+			end, function(columns)
+				if columns ~= 0 then
+					options.SetFov(start - columns * DRAG)
+				end
+			end)
+		end,
+	}
+end
+end
+
+modules["Raven"] = function()
+--[[
+	Raven: the bird that carries the notifications. The sign on the left shows the message as it
+	is typed. scene:Send(deliver) makes the raven take off with the letter; deliver() runs when
+	it has left the picture. If the raven is away or cannot be seen, deliver() runs at once.
+]]
+
+local Core = import("Core")
+
+local BRANCH = 34 -- the row the raven sits on
+local PERCH = -56 -- from the right side
+local LEAVE_TIME, AWAY_TIME, RETURN_TIME = 0.95, 1.1, 1.0
+local FLAP = 0.07
+local SIGN_FROM = 130 -- a narrower picture has room for the raven only
+
+local BODY = {
+	"........00BB0...",
+	"......00BCBB0...",
+	".....0BCCBBB00..",
+	"....0BCCBBBB00..",
+	"...00BCBBBB000..",
+	"..000BBBBB0000..",
+	".000000BBB000...",
+	"0000..000000....",
+	"000......0.0....",
+	".........0.0....",
+	"........00.00...",
+}
+local HEAD = {
+	"..0000....",
+	".0BBB00...",
+	".0BBB0000.",
+	".00BB00000",
+	"..00000...",
+}
+local FLYING = {
+	"..............0000...",
+	"00..0000000000BB0000.",
+	"000000BBBBBBBB00000000",
+	"00..00000BBB0000.....",
+	"......0000000........",
+}
+local WINGS = {
+	{
+		"00..........",
+		"0000........",
+		".000000.....",
+		".0BB0000....",
+		"..0BBB000...",
+		"...0BBB000..",
+		"....0BBB000.",
+	},
+	{
+		"000000000...",
+		".00BBBBB000.",
+		"...0BBBBB000",
+	},
+	{
+		"...0BBBB000.",
+		"...0BBB00...",
+		"..0BBB00....",
+		"..0BB00.....",
+		".0000.......",
+		".00.........",
+	},
+}
+local WING_PLACES = { { 3, -6 }, { 2, 0 }, { 3, 2 } }
+local LETTER = {
+	"AAAAAAA",
+	"A9AAA9A",
+	"AA9A9AA",
+	"AAA9AAA",
+}
+local POSES = { { 0, 0 }, { 0, 0 }, { 1, 0 }, { 0, 1 }, { 0, 0 }, { -1, 0 } }
+
+for index, row in ipairs(FLYING) do -- every row of a sprite has the same length
+	FLYING[index] = row .. string.rep(".", 22 - #row)
+end
+
+local function build(scene)
+	for _, band in ipairs({ { 0, 10, "4" }, { 10, 9, "5" }, { 19, 9, "6" }, { 28, 20, "7" } }) do
+		scene:Rect(scene.Middle, -170, band[1], 340, band[2], band[3])
+	end
+	for index = 1, 22 do
+		local size = index % 6 == 0 and 1 or 0.67
+		scene:Rect(scene.Middle, scene.scatter(index, 1) * 270 - 135, scene.scatter(index, 2) * 27 + 1, size, size, index % 3 == 0 and "E" or "A")
+	end
+
+	-- the moon and the clouds that pass in front of it
+	local glow = scene:Shapes(scene.Right, scene.disc(24, "D"), -48, 22)
+	for _, frame in ipairs(glow.Frames) do
+		frame.BackgroundTransparency = 0.93
+	end
+	scene:Shapes(scene.Right, scene.disc(18, "9"), -48, 22)
+	scene:Shapes(scene.Right, scene.disc(17, "A"), -48, 22)
+	for _, crater in ipairs({ { -60, 12, 5, 4 }, { -40, 9, 4, 3 }, { -37, 24, 6, 5 }, { -58, 27, 3, 2 }, { -48, 15, 2, 2 } }) do
+		scene:Rect(scene.Right, crater[1], crater[2], crater[3], crater[4], "9")
+	end
+	local clouds = {}
+	for index, y in ipairs({ 8, 17, 28 }) do
+		local group = scene:Group(scene.Right)
+		for part, cloud in ipairs({ { 0, 0, 30, 1 }, { 5, 1, 34, 1 }, { 11, -1, 12, 1 } }) do
+			local frame = scene:Rect(group, cloud[1], cloud[2], cloud[3], cloud[4], part == 2 and "6" or "8")
+			frame.BackgroundTransparency = 0.25
+		end
+		clouds[index] = { group = group, y = y, speed = 1.2 + index * 0.5, start = index * 47 }
+	end
+
+	scene:Shapes(scene.Middle, scene.ridge(-170, 170, 48, "3", function(x)
+		return 43 - 2.5 * math.sin(x * 0.07) - 1.5 * math.sin(x * 0.19 + 1)
+	end))
+
+	-- the tree on the right with the long branch
+	for _, wood in ipairs({
+		{ -9, 0, 9, 48 }, { -10, 8, 1, 16 }, { -11, 24, 2, 24 }, { -13, 38, 2, 10 }, { -16, 43, 3, 5 }, { -20, 46, 4, 2 },
+		{ -26, 32, 26, 4 }, { -46, 33, 22, 3 }, { -66, 34, 22, 2 }, { -78, 35, 14, 1 }, { -84, 34, 7, 1 },
+		{ -72, 30, 1, 4 }, { -73, 28, 1, 3 }, { -30, 28, 2, 5 }, { -32, 25, 2, 4 }, { -33, 22, 1, 4 },
+		{ -64, 36, 1, 4 }, { -65, 39, 1, 2 }, { -38, 36, 2, 3 }, { -39, 38, 1, 4 }, { -14, 36, 6, 3 },
+		{ -16, 6, 8, 3 }, { -22, 4, 8, 2 }, { -29, 2, 8, 2 }, { -12, 28, 4, 4 },
+	}) do
+		scene:Rect(scene.Right, wood[1], wood[2], wood[3], wood[4], "1")
+	end
+	for _, bark in ipairs({
+		{ -45, 33, 19, 0.34 }, { -65, 34, 20, 0.34 }, { -8, 4, 0.67, 14 }, { -9, 26, 0.67, 15 },
+		{ -5, 10, 0.67, 9 }, { -6, 30, 0.67, 12 }, { -3, 22, 0.67, 10 },
+	}) do
+		scene:Rect(scene.Right, bark[1], bark[2], bark[3], bark[4], "5")
+	end
+
+	-- the sign with the message
+	local sign = scene:Group(scene.Left, 2)
+	local board = scene:Group(sign)
+	local chains = { scene:Rect(sign, 0, 0, 0, 0, "8"), scene:Rect(sign, 0, 0, 0, 0, "8") }
+	local paper = { scene:Rect(board, 0, 0, 0, 0, "7"), scene:Rect(board, 0, 0, 0, 0, "A"), scene:Rect(board, 0, 0, 0, 0, "9") }
+	local text = scene:Text("Strong", "Left", 0, 0, 0, "Background")
+	text.Parent = board
+	text.TextXAlignment = Enum.TextXAlignment.Center
+	local boardWidth = 0
+
+	scene.Layout = function(columns)
+		sign.Visible = columns >= SIGN_FROM
+		boardWidth = math.floor(math.clamp(columns * 0.42, 38, 92))
+		scene:Put(paper[1], 0, 0, boardWidth, 16)
+		scene:Put(paper[2], 1, 1, boardWidth - 2, 14)
+		scene:Put(paper[3], 1, 14, boardWidth - 2, 1)
+		text.Position = UDim2.fromOffset(4 * scene.Cell, 2 * scene.Cell)
+		text.Size = UDim2.fromOffset((boardWidth - 8) * scene.Cell, 12 * scene.Cell)
+	end
+
+	-- the raven, sitting and flying
+	local perched = scene:Group(scene.Right, 3)
+	scene:Sprite(perched, BODY, 0, 4)
+	local head = scene:Group(perched)
+	scene:Sprite(head, HEAD, 0, 0)
+	local eye = scene:Rect(head, 4, 2, 1, 1, "F")
+	local flying = scene:Group(scene.Right, 3)
+	flying.Visible = false
+	scene:Sprite(flying, FLYING, 0, 0)
+	scene:Rect(flying, 16, 1, 1, 1, "F")
+	local wings = {}
+	for index, wing in ipairs(WINGS) do
+		local place = WING_PLACES[index]
+		wings[index] = scene:Sprite(flying, wing, place[1], place[2], 2).Instance
+	end
+	local letter = scene:Sprite(flying, LETTER, 9, 6).Instance
+
+	local state, since = "perched", 0
+	local flap, sinceFlap = 1, 0
+	local pose, nextPose = 1, 0
+	local delivery
+
+	local function enter(name)
+		state, since = name, 0
+		perched.Visible = name == "perched"
+		flying.Visible = name == "leaving" or name == "returning"
+		letter.Visible = name == "leaving"
+	end
+	enter("perched")
+
+	local function fly(x, y, deltaTime)
+		scene:Put(flying, x, y)
+		sinceFlap = sinceFlap + deltaTime
+		if sinceFlap > FLAP then
+			sinceFlap, flap = 0, flap % 4 + 1
+		end
+		for index, wing in ipairs(wings) do
+			wing.Visible = index == (flap == 4 and 2 or flap)
+		end
+	end
+
+	local function sit(deltaTime, time)
+		nextPose = nextPose - deltaTime
+		if nextPose <= 0 then
+			pose = pose % #POSES + 1
+			nextPose = 0.7 + pose * 13 % 5 * 0.5
+		end
+		local breath = math.sin(time * 2.2) > 0 and 0.34 or 0
+		scene:Put(perched, PERCH, BRANCH - 15)
+		scene:Put(head, 7 + POSES[pose][1], POSES[pose][2] + breath)
+		eye.BackgroundColor3 = scene.Colors[time % 3.4 < 0.13 and "0" or "F"]
+	end
+
+	scene.Step = function(deltaTime, time)
+		since = since + deltaTime
+		local sway = math.sin(time * 0.9) * 0.8
+		for index, chain in ipairs(chains) do
+			local x = 12 + (index == 1 and 5 or boardWidth - 6)
+			scene:Put(chain, x + sway * 0.5, 0, 0.67, 14)
+		end
+		scene:Put(board, 12 + sway, 14 + math.abs(sway) * 0.2)
+		for _, cloud in ipairs(clouds) do
+			local span = scene.Columns + 60
+			scene:Put(cloud.group, -((cloud.start + time * cloud.speed) % span), cloud.y)
+		end
+
+		if state == "perched" then
+			sit(deltaTime, time)
+		elseif state == "leaving" then
+			local share = since / LEAVE_TIME
+			local way = share * share * 0.6 + share * 0.4
+			fly(PERCH - 2 + way * 70, BRANCH - 12 - math.sin(share * 2.6) * 9, deltaTime)
+			if share >= 1 then
+				enter("away")
+				delivery()
+			end
+		elseif state == "away" then
+			if since >= AWAY_TIME then
+				enter("returning")
+			end
+		else
+			local share = math.min(1, since / RETURN_TIME)
+			local way = 1 - (1 - share) * (1 - share)
+			fly(Core.lerp(-scene.Columns - 24, PERCH - 2, way), Core.lerp(-6, BRANCH - 11, way * way), deltaTime)
+			if share >= 1 then
+				enter("perched")
+			end
+		end
+	end
+
+	function scene:SetMessage(message)
+		text.Text = message
+	end
+
+	function scene:Send(deliver)
+		if state ~= "perched" or not scene.Instance.Visible then
+			deliver()
+			return
+		end
+		delivery = deliver
+		enter("leaving")
+		fly(PERCH - 2, BRANCH - 12, 0)
+	end
+end
+
+return { Rows = 48, Build = build }
+end
+
+modules["Valley"] = function()
+--[[
+	Valley: a small copy of the real Lighting. Time moves the sun and the moon, colours the sky
+	and turns the shadows; brightness, exposure, ambient light, fog and shadows act on it as they
+	do on the world. Dragging sideways moves the sun, and with it the time.
+
+		Valley({ SetTime = function(hours) end })
+]]
+
+local Lighting = game:GetService("Lighting")
+
+local Core = import("Core")
+
+local GROUND = 36
+local REACH = 170
+local FOLLOW = 8
+local ARC = 0.84 -- share of the width the sun crosses in twelve hours
+
+local function colors(list)
+	local result = {}
+	for hex in string.gmatch(list, "%S+") do
+		table.insert(result, Color3.fromHex(hex))
+	end
+	return result
+end
+
+-- the sky from the top down, then far hills, near hills, ground, stone and its dark side
+local NIGHT = colors("#07070B #0A0A10 #0D0E14 #12131B #1C1D29 #181924 #12131B #0D0E14 #3B3847 #26242E")
+local DUSK = colors("#26242E #3B3847 #545063 #726D82 #A79FB0 #545063 #3B3847 #26242E #726D82 #3B3847")
+local DAY = colors("#565C73 #667089 #7A8298 #8F9CB4 #A8B8D0 #7A8298 #565C73 #474C61 #908BA0 #545063")
+local FOG = { 0, 0, 0.15, 0.4, 0.75, 0.95, 0.8, 0.45, 0.35, 0.35 } -- how much fog reaches each of them
+local BANDS = { { 0, 9 }, { 9, 8 }, { 17, 7 }, { 24, 6 }, { 30, 6 } }
+
+local STONES = { { -112, 0 }, { -84, 4 }, { -58, 1 }, { -31, 5 }, { -8, 2 }, { 21, 4 }, { 47, 1 }, { 76, 5 }, { 104, 2 }, { 130, 4 } }
+local CHAPEL = {
+	"....0....",
+	"...000...",
+	"....0....",
+	"...000...",
+	"..00000..",
+	".0000000.",
+	".0000000.",
+	".0000000.",
+	".0000000.",
+}
+
+local function clock(hours)
+	local minutes = Core.round(hours * 60) % 1440
+	return string.format("%02d:%02d", math.floor(minutes / 60), minutes % 60)
+end
+
+local function scaled(color, factor)
+	return Color3.new(math.min(1, color.R * factor), math.min(1, color.G * factor), math.min(1, color.B * factor))
+end
+
+return function(options)
+	return {
+		Rows = 48,
+		Build = function(scene)
+			local middle = scene.Middle
+			local layers = {} -- frames that share a colour, in the order of NIGHT
+			for index, band in ipairs(BANDS) do
+				layers[index] = { scene:Rect(middle, -REACH, band[1], REACH * 2, band[2], "0") }
+			end
+
+			local stars = {}
+			for index = 1, 30 do
+				local size = index % 5 == 0 and 1 or 0.67
+				local y = 1 + scene.scatter(index, 1) * 26
+				stars[index] = { frame = scene:Rect(middle, 0, y, size, size, "E"), x = scene.scatter(index, 2) - 0.5, y = y }
+			end
+			local sun = scene:Group(middle)
+			local halo = scene:Shapes(sun, scene.disc(10, "F"))
+			scene:Shapes(sun, scene.disc(5, "F"))
+			local moon = scene:Group(middle)
+			scene:Shapes(moon, scene.disc(6, "A"))
+			for _, crater in ipairs({ { -3, -2, 3, 2 }, { 1, 1, 2, 2 }, { -2, 3, 2, 1 } }) do
+				scene:Rect(moon, crater[1], crater[2], crater[3], crater[4], "9")
+			end
+
+			layers[6] = scene:Shapes(middle, scene.ridge(-REACH, REACH, GROUND, "0", function(x)
+				return 26 - 4 * math.sin(x * 0.04 + 0.6) - 2.4 * math.sin(x * 0.093)
+			end)).Frames
+			layers[7] = scene:Sprite(middle, CHAPEL, 70, 20).Frames
+			for _, frame in ipairs(scene:Shapes(middle, scene.ridge(-REACH, REACH, GROUND + 1, "0", function(x)
+				return 31 - 2.6 * math.sin(x * 0.06 + 2.4) - 1.6 * math.sin(x * 0.15 + 1)
+			end)).Frames) do
+				table.insert(layers[7], frame)
+			end
+			local windows = { scene:Rect(middle, 73, 26, 1, 2, "E"), scene:Rect(middle, 75, 26, 1, 2, "E") }
+			layers[8] = { scene:Rect(middle, -REACH, GROUND, REACH * 2, 12, "0") }
+
+			layers[9], layers[10] = {}, {}
+			local shadows = {}
+			for index, stone in ipairs(STONES) do
+				local x, y = stone[1], GROUND + stone[2]
+				for row = 1, 3 do
+					table.insert(shadows, { frame = scene:Rect(middle, x, y + row, 6, 1, "0"), x = x, y = y + row, row = row })
+				end
+				if index % 3 == 0 then
+					table.insert(layers[9], scene:Rect(middle, x + 2, y - 9, 2, 10, "0"))
+					table.insert(layers[9], scene:Rect(middle, x, y - 7, 6, 2, "0"))
+					table.insert(layers[10], scene:Rect(middle, x + 3, y - 9, 1, 10, "0"))
+				else
+					table.insert(layers[9], scene:Rect(middle, x + 1, y - 8, 4, 1, "0"))
+					table.insert(layers[9], scene:Rect(middle, x, y - 7, 6, 8, "0"))
+					table.insert(layers[10], scene:Rect(middle, x + 5, y - 7, 1, 8, "0"))
+					table.insert(layers[10], scene:Rect(middle, x + 1, y - 5, 3, 1, "0"))
+				end
+			end
+
+			local caption = scene:Text("Small", "Left", 10, 4, 240, "Text")
+			caption.Text = "Drag to change the time"
+			local time = scene:Text("Strong", "Right", 10, 4, 80, "Text")
+
+			local shown, night
+			local function read()
+				return {
+					ClockTime = Lighting.ClockTime,
+					Brightness = Lighting.Brightness,
+					ExposureCompensation = Lighting.ExposureCompensation,
+					-- 0: clear, 1: fog up to the nearest stones
+					Fog = math.clamp(1 - math.log(math.max(Lighting.FogEnd, 50) / 50) / math.log(100), 0, 1),
+					Shadows = Lighting.GlobalShadows and 1 or 0,
+					Ambient = Lighting.Ambient,
+					FogColor = Lighting.FogColor,
+				}
+			end
+
+			local function draw()
+				local hours = shown.ClockTime % 24
+				local height = math.sin((hours - 6) / 12 * math.pi) -- 1 at noon, -1 at midnight
+				local day = math.clamp((height + 0.1) / 0.5, 0, 1)
+				local dusk = math.max(0, 1 - math.abs(height - 0.05) / 0.4)
+				local exposure = 2 ^ (shown.ExposureCompensation * 0.45)
+				local light = exposure * math.clamp((math.max(shown.Brightness, 0) / 2) ^ 0.35, 0.4, 1.8)
+				night = 1 - day
+
+				for index, frames in ipairs(layers) do
+					local color = Core.mix(Core.mix(NIGHT[index], DAY[index], day), DUSK[index], dusk * 0.8)
+					color = scaled(color, index <= #BANDS and exposure or light)
+					if index > #BANDS then
+						color = Core.mix(color, shown.Ambient, index == 10 and 0.3 or 0.12)
+					end
+					color = Core.mix(color, shown.FogColor, FOG[index] * shown.Fog)
+					for _, frame in ipairs(frames) do
+						frame.BackgroundColor3 = color
+					end
+				end
+
+				local up = hours >= 6 and hours < 18
+				local share = (up and hours - 6 or (hours - 18) % 24) / 12
+				local x = (share - 0.5) * scene.Columns * ARC
+				local y = GROUND - math.sin(share * math.pi) * 27
+				sun.Visible, moon.Visible = up, not up
+				scene:Put(up and sun or moon, x, y)
+				for _, frame in ipairs(halo.Frames) do
+					frame.BackgroundTransparency = 1 - math.clamp(0.14 * light, 0.05, 0.3)
+				end
+
+				local length = math.clamp((0.5 - share) * -26, -13, 13)
+				local ground = layers[8][1].BackgroundColor3
+				for _, shadow in ipairs(shadows) do
+					scene:Put(shadow.frame, shadow.x + length * shadow.row / 3, shadow.y)
+					shadow.frame.BackgroundColor3 = scaled(ground, 0.55)
+					shadow.frame.BackgroundTransparency = 1 - shown.Shadows * (up and 0.9 or 0.45)
+				end
+				for _, window in ipairs(windows) do
+					window.BackgroundTransparency = math.clamp(1 - night * (1 - shown.Fog * 0.8), 0, 1)
+				end
+				time.Text = clock(hours)
+			end
+
+
+			local function twinkle(now)
+				for index, star in ipairs(stars) do
+					local pulse = 0.65 + 0.35 * math.sin(now * (0.6 + index % 4 * 0.3) + index)
+					local visible = night * (1 - shown.Fog * 0.6) * pulse
+					star.frame.BackgroundTransparency = 1 - Core.round(visible * 20) / 20
+				end
+			end
+
+
+			scene.Layout = function(columns)
+				shown = shown or read()
+				for _, star in ipairs(stars) do
+					scene:Put(star.frame, star.x * columns, star.y)
+				end
+				draw()
+				twinkle(0)
+			end
+
+			scene.Step = function(deltaTime, now)
+				local target, moved = read(), false
+				-- the shorter way around the clock
+				local ahead = (target.ClockTime - shown.ClockTime + 12) % 24 - 12
+				target.ClockTime = shown.ClockTime + ahead
+				local share = scene.Window.Motion.Enabled and 1 - math.exp(-FOLLOW * deltaTime) or 1
+				for key, value in pairs(target) do
+					local current = shown[key]
+					if typeof(value) == "Color3" then
+						if current ~= value then
+							moved = true
+							local gap = math.max(math.abs(current.R - value.R), math.abs(current.G - value.G), math.abs(current.B - value.B))
+							shown[key] = gap < 0.004 and value or Core.mix(current, value, share)
+						end
+					elseif current ~= value then
+						moved = true
+						shown[key] = math.abs(current - value) < 0.002 and value or Core.lerp(current, value, share)
+					end
+				end
+				if moved then
+					draw()
+				end
+				if moved or night > 0 then
+					twinkle(now)
+				end
+			end
+
+			local start = 0
+			scene:OnDrag(function()
+				start = Lighting.ClockTime
+			end, function(columns)
+				if columns ~= 0 then
+					options.SetTime((start + columns / (scene.Columns * ARC) * 12) % 24)
+				end
+			end)
+		end,
+	}
+end
+end
+
+modules["NovaAdapter"] = function()
+local ReaperUI = import("ReaperUI")
+local Window = import("Window")
+local Section = import("Section")
+local Core = import("Core")
+local RunService = game:GetService("RunService")
+
+local Adapter = { ReaperUI = ReaperUI }
+Adapter.Accents = {
+	Violet = Color3.fromRGB(124, 92, 255),
+	Ocean = Color3.fromRGB(56, 189, 248),
+	Mint = Color3.fromRGB(52, 211, 153),
+	Sakura = Color3.fromRGB(244, 114, 182),
+	Amber = Color3.fromRGB(251, 191, 36),
+	Coral = Color3.fromRGB(251, 113, 133),
+	Lime = Color3.fromRGB(163, 230, 53),
+	Cyber = Color3.fromRGB(34, 211, 238),
+}
+
+local ICONS = {
+	Home = "Skull",
+	Combat = "Scythe",
+	Rage = "Scythe",
+	Shop = "Sliders",
+	Visuals = "Eye",
+	ESP = "Eye",
+	SkyBox = "Moon",
+	Misc = "Sliders",
+	Whitelist = "Skull",
+	["Skin Changer"] = "Scythe",
+	avatar = "Eye",
+	Animations = "Moon",
+	Theme = "Sliders",
+	Settings = "Sliders",
+	Configs = "Skull",
+	Session = "Eye",
+}
+
+local function iconFor(name)
+	return ICONS[name] or "Skull"
+end
+
+local function addTabMethods(tab, name, subtitle)
+	tab.Name = name
+	tab.Subtitle = subtitle
+	function tab:AddCard(title, column)
+		if column == "full" then
+			self._sections = self._sections + 1
+			local container = Core.new("Frame", {
+				Name = "FullCards",
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1,
+				LayoutOrder = 3,
+				Size = UDim2.new(1, 0, 0, 0),
+				Parent = self._content,
+			})
+			Core.list(container, 12)
+			return Section.new(self, { Name = title }, self._sections, container)
+		end
+		local side = column == 1 and "Right" or "Left"
+		return self:AddSection({ Name = title, Side = side })
+	end
+	function tab:ClearCards()
+		for _, side in ipairs({ "Left", "Right" }) do
+			for _, child in ipairs(self[side]:GetChildren()) do
+				if child:IsA("Frame") then child:Destroy() end
+			end
+		end
+		for _, child in ipairs(self._content:GetChildren()) do
+			if child.Name == "FullCards" then child:Destroy() end
+		end
+		self._sections = 0
+	end
+	return tab
+end
+
+function Adapter.CreateWindow(self, options)
+	options = options or {}
+	local controller = ReaperUI.new({
+		Title = options.Title or "Vavilon",
+		Subtitle = options.Subtitle or "",
+		Theme = options.Theme or "Reaper",
+		ToggleKey = options.ToggleKey or Enum.KeyCode.RightShift,
+	})
+	local window = controller.Window
+	window._controller = controller
+	window.ScreenGui = window.Gui
+	window.Accent = options.Accent or window.Theme:Color("Accent")
+	window.UIScale = { Scale = 1 }
+	window.OnClose = nil
+	window.OnAccentChanged = nil
+
+	local baseAddTab = window.AddTab
+	local baseSelectTab = window.SelectTab
+	local baseIsVisible = window.IsVisible
+	local baseDestroy = window.Destroy
+
+	function window:AddTab(name, subtitle, title)
+		if type(name) == "table" then
+			local tab = baseAddTab(self, name)
+			return addTabMethods(tab, name.Name, name.Subtitle)
+		end
+		local tab = baseAddTab(self, { Name = name, Icon = iconFor(title or name) })
+		return addTabMethods(tab, name, subtitle)
+	end
+
+	function window:SelectTab(tab, instant)
+		baseSelectTab(self, tab)
+		if self._tabCallback then self._tabCallback(tab) end
+	end
+
+	function window:SetVisible(visible)
+		if visible then self:Show() else self:Hide() end
+	end
+
+	function window:ToggleVisible()
+		if baseIsVisible(self) then self:Hide() else self:Show() end
+	end
+
+	function window:IsVisible()
+		return baseIsVisible(self)
+	end
+
+	function window:Destroy(keepGui)
+		baseDestroy(self, keepGui)
+	end
+
+	function window:Toast(text, accent)
+		self._controller:Notify({ Title = "Vavilon", Text = tostring(text), Duration = 3 })
+	end
+
+	function window:SetTheme(theme)
+		if theme and theme.Accent then
+			self.Accent = theme.Accent
+			if self.OnAccentChanged then self.OnAccentChanged(self.Accent) end
+		end
+	end
+
+	function window:SetBackground(name, customPath)
+		self.Background = customPath or name
+	end
+
+	function window:_registerFPSCallback(callback)
+		self._fpsCallback = callback
+		if self._fpsConnection then return end
+		local frames, elapsed = 0, 0
+		self._fpsConnection = RunService.RenderStepped:Connect(function(deltaTime)
+			frames = frames + 1
+			elapsed = elapsed + deltaTime
+			if elapsed >= 0.5 then
+				if self._fpsCallback then self._fpsCallback(frames / elapsed) end
+				frames, elapsed = 0, 0
+			end
+		end)
+	end
+
+	function window:_registerTabCallback(callback)
+		self._tabCallback = callback
+	end
+
+	if options.Visible == false then controller:Hide() else controller:Show() end
+	return window
+end
+
+return Adapter
+end
+
+return import("NovaAdapter")
