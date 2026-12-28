@@ -4870,7 +4870,7 @@ function Window:setMenuVisible(visible, silent, queued)
 		self:_play(1)
 		return
 	end
-	self._cancelInteractions()
+	self:_cancelInteractions()
 	self.isAnimating = true
 	self._visibilityToken = self._visibilityToken + 1
 	local token = self._visibilityToken
@@ -5108,11 +5108,12 @@ function Window:_captureKeyboard(cancel)
 end
 
 function Window:_cancelInteractions()
+	if type(self) ~= "table" then return end
 	closePopup(self)
-	if self._endDrag then
+	if type(self._endDrag) == "function" then
 		self._endDrag()
 	end
-	if self._capture and self._capture.cancel then
+	if type(self._capture) == "table" and type(self._capture.cancel) == "function" then
 		self._capture.cancel()
 	end
 end
