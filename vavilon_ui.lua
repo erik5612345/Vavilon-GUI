@@ -5990,6 +5990,7 @@ local Window = import("Window")
 local Section = import("Section")
 local Core = import("Core")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Adapter = { ReaperUI = ReaperUI }
 Adapter.Accents = {
@@ -6146,6 +6147,437 @@ function Adapter.CreateWindow(self, options)
 
 	if options.Visible == false then controller:Hide() else controller:Show() end
 	return window
+end
+
+local baseAddToggle = Section.AddToggle
+local baseAddSlider = Section.AddSlider
+local baseAddDropdown = Section.AddDropdown
+local baseAddButton = Section.AddButton
+local baseAddLabel = Section.AddLabel
+local baseAddKeybind = Section.AddKeybind
+local baseAddColorPicker = Section.AddColorPicker
+
+local function keyName(key)
+	if not key then return "None" end
+	return key.Name or tostring(key)
+end
+
+function Section.AddToggle(self, label, initialValue, callback, description, modes, initialMode, onMode)
+	if type(label) == "table" then return baseAddToggle(self, label) end
+	local theme = self.Window.Theme
+	local mode = initialMode
+	if modes and #modes > 0 then
+		local found = false
+		for _, item in ipairs(modes) do
+			if item == mode then found = true break end
+		end
+		if not found then mode = modes[1] end
+	else
+		mode = "Toggle"
+	end
+	local wrapper = { Value = initialValue == true, DefaultValue = initialValue == true, Mode = mode }
+	local control = baseAddToggle(self, {
+		Name = label,
+		Default = wrapper.Value,
+		Callback = function(value)
+			wrapper.Value = value
+			if callback then callback(value) end
+		end,
+	})
+	wrapper.Instance = control.Instance
+	function wrapper:GetValue() return self.Value end
+	function wrapper:SetValue(value, silent)
+		self.Value = value == true
+		control:Set(self.Value, silent)
+	end
+	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
+	if modes and #modes > 0 then
+		local modeButton = Core.new("TextButton", {
+			Name = "Mode",
+			Text = wrapper.Mode,
+			TextSize = 12,
+			Font = Enum.Font.Gotham,
+			TextColor3 = theme:Color("Text"),
+			BackgroundColor3 = theme:Color("Card"),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(0.78, 0.5),
+			Size = UDim2.fromOffset(80, 24),
+			Parent = control.Instance,
+		})
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = modeButton
+		modeButton.Activated:Connect(function()
+			local index = 1
+			for i, item in ipairs(modes) do
+				if item == wrapper.Mode then index = i break end
+			end
+			index = index % #modes + 1
+			wrapper.Mode = modes[index]
+			modeButton.Text = wrapper.Mode
+			if onMode then onMode(wrapper.Mode) end
+		end)
+	end
+	return wrapper
+end
+
+function Section.AddSlider(self, label, minimum, maximum, initialValue, callback, format, step)
+	if type(label) == "table" then return baseAddSlider(self, label) end
+	minimum = tonumber(minimum) or 0
+	maximum = tonumber(maximum) or 100
+	if maximum == minimum then maximum = minimum + 1 end
+	step = tonumber(step)
+	if not step or step <= 0 then step = 0.000001 end
+	local formatFn
+	if type(format) == "string" then
+		formatFn = function(value) return string.format(format, value) end
+	elseif type(format) == "function" then
+		formatFn = format
+	else
+		formatFn = function(value) return string.format("%.2f", value) end
+	end
+	local wrapper = { Value = initialValue, DefaultValue = initialValue, Min = minimum, Max = maximum, Step = step }
+	local control = baseAddSlider(self, {
+		Name = label,
+		Min = minimum,
+		Max = maximum,
+		Default = initialValue,
+		Step = step,
+		Format = formatFn,
+		Callback = function(value)
+			wrapper.Value = value
+			if callback then callback(value) end
+		end,
+	})
+	wrapper.Instance = control.Instance
+	function wrapper:GetValue() return self.Value end
+	function wrapper:SetValue(value, silent)
+		self.Value = value
+		control:Set(self.Value, silent)
+	end
+	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
+	return wrapper
+end
+
+function Section.AddDropdown(self, label, items, selectedIndex, callback)
+	if type(label) == "table" then return baseAddDropdown(self, label) end
+	items = items or {}
+	selectedIndex = selectedIndex or 1
+	local wrapper = { SelectedIndex = selectedIndex, SelectedValue = items[selectedIndex], Value = items[selectedIndex] }
+	local control = baseAddDropdown(self, {
+		Name = label,
+		Options = items,
+		Default = items[selectedIndex],
+		Callback = function(value)
+			wrapper.SelectedValue = value
+			wrapper.Value = value
+			local index = 1
+			for i, item in ipairs(items) do
+				if item == value then index = i break end
+			end
+			wrapper.SelectedIndex = index
+			if callback then callback(index, value) end
+		end,
+	})
+	wrapper.Instance = control.Instance
+	function wrapper:GetValue() return self.SelectedValue end
+	function wrapper:SetValue(value, silent)
+		for index, item in ipairs(items) do
+			if item == value then
+				self.SelectedIndex = index
+				self.SelectedValue = item
+				self.Value = item
+				control:Set(item, silent)
+				return
+			end
+		end
+	end
+	function wrapper:SetSelectedIndex(index, silent)
+		self.SelectedIndex = index
+		self.SelectedValue = items[index]
+		self.Value = items[index]
+		control:Set(items[index], silent)
+	end
+	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
+	return wrapper
+end
+
+function Section.AddButton(self, text, style, callback, parent)
+	if type(text) == "table" then return baseAddButton(self, text) end
+	if type(style) == "function" then callback = style style = "Secondary" end
+	style = string.lower(tostring(style or "Secondary"))
+	local theme = self.Window.Theme
+	local button = Core.new("TextButton", {
+		Name = "Button",
+		Text = tostring(text or ""),
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = theme:Color("Text"),
+		BackgroundColor3 = theme:Color("Card"),
+		Size = UDim2.new(1, 0, 0, 36),
+		LayoutOrder = parent and 0 or self:_nextOrder(),
+		Parent = parent or self.List,
+	})
+	if style == "primary" then
+		button.BackgroundColor3 = theme:Color("Accent")
+	elseif style == "danger" or style == "dangersolid" then
+		button.BackgroundColor3 = Color3.fromRGB(190, 60, 70)
+	end
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = button
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = theme:Color("Edge")
+	stroke.Thickness = 1
+	stroke.Parent = button
+	button.Activated:Connect(function()
+		if callback then callback(button) end
+	end)
+	return button
+end
+
+function Section.AddLabel(self, text, textSize, color, parent)
+	if type(text) == "table" then return baseAddLabel(self, text) end
+	local theme = self.Window.Theme
+	textSize = textSize or 14
+	return Core.new("TextLabel", {
+		Name = "Label",
+		Text = tostring(text or ""),
+		TextSize = textSize,
+		Font = Enum.Font.Gotham,
+		TextColor3 = color or theme:Color("Text"),
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, textSize + 8),
+		LayoutOrder = parent and 0 or self:_nextOrder(),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = parent or self.List,
+	})
+end
+
+function Section.AddFixedLabel(self, text, textSize, color, parent)
+	local label = self:AddLabel(text, textSize, color, parent)
+	label:SetAttribute("NovaFixedTextColor", true)
+	return label
+end
+
+function Section.AddTextBox(self, label, initialText, callback)
+	local theme = self.Window.Theme
+	local box = Core.new("TextBox", {
+		Name = "Input",
+		Text = tostring(initialText or ""),
+		PlaceholderText = tostring(label or "Enter text"),
+		TextSize = 14,
+		Font = Enum.Font.Gotham,
+		TextColor3 = theme:Color("Text"),
+		BackgroundColor3 = theme:Color("Card"),
+		Size = UDim2.new(1, 0, 0, 34),
+		LayoutOrder = self:_nextOrder(),
+		ClearTextOnFocus = false,
+		Parent = self.List,
+	})
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = box
+	box.FocusLost:Connect(function(enterPressed, text)
+		if callback then callback(text, enterPressed) end
+	end)
+	return box
+end
+
+function Section.AddKeybind(self, label, initialBind, callback)
+	if type(label) == "table" then return baseAddKeybind(self, label) end
+	local theme = self.Window.Theme
+	local wrapper = { Value = initialBind, DefaultValue = initialBind }
+	local button = Core.new("TextButton", {
+		Name = "Keybind",
+		Text = keyName(initialBind),
+		TextSize = 13,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = theme:Color("Text"),
+		BackgroundColor3 = theme:Color("Card"),
+		Size = UDim2.new(1, 0, 0, 36),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = button
+	function wrapper:StartListening()
+		self._listening = true
+		button.Text = "Press a key"
+		self._connection = UserInputService.InputBegan:Connect(function(input)
+			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+			local key = input.KeyCode
+			self:StopListening()
+			if key == Enum.KeyCode.Escape then return end
+			if key == Enum.KeyCode.Backspace then
+				self.Value = nil
+				button.Text = "None"
+				if callback then callback(nil) end
+			else
+				self.Value = key
+				button.Text = keyName(key)
+				if callback then callback(key) end
+			end
+		end)
+	end
+	function wrapper:StopListening()
+		self._listening = false
+		if self._connection then
+			self._connection:Disconnect()
+			self._connection = nil
+		end
+		button.Text = keyName(self.Value)
+	end
+	function wrapper:GetValue() return self.Value end
+	function wrapper:SetValue(value, silent)
+		self.Value = value
+		button.Text = keyName(value)
+		if not silent and callback then callback(value) end
+	end
+	button.Activated:Connect(function() wrapper:StartListening() end)
+	wrapper.Instance = button
+	return wrapper
+end
+
+function Section.AddColorPicker(self, label, initialColor, callback)
+	if type(label) == "table" then return baseAddColorPicker(self, label) end
+	local wrapper = { Value = initialColor, DefaultValue = initialColor }
+	local control = baseAddColorPicker(self, {
+		Name = label,
+		Default = initialColor,
+		Callback = function(color)
+			wrapper.Value = color
+			if callback then callback(color) end
+		end,
+	})
+	wrapper.Instance = control.Instance
+	function wrapper:GetValue() return self.Value end
+	function wrapper:SetColor(value, silent)
+		self.Value = value
+		control:Set(value, silent)
+	end
+	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
+	return wrapper
+end
+
+function Section.AddInfoRow(self, key, value)
+	local theme = self.Window.Theme
+	local container = Core.new("Frame", {
+		Name = "InfoRow",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 28),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	Core.new("TextLabel", {
+		Name = "Key",
+		Text = tostring(key or ""),
+		TextSize = 13,
+		Font = Enum.Font.Gotham,
+		TextColor3 = theme:Color("TextDim"),
+		BackgroundTransparency = 1,
+		Size = UDim2.new(0.5, 0, 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = container,
+	})
+	local valueLabel = Core.new("TextLabel", {
+		Name = "Value",
+		Text = tostring(value or ""),
+		TextSize = 13,
+		Font = Enum.Font.Gotham,
+		TextColor3 = theme:Color("Text"),
+		BackgroundTransparency = 1,
+		Size = UDim2.new(0.5, 0, 1, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = container,
+	})
+	return {
+		Frame = container,
+		ValueLabel = valueLabel,
+		SetValue = function(self, newValue)
+			self.ValueLabel.Text = tostring(newValue)
+		end,
+	}
+end
+
+function Section.AddFovPreview(self, radius, circleVisible)
+	local theme = self.Window.Theme
+	local container = Core.new("Frame", {
+		Name = "FovPreview",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Size = UDim2.new(1, 0, 0, 180),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	local circle = Core.new("Frame", {
+		Name = "Circle",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundColor3 = theme:Color("Accent"),
+		BackgroundTransparency = 0.75,
+		Parent = container,
+	})
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = circle
+	local preview = { Frame = container, Radius = radius or 150, CircleVisible = circleVisible ~= false }
+	function preview:SetRadius(value)
+		self.Radius = value
+		local size = math.clamp(value * 0.5, 20, 160)
+		circle.Size = UDim2.fromOffset(size, size)
+	end
+	function preview:SetCircleVisible(value)
+		self.CircleVisible = value
+		circle.Visible = value
+	end
+	function preview:SetColor(value) circle.BackgroundColor3 = value end
+	preview:SetRadius(preview.Radius)
+	preview:SetCircleVisible(preview.CircleVisible)
+	return preview
+end
+
+function Section.AddHitboxPreview(self)
+	local theme = self.Window.Theme
+	local container = Core.new("Frame", {
+		Name = "HitboxPreview",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Size = UDim2.new(1, 0, 0, 180),
+		LayoutOrder = self:_nextOrder(),
+		Parent = self.List,
+	})
+	local box = Core.new("Frame", {
+		Name = "Box",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(60, 60),
+		BackgroundColor3 = theme:Color("Accent"),
+		BackgroundTransparency = 0.5,
+		Parent = container,
+	})
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = box
+	local preview = { Frame = container, Enabled = true, Color = theme:Color("Accent") }
+	function preview:SetDimensions(x, y, z, opacity, enabled)
+		self.Enabled = enabled
+		box.Visible = enabled
+		local size = math.clamp(((x or 5) + (y or 5) + (z or 5)) / 3 * 10, 10, 140)
+		box.Size = UDim2.fromOffset(size, size)
+		box.BackgroundTransparency = 1 - ((opacity or 100) / 100) * 0.5
+	end
+	function preview:SetEnabled(value)
+		self.Enabled = value
+		box.Visible = value
+	end
+	function preview:SetColor(value)
+		self.Color = value
+		box.BackgroundColor3 = value
+	end
+	return preview
 end
 
 return Adapter
