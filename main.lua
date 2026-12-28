@@ -1813,7 +1813,7 @@ local function _defaultSettings()
     ModDetect = { Enabled = true, AutoLeave = false, Names = "" },
     Sticky = { Enabled = false },
     Misc = { InfJump = false, ClickTP = false,
- ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0.25, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", TabsLayout = "Side", DamageFeed = true },
+ ClickTPBind = "T", NoClip = false, NoClipBind = "N", NoClipActive = false, ReturnDeath = false, KeybindsHUD = true, KeybindsHUDActive = true, KeybindsHUDTransparency = 0, KeybindsHUDScale = 0.85, KeybindsHUDLayout = "Row", TabsLayout = "Side", DamageFeed = true },
     Sky = { Preset = "Default", Custom = "" },
     Background = { Preset = "Galaxy", Custom = "" },
     Fog = { Color = DAHOOD_DEFAULT_FOG.FogColor, Intensity = DAHOOD_DEFAULT_FOG.FogEnd, Contrast = 0 },
@@ -5924,7 +5924,7 @@ end
 
 -- v307: external-style groupbox - a titled strip above each content panel
 local function _buildPageContent(page, tabName)
-    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "SkyBox" or tabName == "Skin Changer")
+    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer")
     local panelTitle = "Options"
     if tabName == "Combat" then
         panelTitle = "CAMLOCK"
@@ -5951,7 +5951,7 @@ local function _buildPageContent(page, tabName)
     if tabName == "Silent Aim" then
         panelR = page:AddCard("FOV PREVIEW", 1)
         local previewCard = panelR
-        local fov = previewCard:AddFovPreview(settings.Silent.FOV or 150, settings.Silent.ShowCircle == true)
+        local fov = previewCard:AddFovPreview(settings.Silent.FOV or 150, true)
         local targetRow = previewCard:AddInfoRow("Target Part", settings.Silent.AimPart or "Head")
         local chanceRow = previewCard:AddInfoRow("Hit Chance", "100%")
         local statusRow = previewCard:AddInfoRow("Status", settings.Silent.Enabled and "Enabled" or "Disabled")
@@ -5959,8 +5959,6 @@ local function _buildPageContent(page, tabName)
             if not fov then return end
             local radius = tonumber(settings.Silent.FOV) or 150
             if math.abs((fov.Radius or 0) - radius) > 0.001 then fov:SetRadius(radius) end
-            local showCircle = settings.Silent.ShowCircle == true
-            if fov.CircleVisible ~= showCircle then fov:SetCircleVisible(showCircle) end
             if not fov.UseAccent then fov:SetAccent() end
             targetRow:SetValue(settings.Silent.AimPart or "Head")
             local spread = tonumber(settings.Silent.Spread) or 0
@@ -6965,7 +6963,7 @@ end
             local function setPreview(userId)
                 if not preview or not userId then return end
                 preview:SetAttribute("AvatarUserId", tostring(userId))
-                preview.Image = "rbxthumb://type=AvatarThumbnail&id=" .. tostring(userId) .. "&w=150&h=150"
+                preview.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(userId) .. "&w=150&h=150"
                 task.spawn(function()
                     local ok, url = pcall(function()
                         return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size150x150)
@@ -6992,8 +6990,14 @@ end
                         state._toast("Avatar: user not found: " .. nick)
                         return
                     end
-                    local ok, err = state._avatarApply and state._avatarApply(userId)
-                    if ok then
+                    if not state._avatarApply then
+                        state._toast("Avatar: engine not initialized")
+                        return
+                    end
+                    local callOk, ok, err = pcall(state._avatarApply, userId)
+                    if not callOk then
+                        state._toast("Avatar: " .. tostring(ok))
+                    elseif ok then
                         setPreview(userId)
                     else
                         state._toast("Avatar: " .. tostring(err or "apply failed"))
@@ -7352,170 +7356,6 @@ end)()
 end
  yOff = yOff + 44
             end
-            do
-    (function()
-    local callback = function(v)
-                settings.WorldVisuals.Saturation = v
-                _vis.applyWorldVisuals()
-            end
-    return (panel):AddSlider("Saturation", -1, 2, settings.WorldVisuals.Saturation, function(value)
-        state.Values["world_sat"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 0.05)
-end)()
-end
- yOff = yOff + 38
-
-        elseif tabName == "SkyBox" then
-            do
-    (function()
-    local value = tostring("━━━ Fog ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-    (function()
-    local callback = function(i, n)
-                local map = { Pink = Color3.fromRGB(255, 200, 220), Purple = Color3.fromRGB(200, 180, 240), Yellow = Color3.fromRGB(255, 240, 180), Green = Color3.fromRGB(180, 240, 200), Blue = Color3.fromRGB(180, 220, 255), Orange = Color3.fromRGB(255, 210, 180) }
-                settings.Fog.Color = map[n] or DAHOOD_DEFAULT_FOG.FogColor
-                services.Lighting.FogColor = settings.Fog.Color
-                if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = settings.Fog.Color end
-            end
-    return (panel):AddDropdown("Fog Color", { "Pink", "Purple", "Yellow", "Green", "Blue", "Orange" }, 1, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
-
-            yOff = yOff + 37
-
-            local _, fogSw = (function()
-    local callback = function(color)
-                settings.Fog.Color = color
-                services.Lighting.FogColor = color
-                if services.Lighting:FindFirstChild("Atmosphere") then services.Lighting.Atmosphere.FogColor = color end
-            end
-    local control = (panel):AddColorPicker("Fog Color", settings.Fog.Color, function(color)
-        _playClick()
-        if callback then callback(color) end
-        _novaPreviewChanged()
-    end)
-    return control, control.Swatch
-end)()
-            yOff = yOff + 44
-
-            do
-    (function()
-    local callback = function(v)
-                settings.Fog.Intensity = v
-                services.Lighting.FogEnd = v
-                services.Lighting.FogStart = 0
-            end
-    return (panel):AddSlider("Fog Intensity", 0, 2000, settings.Fog.Intensity, function(value)
-        state.Values["fog_intensity"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 1)
-end)()
-end
-
-            yOff = yOff + 37
-
-            do
-    (function()
-    local callback = function(v)
-                settings.Fog.Contrast = v
-                _applyContrast(v)
-            end
-    return (panel):AddSlider("Contrast", -20, 10, settings.Fog.Contrast, function(value)
-        state.Values["fog_contrast"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 1)
-end)()
-end
-
-            yOff = yOff + 37
-
-            do
-    (function()
-    local callback = function()
-                settings.Fog.Color = DAHOOD_DEFAULT_FOG.FogColor
-                settings.Fog.Intensity = DAHOOD_DEFAULT_FOG.FogEnd
-                settings.Fog.Contrast = 0
-                services.Lighting.FogColor = DAHOOD_DEFAULT_FOG.FogColor
-                services.Lighting.FogStart = DAHOOD_DEFAULT_FOG.FogStart
-                services.Lighting.FogEnd = DAHOOD_DEFAULT_FOG.FogEnd
-                local atm = services.Lighting:FindFirstChildOfClass("Atmosphere")
-                if atm then
-                    atm.Color = DAHOOD_DEFAULT_FOG.Atmosphere.Color
-                    atm.Density = DAHOOD_DEFAULT_FOG.Atmosphere.Density
-                    atm.Offset = DAHOOD_DEFAULT_FOG.Atmosphere.Offset
-                    atm.Glare = DAHOOD_DEFAULT_FOG.Atmosphere.Glare
-                    atm.Haze = DAHOOD_DEFAULT_FOG.Atmosphere.Haze
-                    atm.Decay = DAHOOD_DEFAULT_FOG.Atmosphere.Decay
-                end
-                services.Lighting.Brightness = 2
-                services.Lighting.Ambient = Color3.fromRGB(70, 70, 70)
-                services.Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
-                services.Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
-                if fogSw then fogSw.BackgroundColor3 = DAHOOD_DEFAULT_FOG.FogColor end
-            end
-    return (panel):AddButton("Reset Fog (Da Hood Default)", "Secondary", function()
-        _playClick()
-        if callback then callback() end
-        _novaPreviewChanged()
-    end)
-end)()
-end
-
-            yOff = yOff + 42
-
-            leftYOff = yOff
-            panel = panelR
-            yOff = 0
-
-            do
-    (function()
-    local value = tostring("━━━ Custom Sky ━━━")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
- yOff = yOff + 27
-            do
-    (function()
-    local callback = function(i, v)
-                settings.Sky.Preset = v
-                _applySky(v, settings.Sky.Custom)
-                if state._toast then state._toast("Sky: " .. v, themes[state.Current].Accent) end
-            end
-    return (panel):AddDropdown("Sky Preset", { "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, table.find({ "Default", "Setting Sun", "Fade Blue", "Classic Blue", "Pink Dusk", "Galaxy", "Deep Space", "Da Hood Sky", "Deep Night", "Crimson", "Custom" }, settings.Sky.Preset) or 1, function(index, value)
-        _playClick()
-        if callback then callback(index, value) end
-        _novaPreviewChanged()
-    end)
-end)()
-end
- yOff = yOff + 42
-
-            local skyId = panel:AddTextBox("Sky ID", settings.Sky.Custom or "", function(text, enterPressed)
-                if not enterPressed then return end
-                settings.Sky.Custom = text
-                settings.Sky.Preset = "Custom"
-                _applySky("Custom", text)
-            end)
-            yOff = yOff + 37
-
         elseif tabName == "Misc" then
             do
     (function()
@@ -9522,79 +9362,77 @@ end
                 end
             end
         elseif tabName == "Configs" then
-            local configBox = panel:AddTextBox("Config name", state.LastConfig or "", nil)
-            panel:AddButton("Save Config", "Primary", function()
-                _saveConfig(configBox.Text)
-                state.LastConfig = configBox.Text
-                if state._novaRequestRefresh then state._novaRequestRefresh() end
-            end)
-            panel:AddButton("Load Config", "Secondary", function() _loadConfig(configBox.Text) end)
-            panel:AddButton("Delete Config", "Danger", function()
-                _deleteConfig(configBox.Text)
-                if state._novaRequestRefresh then state._novaRequestRefresh() end
-            end)
-            do
-    (function()
-    local value = tostring("Saved configs (click to select):")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
-
-            yOff = yOff + 26
+            local configBox = panel:AddInput({
+                Name = "Config name",
+                Default = state.LastConfig or "",
+                Placeholder = "Config name",
+                MaxLength = 64,
+            })
+            local function currentName()
+                return (configBox:Get() or ""):match("^%s*(.-)%s*$")
+            end
+            panel:AddButton({
+                Name = "Save Config",
+                Primary = true,
+                Callback = function()
+                    local name = currentName()
+                    if name == "" then
+                        state._toast("Configs: enter a name")
+                        return
+                    end
+                    _saveConfig(name)
+                    state.LastConfig = name
+                    configBox:Set(name, true)
+                    if state._novaRequestRefresh then state._novaRequestRefresh() end
+                end,
+            })
+            panel:AddButton({
+                Name = "Load Config",
+                Callback = function()
+                    local name = currentName()
+                    if name ~= "" then _loadConfig(name) end
+                end,
+            })
+            panel:AddButton({
+                Name = "Delete Config",
+                Callback = function()
+                    local name = currentName()
+                    if name == "" then return end
+                    _deleteConfig(name)
+                    configBox:Set("", true)
+                    if state._novaRequestRefresh then state._novaRequestRefresh() end
+                end,
+            })
+            panel:AddLabel("Saved configs (click to select):", 13)
             local saved = _listSavedConfigs()
             if #saved == 0 then
-                do
-    (function()
-    local value = tostring("No saved configs yet.")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
-
+                panel:AddLabel("No saved configs yet.", 13)
             else
-                for _, name in ipairs(saved) do
-                    do
-    (function()
-    local callback = function()
+                local list = panel:AddScrollingList(220)
+                for index, name in ipairs(saved) do
+                    local row = panel:AddButton(name, "Secondary", function()
                         state.LastConfig = name
-                        configBox.Text = name
-                    end
-    return (panel):AddButton(name, "Secondary", function()
-        _playClick()
-        if callback then callback() end
-        _novaPreviewChanged()
-    end)
-end)()
-end
-
-                    yOff = yOff + 35
+                        configBox:Set(name, true)
+                    end, list)
+                    row.Position = UDim2.fromOffset(0, (index - 1) * 42)
+                    row.Size = UDim2.new(1, 0, 0, 36)
+                    row.TextXAlignment = Enum.TextXAlignment.Left
+                    row.TextSize = 13
+                    row.BackgroundTransparency = 0
+                    local stroke = Instance.new("UIStroke")
+                    stroke.Color = panel.Window.Theme:Color("Edge")
+                    stroke.Thickness = 1
+                    stroke.Parent = row
                 end
+                list.CanvasSize = UDim2.fromOffset(0, #saved * 42)
             end
-            do
-    (function()
-    local callback = function() _resetToDefaults() end
-    return (panel):AddButton("Reset Default Config", "Secondary", function()
-        _playClick()
-        if callback then callback() end
-        _novaPreviewChanged()
-    end)
-end)()
-end
-
-            do
-    (function()
-    local value = tostring("Use Load Config to apply a saved config.")
-    if value:find("━━━", 1, true) == 1 then
-        value = string.upper(value:gsub("━", ""):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-    return (panel):AddLabel(value, 13)
-end)()
-end
+            panel:AddButton({
+                Name = "Reset Default Config",
+                Callback = function()
+                    _resetToDefaults()
+                end,
+            })
+            panel:AddLabel("Use Load Config to apply a saved config.", 13)
 
         elseif tabName == "Settings" then
             -- v207: keybinds HUD controls (previously Misc-only toggle)
@@ -9650,8 +9488,11 @@ end
  yOff = yOff + 35
             do
     (function()
-    local callback = function(v) settings.Misc.KeybindsHUDTransparency = v end
-    return (panel):AddSlider("HUD Row Transparency", 0, 0.9, settings.Misc.KeybindsHUDTransparency or 0.25, function(value)
+    local callback = function(v)
+        settings.Misc.KeybindsHUDTransparency = v
+        if state._kbHudController then state._kbHudController:SetTransparency(v) end
+    end
+    return (panel):AddSlider("HUD Transparency", 0, 0.9, settings.Misc.KeybindsHUDTransparency or 0, function(value)
         state.Values["set_kbhudtr"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
@@ -10532,7 +10373,7 @@ local _demoTabNames = {}
 for _, tabName in ipairs(_demoTabList) do _demoTabNames[tabName] = true end
 
 local _tabList = {
-    "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "SkyBox", "Misc", "Whitelist",
+    "Silent Aim", "Combat", "Rage", "Shop", "Visuals", "ESP", "Misc", "Whitelist",
     "Skin Changer", "avatar", "Animations",
     "Settings", "Configs"
 }
@@ -10572,7 +10413,6 @@ local _tabDescriptions = {
     Shop = "Buy guns and auto buy after death",
     Visuals = "Hit sounds, hit effect color, world visuals",
     ESP = "ESP boxes and damage indicators",
-    SkyBox = "Fog, custom sky, contrast",
     Misc = "Speed, jump, spider, anti stomp",
     Whitelist = "Whitelist and priority players",
     ["Skin Changer"] = "Headless, Korblox, hide accessories and per-weapon skins",
@@ -10604,9 +10444,129 @@ do
 end
 
 do
+    local _charLastText, _charLastAt = nil, 0
+    local function _charLog(msg)
+        VAVILON_LOG("[Vavilon] /avatar: " .. tostring(msg))
+    end
+    local function _charJsonDecode(text)
+        local ok, result = pcall(function()
+            return game:GetService("HttpService"):JSONDecode(text)
+        end)
+        if ok then return result end
+        return nil
+    end
+    local function _charPostJson(url, body)
+        local req = request or http_request or (syn and syn.request) or (http and http.request)
+        if req then
+            local ok, res = pcall(req, {
+                Url = url,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = body,
+            })
+            if ok and res and res.StatusCode == 200 then return res.Body end
+        end
+        local okS, resS = pcall(function()
+            return game:GetService("HttpService"):PostAsync(url, body, Enum.HttpContentType.ApplicationJson)
+        end)
+        if okS then return resS end
+        return nil
+    end
+    state._avatarResolveUserId = function(nick)
+        local okP, plr = pcall(function() return Players:GetPlayerByName(nick) end)
+        if okP and plr then return plr.UserId end
+        local body = '{"usernames":["' .. nick .. '"],"excludeBannedUsers":false}'
+        local okR, raw = pcall(_charPostJson, "https://users.roblox.com/v1/usernames/users", body)
+        if not okR or type(raw) ~= "string" then return nil end
+        local data = _charJsonDecode(raw)
+        if type(data) == "table" and type(data.data) == "table" and data.data[1] and data.data[1].id then
+            return data.data[1].id
+        end
+        return nil
+    end
+    state._avatarApply = function(userId)
+        local okAvatar, avatarText = pcall(function()
+            return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
+        end)
+        local avatar = okAvatar and _charJsonDecode(avatarText) or nil
+        local okDesc, desc = pcall(function()
+            return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+        end)
+        if not okDesc or not desc then return false, "description API unavailable" end
+        if type(avatar) == "table" and type(avatar.emotes) == "table" and desc.AddEmote then
+            for _, e in ipairs(avatar.emotes) do
+                if type(e) == "table" and e.assetId then
+                    pcall(function() desc:AddEmote(e.assetName or "Emote", e.assetId) end)
+                end
+            end
+        end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return false, "no character" end
+        local function applyDesc()
+            if hum.ApplyDescriptionAsync then
+                hum:ApplyDescriptionAsync(desc)
+            else
+                hum:ApplyDescription(desc)
+            end
+        end
+        local okApply, errApply = pcall(applyDesc)
+        if not okApply then
+            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) end
+            local ok2, err2 = pcall(applyDesc)
+            if not ok2 then return false, tostring(err2 or errApply) end
+        end
+        return true
+    end
+    local function _charHandle(text)
+        if type(text) ~= "string" then return end
+        if text:match("^/avatar%s*$") then
+            _charLog("usage: /avatar <nickname>")
+            return
+        end
+        local nick = text:match("^/avatar%s+(%S+)")
+        if not nick then return end
+        local now = os.clock()
+        if text == _charLastText and now - _charLastAt < 1 then return end
+        _charLastText, _charLastAt = text, now
+        task.spawn(function()
+            local userId = state._avatarResolveUserId(nick)
+            if not userId then
+                _charLog("user not found: " .. nick)
+                return
+            end
+            local callOk, ok, err = pcall(state._avatarApply, userId)
+            if not callOk then
+                _charLog("failed: " .. tostring(ok))
+            elseif ok then
+                _charLog("applied visual avatar for " .. nick)
+            else
+                _charLog("failed: " .. tostring(err))
+            end
+        end)
+    end
+    local okHook, errHook = pcall(function()
+        local tcs = game:GetService("TextChatService")
+        if tcs and tcs.OnIncomingMessage then
+            tcs.OnIncomingMessage:Connect(function(message)
+                if not message or not message.TextSource then return end
+                if message.TextSource.UserId ~= LocalPlayer.UserId then return end
+                _charHandle(message.Text)
+            end)
+        else
+            local chat = game:GetService("Chat")
+            chat.MessageReceived:Connect(function(message, speakerName, speakerUserId)
+                if speakerUserId ~= LocalPlayer.UserId then return end
+                _charHandle(message)
+            end)
+        end
+    end)
+    if not okHook then _charLog("chat hook failed: " .. tostring(errHook)) end
+end
+do
     -- ---------------- keybinds HUD
     if not state.NovaUI then
-        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/6e90247262d079d9c52e1f8f16bb7a10e18c949b/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
+        state.NovaUI = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/ddc25991bd2f5111f53a046a89691d23bad88d05/vavilon_ui.lua"))(), "VAVILON UI module failed to load")
     end
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
@@ -15471,124 +15431,6 @@ if type(getgenv) == "function" then
         getgenv().VAVILON_HOOKS = {}
         getgenv().VAVILON_UNLOAD = nil
     end
-end
-do
-    local _charLastText, _charLastAt = nil, 0
-    local function _charLog(msg)
-        VAVILON_LOG("[Vavilon] /avatar: " .. tostring(msg))
-    end
-    local function _charJsonDecode(text)
-        local ok, result = pcall(function()
-            return game:GetService("HttpService"):JSONDecode(text)
-        end)
-        if ok then return result end
-        return nil
-    end
-    local function _charPostJson(url, body)
-        local req = request or http_request or (syn and syn.request) or (http and http.request)
-        if req then
-            local ok, res = pcall(req, {
-                Url = url,
-                Method = "POST",
-                Headers = { ["Content-Type"] = "application/json" },
-                Body = body,
-            })
-            if ok and res and res.StatusCode == 200 then return res.Body end
-        end
-        local okS, resS = pcall(function()
-            return game:GetService("HttpService"):PostAsync(url, body, Enum.HttpContentType.ApplicationJson)
-        end)
-        if okS then return resS end
-        return nil
-    end
-    state._avatarResolveUserId = function(nick)
-        local okP, plr = pcall(function() return Players:GetPlayerByName(nick) end)
-        if okP and plr then return plr.UserId end
-        local body = '{"usernames":["' .. nick .. '"],"excludeBannedUsers":false}'
-        local okR, raw = pcall(_charPostJson, "https://users.roblox.com/v1/usernames/users", body)
-        if not okR or type(raw) ~= "string" then return nil end
-        local data = _charJsonDecode(raw)
-        if type(data) == "table" and type(data.data) == "table" and data.data[1] and data.data[1].id then
-            return data.data[1].id
-        end
-        return nil
-    end
-    state._avatarApply = function(userId)
-        local okAvatar, avatarText = pcall(function()
-            return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
-        end)
-        local avatar = okAvatar and _charJsonDecode(avatarText) or nil
-        local okDesc, desc = pcall(function()
-            return Players:GetHumanoidDescriptionFromUserIdAsync(userId)
-        end)
-        if not okDesc or not desc then return false, "description API unavailable" end
-        if type(avatar) == "table" and type(avatar.emotes) == "table" and desc.AddEmote then
-            for _, e in ipairs(avatar.emotes) do
-                if type(e) == "table" and e.assetId then
-                    pcall(function() desc:AddEmote(e.assetName or "Emote", e.assetId) end)
-                end
-            end
-        end
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not hum then return false, "no character" end
-        local function applyDesc()
-            if hum.ApplyDescriptionAsync then
-                hum:ApplyDescriptionAsync(desc)
-            else
-                hum:ApplyDescription(desc)
-            end
-        end
-        local okApply, errApply = pcall(applyDesc)
-        if not okApply then
-            if desc.SetEmotes then pcall(function() desc:SetEmotes({}) end) end
-            local ok2, err2 = pcall(applyDesc)
-            if not ok2 then return false, tostring(err2 or errApply) end
-        end
-        return true
-    end
-    local function _charHandle(text)
-        if type(text) ~= "string" then return end
-        if text:match("^/avatar%s*$") then
-            _charLog("usage: /avatar <nickname>")
-            return
-        end
-        local nick = text:match("^/avatar%s+(%S+)")
-        if not nick then return end
-        local now = os.clock()
-        if text == _charLastText and now - _charLastAt < 1 then return end
-        _charLastText, _charLastAt = text, now
-        task.spawn(function()
-            local userId = state._avatarResolveUserId(nick)
-            if not userId then
-                _charLog("user not found: " .. nick)
-                return
-            end
-            local ok, err = state._avatarApply(userId)
-            if ok then
-                _charLog("applied visual avatar for " .. nick)
-            else
-                _charLog("failed: " .. tostring(err))
-            end
-        end)
-    end
-    local okHook, errHook = pcall(function()
-        local tcs = game:GetService("TextChatService")
-        if tcs and tcs.OnIncomingMessage then
-            tcs.OnIncomingMessage:Connect(function(message)
-                if not message or not message.TextSource then return end
-                if message.TextSource.UserId ~= LocalPlayer.UserId then return end
-                _charHandle(message.Text)
-            end)
-        else
-            local chat = game:GetService("Chat")
-            chat.MessageReceived:Connect(function(message, speakerName, speakerUserId)
-                if speakerUserId ~= LocalPlayer.UserId then return end
-                _charHandle(message)
-            end)
-        end
-    end)
-    if not okHook then _charLog("chat hook failed: " .. tostring(errHook)) end
 end
 end, function(e)
 	local cg = game:GetService("CoreGui")
