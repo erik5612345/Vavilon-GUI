@@ -6121,6 +6121,195 @@ do
     end
 end
 
+do
+    local function avatarExtra()
+        return state.NovaUI and state.NovaUI.Extra
+    end
+
+    state._avatarExtraApply = function(nameOrId)
+        local extra = avatarExtra()
+        if not extra or type(extra.ApplyAppearance) ~= "function" then
+            return false, "extra unavailable"
+        end
+        local char = LocalPlayer.Character
+        if not char then return false, "no character" end
+        local callOk, applied, err = pcall(extra.ApplyAppearance, char, nameOrId)
+        if not callOk then return false, tostring(applied) end
+        if not applied then return false, tostring(err or "apply failed") end
+        state._avatarAppliedNickname = tostring(nameOrId)
+        if state._setHeadless then pcall(state._setHeadless, char, settings.Avatar.Headless) end
+        if state._accSetHidden then pcall(state._accSetHidden, char, settings.Avatar.NoAccessories) end
+        if type(extra.SetKorblox) == "function" then
+            pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+        end
+        local preview = state._novaAvatarPreview
+        if preview then
+            if type(preview.LoadUser) == "function" then
+                pcall(function() preview:LoadUser(nameOrId) end)
+            elseif preview.VP and type(preview.VP.LoadUser) == "function" then
+                pcall(function() preview.VP.LoadUser(nameOrId) end)
+            end
+        end
+        if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
+        return true
+    end
+
+    state._avatarExtraReset = function()
+        local extra = avatarExtra()
+        state._avatarAppliedNickname = nil
+        if state._avatarPreviewModel then
+            pcall(function() state._avatarPreviewModel:Destroy() end)
+            state._avatarPreviewModel = nil
+        end
+        local preview = state._novaAvatarPreview
+        if preview then
+            if type(preview.Reset) == "function" then
+                pcall(function() preview:Reset() end)
+            elseif preview.VP and type(preview.VP.Reset) == "function" then
+                pcall(function() preview.VP.Reset() end)
+            end
+        end
+        local char = LocalPlayer.Character
+        local callOk, result, err = true, true, nil
+        if extra and char then
+            callOk, result, err = pcall(extra.ResetAppearance, char)
+            if type(extra.SetKorblox) == "function" then
+                pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+            end
+            extra.CurrentEmotes = {}
+        end
+        if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
+        if not callOk then return false, tostring(result) end
+        if result == false then return false, tostring(err or "nothing to restore") end
+        return true
+    end
+
+    state._avatarCreateEmoteGrid = function(panel)
+        local label = panel:AddLabel("Copied Emotes", 11)
+        local grid = Instance.new("Frame")
+        grid.Name = "CopiedEmotes"
+        grid.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+        grid.BorderSizePixel = 0
+        grid.AutomaticSize = Enum.AutomaticSize.Y
+        grid.Size = UDim2.new(1, 0, 0, 0)
+        grid.LayoutOrder = panel:_nextOrder()
+        grid.Parent = panel.List
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(31, 33, 43)
+        stroke.Thickness = 1
+        stroke.Parent = grid
+        local layout = Instance.new("UIGridLayout")
+        layout.CellSize = UDim2.fromOffset(76, 28)
+        layout.CellPadding = UDim2.fromOffset(4, 4)
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Parent = grid
+        local padding = Instance.new("UIPadding")
+        padding.PaddingLeft = UDim.new(0, 4)
+        padding.PaddingRight = UDim.new(0, 4)
+        padding.PaddingTop = UDim.new(0, 4)
+        padding.PaddingBottom = UDim.new(0, 4)
+        padding.Parent = grid
+        label.Visible = false
+        grid.Visible = false
+
+        local function refresh()
+            for _, child in ipairs(grid:GetChildren()) do
+                if child:IsA("TextButton") then child:Destroy() end
+            end
+            local extra = avatarExtra()
+            local emotes = {}
+            if extra and type(extra.CurrentEmotes) == "table" then
+                local function addEmote(key, value)
+                    if #emotes >= 8 then return end
+                    local name, id
+                    if type(value) == "string" or type(value) == "number" then
+                        id = tostring(value)
+                        name = type(key) == "string" and key or id
+                    elseif type(value) == "table" then
+                        id = value.id or value.AnimationId or value.animationId or value[1]
+                        name = value.name or value.Name or (type(key) == "string" and key or nil) or id
+                    end
+                    if id == nil and name ~= nil then id = name end
+                    if id == nil or name == nil or tostring(name) == "" then return end
+                    table.insert(emotes, { name = tostring(name), id = tostring(id) })
+                end
+                for key, value in pairs(extra.CurrentEmotes) do addEmote(key, value) end
+            end
+            label.Visible = #emotes > 0
+            grid.Visible = label.Visible
+            for index, emote in ipairs(emotes) do
+                local button = Instance.new("TextButton")
+                button.Name = "Emote"
+                button.Text = emote.name
+                button.Font = Enum.Font.Code
+                button.TextSize = 11
+                button.TextColor3 = Color3.fromRGB(158, 176, 204)
+                button.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+                button.BorderSizePixel = 0
+                button.AutoButtonColor = false
+                button.TextTruncate = Enum.TextTruncate.AtEnd
+                button.LayoutOrder = index
+                button.Parent = grid
+                local buttonStroke = Instance.new("UIStroke")
+                buttonStroke.Color = Color3.fromRGB(31, 33, 43)
+                buttonStroke.Thickness = 1
+                buttonStroke.Parent = button
+                button.Activated:Connect(function()
+                    local current = avatarExtra()
+                    local character = LocalPlayer.Character
+                    if not current or not character then
+                        state._toast("Avatar: no character")
+                        return
+                    end
+                    local ok, result, err = pcall(current.PlayEmote, character, emote.id)
+                    if not ok then
+                        state._toast("Avatar: " .. tostring(result))
+                    elseif result == nil then
+                        state._toast("Avatar: " .. tostring(err or "emote failed"))
+                    end
+                end)
+            end
+        end
+
+        state._avatarRefreshEmotes = refresh
+        state._avatarEmoteGrid = grid
+        if panel.Tab and panel.Tab._registerDemoCleanup then
+            panel.Tab:_registerDemoCleanup(function()
+                if state._avatarRefreshEmotes == refresh then state._avatarRefreshEmotes = nil end
+                if state._avatarEmoteGrid == grid then state._avatarEmoteGrid = nil end
+            end)
+        end
+        refresh()
+        return grid
+    end
+
+    if not state._avatarExtraRespawnConnected then
+        state._avatarExtraRespawnConnected = true
+        table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
+            task.spawn(function()
+                local extra = avatarExtra()
+                if not extra then return end
+                if state._avatarAppliedNickname then
+                    pcall(state._avatarExtraApply, state._avatarAppliedNickname)
+                end
+                if type(extra.SetKorblox) == "function" then
+                    pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+                end
+                local preview = state._novaAvatarPreview
+                if preview and type(preview.SetState) == "function" then
+                    pcall(function()
+                        preview:SetState({
+                            Headless = settings.Avatar.Headless,
+                            NoAccessories = settings.Avatar.NoAccessories,
+                            Korblox = settings.Avatar.Korblox,
+                        })
+                    end)
+                end
+            end)
+        end))
+    end
+end
+
 -- v307: external-style groupbox - a titled strip above each content panel
 local function _buildPageContent(page, tabName)
     local requestedTabName = tabName
@@ -7307,6 +7496,9 @@ end
                 NoAccessories = settings.Avatar.NoAccessories,
                 Korblox = settings.Avatar.Korblox,
                 GetCharacter = function() return state._avatarPreviewModel or LocalPlayer.Character end,
+                GetAvatarName = function()
+                    return state._avatarAppliedNickname or (state._avatarPreviewModel and state._avatarPreviewModel.Name) or LocalPlayer.Name
+                end,
                 LoadAvatar = function(userId) return state._avatarLoadModel(userId) end,
             })
             state._novaAvatarPreview = preview
@@ -7324,6 +7516,17 @@ end
                 local nick = source:match("%S+")
                 if not nick then
                     state._toast("Avatar: enter a nickname")
+                    return
+                end
+                if state._avatarExtraApply then
+                    task.spawn(function()
+                        local ok, err = state._avatarExtraApply(nick)
+                        if not ok then
+                            state._toast("Avatar: " .. tostring(err or "apply failed"))
+                        else
+                            state._toast("Avatar: applied")
+                        end
+                    end)
                     return
                 end
                 task.spawn(function()
@@ -7353,6 +7556,29 @@ end
                 end)
             end
             panel:AddButton({ Name = "Apply avatar", Primary = true, Callback = applyFromBox })
+            panel:AddButton({ Name = "Reset", Callback = function()
+                if state._avatarExtraReset then
+                    task.spawn(function()
+                        local ok, err = state._avatarExtraReset()
+                        if not ok then
+                            state._toast("Avatar: " .. tostring(err or "reset failed"))
+                        else
+                            state._toast("Avatar: reset")
+                        end
+                    end)
+                else
+                    if state._avatarPreviewModel then
+                        pcall(function() state._avatarPreviewModel:Destroy() end)
+                        state._avatarPreviewModel = nil
+                    end
+                    if LocalPlayer.Character and state._korbloxClearBone then
+                        pcall(state._korbloxClearBone, LocalPlayer.Character)
+                    end
+                    pcall(function() preview:SetCharacter(LocalPlayer.Character) end)
+                    state._toast("Avatar: reset")
+                end
+            end })
+            if state._avatarCreateEmoteGrid then state._avatarCreateEmoteGrid(panel) end
             local function syncPreview()
                 preview:SetState({
                     Headless = settings.Avatar.Headless,
@@ -7385,7 +7611,17 @@ end
                 Default = settings.Avatar.Korblox,
                 Callback = function(value)
                     settings.Avatar.Korblox = value
-                    if LocalPlayer.Character and state._korbloxApply then state._korbloxApply(LocalPlayer.Character) end
+                    if LocalPlayer.Character then
+                        local extra = state.NovaUI and state.NovaUI.Extra
+                        if extra and type(extra.SetKorblox) == "function" then
+                            pcall(extra.SetKorblox, LocalPlayer.Character, value)
+                            if preview.VP and type(preview.VP.SetKorblox) == "function" then
+                                pcall(function() preview.VP.SetKorblox(value) end)
+                            end
+                        elseif state._korbloxApply then
+                            state._korbloxApply(LocalPlayer.Character)
+                        end
+                    end
                     syncPreview()
                     _novaPreviewChanged()
                 end,
@@ -11896,6 +12132,15 @@ do
         if text == _charLastText and now - _charLastAt < 1 then return end
         _charLastText, _charLastAt = text, now
         task.spawn(function()
+            if state._avatarExtraApply and state.NovaUI and state.NovaUI.Extra then
+                local ok, err = state._avatarExtraApply(nick)
+                if not ok then
+                    _charLog("failed: " .. tostring(err))
+                else
+                    _charLog("applied visual avatar for " .. nick)
+                end
+                return
+            end
             local userId = state._avatarResolveUserId(nick)
             if not userId then
                 _charLog("user not found: " .. nick)
@@ -13446,6 +13691,13 @@ do
     state._korbloxClearBone = removeBone
     state._korbloxApply = function(char)
         if not char then return end
+        local extra = state.NovaUI and state.NovaUI.Extra
+        if extra and type(extra.SetKorblox) == "function" then
+            if state._korbloxClearBone then state._korbloxClearBone(char) end
+            if state._korbloxRestore then state._korbloxRestore(char) end
+            pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+            return
+        end
         if not settings.Avatar.Korblox then
             removeBone(char)
             restoreLeg(char)
@@ -13490,8 +13742,11 @@ end
     local _tick = CTN_NO_VIRTUALIZE(function()
         local char = LocalPlayer.Character
         if not char then return end
-        local hasBone = char:FindFirstChild("_VavilonKorbloxBone", true)
+        local extra = state.NovaUI and state.NovaUI.Extra
+        local hasExtraBone = extra and char:FindFirstChild("VavilonKorbloxBone", true)
+        local hasBone = char:FindFirstChild("_VavilonKorbloxBone", true) or hasExtraBone
         if not settings.Avatar.Korblox and not next(state.KorbloxCache) and not hasBone then return end
+        if extra and hasExtraBone and settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
         state._korbloxApply(char)
     end)
     task.spawn(function()
