@@ -2339,7 +2339,31 @@ function Tab:_createButton(options)
 		BackgroundTransparency = 1,
 		ZIndex = 2,
 	})
-	self._icon, self._iconFrames = Icons.new(theme, options.Icon or "Skull", 2, "TextDim")
+	local iconName = options.Icon or "Skull"
+	local isAsset = type(iconName) == "string" and iconName:sub(1, 14) == "rbxassetid://"
+	local textIcon = not isAsset and not Icons.Shapes[iconName]
+	if isAsset then
+		self._icon = Core.new("ImageLabel", {
+			Name = "Icon",
+			Image = iconName,
+			BackgroundTransparency = 1,
+			ImageTransparency = 0,
+			Size = UDim2.fromOffset(18, 18),
+			ScaleType = Enum.ScaleType.Fit,
+			Parent = self.Button,
+		})
+		self._iconFrames = {}
+	elseif textIcon then
+		self._icon = Look.text(theme, "Strong", {
+			Name = "Icon",
+			Text = options.Name,
+			Size = UDim2.fromOffset(90, 20),
+			Parent = self.Button,
+		}, "TextDim")
+		self._iconFrames = {}
+	else
+		self._icon, self._iconFrames = Icons.new(theme, iconName, 2, "TextDim")
+	end
 	self._icon.AnchorPoint = Vector2.new(0.5, 0.5)
 	self._icon.Parent = self.Button
 	self._label = Look.text(theme, "Strong", {
@@ -2347,6 +2371,7 @@ function Tab:_createButton(options)
 		Text = options.Name,
 		Parent = self.Button,
 	}, "TextDim")
+	if textIcon then self._label.Visible = false end
 
 	-- the icon hops up a little when it is pointed at
 	local motion = self.Window.Motion
@@ -6007,25 +6032,24 @@ Adapter.Accents = {
 
 local ICONS = {
 	Home = "Skull",
-	Combat = "Scythe",
-	Rage = "Scythe",
-	Shop = "Sliders",
-	Visuals = "Eye",
-	ESP = "Eye",
-	SkyBox = "Moon",
-	Misc = "Sliders",
-	Whitelist = "Skull",
-	["Skin Changer"] = "Scythe",
-	avatar = "Eye",
-	Animations = "Moon",
-	Theme = "Sliders",
-	Settings = "Sliders",
-	Configs = "Skull",
-	Session = "Eye",
+	["Silent Aim"] = "rbxassetid://8997386861",
+	Combat = "rbxassetid://7733765307",
+	Rage = "rbxassetid://7733798747",
+	Shop = "rbxassetid://7734056813",
+	Visuals = "rbxassetid://7733774602",
+	ESP = "Moon",
+	SkyBox = "rbxassetid://7733746880",
+	Misc = "rbxassetid://7733970390",
+	Whitelist = "rbxassetid://7743876054",
+	["Skin Changer"] = "rbxassetid://7734056672",
+	avatar = "rbxassetid://7733655755",
+	Animations = "rbxassetid://7734020554",
+	Settings = "rbxassetid://7734053495",
+	Configs = "rbxassetid://7733799185",
 }
 
 local function iconFor(name)
-	return ICONS[name] or "Skull"
+	return ICONS[name] or name
 end
 
 local function addTabMethods(tab, name, subtitle)
@@ -6531,7 +6555,7 @@ function Section.AddFovPreview(self, radius, circleVisible)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(1, 0)
 	corner.Parent = circle
-	local preview = { Frame = container, Radius = radius or 150, CircleVisible = circleVisible ~= false }
+	local preview = { Frame = container, Radius = radius or 150, CircleVisible = circleVisible ~= false, UseAccent = true }
 	function preview:SetRadius(value)
 		self.Radius = value
 		local size = math.clamp(value * 0.5, 20, 160)
@@ -6542,6 +6566,7 @@ function Section.AddFovPreview(self, radius, circleVisible)
 		circle.Visible = value
 	end
 	function preview:SetColor(value) circle.BackgroundColor3 = value end
+	function preview:SetAccent() circle.BackgroundColor3 = self.Color or theme:Color("Accent") end
 	preview:SetRadius(preview.Radius)
 	preview:SetCircleVisible(preview.CircleVisible)
 	return preview
@@ -6569,7 +6594,7 @@ function Section.AddHitboxPreview(self)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 6)
 	corner.Parent = box
-	local preview = { Frame = container, Enabled = true, Color = theme:Color("Accent") }
+	local preview = { Frame = container, Enabled = true, Color = theme:Color("Accent"), UseAccent = true }
 	function preview:SetDimensions(x, y, z, opacity, enabled)
 		self.Enabled = enabled
 		box.Visible = enabled
@@ -6585,6 +6610,7 @@ function Section.AddHitboxPreview(self)
 		self.Color = value
 		box.BackgroundColor3 = value
 	end
+	function preview:SetAccent() box.BackgroundColor3 = self.Color or theme:Color("Accent") end
 	return preview
 end
 
