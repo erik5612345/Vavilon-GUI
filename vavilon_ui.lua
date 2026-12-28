@@ -9149,6 +9149,7 @@ end
 function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, onTag, player, parent)
 	items = items or {}
 	selectedIndex = selectedIndex or 1
+	local section = self
 	local theme = self.Window.Theme
 	local container = Core.new("Frame", {
 		Name = "PlayerRow",
@@ -9160,6 +9161,20 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = container
+	local containerStroke = Instance.new("UIStroke")
+	containerStroke.Color = theme:Color("Edge")
+	containerStroke.Thickness = 1
+	containerStroke.Transparency = 0.25
+	containerStroke.Parent = container
+	local selectButton = Core.new("TextButton", {
+		Name = "Select",
+		Text = "",
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		Size = UDim2.new(1, 0, 1, 0),
+		ZIndex = 1,
+		Parent = container,
+	})
 	local nameButton = Core.new("TextButton", {
 		Name = "Player",
 		Text = tostring(playerName or ""),
@@ -9169,6 +9184,7 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 		BackgroundTransparency = 1,
 		Size = UDim2.new(0.65, 0, 1, 0),
 		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 2,
 		Parent = container,
 	})
 	local tagButton = Core.new("TextButton", {
@@ -9180,14 +9196,20 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 		BackgroundColor3 = theme:Color("Card"),
 		Size = UDim2.fromOffset(120, 28),
 		Position = UDim2.new(1, -124, 0, 4),
+		ZIndex = 3,
 		Parent = container,
 	})
+	local avatar, avatarStroke
 	local row = {
 		Frame = container,
 		NameButton = nameButton,
 		TagButton = tagButton,
 		Items = items,
 		Index = selectedIndex,
+		Player = player,
+		Selected = false,
+		BaseBackgroundColor = theme:Color("Card"),
+		ActiveModes = {},
 	}
 	function row:SetIndex(index, silent)
 		if #self.Items == 0 then return self.Index end
@@ -9199,18 +9221,49 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	end
 	function row:GetIndex() return self.Index end
 	function row:GetValue() return self.Items[self.Index] end
+	function row:SetStatusText(text)
+		tagButton.Text = tostring(text or "")
+	end
+	function row:SetActiveModes(modes)
+		self.ActiveModes = type(modes) == "table" and modes or {}
+	end
+	function row:SetBaseBackground(color)
+		self.BaseBackgroundColor = color or theme:Color("Card")
+		if not self.Selected then container.BackgroundColor3 = self.BaseBackgroundColor end
+	end
+	function row:SetSelected(selected)
+		selected = selected == true
+		if selected then
+			local previous = section._selectedPlayerRow
+			if previous and previous ~= row and previous.Frame and previous.Frame.Parent then previous:SetSelected(false) end
+			section._selectedPlayerRow = row
+			section._selectedPlayerId = player and player.UserId or nil
+		elseif section._selectedPlayerRow == row then
+			section._selectedPlayerRow = nil
+			if section._selectedPlayerId == (player and player.UserId or nil) then section._selectedPlayerId = nil end
+		end
+		self.Selected = selected
+		container.BackgroundColor3 = selected and Color3.fromRGB(22, 27, 38) or self.BaseBackgroundColor
+		containerStroke.Color = selected and Color3.fromRGB(74, 90, 120) or theme:Color("Edge")
+		containerStroke.Transparency = selected and 0 or 0.25
+		nameButton.TextColor3 = selected and Color3.fromRGB(214, 228, 255) or theme:Color("Text")
+		tagButton.TextColor3 = selected and Color3.fromRGB(158, 176, 204) or theme:Color("Text")
+		if avatarStroke then
+			avatarStroke.Color = selected and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(31, 33, 43)
+			avatarStroke.Transparency = selected and 0 or 0.35
+		end
+	end
+	selectButton.Activated:Connect(function()
+		row:SetSelected(true)
+	end)
 	nameButton.Activated:Connect(function()
+		row:SetSelected(true)
 		if onSelect then onSelect() end
 	end)
 	local statusPopupClose
 	tagButton.Activated:Connect(function()
 		if #row.Items == 0 then return end
-		local hasWhitelist, hasPriority = false, false
-		for _, item in ipairs(row.Items) do
-			if item == "Whitelist" then hasWhitelist = true end
-			if item == "Priority" then hasPriority = true end
-		end
-		if not (hasWhitelist and hasPriority) then
+		if #row.Items <= 2 then
 			row:SetIndex(row.Index % #row.Items + 1)
 			return
 		end
@@ -9242,16 +9295,18 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 				currentClose()
 			end
 			row:SetIndex(index, true)
+			row:SetStatusText(mode)
 			if onTag then onTag(index, mode) end
 		end
 		for index, mode in ipairs(modes) do
+			local active = (row.ActiveModes and row.ActiveModes[mode]) or mode == row:GetValue()
 			local option = Core.new("TextButton", {
 				Name = "Status_" .. mode:gsub(" ", ""),
 				Text = mode,
 				TextSize = 12,
 				Font = Enum.Font.Code,
-				TextColor3 = mode == row:GetValue() and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(122, 132, 153),
-				BackgroundColor3 = Color3.fromRGB(11, 12, 16),
+				TextColor3 = active and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(122, 132, 153),
+				BackgroundColor3 = active and Color3.fromRGB(17, 21, 32) or Color3.fromRGB(11, 12, 16),
 				BackgroundTransparency = 0,
 				Position = UDim2.fromOffset(4, 4 + (index - 1) * 32),
 				Size = UDim2.new(1, -8, 0, 28),
@@ -9259,29 +9314,39 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 				Parent = popup,
 			})
 			local optionStroke = Instance.new("UIStroke")
-			optionStroke.Color = Color3.fromRGB(31, 33, 43)
+			optionStroke.Color = active and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(31, 33, 43)
 			optionStroke.Thickness = 1
 			optionStroke.Parent = option
 			option.MouseEnter:Connect(function() option.BackgroundColor3 = Color3.fromRGB(31, 33, 43) end)
-			option.MouseLeave:Connect(function() option.BackgroundColor3 = Color3.fromRGB(11, 12, 16) end)
+			option.MouseLeave:Connect(function() option.BackgroundColor3 = active and Color3.fromRGB(17, 21, 32) or Color3.fromRGB(11, 12, 16) end)
 			option.Activated:Connect(function() choose(mode) end)
 		end
 	end)
 	if player then
-		local avatar = Core.new("ImageLabel", {
+		avatar = Core.new("ImageButton", {
 			Name = "Avatar",
 			Size = UDim2.fromOffset(28, 28),
 			Position = UDim2.fromOffset(6, 6),
 			BackgroundTransparency = 1,
 			Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=100&h=100",
 			ScaleType = Enum.ScaleType.Fit,
+			Active = true,
+			ZIndex = 4,
 			Parent = container,
 		})
 		local avatarCorner = Instance.new("UICorner")
 		avatarCorner.CornerRadius = UDim.new(1, 0)
 		avatarCorner.Parent = avatar
+		avatarStroke = Instance.new("UIStroke")
+		avatarStroke.Color = Color3.fromRGB(31, 33, 43)
+		avatarStroke.Thickness = 1
+		avatarStroke.Transparency = 0.35
+		avatarStroke.Parent = avatar
 		nameButton.Position = UDim2.fromOffset(40, 0)
 		nameButton.Size = UDim2.new(0.65, -40, 1, 0)
+		avatar.Activated:Connect(function()
+			row:SetSelected(true)
+		end)
 		task.spawn(function()
 			local ok, url = pcall(function()
 				return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
@@ -9301,6 +9366,7 @@ function Section.AddPriorityPicker(self, getTag, setTag)
 	end)
 	rebuild = function()
 		if not list.Parent then return end
+		local selectedPlayerId = self._selectedPlayerId
 		for _, child in ipairs(list:GetChildren()) do child:Destroy() end
 		local filter = string.lower(search.Text or "")
 		local players = {}
@@ -9320,6 +9386,7 @@ function Section.AddPriorityPicker(self, getTag, setTag)
 				rebuild()
 			end, player, list)
 			row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
+			if selectedPlayerId == player.UserId then row:SetSelected(true) end
 			list.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
 		end
 	end
