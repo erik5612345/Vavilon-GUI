@@ -1315,7 +1315,7 @@ function Character.new(root)
 		_eyeColor = Color3.fromRGB(158, 176, 204),
 		_eyeAlarm = false,
 		_eyeFlashUntil = 0,
-		_eyeFlashColor = Color3.fromRGB(242, 246, 255),
+		_eyeFlashColor = Color3.fromRGB(214, 228, 255),
 		_currentEyeColor = Color3.fromRGB(158, 176, 204),
 		_flames = {},
 		_flameNext = 1,
@@ -1424,7 +1424,7 @@ function Character:_createFlames(root)
 	for i = 1, FLAME_COUNT do
 		local spark = Core.new("Frame", {
 			Name = "Flame",
-			BackgroundColor3 = Color3.fromRGB(242, 246, 255),
+			BackgroundColor3 = Color3.fromRGB(214, 228, 255),
 			BackgroundTransparency = 1,
 			Visible = false,
 			ZIndex = FLAME_ZINDEX,
@@ -1439,7 +1439,7 @@ function Character:EmitFlame()
 	if not self._flames or #self._flames == 0 or not self._flameLayer then return end
 	if not self.Back.Visible or not self._flameLayer.Parent.Visible then return end
 	local origin = self._flameLayer.AbsolutePosition
-	local color = self._currentEyeColor or Color3.fromRGB(242, 246, 255)
+	local color = self._currentEyeColor or Color3.fromRGB(214, 228, 255)
 	local countPerEye = 7
 	for eyeIndex, eye in ipairs(self._eyes) do
 		local eyePosition = eye.iris.AbsolutePosition
@@ -1577,9 +1577,9 @@ function Character:_paintEyes()
 	local color = self._eyeColor or Color3.fromRGB(158, 176, 204)
 	if self._eyeAlarm then
 		local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8)
-		color = Core.mix(Color3.fromRGB(90, 0, 12), Color3.fromRGB(255, 59, 59), pulse)
+		color = Core.mix(Color3.fromRGB(58, 10, 18), Color3.fromRGB(201, 74, 90), pulse)
 	elseif os.clock() < (self._eyeFlashUntil or 0) then
-		color = self._eyeFlashColor or Color3.fromRGB(242, 246, 255)
+		color = self._eyeFlashColor or Color3.fromRGB(214, 228, 255)
 	end
 	if glow == self._paintedGlow and self._lit == self._paintedLit and color == self._paintedColor then
 		return
@@ -1601,7 +1601,7 @@ function Character:SetEyeColor(color)
 end
 
 function Character:FlashEyes(color, duration)
-	self._eyeFlashColor = color or Color3.fromRGB(242, 246, 255)
+	self._eyeFlashColor = color or Color3.fromRGB(214, 228, 255)
 	self._eyeFlashUntil = os.clock() + (duration or 0.25)
 	self._paintedColor = nil
 	self:_paintEyes()
@@ -2198,14 +2198,33 @@ function Outline:Shift(token, duration)
 	end
 end
 
+local function protectedText(parent)
+	while parent do
+		if parent.Name == "VavilonScene" then return true end
+		if parent.GetAttribute and parent:GetAttribute("VavilonProtectedScene") then return true end
+		parent = parent.Parent
+	end
+	return false
+end
+
 local function style(instance, kind, properties)
-	for key, value in pairs(Theme.Type[kind]) do
+	local protected = protectedText(properties.Parent)
+	local types = protected and Theme.Type or (Theme.UnifiedType or Theme.Type)
+	for key, value in pairs(types[kind] or {}) do
 		instance[key] = value
 	end
 	for key, value in pairs(properties) do
 		if key ~= "Parent" then
 			instance[key] = value
 		end
+	end
+	if not protected then
+		if kind ~= "Title" then
+			instance.Font = Enum.Font.Code
+			instance.TextSize = kind == "Heading" and 13 or (kind == "Small" and 11 or 12)
+		end
+		instance.TextScaled = false
+		instance.TextTruncate = instance.TextWrapped and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
 	end
 end
 
@@ -2220,13 +2239,13 @@ function Look.text(theme, kind, properties, token)
 	return label
 end
 
-function Look.entry(theme, properties, token)
+function Look.entry(theme, properties, token, kind)
 	local entry = Core.new("TextBox", {
 		Name = "Entry",
 		BackgroundTransparency = 1,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	})
-	style(entry, "Label", properties)
+	style(entry, kind or "Label", properties)
 	theme:Paint(entry, { TextColor3 = token or "Text", PlaceholderColor3 = "TextDim" })
 	entry.Parent = properties.Parent
 	return entry
@@ -3046,7 +3065,7 @@ local Look = import("Look")
 
 local Row = {}
 
-Row.Height = 36
+Row.Height = 28
 local STEP = 7 -- how far the name moves
 
 --[[
@@ -3058,16 +3077,17 @@ local STEP = 7 -- how far the name moves
 function Row.new(section, options)
 	local window = section.Window
 	local theme = window.Theme
+	local height = options.Height or Row.Height
 	local row = Core.new(options.Class or "TextButton", {
 		Name = options.Name or "Row",
 		BackgroundTransparency = 1,
 		LayoutOrder = section:_nextOrder(),
-		Size = UDim2.new(1, 0, 0, options.Height or Row.Height),
+		Size = UDim2.new(1, 0, 0, height),
 	})
 	local label = Look.text(theme, "Label", {
 		Name = "Label",
 		Text = options.Name or "",
-		Size = UDim2.new(1, -(options.Reserve or 0) - STEP, 0, Row.Height),
+		Size = UDim2.new(1, -(options.Reserve or 0) - STEP, 0, height),
 		Parent = row,
 	})
 
@@ -3076,7 +3096,7 @@ function Row.new(section, options)
 			Name = "Blade",
 			AnchorPoint = Vector2.new(0, 0.5),
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(-2, Row.Height / 2),
+			Position = UDim2.fromOffset(-2, height / 2),
 			Parent = row,
 		})
 		theme:Paint(blade, { BackgroundColor3 = "Accent" })
@@ -3202,6 +3222,7 @@ function Scene.new(tab, options)
 	})
 	Look.fill(theme, self.Instance, "Pit", 2)
 	Look.outline(theme, self.Instance, { Token = "Edge", Top = "EdgeLit", Thickness = 2 })
+	self.Instance:SetAttribute("VavilonProtectedScene", true)
 	self.Stage = Core.new("Frame", {
 		Name = "Stage",
 		BackgroundColor3 = Scene.Colors["1"],
@@ -3210,6 +3231,7 @@ function Scene.new(tab, options)
 		Size = UDim2.new(1, -RIM * 2, 1, -RIM * 2),
 		Parent = self.Instance,
 	})
+	self.Stage:SetAttribute("VavilonProtectedScene", true)
 	for name, origin in pairs({ Middle = { 0.5, 1 }, Left = { 0, 2 }, Right = { 1, 2 } }) do
 		self[name] = self:Group(self.Stage, origin[2])
 		self[name].Position = UDim2.fromScale(origin[1], 0)
@@ -3368,8 +3390,8 @@ modules["Section"] = function()
 local Core = import("Core")
 local Look = import("Look")
 
-local HEAD = 46 -- from the upper side of the card to the first row
-local SIDE, FOOT = 18, 16
+local HEAD = 36 -- from the upper side of the card to the first row
+local SIDE, FOOT = 12, 12
 
 local Section = {}
 Section.__index = Section
@@ -3392,8 +3414,8 @@ function Section.new(tab, options, order, column)
 	Look.text(theme, "Heading", {
 		Name = "Heading",
 		Text = options.Name or "",
-		Position = UDim2.fromOffset(SIDE, 10),
-		Size = UDim2.new(1, -SIDE * 2, 0, 32),
+		Position = UDim2.fromOffset(SIDE, 8),
+		Size = UDim2.new(1, -SIDE * 2, 0, 24),
 		Parent = self.Instance,
 	}, "Accent")
 
@@ -3405,7 +3427,7 @@ function Section.new(tab, options, order, column)
 		Size = UDim2.new(1, -SIDE * 2, 0, 0),
 		Parent = self.Instance,
 	})
-	Core.list(self.List, 2)
+	Core.list(self.List, 4)
 	local function fit()
 		self.Instance.Size = UDim2.new(1, 0, 0, HEAD + FOOT + math.ceil(self.List.AbsoluteSize.Y))
 	end
@@ -3605,7 +3627,7 @@ local Look = import("Look")
 local Scene = import("Scene")
 local Section = import("Section")
 
-local PAD, GAP = 12, 12
+local PAD, GAP = 12, 8
 local BAR = 4 -- the scroll bar
 local BAR_IMAGE = "rbxasset://textures/ui/Scroll/scroll-middle.png"
 local TWO_COLUMNS_FROM = 520
@@ -3880,17 +3902,17 @@ Theme.Presets = {
 		Card = Color3.fromHex("#0A0B0F"),
 		Stroke = Color3.fromHex("#1F212B"),
 		Accent = Color3.fromHex("#9EB0CC"),
-		TextDim = Color3.fromHex("#777D8B"),
-		Text = Color3.fromHex("#D5D9E2"),
-		Hover = Color3.fromHex("#151821"),
+		TextDim = Color3.fromHex("#6E788C"),
+		Text = Color3.fromHex("#CBD5E6"),
+		Hover = Color3.fromHex("#141824"),
 		Active = Color3.fromHex("#9EB0CC"),
 		-- the relief of the frame, taken from the colours of the Reaper
-		Shell = Color3.fromHex("#12131B"),
-		Pit = Color3.fromHex("#020204"),
-		Edge = Color3.fromHex("#2F313E"),
-		EdgeLit = Color3.fromHex("#565C73"),
-		Bone = Color3.fromHex("#908BA0"),
-		Glow = Color3.fromHex("#F2F6FF"),
+		Shell = Color3.fromHex("#12131A"),
+		Pit = Color3.fromHex("#050507"),
+		Edge = Color3.fromHex("#1F212B"),
+		EdgeLit = Color3.fromHex("#3A465E"),
+		Bone = Color3.fromHex("#6E788C"),
+		Glow = Color3.fromHex("#D6E4FF"),
 	},
 }
 
@@ -3906,6 +3928,14 @@ Theme.Type = {
 	Label = { FontFace = face("TitilliumWeb", Enum.FontWeight.Regular), TextSize = 22 },
 	Strong = { FontFace = face("TitilliumWeb", Enum.FontWeight.Bold), TextSize = 22 },
 	Small = { FontFace = face("TitilliumWeb", Enum.FontWeight.Regular), TextSize = 19 },
+}
+
+Theme.UnifiedType = {
+	Title = Theme.Type.Title,
+	Heading = { Font = Enum.Font.Code, TextSize = 13 },
+	Label = { Font = Enum.Font.Code, TextSize = 12 },
+	Strong = { Font = Enum.Font.Code, TextSize = 12 },
+	Small = { Font = Enum.Font.Code, TextSize = 11 },
 }
 
 function Theme.new(name)
@@ -4749,7 +4779,7 @@ function Window:_throwClose(expectedToken)
 	self.isMenuOpen = false
 	local durationScale = self.Motion.Enabled and 1 or 0.2
 	local alarm = self.Reaper._eyeAlarm
-	self.Reaper:FlashEyes(alarm and Color3.fromRGB(255, 59, 59) or Color3.fromRGB(158, 176, 204), 0.18)
+	self.Reaper:FlashEyes(alarm and Color3.fromRGB(201, 74, 90) or Color3.fromRGB(158, 176, 204), 0.18)
 	self.Reaper:EmitFlame()
 	local captureTime = 0.12 * durationScale
 	local shift = math.max(24, self._width * 0.22)
@@ -5194,7 +5224,7 @@ local Core = import("Core")
 local Look = import("Look")
 local Row = import("Row")
 
-local DEPTH = 4
+local DEPTH = 2
 local BAND = 46
 local LOOKS = {
 	Plain = { Fill = "Hover", Lit = "Edge", Line = "Edge", Top = "EdgeLit", Side = "Edge", Text = "Text" },
@@ -5210,14 +5240,14 @@ return function(section, options)
 		Name = options.Name,
 		BackgroundTransparency = 1,
 		LayoutOrder = section:_nextOrder(),
-		Size = UDim2.new(1, 0, 0, 48),
+		Size = UDim2.new(1, 0, 0, 30),
 		Parent = section.List,
 	})
 	local side = Core.new("Frame", {
 		Name = "Side",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 6 + DEPTH),
-		Size = UDim2.new(1, 0, 1, -10),
+		Position = UDim2.fromOffset(0, 4),
+		Size = UDim2.new(1, 0, 1, -6),
 		Parent = holder,
 	})
 	Look.fill(theme, side, look.Side, 1)
@@ -5226,10 +5256,11 @@ return function(section, options)
 		Name = "Face",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Size = UDim2.new(1, 0, 1, -10),
+		Size = UDim2.new(1, 0, 1, -6),
 		ZIndex = 6,
 		Parent = holder,
 	})
+	Core.padding(face, 6, 2)
 	local fill = Look.fill(theme, face, look.Fill, 1)
 	Look.outline(theme, face, { Token = look.Line, Top = look.Top })
 	local band = Core.new("Frame", {
@@ -5250,7 +5281,7 @@ return function(section, options)
 	}, look.Text)
 
 	local press = window.Motion:Value(0, 30, function(depth)
-		face.Position = UDim2.fromOffset(0, 6 + Core.round(depth))
+		face.Position = UDim2.fromOffset(0, 4 + Core.round(depth))
 	end, 0.1)
 	local sweep = window.Motion:Value(0, 7, function(share)
 		band.Position = UDim2.new(share, -BAND * (1 - share), 0, 2)
@@ -5291,7 +5322,7 @@ local Core = import("Core")
 local Look = import("Look")
 local Row = import("Row")
 
-local HEIGHT = 30
+local HEIGHT = 28
 
 return function(section, options)
 	local window = section.Window
@@ -5309,7 +5340,7 @@ return function(section, options)
 		end
 	end
 
-	local row = Row.new(section, { Name = options.Name, Reserve = width + 8, Height = 40 })
+	local row = Row.new(section, { Name = options.Name, Reserve = width + 8, Height = 30 })
 	local channel = Core.new("Frame", {
 		Name = "Channel",
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -5323,13 +5354,13 @@ return function(section, options)
 	local plate = Core.new("Frame", {
 		Name = "Plate",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromOffset(cell, HEIGHT - 6),
+		Size = UDim2.fromOffset(cell, HEIGHT - 4),
 		Parent = channel,
 	})
 	Look.fill(theme, plate, "Accent", 1)
 	Look.outline(theme, plate, { Token = "Accent", Bottom = "EdgeLit" })
 	local glide = window.Motion:Value((index - 1) * cell, 20, function(x)
-		plate.Position = UDim2.fromOffset(3 + Core.round(x), 3)
+		plate.Position = UDim2.fromOffset(2 + Core.round(x), 2)
 	end, 0.2)
 
 	local captions = {}
@@ -5428,7 +5459,7 @@ return function(section, options)
 		Size = UDim2.new(1, -8, 1, -8),
 		Parent = frame,
 	})
-	local code = Look.text(theme, "Label", {
+	local code = Look.text(theme, "Small", {
 		Name = "Code",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -54, 0, 0),
@@ -5547,7 +5578,7 @@ return function(section, options)
 			Size = UDim2.new(1, 0, 1, -1),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			Parent = box,
-		})
+		}, "TextDim", "Small")
 
 		refresh = function()
 			tint.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromHSV(hue, 1, 1))
@@ -5596,7 +5627,7 @@ local Row = import("Row")
 local Theme = import("Theme")
 
 local WIDTH = 160
-local ITEM_HEIGHT = 30
+local ITEM_HEIGHT = 28
 local MAX_ITEMS = 6
 
 return function(section, options)
@@ -5606,21 +5637,21 @@ return function(section, options)
 	local selected = {} -- set of chosen options
 	local closePopup
 
-	local row = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 40 })
+	local row = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 30 })
 	local box = Core.new("Frame", {
 		Name = "Box",
 		AnchorPoint = Vector2.new(1, 0.5),
 		BackgroundTransparency = 1,
 		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(WIDTH, 30),
+		Size = UDim2.fromOffset(WIDTH, 28),
 		Parent = row,
 	})
 	Look.fill(theme, box, "Pit", 1)
 	local border = Look.outline(theme, box, { Token = "Edge" })
 	local text = Look.text(theme, "Label", {
 		Name = "Value",
-		Position = UDim2.fromOffset(10, 0),
-		Size = UDim2.new(1, -34, 1, -1),
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -30, 1, -1),
 		Parent = box,
 	})
 	local arrow, arrowFrames = Icons.new(theme, "Down", 1, "TextDim")
@@ -5720,7 +5751,7 @@ return function(section, options)
 
 	local function open()
 		local visibleItems = math.clamp(#items, 1, MAX_ITEMS)
-		local popup, close = window:_openPopup(box, WIDTH, visibleItems * ITEM_HEIGHT + 8, function()
+		local popup, close = window:_openPopup(box, WIDTH, visibleItems * ITEM_HEIGHT + 16, function()
 			closePopup = nil
 			border:Shift("Edge")
 			Icons.shift(theme, arrowFrames, "TextDim")
@@ -5733,11 +5764,11 @@ return function(section, options)
 
 		local scroll = Core.new("ScrollingFrame", {
 			Name = "Items",
-			CanvasSize = UDim2.fromOffset(0, #items * ITEM_HEIGHT),
+			CanvasSize = UDim2.fromOffset(0, #items * ITEM_HEIGHT + 12),
 			ScrollBarThickness = #items > MAX_ITEMS and 3 or 0,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 			Position = UDim2.fromOffset(4, 4),
-			Size = UDim2.new(1, -8, 1, -8),
+			Size = UDim2.new(1, -8, 1, -16),
 			Parent = popup,
 		})
 		theme:Paint(scroll, { ScrollBarImageColor3 = "EdgeLit" })
@@ -5787,7 +5818,7 @@ return function(section, options)
 
 	local row, label = Row.new(section, { Name = options.Name, Height = Row.Height + HEIGHT + 6, Class = "Frame" })
 	theme:Paint(label, { TextColor3 = "TextDim" })
-	local number = Look.text(theme, "Label", {
+	local number = Look.text(theme, "Small", {
 		Name = "Value",
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
@@ -5873,28 +5904,27 @@ local Core = import("Core")
 local Look = import("Look")
 local Row = import("Row")
 
-local FIELD_TOP = Row.Height - 2
-
 return function(section, options)
 	local window = section.Window
 	local theme = window.Theme
 	local value = options.Default or ""
 
-	local row = Row.new(section, { Name = options.Name, Height = FIELD_TOP + 38 })
+	local row = Row.new(section, { Name = options.Name, Reserve = 188, Height = 30 })
 	local box = Core.new("Frame", {
 		Name = "Box",
+		AnchorPoint = Vector2.new(1, 0.5),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Position = UDim2.fromOffset(0, FIELD_TOP),
-		Size = UDim2.new(1, 0, 0, 34),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(180, 28),
 		Parent = row,
 	})
 	Look.fill(theme, box, "Pit", 1)
 	Look.outline(theme, box, { Token = "Edge" })
 	local entry = Look.entry(theme, {
 		PlaceholderText = options.Placeholder or "",
-		Position = UDim2.fromOffset(10, 0),
-		Size = UDim2.new(1, -20, 1, -1),
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -16, 1, -1),
 		Text = value,
 		Parent = box,
 	})
@@ -5961,7 +5991,7 @@ local Look = import("Look")
 local Row = import("Row")
 
 local WIDTH = 124
-local DEPTH = 4 -- the side of the key cap
+local DEPTH = 2 -- the side of the key cap
 
 return function(section, options)
 	local window = section.Window
@@ -5970,13 +6000,13 @@ return function(section, options)
 	local listening = false
 	local stopListening
 
-	local row = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 42 })
+	local row = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 30 })
 	local key = Core.new("Frame", {
 		Name = "Key",
 		AnchorPoint = Vector2.new(1, 0.5),
 		BackgroundTransparency = 1,
 		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(WIDTH, 32),
+		Size = UDim2.fromOffset(WIDTH, 28),
 		Parent = row,
 	})
 	Look.fill(theme, key, "Edge", 1)
@@ -6087,7 +6117,7 @@ local KNOB = {
 	".o###o.",
 	"..ooo..",
 }
-local KNOB_WIDTH, KNOB_HEIGHT = 14, 18
+local KNOB_WIDTH, KNOB_HEIGHT = 7, 9
 local FIELD = 110
 local knobMesh
 
@@ -6125,18 +6155,18 @@ return function(section, options)
 
 	local value = snap(options.Default or min)
 
-	local row = Row.new(section, { Name = options.Name, Height = 58, Reserve = FIELD + 8 })
+	local row = Row.new(section, { Name = options.Name, Height = 36, Reserve = FIELD + 8 })
 	local field = Look.entry(theme, {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(FIELD, Row.Height),
+		Size = UDim2.fromOffset(FIELD, 28),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Parent = row,
-	}, "Accent")
+	}, "Accent", "Small")
 	local underline = Core.new("Frame", {
 		Name = "Underline",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, Row.Height - 7),
+		Position = UDim2.new(1, 0, 0, 31),
 		Parent = row,
 	})
 	theme:Paint(underline, { BackgroundColor3 = "Accent" })
@@ -6148,21 +6178,21 @@ return function(section, options)
 	local area = Core.new("TextButton", {
 		Name = "Area",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, Row.Height - 4),
-		Size = UDim2.new(1, 0, 0, 26),
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 14),
 		Parent = row,
 	})
 	local rail = Core.new("Frame", {
 		Name = "Rail",
 		AnchorPoint = Vector2.new(0, 0.5),
 		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 0, 0.5, -3),
-		Size = UDim2.new(1, 0, 0, 8),
+		Position = UDim2.new(0, 0, 0.5, -2.5),
+		Size = UDim2.new(1, 0, 0, 5),
 		Parent = area,
 	})
 	Look.fill(theme, rail, "Pit", 1)
 	Look.outline(theme, rail, { Token = "Stroke", Bottom = "Edge" })
-	local fill = Core.new("Frame", { Name = "Steel", Position = UDim2.fromOffset(2, 2), Parent = rail })
+	local fill = Core.new("Frame", { Name = "Steel", Position = UDim2.fromOffset(1, 1), Parent = rail })
 	local shine = Core.new("Frame", { Name = "Shine", Size = UDim2.new(1, 0, 0, 1), Parent = fill })
 	theme:Paint(fill, { BackgroundColor3 = "EdgeLit" })
 	theme:Paint(shine, { BackgroundColor3 = "Accent" })
@@ -6182,7 +6212,7 @@ return function(section, options)
 		["#"] = theme:Color("Accent"),
 		["+"] = theme:Color("EdgeLit"),
 	}, 1)
-	knob:SetPixelSize(2)
+	knob:SetPixelSize(1)
 	knob.Instance.Parent = path
 	local faces = {}
 	for index, rectangle in ipairs(knobMesh) do
@@ -6198,7 +6228,7 @@ return function(section, options)
 	local glide
 	local function draw()
 		local ratio = glide.now
-		fill.Size = UDim2.new(ratio, -4 * ratio, 1, -4)
+		fill.Size = UDim2.new(ratio, -2 * ratio, 1, -2)
 		knob.Instance.Position = UDim2.new(
 			ratio, -KNOB_WIDTH / 2,
 			0.5, -KNOB_HEIGHT / 2 - Core.round(lift)
@@ -6237,7 +6267,7 @@ return function(section, options)
 
 	local function paint()
 		local lively = dragging or hovered
-		raise:To(lively and 2 or 0)
+		raise:To(lively and 1 or 0)
 		for _, frame in ipairs(faces) do
 			theme:Shift(frame, { BackgroundColor3 = lively and "Text" or "Accent" })
 		end
@@ -6301,7 +6331,7 @@ function Text.Label(section, options)
 	local row, label = Row.new(section, { Name = options.Name, Height = 32, Class = "Frame" })
 	label.Size = UDim2.new(0.55, 0, 1, 0)
 	theme:Paint(label, { TextColor3 = "TextDim" })
-	local value = Look.text(theme, "Label", {
+	local value = Look.text(theme, "Small", {
 		Name = "Value",
 		Position = UDim2.fromScale(0.55, 0),
 		Size = UDim2.fromScale(0.45, 1),
@@ -6378,9 +6408,9 @@ local Core = import("Core")
 local Look = import("Look")
 local Row = import("Row")
 
-local WIDTH, HEIGHT = 28, 32
+local WIDTH, HEIGHT = 24, 24
 local MIDDLE = WIDTH / 2
-local WICK = 16 -- y of the flame's root
+local WICK = 12 -- y of the flame's root
 local LEAN = { 0, 0, 1, 0, -1, 0, 1, 0 } -- how the flame bends from beat to beat
 local GROW = { 0, 1, 0, 2, 1, 0, 1, 2 }
 
@@ -7624,14 +7654,14 @@ local Valley = import("Valley")
 
 local Adapter = { ReaperUI = ReaperUI }
 Adapter.Accents = {
-	Violet = Color3.fromRGB(124, 92, 255),
-	Ocean = Color3.fromRGB(56, 189, 248),
-	Mint = Color3.fromRGB(52, 211, 153),
-	Sakura = Color3.fromRGB(244, 114, 182),
-	Amber = Color3.fromRGB(251, 191, 36),
-	Coral = Color3.fromRGB(251, 113, 133),
-	Lime = Color3.fromRGB(163, 230, 53),
-	Cyber = Color3.fromRGB(34, 211, 238),
+	Violet = Color3.fromRGB(158, 176, 204),
+	Ocean = Color3.fromRGB(158, 176, 204),
+	Mint = Color3.fromRGB(107, 163, 139),
+	Sakura = Color3.fromRGB(201, 74, 90),
+	Amber = Color3.fromRGB(158, 176, 204),
+	Coral = Color3.fromRGB(201, 74, 90),
+	Lime = Color3.fromRGB(107, 163, 139),
+	Cyber = Color3.fromRGB(158, 176, 204),
 }
 
 local PIXEL_ICONS = {
@@ -7842,7 +7872,7 @@ local function addTabMethods(tab, name, subtitle)
 	tab.Name = name
 	tab.Subtitle = subtitle
 	tab._hop = { To = function() end, Set = function() end }
-	tab._label.TextSize = 14
+	tab._label.TextSize = 12
 	function tab:_place(x, width, named, atOnce)
 		self.Button.Size = UDim2.new(0, width, 1, 0)
 		self._label.Visible = true
@@ -7867,7 +7897,7 @@ local function addTabMethods(tab, name, subtitle)
 				Size = UDim2.new(1, 0, 0, 0),
 				Parent = self._content,
 			})
-			Core.list(container, 12)
+			Core.list(container, 8)
 			return Section.new(self, { Name = title }, self._sections, container)
 		end
 		local side = column == 1 and "Right" or "Left"
@@ -7992,7 +8022,7 @@ function Adapter.CreateWindow(self, options)
 	function window:EmitReaperFlame()
 		if not self.Reaper then return end
 		local alarm = self.Reaper._eyeAlarm == true
-		local color = alarm and Color3.fromRGB(255, 59, 59) or Color3.fromRGB(158, 176, 204)
+		local color = alarm and Color3.fromRGB(201, 74, 90) or Color3.fromRGB(158, 176, 204)
 		self.Reaper:FlashEyes(color, 0.12)
 		local now = os.clock()
 		if now - (self._lastReaperFlameAt or 0) >= 0.035 then
@@ -8089,16 +8119,16 @@ function Section.AddToggle(self, label, initialValue, callback, description, mod
 			Name = "Mode",
 			Text = wrapper.Mode,
 			TextSize = 12,
-			Font = Enum.Font.Gotham,
+			Font = Enum.Font.Code,
 			TextColor3 = theme:Color("Text"),
-			BackgroundColor3 = theme:Color("Card"),
+			BackgroundColor3 = Color3.fromRGB(14, 16, 22),
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.fromScale(0.78, 0.5),
 			Size = UDim2.fromOffset(80, 24),
 			Parent = control.Instance,
 		})
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
+		corner.CornerRadius = UDim.new(0, 0)
 		corner.Parent = modeButton
 		modeButton.Activated:Connect(function()
 			local index = 1
@@ -8201,29 +8231,50 @@ function Section.AddButton(self, text, style, callback, parent)
 	if type(style) == "function" then callback = style style = "Secondary" end
 	style = string.lower(tostring(style or "Secondary"))
 	local theme = self.Window.Theme
+	local background = Color3.fromRGB(14, 16, 22)
+	local foreground = theme:Color("Text")
+	local border = theme:Color("Edge")
+	if style == "primary" then
+		background = theme:Color("Accent")
+		foreground = theme:Color("Background")
+	elseif style == "danger" or style == "dangersolid" then
+		foreground = Color3.fromRGB(201, 74, 90)
+		border = foreground
+	end
 	local button = Core.new("TextButton", {
 		Name = "Button",
 		Text = tostring(text or ""),
-		TextSize = 14,
-		Font = Enum.Font.GothamBold,
-		TextColor3 = theme:Color("Text"),
-		BackgroundColor3 = theme:Color("Card"),
-		Size = UDim2.new(1, 0, 0, 36),
+		TextSize = 12,
+		Font = Enum.Font.Code,
+		TextColor3 = foreground,
+		BackgroundColor3 = background,
+		Size = UDim2.new(1, 0, 0, 30),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
 		LayoutOrder = parent and 0 or self:_nextOrder(),
 		Parent = parent or self.List,
 	})
-	if style == "primary" then
-		button.BackgroundColor3 = theme:Color("Accent")
-	elseif style == "danger" or style == "dangersolid" then
-		button.BackgroundColor3 = Color3.fromRGB(190, 60, 70)
-	end
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, 0)
 	corner.Parent = button
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = theme:Color("Edge")
+	stroke.Color = border
 	stroke.Thickness = 1
 	stroke.Parent = button
+	Core.padding(button, 6, 2)
+	local function paint(hovered)
+		if hovered then
+			button.BackgroundColor3 = style == "primary" and theme:Color("Glow") or Color3.fromRGB(20, 24, 36)
+			stroke.Color = style == "primary" and theme:Color("Glow") or theme:Color("Accent")
+		else
+			button.BackgroundColor3 = background
+			stroke.Color = border
+		end
+		button.TextColor3 = foreground
+	end
+	paint(false)
+	button.MouseEnter:Connect(function() paint(true) end)
+	button.MouseLeave:Connect(function() paint(false) end)
 	button.Activated:Connect(function()
 		if callback then callback(button) end
 	end)
@@ -8233,15 +8284,19 @@ end
 function Section.AddLabel(self, text, textSize, color, parent)
 	if type(text) == "table" then return baseAddLabel(self, text) end
 	local theme = self.Window.Theme
-	textSize = textSize or 14
+	local rawText = tostring(text or "")
+	local heading = rawText:match("^[A-Z0-9 %_%-/%.%:]+$") ~= nil
+	textSize = ((tonumber(textSize) or 11) >= 13 and heading) and 13 or 11
 	return Core.new("TextLabel", {
 		Name = "Label",
-		Text = tostring(text or ""),
+		Text = rawText,
 		TextSize = textSize,
-		Font = Enum.Font.Gotham,
-		TextColor3 = color or theme:Color("Text"),
+		Font = Enum.Font.Code,
+		TextColor3 = color or (heading and theme:Color("Text") or theme:Color("TextDim")),
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, textSize + 8),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
+		Size = UDim2.new(1, 0, 0, textSize + 6),
 		LayoutOrder = parent and 0 or self:_nextOrder(),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = parent or self.List,
@@ -8249,7 +8304,7 @@ function Section.AddLabel(self, text, textSize, color, parent)
 end
 
 function Section.AddFixedLabel(self, text, textSize, color, parent)
-	local label = self:AddLabel(text, textSize, color, parent)
+	local label = self:AddLabel(text, 11, color, parent)
 	label:SetAttribute("NovaFixedTextColor", true)
 	return label
 end
@@ -8260,19 +8315,31 @@ function Section.AddTextBox(self, label, initialText, callback)
 		Name = "Input",
 		Text = tostring(initialText or ""),
 		PlaceholderText = tostring(label or "Enter text"),
-		TextSize = 14,
-		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		Font = Enum.Font.Code,
 		TextColor3 = theme:Color("Text"),
-		BackgroundColor3 = theme:Color("Card"),
-		Size = UDim2.new(1, 0, 0, 34),
+		PlaceholderColor3 = theme:Color("TextDim"),
+		BackgroundColor3 = Color3.fromRGB(14, 16, 22),
+		Size = UDim2.new(1, 0, 0, 30),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
 		LayoutOrder = self:_nextOrder(),
 		ClearTextOnFocus = false,
 		Parent = self.List,
 	})
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, 0)
 	corner.Parent = box
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = theme:Color("Edge")
+	stroke.Thickness = 1
+	stroke.Parent = box
+	Core.padding(box, 6, 2)
+	box.MouseEnter:Connect(function() stroke.Color = theme:Color("Accent") end)
+	box.MouseLeave:Connect(function() stroke.Color = theme:Color("Edge") end)
+	box.Focused:Connect(function() stroke.Color = theme:Color("Accent") end)
 	box.FocusLost:Connect(function(enterPressed, text)
+		stroke.Color = theme:Color("Edge")
 		if callback then callback(text, enterPressed) end
 	end)
 	return box
@@ -8286,17 +8353,20 @@ function Section.AddKeybind(self, label, initialBind, callback)
 	local button = Core.new("TextButton", {
 		Name = "Keybind",
 		Text = keyName(initialBind),
-		TextSize = 13,
-		Font = Enum.Font.GothamBold,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
+		TextSize = 12,
+		Font = Enum.Font.Code,
 		TextColor3 = theme:Color("Text"),
-		BackgroundColor3 = theme:Color("Card"),
-		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = Color3.fromRGB(14, 16, 22),
+		Size = UDim2.new(1, 0, 0, 30),
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, 0)
 	corner.Parent = button
+	Core.padding(button, 6, 2)
 	wrapper.Button = button
 	wrapper.Frame = button
 	function wrapper:StartListening()
@@ -8373,8 +8443,10 @@ function Section.AddInfoRow(self, key, value)
 	Core.new("TextLabel", {
 		Name = "Key",
 		Text = tostring(key or ""),
-		TextSize = 13,
-		Font = Enum.Font.Gotham,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
+		TextSize = 11,
+		Font = Enum.Font.Code,
 		TextColor3 = theme:Color("TextDim"),
 		BackgroundTransparency = 1,
 		Size = UDim2.new(0.5, 0, 1, 0),
@@ -8384,8 +8456,10 @@ function Section.AddInfoRow(self, key, value)
 	local valueLabel = Core.new("TextLabel", {
 		Name = "Value",
 		Text = tostring(value or ""),
-		TextSize = 13,
-		Font = Enum.Font.Gotham,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
+		TextSize = 11,
+		Font = Enum.Font.Code,
 		TextColor3 = theme:Color("Text"),
 		BackgroundTransparency = 1,
 		Size = UDim2.new(0.5, 0, 1, 0),
@@ -8411,7 +8485,9 @@ local function previewText(parent, theme, text, position, size, token)
 		BackgroundTransparency = 1,
 		TextColor3 = theme:Color(token or "TextDim"),
 		TextSize = 11,
-		Font = Enum.Font.Gotham,
+		Font = Enum.Font.Code,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		Parent = parent,
@@ -8863,11 +8939,11 @@ function Section.AddWeaponPreview(self, options)
 		for index = 1, #name do hash = (hash * 33 + string.byte(name, index)) % 997 end
 		local colors = {
 			accent,
-			Color3.fromRGB(244, 114, 182),
-			Color3.fromRGB(56, 189, 248),
-			Color3.fromRGB(163, 230, 53),
-			Color3.fromRGB(251, 191, 36),
-			Color3.fromRGB(190, 120, 255),
+			theme:Color("Glow"),
+			theme:Color("TextDim"),
+			Color3.fromRGB(107, 163, 139),
+			theme:Color("Active"),
+			Color3.fromRGB(201, 74, 90),
 		}
 		return colors[hash % #colors + 1]
 	end
@@ -8900,7 +8976,7 @@ function Section.AddWeaponPreview(self, options)
 	local scan = Core.new("Frame", {
 		Name = "Scan",
 		Size = UDim2.fromOffset(3, 1),
-		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundColor3 = theme:Color("Glow"),
 		BackgroundTransparency = 0.35,
 		ZIndex = 20,
 		Parent = stage,
@@ -9076,7 +9152,7 @@ function Section.AddHitboxPreview(self)
 		Parent = container,
 	})
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
+	corner.CornerRadius = UDim.new(0, 0)
 	corner.Parent = box
 	local boxStroke = Instance.new("UIStroke")
 	boxStroke.Color = accent
@@ -9139,7 +9215,7 @@ function Section.AddScrollingList(self, height)
 		Active = true,
 		ClipsDescendants = true,
 		ScrollBarThickness = 4,
-		CanvasSize = UDim2.fromOffset(0, 0),
+		CanvasSize = UDim2.fromOffset(0, 12),
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
@@ -9153,13 +9229,13 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	local theme = self.Window.Theme
 	local container = Core.new("Frame", {
 		Name = "PlayerRow",
-		BackgroundColor3 = theme:Color("Card"),
-		Size = UDim2.new(1, 0, 0, 40),
+		BackgroundColor3 = Color3.fromRGB(14, 16, 22),
+		Size = UDim2.new(1, 0, 0, 36),
 		LayoutOrder = parent and 0 or self:_nextOrder(),
 		Parent = parent or self.List,
 	})
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, 0)
 	corner.Parent = container
 	local containerStroke = Instance.new("UIStroke")
 	containerStroke.Color = theme:Color("Edge")
@@ -9178,8 +9254,10 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	local nameButton = Core.new("TextButton", {
 		Name = "Player",
 		Text = tostring(playerName or ""),
-		TextSize = 13,
-		Font = Enum.Font.GothamBold,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
+		TextSize = 12,
+		Font = Enum.Font.Code,
 		TextColor3 = theme:Color("Text"),
 		BackgroundTransparency = 1,
 		Size = UDim2.new(0.65, 0, 1, 0),
@@ -9190,10 +9268,12 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	local tagButton = Core.new("TextButton", {
 		Name = "Tag",
 		Text = tostring(items[selectedIndex] or items[1] or ""),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
 		TextSize = 12,
-		Font = Enum.Font.Gotham,
+		Font = Enum.Font.Code,
 		TextColor3 = theme:Color("Text"),
-		BackgroundColor3 = theme:Color("Card"),
+		BackgroundColor3 = Color3.fromRGB(14, 16, 22),
 		Size = UDim2.fromOffset(120, 28),
 		Position = UDim2.new(1, -124, 0, 4),
 		ZIndex = 3,
@@ -9272,7 +9352,7 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 			return
 		end
 		local popup, close
-		popup, close = self.Window:_openPopup(tagButton, 150, #row.Items * 32 + 4, function() statusPopupClose = nil end)
+		popup, close = self.Window:_openPopup(tagButton, 150, #row.Items * 32 + 12, function() statusPopupClose = nil end)
 		statusPopupClose = close
 		local layer = popup.Parent.Parent
 		layer.ZIndex = 50
@@ -9303,10 +9383,12 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 			local option = Core.new("TextButton", {
 				Name = "Status_" .. mode:gsub(" ", ""),
 				Text = mode,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextScaled = false,
 				TextSize = 12,
 				Font = Enum.Font.Code,
-				TextColor3 = active and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(122, 132, 153),
-				BackgroundColor3 = active and Color3.fromRGB(17, 21, 32) or Color3.fromRGB(11, 12, 16),
+				TextColor3 = active and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(110, 120, 140),
+				BackgroundColor3 = active and Color3.fromRGB(22, 27, 38) or Color3.fromRGB(11, 12, 16),
 				BackgroundTransparency = 0,
 				Position = UDim2.fromOffset(4, 4 + (index - 1) * 32),
 				Size = UDim2.new(1, -8, 0, 28),
@@ -9318,7 +9400,7 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 			optionStroke.Thickness = 1
 			optionStroke.Parent = option
 			option.MouseEnter:Connect(function() option.BackgroundColor3 = Color3.fromRGB(31, 33, 43) end)
-			option.MouseLeave:Connect(function() option.BackgroundColor3 = active and Color3.fromRGB(17, 21, 32) or Color3.fromRGB(11, 12, 16) end)
+			option.MouseLeave:Connect(function() option.BackgroundColor3 = active and Color3.fromRGB(22, 27, 38) or Color3.fromRGB(11, 12, 16) end)
 			option.Activated:Connect(function() choose(mode) end)
 		end
 	end)
@@ -9326,7 +9408,7 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 		avatar = Core.new("ImageButton", {
 			Name = "Avatar",
 			Size = UDim2.fromOffset(28, 28),
-			Position = UDim2.fromOffset(6, 6),
+			Position = UDim2.fromOffset(4, 4),
 			BackgroundTransparency = 1,
 			Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=100&h=100",
 			ScaleType = Enum.ScaleType.Fit,
@@ -9338,12 +9420,12 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 		avatarCorner.CornerRadius = UDim.new(1, 0)
 		avatarCorner.Parent = avatar
 		avatarStroke = Instance.new("UIStroke")
-		avatarStroke.Color = Color3.fromRGB(31, 33, 43)
+		avatarStroke.Color = theme:Color("Edge")
 		avatarStroke.Thickness = 1
 		avatarStroke.Transparency = 0.35
 		avatarStroke.Parent = avatar
-		nameButton.Position = UDim2.fromOffset(40, 0)
-		nameButton.Size = UDim2.new(0.65, -40, 1, 0)
+		nameButton.Position = UDim2.fromOffset(36, 0)
+		nameButton.Size = UDim2.new(0.65, -36, 1, 0)
 		avatar.Activated:Connect(function()
 			row:SetSelected(true)
 		end)
@@ -9385,9 +9467,9 @@ function Section.AddPriorityPicker(self, getTag, setTag)
 				if setTag then setTag(player, mode == "Priority" and "priority" or nil) end
 				rebuild()
 			end, player, list)
-			row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
+			row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 36)
 			if selectedPlayerId == player.UserId then row:SetSelected(true) end
-			list.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
+			list.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 36 + 12)
 		end
 	end
 	rebuild()
@@ -9406,10 +9488,12 @@ function Section.AddFPSGraph(self)
 	local label = Core.new("TextLabel", {
 		Name = "Value",
 		Text = "-- FPS",
-		TextSize = 14,
-		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		Font = Enum.Font.Code,
 		TextColor3 = theme:Color("Accent"),
 		BackgroundTransparency = 1,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextScaled = false,
 		Size = UDim2.new(1, 0, 1, 0),
 		Parent = container,
 	})
@@ -9439,7 +9523,7 @@ function Section.AddAccentPresets(self, onChange)
 	local container = Core.new("Frame", {
 		Name = "AccentPresets",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 40),
+		Size = UDim2.new(1, 0, 0, 30),
 		LayoutOrder = self:_nextOrder(),
 		Parent = self.List,
 	})
@@ -9453,7 +9537,7 @@ function Section.AddAccentPresets(self, onChange)
 			Parent = container,
 		})
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
+		corner.CornerRadius = UDim.new(0, 0)
 		corner.Parent = swatch
 		swatch.Activated:Connect(function()
 			if onChange then onChange(name) end
@@ -9467,6 +9551,7 @@ local function selectorParent(options)
 	if parent and parent:IsA("ScreenGui") then return parent, false end
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "_vavilonSelectorGui"
+	gui.DisplayOrder = 3000
 	gui.ResetOnSpawn = false
 	gui.Parent = parent or Players.LocalPlayer:WaitForChild("PlayerGui")
 	return gui, true
@@ -9577,10 +9662,10 @@ function Adapter.CreateModeSelector(self, options)
 			icon.Position = UDim2.fromOffset(16, 14)
 			icon.Parent = button
 		end
-		Look.text(theme, "Strong", {
+		Look.text(theme, "Heading", {
 			Name = "Title",
 			Text = item.Title,
-			TextSize = 16,
+			TextSize = 13,
 			Position = UDim2.fromOffset(16, 56),
 			Size = UDim2.new(1, -32, 0, 28),
 			Parent = button,
@@ -9588,7 +9673,7 @@ function Adapter.CreateModeSelector(self, options)
 		Look.text(theme, "Small", {
 			Name = "Subtitle",
 			Text = item.Subtitle,
-			TextSize = 12,
+			TextSize = 11,
 			Position = UDim2.fromOffset(16, 88),
 			Size = UDim2.new(1, -32, 0, 42),
 			TextWrapped = true,
@@ -9598,7 +9683,7 @@ function Adapter.CreateModeSelector(self, options)
 			Look.text(theme, "Small", {
 				Name = "Badge",
 				Text = "DETECTED",
-				TextSize = 10,
+				TextSize = 11,
 				Position = UDim2.fromOffset(16, 142),
 				Size = UDim2.new(1, -32, 0, 20),
 				Parent = button,
@@ -9638,7 +9723,7 @@ function Adapter.CreateKeybindHUD(self, options)
 	local parent, owned = hudParent(options)
 	local theme = Theme.new(options.Theme or "Reaper")
 	local ice = Color3.fromRGB(158, 176, 204)
-	local steel = Color3.fromRGB(122, 132, 153)
+	local steel = Color3.fromRGB(110, 120, 140)
 	local hud = Core.new("Frame", {
 		Name = "_vavilonHud",
 		AutomaticSize = Enum.AutomaticSize.None,
@@ -9684,7 +9769,7 @@ function Adapter.CreateKeybindHUD(self, options)
 	local listHolder = Core.new("Frame", {
 		Name = "Rows",
 		AutomaticSize = Enum.AutomaticSize.XY,
-		Size = UDim2.fromOffset(0, 30),
+		Size = UDim2.fromOffset(0, 28),
 		BackgroundTransparency = 1,
 		LayoutOrder = 1,
 		Parent = content,
@@ -9805,16 +9890,18 @@ function Adapter.CreateKeybindHUD(self, options)
 		local row = Core.new("TextLabel", {
 			Name = "BindRow",
 			Text = tostring(label or ""),
-			TextSize = 14,
+			TextTruncate = Enum.TextTruncate.None,
+			TextScaled = false,
+			TextSize = 12,
 			Font = Enum.Font.Code,
 			TextColor3 = steel,
-			TextXAlignment = Enum.TextXAlignment.Center,
+			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
-			BackgroundColor3 = Color3.fromRGB(11, 12, 16),
+			BackgroundColor3 = Color3.fromRGB(14, 16, 22),
 			BackgroundTransparency = self._transparency,
 			TextTransparency = self._transparency,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 30),
+			Size = UDim2.fromOffset(0, 28),
 			LayoutOrder = order or (#self.Rows + 1),
 			ZIndex = 41,
 			Parent = listHolder,
@@ -9828,14 +9915,14 @@ function Adapter.CreateKeybindHUD(self, options)
 		local rowPadding = Instance.new("UIPadding")
 		rowPadding.Name = "Padding"
 		rowPadding.PaddingLeft = UDim.new(0, 12)
-		rowPadding.PaddingRight = UDim.new(0, 10)
-		rowPadding.PaddingTop = UDim.new(0, 4)
-		rowPadding.PaddingBottom = UDim.new(0, 4)
+		rowPadding.PaddingRight = UDim.new(0, 8)
+		rowPadding.PaddingTop = UDim.new(0, 2)
+		rowPadding.PaddingBottom = UDim.new(0, 2)
 		rowPadding.Parent = row
 		local indicator = Core.new("Frame", {
 			Name = "Indicator",
 			Position = UDim2.fromOffset(4, 8),
-			Size = UDim2.fromOffset(2, 14),
+			Size = UDim2.fromOffset(2, 12),
 			BackgroundColor3 = ice,
 			BackgroundTransparency = self._transparency,
 			Visible = false,
@@ -9866,11 +9953,11 @@ function Adapter.CreateKeybindHUD(self, options)
 			else
 				bindText = tostring(bindText)
 				if bindText == "nil" or bindText == "" then bindText = "None" end
-				row.Text = tostring(label or "") .. "  [" .. bindText .. "]"
+				row.Text = tostring(label or "") .. " [" .. bindText .. "]"
 			end
 			row.TextColor3 = active and ice or steel
-			row.BackgroundColor3 = active and Color3.fromRGB(14, 16, 22) or Color3.fromRGB(11, 12, 16)
-			rowStroke.Color = active and Color3.fromRGB(45, 53, 72) or Color3.fromRGB(31, 33, 43)
+			row.BackgroundColor3 = active and Color3.fromRGB(22, 27, 38) or Color3.fromRGB(14, 16, 22)
+			rowStroke.Color = active and Color3.fromRGB(58, 70, 94) or Color3.fromRGB(31, 33, 43)
 			indicator.Visible = active
 		end
 		entry.Update = update
@@ -9921,13 +10008,13 @@ local function styleSettingsControl(root)
 	if not root or not root.Parent or root:GetAttribute("VavilonSettingsStyled") then return end
 	root:SetAttribute("VavilonSettingsStyled", true)
 	local ice = Color3.fromRGB(158, 176, 204)
-	local steel = Color3.fromRGB(122, 132, 153)
+	local steel = Color3.fromRGB(110, 120, 140)
 	local dark = Color3.fromRGB(11, 12, 16)
 	local darkAlt = Color3.fromRGB(14, 16, 22)
 	local hover = Color3.fromRGB(20, 24, 36)
 	local border = Color3.fromRGB(31, 33, 43)
-	local dangerBorder = Color3.fromRGB(58, 36, 43)
-	local dangerText = Color3.fromRGB(201, 122, 132)
+	local dangerBorder = Color3.fromRGB(201, 74, 90)
+	local dangerText = Color3.fromRGB(201, 74, 90)
 	local function walk(instance, callback)
 		callback(instance)
 		for _, child in ipairs(instance:GetChildren()) do walk(child, callback) end
@@ -9999,8 +10086,12 @@ local function styleSettingsControl(root)
 		end
 	end
 	walk(root, function(instance)
-		if (instance:IsA("TextLabel") or instance:IsA("TextButton") or instance:IsA("TextBox")) and instance.TextSize > 14 then
-			instance.TextSize = 14
+		if instance:IsA("TextLabel") or instance:IsA("TextButton") or instance:IsA("TextBox") then
+			local currentSize = instance.TextSize
+			instance.Font = Enum.Font.Code
+			instance.TextSize = instance.Name == "Heading" and 13 or (currentSize >= 13 and 13 or (currentSize <= 11 and 11 or 12))
+			instance.TextScaled = false
+			instance.TextTruncate = instance.TextWrapped and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
 		end
 		if instance:IsA("UICorner") then
 			instance.CornerRadius = UDim.new(0, 0)

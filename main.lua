@@ -603,32 +603,24 @@ state._accSetHidden = function(char, hide)
     end)
 end
 
-local themes = {
-
-    Dark = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(232, 232, 240), AccentLight = Color3.fromRGB(40, 40, 47), Select = Color3.fromRGB(118, 128, 242), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-
-    ["Dark Blue"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(88, 155, 255), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-
-    ["Dark Purple"] = { Main = Color3.fromRGB(12, 13, 18), Sidebar = Color3.fromRGB(16, 17, 25), Content = Color3.fromRGB(12, 13, 18), Panel = Color3.fromRGB(22, 24, 38), Accent = Color3.fromRGB(124, 92, 255), AccentLight = Color3.fromRGB(42, 37, 64), Select = Color3.fromRGB(124, 92, 255), Text = Color3.fromRGB(233, 235, 245), Stroke = Color3.fromRGB(37, 40, 58), Outline = Color3.fromRGB(37, 40, 58) },
-
-    ["Dark Red"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 95, 95), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-
-    ["Dark Green"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(95, 220, 135), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-
-    ["Dark Orange"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 160, 80), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-
-    ["Dark Pink"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(255, 120, 180), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-
-    ["Dark Cyan"] = { Main = Color3.fromRGB(13, 13, 15), Sidebar = Color3.fromRGB(18, 18, 21), Content = Color3.fromRGB(23, 23, 27), Panel = Color3.fromRGB(31, 31, 37), Accent = Color3.fromRGB(80, 215, 230), AccentLight = Color3.fromRGB(40, 40, 47), Text = Color3.fromRGB(226, 226, 233), Stroke = Color3.fromRGB(45, 45, 53), Outline = Color3.fromRGB(60, 60, 70) },
-
-    -- v311: default palette (deep navy surfaces, blue-violet accent)
-    Default = { Main = Color3.fromRGB(12, 12, 14), Sidebar = Color3.fromRGB(16, 16, 18), Content = Color3.fromRGB(19, 19, 22), Panel = Color3.fromRGB(26, 26, 30), Accent = Color3.fromRGB(150, 154, 164), AccentLight = Color3.fromRGB(38, 38, 44), Select = Color3.fromRGB(104, 106, 116), Text = Color3.fromRGB(228, 230, 242), Stroke = Color3.fromRGB(42, 42, 48), Outline = Color3.fromRGB(58, 58, 66) },
-
+local _vavilonTheme = {
+    Main = Color3.fromRGB(5, 5, 7), Sidebar = Color3.fromRGB(5, 5, 7), Content = Color3.fromRGB(5, 5, 7),
+    Panel = Color3.fromRGB(10, 11, 15), Accent = Color3.fromRGB(158, 176, 204), AccentLight = Color3.fromRGB(20, 24, 36),
+    Select = Color3.fromRGB(22, 27, 38), Text = Color3.fromRGB(203, 213, 230),
+    Stroke = Color3.fromRGB(31, 33, 43), Outline = Color3.fromRGB(31, 33, 43),
 }
-
-
--- v379: shared neutral-gray highlight (selected tab + toggle ON track)
-local _tabSelectColor = Color3.fromRGB(72, 72, 80)
+local themes = {
+    Dark = _vavilonTheme,
+    ["Dark Blue"] = _vavilonTheme,
+    ["Dark Purple"] = _vavilonTheme,
+    ["Dark Red"] = _vavilonTheme,
+    ["Dark Green"] = _vavilonTheme,
+    ["Dark Orange"] = _vavilonTheme,
+    ["Dark Pink"] = _vavilonTheme,
+    ["Dark Cyan"] = _vavilonTheme,
+    Default = _vavilonTheme,
+}
+local _tabSelectColor = Color3.fromRGB(58, 70, 94)
 
 local _UI_CLICK_SOUNDS = {
     ["Default"] = "rbxassetid://6895079853",
@@ -709,11 +701,16 @@ local function _playClick()
     end
 end
 
+local _initialGameSeen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
+local _initialGameStorm = __ctnEnv.CTN_STORM_GET()
+state._gameSelectOpen = _initialGameSeen ~= true and not (_initialGameStorm and os.clock() < (_initialGameStorm.t or 0))
+
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "VavilonHUD"
 ScreenGui.DisplayOrder = 100
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = services.CoreGui
+ScreenGui.Enabled = not state._gameSelectOpen
 
 -- =====================================================================
 -- v303: game profiles - Da Hood and Hood Customs. Both drive the same
@@ -1875,7 +1872,7 @@ state._loadHcLayer = function()
         state._hcLayerLoaded = true
     else
         VAVILON_LOG("[Vavilon] HC layer error:", tostring(err):sub(1, 140))
-        pcall(function() if state._toast then state._toast("Hood Customs layer error", Color3.fromRGB(255, 80, 80)) end end)
+        pcall(function() if state._toast then state._toast("Hood Customs layer error", Color3.fromRGB(201, 74, 90)) end end)
     end
 end
 
@@ -1898,7 +1895,7 @@ local function _defaultSettings()
     HitSounds = { Enabled = false, Sound = "Bubble", Volume = 5 },
     HitEffect = { Enabled = false, Time = 0.5, Color = Color3.fromRGB(255, 60, 60) },
     WorldVisuals = { Fullbright = false, NoShadows = false, AmbientEnabled = false, AmbientColor = Color3.fromRGB(140, 110, 255), Saturation = 0 },
-    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, Skeleton = false, HeadDot = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(255, 80, 80), Color = Color3.fromRGB(255, 0, 0), ModColor = Color3.fromRGB(255, 0, 230) },
+    ESP = { Enabled = false, Bind = "P", Active = false, Box = false, Name = false, Health = false, Armor = false, Distance = false, Tracer = false, Look = false, Skeleton = false, HeadDot = false, RenderDist = 500, ForceFrames = false, DmgNumbers = true, DmgColor = Color3.fromRGB(201, 74, 90), Color = Color3.fromRGB(201, 74, 90), ModColor = Color3.fromRGB(201, 74, 90) },
     Speed = { Enabled = false, Value = 50, Active = false, Bind = "X" },
     Jump = { Enabled = false, Value = 100, Active = false, Bind = "Z" },
     Spider = { Enabled = false, Value = 55, Active = false, Bind = "Space" },
@@ -3645,7 +3642,7 @@ local function announceModerator(plr, reason)
     state._modSeen[plr.UserId] = true
     local text = "MOD DETECTED: " .. plr.Name .. " [" .. reason .. "]"
     VAVILON_LOG("[Vavilon] " .. text)
-    pcall(function() state._toast(text, Color3.fromRGB(255, 59, 59)) end)
+    pcall(function() state._toast(text, Color3.fromRGB(201, 74, 90)) end)
     if settings.ModDetect.AutoLeave then
         pcall(function() LocalPlayer:Kick("Vavilon: moderator detected - " .. plr.Name) end)
     end
@@ -3714,7 +3711,7 @@ state._testModAlert = function()
     state._modTestUntil = os.clock() + 4
     local text = "MOD DETECTED: Test Player [Test Role]"
     VAVILON_LOG("[Vavilon] " .. text)
-    pcall(function() state._toast(text, Color3.fromRGB(255, 59, 59)) end)
+    pcall(function() state._toast(text, Color3.fromRGB(201, 74, 90)) end)
     refreshModeratorEyes()
     task.delay(4, function()
         if os.clock() >= (state._modTestUntil or 0) then refreshModeratorEyes() end
@@ -3733,7 +3730,7 @@ state._dmgFeedAdd = function(text)
     if #state._dmgFeedRows > 6 then table.remove(state._dmgFeedRows) end
     if state._toast then
         local plain = tostring(text):gsub("<[^>]+>", "")
-        state._toast(plain, Color3.fromRGB(255, 30, 45))
+        state._toast(plain, Color3.fromRGB(201, 74, 90))
     end
 end
 
@@ -3800,24 +3797,21 @@ local function _novaPreviewChanged()
 end
 
 local function _makeNovaTheme(t, accent)
-    local accentColor = accent or t.Accent
-    local panel = t.Panel
-    local frame = panel:Lerp(accentColor, 0.08)
-    local hover = panel:Lerp(accentColor, 0.16)
-    local border = t.Outline or t.Stroke
+    local panel = Color3.fromRGB(10, 11, 15)
+    local hover = Color3.fromRGB(20, 24, 36)
     return {
-        cBg = t.Main,
-        cSidebar = t.Sidebar,
+        cBg = Color3.fromRGB(5, 5, 7),
+        cSidebar = Color3.fromRGB(5, 5, 7),
         cCard = panel,
-        cFrame = frame,
-        cBorder = border,
-        cText = t.Text,
-        cDim = t.Text:Lerp(panel, 0.35),
-        cTrack = t.Stroke or t.Outline,
-        Accent = accentColor,
+        cFrame = Color3.fromRGB(31, 33, 43),
+        cBorder = Color3.fromRGB(31, 33, 43),
+        cText = Color3.fromRGB(203, 213, 230),
+        cDim = Color3.fromRGB(110, 120, 140),
+        cTrack = Color3.fromRGB(31, 33, 43),
+        Accent = accent or Color3.fromRGB(158, 176, 204),
         popup = panel,
         frameHover = hover,
-        frameActive = hover,
+        frameActive = Color3.fromRGB(22, 27, 38),
         buttonHover = hover,
         scrollHover = hover,
         toast = panel,
@@ -3862,8 +3856,8 @@ local function _makeFrameCircle()
 end
 
 
-local _camCircleColor = Color3.fromRGB(255, 170, 80)
-local _triggerCircleColor = Color3.fromRGB(80, 255, 140)
+local _camCircleColor = Color3.fromRGB(158, 176, 204)
+local _triggerCircleColor = Color3.fromRGB(107, 163, 139)
 local _fcR, _fcC, _ccR, _ccC, _trR, _trC
 _updateFovCircle = CTN_NO_VIRTUALIZE(function()
     local visible = settings.Silent.Enabled and settings.Silent.ShowCircle and (settings.Silent.Mode == "Always" or settings.Silent.Active)
@@ -4536,7 +4530,7 @@ do
                                     local hl = Instance.new("Highlight")
                                     hl.Name = "_vavilonHitFx"
                                     hl.FillColor = settings.HitEffect.Color
-                                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                                    hl.OutlineColor = Color3.fromRGB(214, 228, 255)
                                     hl.FillTransparency = 0.35
                                     hl.OutlineTransparency = 0.1
                                     hl.Parent = c
@@ -7213,7 +7207,7 @@ end
             rageToggle(panelOrbit, "Return After Death", settings.Misc.ReturnDeath, "returndeath", function(value)
                 settings.Misc.ReturnDeath = value
             end)
-            panelOrbit:AddFixedLabel("Bannable", 13, Color3.fromRGB(244, 63, 94))
+            panelOrbit:AddFixedLabel("Bannable", 13, Color3.fromRGB(201, 74, 90))
 
             rageToggle(panelResolver, "Resolver", settings.Resolver.Enabled, "resolver_enabled", function(value)
                 settings.Resolver.Enabled = value
@@ -8615,19 +8609,27 @@ end
                         end
                         tgtRebuild()
                     end, player, tgtHolder)
-                    row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
+                    row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 36)
                     local activeModes = {}
                     if state._isWhitelisted(player) then activeModes.Whitelist = true end
                     if state._isPriority(player) then activeModes.Priority = true end
                     if state._isAutoTarget(player) then activeModes["Auto Target"] = true end
                     row:SetStatusText(tagName)
                     row:SetActiveModes(activeModes)
-                    row:SetBaseBackground(state._isWhitelisted(player) and Color3.fromRGB(20, 42, 53)
-                        or state._isPriority(player) and Color3.fromRGB(52, 44, 12)
-                        or state._isAutoTarget(player) and Color3.fromRGB(53, 28, 28)
-                        or Color3.fromRGB(11, 12, 16))
+                    row:SetBaseBackground(Color3.fromRGB(14, 16, 22))
+                    if row.TagButton then
+                        local statusColor = Color3.fromRGB(110, 120, 140)
+                        if state._isWhitelisted(player) then
+                            statusColor = Color3.fromRGB(107, 163, 139)
+                        elseif state._isPriority(player) then
+                            statusColor = Color3.fromRGB(158, 176, 204)
+                        elseif state._isAutoTarget(player) then
+                            statusColor = Color3.fromRGB(201, 74, 90)
+                        end
+                        row.TagButton.TextColor3 = statusColor
+                    end
                     if selectedPlayerId == player.UserId then row:SetSelected(true) end
-                    tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
+                    tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 36 + 12)
                 end
             end
             tgtSearch:GetPropertyChangedSignal("Text"):Connect(function()
@@ -9307,7 +9309,7 @@ end
                     if emptyLabel then emptyLabel.ZIndex = 10 end
                     ry = ry + 30
                 end
-                _anHolder.CanvasSize = UDim2.new(0, 0, 0, ry)
+                _anHolder.CanvasSize = UDim2.new(0, 0, 0, ry + 12)
             end
             _anSearch:GetPropertyChangedSignal("Text"):Connect(_anRebuild)
             _anRebuild()
@@ -9645,7 +9647,7 @@ end
                         _playClick()
                         state._anDelMode = not state._anDelMode
                         dbid.Text = state._anDelMode and "Delete: ON - click dances in the list" or "Delete"
-                        dbid.TextColor3 = state._anDelMode and Color3.fromRGB(255, 120, 120) or themes[state.Current].Text
+                        dbid.TextColor3 = state._anDelMode and Color3.fromRGB(201, 74, 90) or themes[state.Current].Text
                         if _anStatus then
                             _anStatus.Text = state._anDelMode and "Delete mode ON - click dances in the list to remove them" or "Delete mode off"
                         end
@@ -9785,7 +9787,7 @@ end
             local function refreshConfigSelection()
                 for name, row in pairs(configRows) do
                     local selected = name == state.LastConfig
-                    row.BackgroundColor3 = selected and Color3.fromRGB(17, 21, 32) or Color3.fromRGB(11, 12, 16)
+                    row.BackgroundColor3 = selected and Color3.fromRGB(22, 27, 38) or Color3.fromRGB(14, 16, 22)
                     local stroke = row:FindFirstChild("ConfigStroke")
                     if stroke then
                         stroke.Color = selected and Color3.fromRGB(158, 176, 204) or panel.Window.Theme:Color("Edge")
@@ -9795,8 +9797,11 @@ end
                         row.ConfigIndicator.BackgroundColor3 = selected and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(31, 33, 43)
                     end
                     if row.ConfigLabel then
-                        row.ConfigLabel.TextColor3 = selected and Color3.fromRGB(214, 228, 255) or Color3.fromRGB(122, 132, 153)
+                        row.ConfigLabel.TextColor3 = selected and Color3.fromRGB(214, 228, 255) or Color3.fromRGB(110, 120, 140)
                         row.ConfigLabel.TextStrokeTransparency = 1
+                        row.ConfigLabel.TextSize = 12
+                        row.ConfigLabel.TextScaled = false
+                        row.ConfigLabel.TextTruncate = Enum.TextTruncate.AtEnd
                         row.ConfigLabel.ZIndex = 3
                     end
                 end
@@ -9854,8 +9859,8 @@ end
                         refreshConfigSelection()
                     end, list)
                     configRows[name] = row
-                    row.Position = UDim2.fromOffset(0, (index - 1) * 42)
-                    row.Size = UDim2.new(1, 0, 0, 36)
+                    row.Position = UDim2.fromOffset(0, (index - 1) * 36)
+                    row.Size = UDim2.new(1, 0, 0, 30)
                     row.Text = ""
                     row.TextTransparency = 1
                     row.BackgroundTransparency = 0
@@ -9877,10 +9882,12 @@ end
                     local label = Instance.new("TextLabel")
                     label.Name = "ConfigLabel"
                     label.Text = name
-                    label.TextSize = 13
+                    label.TextSize = 12
                     label.Font = Enum.Font.Code
-                    label.TextColor3 = Color3.fromRGB(122, 132, 153)
+                    label.TextColor3 = Color3.fromRGB(110, 120, 140)
                     label.TextStrokeTransparency = 1
+                    label.TextScaled = false
+                    label.TextTruncate = Enum.TextTruncate.AtEnd
                     label.BackgroundTransparency = 1
                     label.TextXAlignment = Enum.TextXAlignment.Left
                     label.Position = UDim2.fromOffset(10, 0)
@@ -9891,7 +9898,7 @@ end
                     row.ConfigLabel = label
                 end
                 refreshConfigSelection()
-                list.CanvasSize = UDim2.fromOffset(0, #saved * 42)
+                list.CanvasSize = UDim2.fromOffset(0, #saved * 36 + 12)
             end
             panel:AddButton({
                 Name = "Reset Default Config",
@@ -11952,12 +11959,7 @@ do
         end,
     })
     local hud = _hudController.Frame
-    local _hudSeen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
-    local _hudStorm = __ctnEnv.CTN_STORM_GET()
-    if _hudSeen ~= true and not (_hudStorm and os.clock() < (_hudStorm.t or 0)) then
-        state._gameSelectOpen = true
-        hud.Visible = false
-    end
+    hud.Visible = not state._gameSelectOpen and settings.Misc.KeybindsHUD ~= false
     state._kbHud = hud
     state._kbHudController = _hudController
     local hudScale = _hudController.Scale
@@ -12032,9 +12034,13 @@ do
     local window = state.NovaUI:CreateWindow({
         Accent = themes[state.Current].Accent,
         OnClick = _playClick,
+        Visible = not state._gameSelectOpen,
     })
     window.ScreenGui.DisplayOrder = 2000
     state._novaWindow = window
+    if state._gameSelectOpen and window.ScreenGui then
+        window.ScreenGui.Enabled = false
+    end
     local function setMenuVisible(visible)
         window:setMenuVisible(visible == true, true, true)
     end
@@ -12155,9 +12161,7 @@ end
 -- the game profile live. (v390: the Settings dropdown is gone - the profile is auto-detected and cannot be mis-picked mid-game.)
 -- =====================================================================
 do
-    local _seen = type(getgenv) == "function" and getgenv().VAVILON_GAME_SEEN
-    local _stGS = __ctnEnv.CTN_STORM_GET()
-    if (_seen ~= true) and not (_stGS and os.clock() < (_stGS.t or 0)) then
+    if state._gameSelectOpen then
         state._gameSelectOpen = true
         pcall(function()
             if state.setMenuVisible then state.setMenuVisible(false) elseif state._novaWindow then state._novaWindow:SetVisible(false) end
@@ -12194,7 +12198,7 @@ do
         local _picked = false
         assert(state.NovaUI, "VAVILON UI module is not loaded")
         state._modeSelector = state.NovaUI:CreateModeSelector({
-            Parent = state._novaWindow and state._novaWindow.ScreenGui or ScreenGui,
+            Parent = PlayerGui,
             Cards = _cards,
             OnHover = _playHover,
             OnClick = _playClick,
@@ -12206,6 +12210,10 @@ do
                 pcall(function() state._loadHcLayer() end)
                 state._gameSelectOpen = false
                 pcall(function()
+                    ScreenGui.Enabled = true
+                    if state._novaWindow and state._novaWindow.ScreenGui then
+                        state._novaWindow.ScreenGui.Enabled = true
+                    end
                     if state.setMenuVisible then state.setMenuVisible(true) elseif state._novaWindow then state._novaWindow:SetVisible(true) end
                     if state._kbHud then state._kbHud.Visible = settings.Misc.KeybindsHUD ~= false end
                 end)
@@ -12965,7 +12973,7 @@ state._asWatch = function(char)
                 elseif state.GameProfile ~= "HoodCustoms" and not state._asKoWarned then
                     state._asKoWarned = true
                     VAVILON_LOG("[Vavilon HC] Anti Stomp: K.O detected but the Anti Stomp toggle is OFF - turn it on in Misc")
-                    pcall(function() if state._toast then state._toast("Anti Stomp is OFF - enable it in Misc", Color3.fromRGB(255, 120, 120)) end end)
+                    pcall(function() if state._toast then state._toast("Anti Stomp is OFF - enable it in Misc", Color3.fromRGB(201, 74, 90)) end end)
                 end
             else
                 state._asEngaged = nil
@@ -13846,8 +13854,8 @@ local function _espNewText()
     local t = services._instanceNew("TextLabel")
     t.BackgroundTransparency = 1
     t.BorderSizePixel = 0
-    t.Font = Enum.Font.GothamBold
-    t.TextSize = 14
+    t.Font = Enum.Font.Code
+    t.TextSize = 12
     t.TextStrokeTransparency = 0.35
     t.TextXAlignment = Enum.TextXAlignment.Center
     t.Size = services._udim2New(0, 160, 0, 14)
@@ -14055,7 +14063,7 @@ end)
         d.dmgPool = {}
         for i = 1, 4 do
             local tx = _espNewText()
-            services._esp.setTextSize(tx, 16)
+            services._esp.setTextSize(tx, 12)
             tx.Visible = false
             d.dmgPool[i] = { tx = tx, active = false, t0 = 0, val = 0, dx = 0 }
         end
@@ -14114,7 +14122,7 @@ end)
         entry.dx = (services._mathRandom() * 2 - 1) * 18
         entry.tx.Text = "-" .. services._tostring(amount)
         services._esp.setColor(entry.tx, settings.ESP.DmgColor or services._color3FromRGB(255, 80, 80))
-        services._esp.setTextSize(entry.tx, 16)
+        services._esp.setTextSize(entry.tx, 12)
         services._esp.setTextTransparency(entry.tx, 0)
         services._esp.setPosition(entry.tx, services._vector2New(x + entry.dx, y))
         d.dmg[#d.dmg + 1] = entry
@@ -16664,7 +16672,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 local h = LocalPlayer.Character:FindFirstChild("Humanoid")
                 if h then h.WalkSpeed = 16 end
             end
-            pcall(function() if state._toast then state._toast("Speed:  " .. (settings.Speed.Active and "ON" or "OFF"), settings.Speed.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+            pcall(function() if state._toast then state._toast("Speed:  " .. (settings.Speed.Active and "ON" or "OFF"), settings.Speed.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
         if key == settings.Jump.Bind and settings.Jump.Enabled then
             settings.Jump.Active = not settings.Jump.Active
@@ -16672,15 +16680,15 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 local h = LocalPlayer.Character:FindFirstChild("Humanoid")
                 if h then h.JumpPower = 50 end
             end
-            pcall(function() if state._toast then state._toast("Jump:  " .. (settings.Jump.Active and "ON" or "OFF"), settings.Jump.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+            pcall(function() if state._toast then state._toast("Jump:  " .. (settings.Jump.Active and "ON" or "OFF"), settings.Jump.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
         if key == settings.Spider.Bind and settings.Spider.Enabled then
             settings.Spider.Active = not settings.Spider.Active
-            pcall(function() if state._toast then state._toast("Spider:  " .. (settings.Spider.Active and "ON" or "OFF"), settings.Spider.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+            pcall(function() if state._toast then state._toast("Spider:  " .. (settings.Spider.Active and "ON" or "OFF"), settings.Spider.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
         if settings.Fly and key == settings.Fly.Bind and settings.Fly.Enabled then
             settings.Fly.Active = not settings.Fly.Active
-            pcall(function() if state._toast then state._toast("Fly:  " .. (settings.Fly.Active and "ON" or "OFF"), settings.Fly.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+            pcall(function() if state._toast then state._toast("Fly:  " .. (settings.Fly.Active and "ON" or "OFF"), settings.Fly.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
         if key == settings.Misc.ClickTPBind and settings.Misc.ClickTP then
             local c = LocalPlayer.Character
@@ -16707,7 +16715,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         if key == settings.Misc.NoClipBind and settings.Misc.NoClip then
             settings.Misc.NoClipActive = not settings.Misc.NoClipActive
             -- v201: toast on noclip toggle
-            pcall(function() if state._toast then state._toast("NoClip:  " .. (settings.Misc.NoClipActive and "ON" or "OFF"), settings.Misc.NoClipActive and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
+            pcall(function() if state._toast then state._toast("NoClip:  " .. (settings.Misc.NoClipActive and "ON" or "OFF"), settings.Misc.NoClipActive and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
         if key == settings.TriggerBot.Bind and settings.TriggerBot.Enabled and settings.TriggerBot.Mode ~= "Always" then
             -- v456: the bind arms the trigger like Silent Aim - it no longer
@@ -17014,11 +17022,11 @@ end, function(e)
 	local f = Instance.new("TextLabel")
 	f.Size = UDim2.new(1, -40, 0, 160)
 	f.Position = UDim2.new(0, 20, 1, -180)
-	f.BackgroundColor3 = Color3.fromRGB(25, 0, 0)
+	f.BackgroundColor3 = Color3.fromRGB(11, 12, 16)
 	f.BackgroundTransparency = 0.1
 	f.BorderSizePixel = 0
-	f.TextColor3 = Color3.fromRGB(255, 130, 130)
-	f.TextSize = 14
+	f.TextColor3 = Color3.fromRGB(201, 74, 90)
+	f.TextSize = 12
 	f.Font = Enum.Font.Code
 	f.TextWrapped = true
 	f.TextXAlignment = Enum.TextXAlignment.Left
