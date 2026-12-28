@@ -174,7 +174,7 @@ function Character.new(root)
 	self._smoke = Smoke.new(self._figure, BACK_LAYER)
 	self.FrameCount = self.FrameCount + self._smoke.FrameCount
 	self:_createEyes(colors) -- after the smoke: the eyes shine through it
-	self:_createFlames()
+	self:_createFlames(root)
 
 	self.Front = Core.new("Frame", {
 		Name = "ReaperHand",
@@ -236,16 +236,17 @@ function Character:_createEyes(colors)
 	end
 end
 
-local FLAME_COUNT = 16 -- 8 per eye
+local FLAME_COUNT = 16
 local FLAME_LIFE = 0.35
+local FLAME_ZINDEX = 50
 
-function Character:_createFlames()
+function Character:_createFlames(root)
 	self._flameLayer = Core.new("Frame", {
 		Name = "EyeFlames",
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
-		ZIndex = FRONT_LAYER,
-		Parent = self._figure,
+		ZIndex = FLAME_ZINDEX,
+		Parent = root,
 	})
 	for i = 1, FLAME_COUNT do
 		local spark = Core.new("Frame", {
@@ -253,7 +254,7 @@ function Character:_createFlames()
 			BackgroundColor3 = Color3.fromRGB(242, 246, 255),
 			BackgroundTransparency = 1,
 			Visible = false,
-			ZIndex = FRONT_LAYER,
+			ZIndex = FLAME_ZINDEX,
 			Parent = self._flameLayer,
 		})
 		table.insert(self._flames, { instance = spark, alive = false })
@@ -262,37 +263,40 @@ function Character:_createFlames()
 end
 
 function Character:EmitFlame()
-	if not self._flames or #self._flames == 0 then return end
-	local pixel = self._pixel
-	if pixel <= 0 then return end
+	if not self._flames or #self._flames == 0 or not self._flameLayer then return end
+	if not self.Back.Visible or not self._flameLayer.Parent.Visible then return end
+	local origin = self._flameLayer.AbsolutePosition
 	local color = self._currentEyeColor or Color3.fromRGB(242, 246, 255)
 	local countPerEye = 7
 	for eyeIndex, eye in ipairs(self._eyes) do
-		local socket = eye.socket
-		local centerX = socket.Column + socket.Width / 2 + (eye.iris.Position.X / pixel)
-		local centerY = socket.Row + socket.Height / 2 + (eye.iris.Position.Y / pixel)
-		-- diagonal direction: left eye goes up-left, right eye up-right
+		local eyePosition = eye.iris.AbsolutePosition
+		local eyeSize = eye.iris.AbsoluteSize
+		local centerX = eyePosition.X - origin.X + eyeSize.X / 2
+		local centerY = eyePosition.Y - origin.Y + eyeSize.Y / 2
 		local dirX = eyeIndex == 1 and -1 or 1
 		for n = 1, countPerEye do
 			local flame = self._flames[self._flameNext]
 			self._flameNext = self._flameNext % FLAME_COUNT + 1
 			flame.alive = true
 			flame.age = 0
-			flame.x = centerX + (math.random() - 0.5) * 4
-			flame.y = centerY + (math.random() - 0.5) * 2
-			flame.vx = dirX * (6 + math.random() * 10)
-			flame.vy = -(14 + math.random() * 12)
-			flame.size = math.random() < 0.5 and 3 or 4
+			flame.x = centerX + (math.random() - 0.5) * 8
+			flame.y = centerY + (math.random() - 0.5) * 4
+			flame.vx = dirX * (25 + math.random() * 35)
+			flame.vy = -(55 + math.random() * 45)
+			flame.size = math.random() < 0.5 and 4 or 5
 			flame.instance.BackgroundColor3 = color
+			flame.instance.BackgroundTransparency = 0
+			flame.instance.Position = UDim2.fromOffset(Core.round(flame.x), Core.round(flame.y))
+			flame.instance.Size = UDim2.fromOffset(flame.size, flame.size)
 			flame.instance.Visible = true
 		end
 	end
 end
 
 function Character:_stepFlames(deltaTime)
+	if not self._flameLayer then return end
+	self._flameLayer.Visible = self.Back.Visible and self._flameLayer.Parent.Visible
 	if #self._flames == 0 then return end
-	local pixel = self._pixel
-	if pixel <= 0 then return end
 	for _, flame in ipairs(self._flames) do
 		if flame.alive then
 			flame.age = flame.age + deltaTime
@@ -302,16 +306,13 @@ function Character:_stepFlames(deltaTime)
 			else
 				flame.x = flame.x + flame.vx * deltaTime
 				flame.y = flame.y + flame.vy * deltaTime
-				flame.vy = flame.vy + 40 * deltaTime -- gravity
+				flame.vy = flame.vy + 120 * deltaTime
 				local spent = flame.age / FLAME_LIFE
 				flame.instance.Position = UDim2.fromOffset(
-					Core.round(flame.x * pixel),
-					Core.round(flame.y * pixel)
+					Core.round(flame.x),
+					Core.round(flame.y)
 				)
-				flame.instance.Size = UDim2.fromOffset(
-					Core.round(flame.size * pixel),
-					Core.round(flame.size * pixel)
-				)
+				flame.instance.Size = UDim2.fromOffset(flame.size, flame.size)
 				flame.instance.BackgroundTransparency = spent
 			end
 		end
@@ -7030,12 +7031,13 @@ function Section.AddAvatarPreview(self, options)
 	local function updateCamera()
 		if not camera then return end
 		if rootPart and rootPart.Parent then
+			local forward = -rootPart.CFrame.LookVector
 			if math.abs(yaw) < 0.001 then
-				local camPos = rootPart.Position + rootPart.CFrame.LookVector * 6.5 + Vector3.new(0, 0.2, 0)
+				local camPos = rootPart.Position + forward * 6.5 + Vector3.new(0, 0.2, 0)
 				pcall(function() camera.CFrame = CFrame.lookAt(camPos, rootPart.Position - Vector3.new(0, 0.3, 0)) end)
 			else
 				local target = rootPart.Position + Vector3.new(0, 0.8, 0)
-				local offset = rootPart.CFrame.LookVector * (math.cos(yaw) * 6.5) + rootPart.CFrame.RightVector * (math.sin(yaw) * 6.5) + Vector3.new(0, 1.2, 0)
+				local offset = forward * (math.cos(yaw) * 6.5) + rootPart.CFrame.RightVector * (math.sin(yaw) * 6.5) + Vector3.new(0, 1.2, 0)
 				pcall(function() camera.CFrame = CFrame.lookAt(target + offset, target) end)
 			end
 		else
@@ -8495,37 +8497,11 @@ local function buildPageScene(scene, config, options, tab)
 		zone("LegR", "LEGS", "Right Leg", "RightUpperLeg", 1, 16, 3, 10)
 		scene:Put(group, x, y)
 		local figure = { Group = group, Zones = zones, X = x, Y = y }
-		function figure:RepositionButtons()
-			for _, z in ipairs(zones) do
-				if z.button then
-					z.button.Position = UDim2.new(0.5, Core.round((self.X + z.x) * scene.Cell), 0, Core.round((self.Y + z.y) * scene.Cell))
-				end
-			end
-		end
 		function figure:Move(nx, ny)
 			self.X, self.Y = nx, ny
 			scene:Put(group, nx, ny)
-			self:RepositionButtons()
 		end
 		if interactive == false then return figure end
-		for _, z in ipairs(zones) do
-			local button = Core.new("TextButton", {
-				Name = "BodyZone_" .. z.key,
-				Text = "",
-				BackgroundTransparency = 1,
-				Active = true,
-				ZIndex = 31,
-				Parent = scene.Stage,
-			})
-			button.Size = UDim2.fromOffset(Core.round(z.w * scene.Cell), Core.round(z.h * scene.Cell))
-			z.button = button
-			button.InputBegan:Connect(function(input)
-				if Core.isPress(input) then
-					figure:Select(z, true)
-				end
-			end)
-		end
-		figure:RepositionButtons()
 		local selected
 		local function matches(zone, value)
 			if zone.silent == value or zone.cam == value then return true end
@@ -8552,15 +8528,26 @@ local function buildPageScene(scene, config, options, tab)
 				end
 			end
 		end
-		function figure:SelectAt(px, py)
-			local lx, ly = px - self.X, py - self.Y
+		function figure:SelectAt(relX, relY)
 			for _, zone in ipairs(zones) do
-				if lx >= zone.x and lx <= zone.x + zone.w and ly >= zone.y and ly <= zone.y + zone.h then
+				if relX >= zone.x and relX <= zone.x + zone.w and relY >= zone.y and relY <= zone.y + zone.h then
 					self:Select(zone, true)
 					return zone
 				end
 			end
-			return nil
+			if relX < -10 or relX > 10 or relY < 0 or relY > 27 then return nil end
+			local zone
+			if relY < 6 then
+				if math.abs(relX) <= 6 then zone = zones[1] end
+			elseif relY < 16 then
+				if relX < -5 then zone = zones[3]
+				elseif relX > 5 then zone = zones[4]
+				else zone = zones[2] end
+			else
+				if relX < 0 then zone = zones[5] else zone = zones[6] end
+			end
+			if zone then self:Select(zone, true) end
+			return zone
 		end
 		function figure:Selected() return selected end
 		local initial = options.GetTargetPart and options.GetTargetPart() or "Head"
@@ -8625,7 +8612,8 @@ local function buildPageScene(scene, config, options, tab)
 		end
 		clickHandler = function(input)
 			local x, y = pointFromInput(input)
-			local selected = figure:SelectAt(x, y)
+			local relX, relY = x - figure.X, y - figure.Y
+			local selected = figure:SelectAt(relX, relY)
 			if selected then
 				pointerX, pointerY = figure.X + selected.x + selected.w / 2, figure.Y + selected.y + selected.h / 2
 			end
@@ -8645,7 +8633,7 @@ local function buildPageScene(scene, config, options, tab)
 			figure:Move(math.sin(now * 0.35) * 12, 7 + math.sin(now * 0.8) * 2)
 			moveFog(mist, now)
 			local selected = figure:Selected()
-			local active = options.IsCamlockActive and options.IsCamlockActive() or false
+			local active = options.IsCamlockEnabled and options.IsCamlockEnabled() or (options.IsCamlockActive and options.IsCamlockActive() or false)
 			local targetX = figure.X + selected.x + selected.w / 2 + (tonumber(read({ "Camlock", "PredictionX" }, 0)) or 0) * 20
 			local targetY = figure.Y + selected.y + selected.h / 2 + (tonumber(read({ "Camlock", "PredictionY" }, 0)) or 0) * 20
 			local goalX, goalY = active and targetX or 48, active and targetY or 14
@@ -8654,11 +8642,12 @@ local function buildPageScene(scene, config, options, tab)
 			crossX = Core.lerp(crossX, goalX, blend)
 			crossY = Core.lerp(crossY, goalY, blend)
 			scene:Put(cross, crossX, crossY)
-			status.Text = active and ("CAMLOCK: ACTIVE // TARGET: " .. selected.label) or "CAMLOCK: STANDBY"
+			status.Text = (active and "CAMLOCK: ACTIVE" or "CAMLOCK: STANDBY") .. " // TARGET: " .. selected.label
+			status.TextColor3 = active and VAVILON_ICE or theme:Color("TextDim")
 		end
 		clickHandler = function(input)
 			local x, y = pointFromInput(input)
-			figure:SelectAt(x, y)
+			figure:SelectAt(x - figure.X, y - figure.Y)
 		end
 	elseif config.Kind == "bullet" then
 		sky(Color3.fromRGB(4, 5, 9), Color3.fromRGB(18, 18, 25), 10)
@@ -8954,6 +8943,7 @@ local function buildPageScene(scene, config, options, tab)
 	end
 	local dragged = false
 	local pressPosition
+	local clickOnPress = config.Kind == "aim" or config.Kind == "camlock"
 	local grip = scene:OnDrag(function()
 		dragged = false
 		pressPosition = nil
@@ -8966,10 +8956,11 @@ local function buildPageScene(scene, config, options, tab)
 			if Core.isPress(input) then
 				dragged = false
 				pressPosition = input
+				if clickOnPress and clickHandler then clickHandler(input) end
 			end
 		end)
 		grip.Activated:Connect(function()
-			if not dragged and pressPosition and clickHandler then clickHandler(pressPosition) end
+			if not dragged and pressPosition and clickHandler and not clickOnPress then clickHandler(pressPosition) end
 			if onActivate then onActivate() end
 			pressPosition = nil
 		end)
