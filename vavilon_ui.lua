@@ -1011,17 +1011,26 @@ function Scenes.BuildMisc(bannerFrame, state, callbacks)
     local readout = label(r, 132, 3, 56, 7, "", C.ice, 26)
 
     local x, dir, run, history = 10, 1, 0, {}
+    local wasJumping = false
     table.insert(ctx.steps, function(dt, t, S)
-        local speed = math.clamp(num(S.walkSpeed, 16), 0, 250)
-        local jp = S.jumpPower
-        local jumping = jp == true or (type(jp) == "number" and jp > 50)
+        local speedEnabled = S.speedEnabled == true and S.speedActive == true
+        local jumpEnabled = S.jumpEnabled == true and S.jumpActive == true
+        local speed = speedEnabled and math.clamp(num(S.walkSpeed, 16), 16, 500) or 16
+        local jumpPower = jumpEnabled and math.clamp(num(S.jumpPower, 100), 30, 500) or 50
+        local jumping = jumpPower > 50
+        if jumping ~= wasJumping then
+            run = 0
+            wasJumping = jumping
+        end
         x += dir * (6 + speed * 0.75) * dt
         if x > GW - 20 then x, dir = GW - 20, -1 elseif x < 2 then x, dir = 2, 1 end
         run += dt
         local y = 46 + math.sin(t * 3) * 3
         if jumping then
-            local k = (run % 2) / 0.8
-            if k < 1 then y -= math.sin(k * math.pi) * 32 end
+            local jumpHeight = math.clamp(8 + jumpPower * 0.22, 12, 52)
+            local jumpTime = math.clamp(0.55 + jumpPower / 500, 0.55, 1.1)
+            local k = (run % 2) / jumpTime
+            if k < 1 then y -= math.sin(k * math.pi) * jumpHeight end
         end
         move(ghost, x, y)
         move(eyes, dir * 1.5, 0)
@@ -1032,7 +1041,7 @@ function Scenes.BuildMisc(bannerFrame, state, callbacks)
             local p = history[math.min(#history, i * 4)]
             move(s, p[1] - dir * i * 2 - (10 - i) / 2, p[2] + math.sin(t * 9 - i) * 2)
         end
-        readout.Text = string.format("WS %d%s", speed, jumping and " // JUMP" or "")
+        readout.Text = string.format("WS %d // JP %d%s", speed, jumpPower, jumping and " // JUMP" or "")
     end)
     return ctx.finish()
 end
@@ -4324,12 +4333,12 @@ function Window:_createHeader(options)
 		Parent = self._header,
 	})
 	local fold = self:_createControl(controls, "Fold", 0, function()
-		self:setMenuVisible(false)
+		self:SetCollapsed(not self._collapsed)
 	end)
 	self._foldIcons = { (Icons.centered(theme, "Minus", 1, "TextDim", fold)), (Icons.centered(theme, "Plus", 1, "TextDim", fold)) }
 	self._foldIcons[2].Visible = false
 	local close = self:_createControl(controls, "Close", 32, function()
-		self:setMenuVisible(false)
+		self:Hide()
 	end)
 	Icons.centered(theme, "Close", 1, "TextDim", close)
 	close.Modal = true -- frees the cursor in first person while the window is open
@@ -4804,6 +4813,10 @@ local function finishMenuVisibility(window, token, visible, force)
 	if window._destroyed or window._visibilityToken ~= token then return end
 	if not force and not window.isAnimating then return end
 	window._visibilityToken = token + 1
+	if window._stopTimeline then
+		window._stopTimeline()
+		window._stopTimeline = nil
+	end
 	local state = window._activeThrowState
 	if state then
 		restoreThrowState(window, state)
@@ -4842,6 +4855,11 @@ function Window:setMenuVisible(visible, silent, queued)
 		return
 	end
 	self._pendingMenuVisible = nil
+	stopThrowTweens(self)
+	if self._activeThrowState then
+		restoreThrowState(self, self._activeThrowState)
+		self._activeThrowState = nil
+	end
 	if visible == self._shown then
 		self.isMenuOpen = visible
 		if visible then
@@ -4852,22 +4870,14 @@ function Window:setMenuVisible(visible, silent, queued)
 			self._opener.Visible = false
 			self._loop:SetActive(true)
 		else
+			if self._stopTimeline then
+				self._stopTimeline()
+				self._stopTimeline = nil
+			end
 			self.Root.Visible = false
 			setMenuContainersVisible(self, false)
 			self:_rest()
 		end
-		return
-	end
-	if visible and not self._hasShown then
-		self._hasShown = true
-		self._shown = true
-		self.isMenuOpen = true
-		self.Root.Visible = true
-		setMenuContainersVisible(self, true)
-		self:_pose()
-		self._opener.Visible = false
-		self._loop:SetActive(true)
-		self:_play(1)
 		return
 	end
 	self:_cancelInteractions()
@@ -4885,21 +4895,26 @@ function Window:setMenuVisible(visible, silent, queued)
 			})
 		end)
 	end
-	task.spawn(function()
-		local ok, err = pcall(function()
-			if visible then self:_throwOpen(token) else self:_throwClose(token) end
-		end)
-		if not ok then warn("Vavilon window animation: " .. tostring(err)) end
-		finishMenuVisibility(self, token, visible, false)
-	end)
-	task.delay(0.5, function()
+	self._replaying = false
+	self._loop:SetActive(true)
+	if visible then
+		self._hasShown = true
+		self.Root.Visible = true
+		setMenuContainersVisible(self, true)
+		self._opener.Visible = false
+		self:_play(1)
+	else
+		self:_play(-1)
+	end
+	local duration = visible and Character.Duration or Character.Duration / HIDE_SPEED
+	task.delay(duration * 2 + 0.5, function()
 		finishMenuVisibility(self, token, visible, true)
 	end)
 end
 
 function Window:ToggleThrow()
-	if self._destroyed or self.isAnimating then return end
-	self:setMenuVisible(not self.isMenuOpen)
+	if self._destroyed then return end
+	self:setMenuVisible(not self.isMenuOpen, false, true)
 end
 
 function Window:_pose()
@@ -4939,6 +4954,11 @@ function Window:_play(direction)
 			self._stopTimeline = nil
 			if speed < 0 then
 				self:_rest()
+			end
+			if self.isAnimating and self._visibilityToken then
+				local token = self._visibilityToken
+				local visible = self._shown
+				task.defer(finishMenuVisibility, self, token, visible, true)
 			end
 		end
 	end)
@@ -5127,7 +5147,7 @@ function Window:_handleInput(input, processed)
 	local focused
 	pcall(function() focused = UserInputService:GetFocusedTextBox() end)
 	if input.KeyCode == self._toggleKey and not focused and not self._capture then
-		self:setMenuVisible(not self.isMenuOpen)
+		self:setMenuVisible(not self.isMenuOpen, false, true)
 		return
 	end
 	if focused or processed or self._capture then return end
@@ -7954,7 +7974,7 @@ function Adapter.CreateWindow(self, options)
 	end
 
 	function window:ToggleVisible()
-		self:setMenuVisible(not self.isMenuOpen)
+		self:setMenuVisible(not self.isMenuOpen, false, true)
 	end
 
 	function window:IsVisible()
@@ -8780,7 +8800,7 @@ function Section.AddAvatarPreview(self, options)
 		elseif not sourceModel or sourceModel == Players.LocalPlayer.Character then
 			nextSource = Players.LocalPlayer.Character
 		end
-		if nextSource and nextSource ~= sourceModel then self:SetCharacter(nextSource) end
+		if nextSource and nextSource ~= sourceModel then preview:SetCharacter(nextSource) end
 	end)
 	updateCamera()
 	preview:SetCharacter(options.GetCharacter and options.GetCharacter() or Players.LocalPlayer.Character)
@@ -9185,12 +9205,12 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	local statusPopupClose
 	tagButton.Activated:Connect(function()
 		if #row.Items == 0 then return end
-		local hasWhitelist, hasAutoTarget = false, false
+		local hasWhitelist, hasPriority = false, false
 		for _, item in ipairs(row.Items) do
 			if item == "Whitelist" then hasWhitelist = true end
-			if item == "Auto Target" then hasAutoTarget = true end
+			if item == "Priority" then hasPriority = true end
 		end
-		if not (hasWhitelist and hasAutoTarget) then
+		if not (hasWhitelist and hasPriority) then
 			row:SetIndex(row.Index % #row.Items + 1)
 			return
 		end
@@ -9199,7 +9219,7 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 			return
 		end
 		local popup, close
-		popup, close = self.Window:_openPopup(tagButton, 150, 100, function() statusPopupClose = nil end)
+		popup, close = self.Window:_openPopup(tagButton, 150, #row.Items * 32 + 4, function() statusPopupClose = nil end)
 		statusPopupClose = close
 		local layer = popup.Parent.Parent
 		layer.ZIndex = 50
@@ -9212,7 +9232,7 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 		popupStroke.Color = Color3.fromRGB(31, 33, 43)
 		popupStroke.Thickness = 1
 		popupStroke.Parent = popup
-		local modes = { "None", "Whitelist", "Auto Target" }
+		local modes = row.Items
 		local function choose(mode)
 			local index = 1
 			for i, item in ipairs(row.Items) do if item == mode then index = i break end end
@@ -9611,11 +9631,17 @@ function Adapter.CreateKeybindHUD(self, options)
 	list.Parent = listHolder
 	local function fitHud()
 		local size = content.AbsoluteSize
+		local hudScale = math.max(0.01, scale.Scale)
 		if size.X > 0 and size.Y > 0 then
-			hud.Size = UDim2.fromOffset(size.X, size.Y)
+			local width = math.floor(size.X / hudScale + 0.5)
+			local height = math.floor(size.Y / hudScale + 0.5)
+			if math.abs(hud.Size.X.Offset - width) > 0.5 or math.abs(hud.Size.Y.Offset - height) > 0.5 then
+				hud.Size = UDim2.fromOffset(width, height)
+			end
 		end
 	end
 	content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitHud)
+	scale:GetPropertyChangedSignal("Scale"):Connect(fitHud)
 	fitHud()
 	local inner = Core.new("Frame", {
 		Name = "InnerBorder",
@@ -9712,7 +9738,7 @@ function Adapter.CreateKeybindHUD(self, options)
 		local row = Core.new("TextLabel", {
 			Name = "BindRow",
 			Text = tostring(label or ""),
-			TextSize = 12,
+			TextSize = 14,
 			Font = Enum.Font.Code,
 			TextColor3 = steel,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -9721,7 +9747,7 @@ function Adapter.CreateKeybindHUD(self, options)
 			BackgroundTransparency = self._transparency,
 			TextTransparency = self._transparency,
 			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.fromOffset(0, 28),
+			Size = UDim2.fromOffset(0, 30),
 			LayoutOrder = order or (#self.Rows + 1),
 			ZIndex = 41,
 			Parent = listHolder,
@@ -9734,14 +9760,14 @@ function Adapter.CreateKeybindHUD(self, options)
 		rowStroke.Parent = row
 		local rowPadding = Instance.new("UIPadding")
 		rowPadding.Name = "Padding"
-		rowPadding.PaddingLeft = UDim.new(0, 10)
-		rowPadding.PaddingRight = UDim.new(0, 8)
+		rowPadding.PaddingLeft = UDim.new(0, 12)
+		rowPadding.PaddingRight = UDim.new(0, 10)
 		rowPadding.PaddingTop = UDim.new(0, 4)
 		rowPadding.PaddingBottom = UDim.new(0, 4)
 		rowPadding.Parent = row
 		local indicator = Core.new("Frame", {
 			Name = "Indicator",
-			Position = UDim2.fromOffset(4, 7),
+			Position = UDim2.fromOffset(4, 8),
 			Size = UDim2.fromOffset(2, 14),
 			BackgroundColor3 = ice,
 			BackgroundTransparency = self._transparency,
@@ -9782,10 +9808,16 @@ function Adapter.CreateKeybindHUD(self, options)
 		end
 		entry.Update = update
 		update()
+		fitHud()
 		return update
+	end
+	function controller:Fit()
+		fitHud()
+		task.defer(fitHud)
 	end
 	function controller:Refresh()
 		for _, entry in ipairs(self.Rows) do entry.Update() end
+		fitHud()
 	end
 	function controller:SetAccent()
 		self:Refresh()
@@ -9802,6 +9834,7 @@ function Adapter.CreateKeybindHUD(self, options)
 			self.List.FillDirection = Enum.FillDirection.Horizontal
 			self.List.VerticalAlignment = Enum.VerticalAlignment.Center
 		end
+		fitHud()
 	end
 	function controller:Destroy()
 		if self._destroyed then return end
@@ -9899,6 +9932,9 @@ local function styleSettingsControl(root)
 		end
 	end
 	walk(root, function(instance)
+		if (instance:IsA("TextLabel") or instance:IsA("TextButton") or instance:IsA("TextBox")) and instance.TextSize > 14 then
+			instance.TextSize = 14
+		end
 		if instance:IsA("UICorner") then
 			instance.CornerRadius = UDim.new(0, 0)
 		elseif instance:IsA("TextBox") then
@@ -11206,6 +11242,10 @@ local SceneIntegration = (function()
             local jump = settings.Jump or {}
             result.walkSpeed = number(field(speed, "Value", 50), 50)
             result.jumpPower = number(field(jump, "Value", 100), 100)
+            result.speedEnabled = field(speed, "Enabled", false) == true
+            result.speedActive = field(speed, "Active", false) == true
+            result.jumpEnabled = field(jump, "Enabled", false) == true
+            result.jumpActive = field(jump, "Active", false) == true
         elseif tabName == "Skin Changer" then
             local weapon = tab.Page:GetAttribute("VavilonWeapon") or "Revolver"
             local skinName = tostring(tab.Page:GetAttribute("VavilonSkin") or "Default")

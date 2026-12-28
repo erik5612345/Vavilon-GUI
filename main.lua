@@ -7595,7 +7595,8 @@ end
     local control
     local callback = function(v)
                 settings.Speed.Enabled = v
-                if not v then settings.Speed.Active = false
+                settings.Speed.Active = v
+                if not v then
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.WalkSpeed = 16 end end
                 end
             end
@@ -7655,7 +7656,8 @@ end
     local control
     local callback = function(v)
                 settings.Jump.Enabled = v
-                if not v then settings.Jump.Active = false
+                settings.Jump.Active = v
+                if not v then
                     if LocalPlayer.Character then local h = LocalPlayer.Character:FindFirstChild("Humanoid") if h then h.JumpPower = 50 end end
                 end
             end
@@ -8378,9 +8380,15 @@ end
 
         elseif tabName == "Whitelist" then
             panel:AddLabel("Moderators are detected automatically. Reaper eyes turn red while staff is present.", 12)
+            local function clearTargetState(player)
+                local userId = player.UserId
+                if state._tgtSel then state._tgtSel[userId] = nil end
+                if state._atTagAt then state._atTagAt[userId] = nil end
+                if state._atRetaliate then state._atRetaliate[userId] = nil end
+            end
             local function tgtTagName(v)
                 local cur = state.PlayerTags[v.UserId]
-                return cur == "whitelist" and "Whitelist" or cur == "autotarget" and "Auto Target" or "None"
+                return cur == "whitelist" and "Whitelist" or (cur == "priority" or cur == "autotarget") and "Priority" or "None"
             end
             local tgtRebuild
             local tgtSearch = panel:AddTextBox("Search players", "", nil)
@@ -8401,41 +8409,34 @@ end
                 end
                 for index, player in ipairs(players) do
                     local tagName = tgtTagName(player)
-                    local selected = tagName == "Auto Target" and 3 or tagName == "Whitelist" and 2 or 1
-                    local row = panel:AddPlayerRow(player.Name, { "None", "Whitelist", "Auto Target" }, selected, function()
+                    local selected = tagName == "Priority" and 3 or tagName == "Whitelist" and 2 or 1
+                    local row = panel:AddPlayerRow(player.Name, { "None", "Whitelist", "Priority" }, selected, function()
                         _playClick()
-                        state._tgtSel = { [player.UserId] = true }
-                        if state.PlayerTags[player.UserId] == "autotarget" then
+                        local current = state.PlayerTags[player.UserId]
+                        state._tgtSel = state._tgtSel or {}
+                        if current == "priority" or current == "autotarget" then
                             state.PlayerTags[player.UserId] = nil
-                            if state._atTagAt then state._atTagAt[player.UserId] = nil end
-                            if state._tgtSel then state._tgtSel[player.UserId] = nil end
-                            if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
+                            clearTargetState(player)
                         else
-                            state.PlayerTags[player.UserId] = "autotarget"
-                            state._atTagAt = state._atTagAt or {}
-                            state._atTagAt[player.UserId] = os.clock()
+                            state.PlayerTags[player.UserId] = "priority"
+                            state._tgtSel[player.UserId] = true
+                            if state._atTagAt then state._atTagAt[player.UserId] = nil end
+                            if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
                         end
                         tgtRebuild()
                     end, function(_, mode)
                         if mode == "Whitelist" then
                             state.PlayerTags[player.UserId] = "whitelist"
-                        elseif mode == "Auto Target" then
-                            state.PlayerTags[player.UserId] = "autotarget"
-                            state._atTagAt = state._atTagAt or {}
-                            state._atTagAt[player.UserId] = os.clock()
-                            state._tgtSel = { [player.UserId] = true }
+                        elseif mode == "Priority" then
+                            state.PlayerTags[player.UserId] = "priority"
                         else
                             state.PlayerTags[player.UserId] = nil
                         end
-                        if state.PlayerTags[player.UserId] ~= "autotarget" then
-                            if state._tgtSel then state._tgtSel[player.UserId] = nil end
-                            if state._atTagAt then state._atTagAt[player.UserId] = nil end
-                            if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
-                        end
+                        clearTargetState(player)
                         tgtRebuild()
                     end, player, tgtHolder)
                     row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 40)
-                    row.Frame.BackgroundColor3 = tagName == "Auto Target" and Color3.fromRGB(52, 44, 12)
+                    row.Frame.BackgroundColor3 = tagName == "Priority" and Color3.fromRGB(52, 44, 12)
                         or tagName == "Whitelist" and Color3.fromRGB(20, 42, 53)
                         or Color3.fromRGB(11, 12, 16)
                     tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 40)
@@ -9593,6 +9594,19 @@ end
             local function currentName()
                 return (configBox:Get() or ""):match("^%s*(.-)%s*$")
             end
+            local configRows = {}
+            local function refreshConfigSelection()
+                for name, row in pairs(configRows) do
+                    local selected = name == state.LastConfig
+                    row.BackgroundColor3 = selected and Color3.fromRGB(20, 24, 36) or Color3.fromRGB(11, 12, 16)
+                    row.TextColor3 = selected and Color3.fromRGB(158, 176, 204) or Color3.fromRGB(122, 132, 153)
+                    local stroke = row:FindFirstChildOfClass("UIStroke")
+                    if stroke then
+                        stroke.Color = selected and Color3.fromRGB(158, 176, 204) or panel.Window.Theme:Color("Edge")
+                        stroke.Thickness = selected and 2 or 1
+                    end
+                end
+            end
             panel:AddButton({
                 Name = "Save Config",
                 Primary = true,
@@ -9605,6 +9619,7 @@ end
                     _saveConfig(name)
                     state.LastConfig = name
                     configBox:Set(name, true)
+                    refreshConfigSelection()
                     if state._novaRequestRefresh then state._novaRequestRefresh() end
                 end,
             })
@@ -9612,7 +9627,12 @@ end
                 Name = "Load Config",
                 Callback = function()
                     local name = currentName()
-                    if name ~= "" then _loadConfig(name) end
+                    if name ~= "" then
+                        state.LastConfig = name
+                        configBox:Set(name, true)
+                        _loadConfig(name)
+                        refreshConfigSelection()
+                    end
                 end,
             })
             panel:AddButton({
@@ -9621,7 +9641,9 @@ end
                     local name = currentName()
                     if name == "" then return end
                     _deleteConfig(name)
+                    if state.LastConfig == name then state.LastConfig = "" end
                     configBox:Set("", true)
+                    refreshConfigSelection()
                     if state._novaRequestRefresh then state._novaRequestRefresh() end
                 end,
             })
@@ -9635,7 +9657,9 @@ end
                     local row = panel:AddButton(name, "Secondary", function()
                         state.LastConfig = name
                         configBox:Set(name, true)
+                        refreshConfigSelection()
                     end, list)
+                    configRows[name] = row
                     row.Position = UDim2.fromOffset(0, (index - 1) * 42)
                     row.Size = UDim2.new(1, 0, 0, 36)
                     row.TextXAlignment = Enum.TextXAlignment.Left
@@ -9646,12 +9670,16 @@ end
                     stroke.Thickness = 1
                     stroke.Parent = row
                 end
+                refreshConfigSelection()
                 list.CanvasSize = UDim2.fromOffset(0, #saved * 42)
             end
             panel:AddButton({
                 Name = "Reset Default Config",
                 Callback = function()
                     _resetToDefaults()
+                    state.LastConfig = ""
+                    configBox:Set("", true)
+                    refreshConfigSelection()
                 end,
             })
             panel:AddLabel("Use Load Config to apply a saved config.", 13)
@@ -11712,6 +11740,7 @@ do
                     hudList.VerticalAlignment = Enum.VerticalAlignment.Center
                 end
                 for _, fn in ipairs(hudRows) do pcall(fn) end
+                if _hudController.Fit then _hudController:Fit() end
             end
         end)
     end)))
@@ -16348,10 +16377,18 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
         -- v201: hotkey presses mirror their state as toasts
         if key == settings.Speed.Bind and settings.Speed.Enabled then
             settings.Speed.Active = not settings.Speed.Active
+            if not settings.Speed.Active and LocalPlayer.Character then
+                local h = LocalPlayer.Character:FindFirstChild("Humanoid")
+                if h then h.WalkSpeed = 16 end
+            end
             pcall(function() if state._toast then state._toast("Speed:  " .. (settings.Speed.Active and "ON" or "OFF"), settings.Speed.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
         if key == settings.Jump.Bind and settings.Jump.Enabled then
             settings.Jump.Active = not settings.Jump.Active
+            if not settings.Jump.Active and LocalPlayer.Character then
+                local h = LocalPlayer.Character:FindFirstChild("Humanoid")
+                if h then h.JumpPower = 50 end
+            end
             pcall(function() if state._toast then state._toast("Jump:  " .. (settings.Jump.Active and "ON" or "OFF"), settings.Jump.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
         if key == settings.Spider.Bind and settings.Spider.Enabled then
