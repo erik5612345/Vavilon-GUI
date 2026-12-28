@@ -4962,6 +4962,9 @@ function Window:_pose()
 	self._veil.Visible = t >= PANEL_TIME and content < 1
 	self._veil.BackgroundTransparency = content
 	self.Reaper:Pose(self._time)
+	if self._shown and not self.isAnimating and self.Reaper._enabled then
+		self.Reaper.Front.Visible = true
+	end
 end
 
 function Window:_play(direction)
@@ -9552,6 +9555,8 @@ local function selectorParent(options)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "_vavilonSelectorGui"
 	gui.DisplayOrder = 3000
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ResetOnSpawn = false
 	gui.Parent = parent or Players.LocalPlayer:WaitForChild("PlayerGui")
 	return gui, true
@@ -9566,7 +9571,7 @@ function Adapter.CreateModeSelector(self, options)
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = theme:Color("Background"),
 		BackgroundTransparency = 0.35,
-		ZIndex = 200,
+		ZIndex = 1,
 		Parent = parent,
 	})
 	local panel = Core.new("Frame", {
@@ -9575,6 +9580,7 @@ function Adapter.CreateModeSelector(self, options)
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(600, 320),
 		BackgroundTransparency = 1,
+		ZIndex = 2,
 		Parent = root,
 	})
 	Look.fill(theme, panel, "Shell", 2)
@@ -9637,6 +9643,7 @@ function Adapter.CreateModeSelector(self, options)
 			BackgroundTransparency = 1,
 			Size = UDim2.fromOffset(cardWidth, 174),
 			Position = UDim2.fromOffset(x, 96),
+			ZIndex = 3,
 			Parent = panel,
 		})
 		local fill = Look.fill(theme, button, item.Highlighted and "Hover" or "Card", 1)
