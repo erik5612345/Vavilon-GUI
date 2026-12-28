@@ -7179,53 +7179,25 @@ end
                     return
                 end
                 task.spawn(function()
-                    local command = "/char " .. nick
-                    local sent = false
-                    pcall(function()
-                        local channel = game:GetService("TextChatService").TextChannels.RBXGeneral
-                        if channel then
-                            channel:SendAsync(command)
-                            sent = true
-                        end
-                    end)
-                    pcall(function()
-                        local event = game:GetService("ReplicatedStorage").DefaultChatSystemChatEvents.SayMessageRequest
-                        if event then
-                            event:FireServer(command, "All")
-                            sent = true
-                        end
-                    end)
-                    if not sent then
-                        local userId = state._avatarResolveUserId and state._avatarResolveUserId(nick)
-                        if not userId then
-                            state._toast("Avatar: user not found: " .. nick)
-                            return
-                        end
-                        if not state._avatarApply then
-                            state._toast("Avatar: engine not initialized")
-                            return
-                        end
-                        local callOk, ok, err = pcall(state._avatarApply, userId)
-                        if not callOk then
-                            state._toast("Avatar: " .. tostring(ok))
-                            return
-                        elseif not ok then
-                            state._toast("Avatar: " .. tostring(err or "apply failed"))
-                            return
-                        end
+                    local okUser, userId = pcall(function() return Players:GetUserIdFromNameAsync(nick) end)
+                    if not okUser or not userId then
+                        state._toast("Avatar: user not found: " .. nick)
+                        return
                     end
-                    task.wait(0.8)
-                    if state._avatarPreviewModel then
-                        pcall(function() state._avatarPreviewModel:Destroy() end)
-                        state._avatarPreviewModel = nil
+                    if not state._avatarApply then
+                        state._toast("Avatar: engine not initialized")
+                        return
                     end
-                    local character = LocalPlayer.Character
-                    if not character then
-                        local okWait, waited = pcall(function() return LocalPlayer:WaitForChild("Character", 1) end)
-                        character = okWait and waited or nil
+                    local callOk, ok, err = pcall(state._avatarApply, userId)
+                    if not callOk then
+                        state._toast("Avatar: " .. tostring(ok))
+                        return
+                    elseif not ok then
+                        state._toast("Avatar: " .. tostring(err or "apply failed"))
+                        return
                     end
-                    if character then pcall(function() preview:SetCharacter(character) end) end
-                    state._toast(sent and "Avatar: /char sent" or "Avatar: applied")
+                    if LocalPlayer.Character then pcall(function() preview:SetCharacter(LocalPlayer.Character) end) end
+                    state._toast("Avatar: applied")
                 end)
             end
             panel:AddButton({ Name = "Apply avatar", Primary = true, Callback = applyFromBox })
@@ -10854,20 +10826,6 @@ do
             if sourcePart and targetPart and sourcePart:IsA("BasePart") and targetPart:IsA("BasePart") then
                 pcall(function() targetPart.Color = sourcePart.Color end)
                 pcall(function() targetPart.Material = sourcePart.Material end)
-                if not targetPart:IsA("MeshPart") then
-                    local sourceMesh = sourcePart:FindFirstChildOfClass("SpecialMesh")
-                    if sourceMesh then
-                        local targetMesh = targetPart:FindFirstChildOfClass("SpecialMesh")
-                        if not targetMesh then
-                            targetMesh = Instance.new("SpecialMesh")
-                            targetMesh.Parent = targetPart
-                        end
-                        for _, property in ipairs({ "MeshType", "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture" }) do
-                            local ok, value = pcall(function() return sourceMesh[property] end)
-                            if ok and value ~= nil then pcall(function() targetMesh[property] = value end) end
-                        end
-                    end
-                end
             end
         end
     end
@@ -10876,34 +10834,54 @@ do
         if handle and handle:IsA("BasePart") then return handle end
         return _charFirstPart(accessory)
     end
+    local R15_ATTACHMENT_NAMES = { "HatAttachment", "HairAttachment", "BodyBackAttachment", "NeckAttachment", "FaceFrontAttachment" }
+    local function _charFindR15BodyAttachment(target, accClone, attachmentName)
+        for _, partName in ipairs({ "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg" }) do
+            local part = target:FindFirstChild(partName)
+            if part then
+                local attachment = part:FindFirstChild(attachmentName, true)
+                if attachment and attachment:IsA("Attachment") and not accClone:IsAncestorOf(attachment) then
+                    return attachment
+                end
+            end
+        end
+        return nil
+    end
+    local function _charWeldR15Accessory(target, accClone, handle)
+        if not handle then return false end
+        local accAtt
+        for _, name in ipairs(R15_ATTACHMENT_NAMES) do
+            accAtt = handle:FindFirstChild(name, true)
+            if accAtt then break end
+        end
+        if not accAtt then
+            for _, object in ipairs(handle:GetDescendants()) do
+                if object:IsA("Attachment") then accAtt = object break end
+            end
+        end
+        if not accAtt then return false end
+        local bodyAtt = _charFindR15BodyAttachment(target, accClone, accAtt.Name)
+        if not bodyAtt then return false end
+        for _, joint in ipairs(accClone:GetDescendants()) do
+            if joint:IsA("Weld") or joint:IsA("WeldConstraint") then pcall(function() joint:Destroy() end) end
+        end
+        local bodyPart = bodyAtt.Parent
+        handle.CFrame = bodyPart.CFrame * bodyAtt.CFrame * accAtt.CFrame:Inverse()
+        local weld = Instance.new("Weld")
+        weld.Part0 = bodyPart
+        weld.Part1 = handle
+        weld.C0 = bodyAtt.CFrame
+        weld.C1 = accAtt.CFrame
+        weld.Parent = handle
+        return true
+    end
     local function _charAttachAccessory(target, accClone)
         if not target or not accClone then return false end
         accClone.Parent = target
         local humanoid = target:FindFirstChildOfClass("Humanoid")
         local handle = _charAccessoryHandle(accClone)
-        if handle and humanoid and humanoid.RigType == Enum.HumanoidRigType.R6 then
-            for _, joint in ipairs(accClone:GetDescendants()) do
-                if joint:IsA("Weld") or joint:IsA("WeldConstraint") then
-                    local part0IsHandle = joint.Part0 == handle
-                    local part1IsHandle = joint.Part1 == handle
-                    if part0IsHandle or part1IsHandle then
-                        local other = part0IsHandle and joint.Part1 or joint.Part0
-                        if other and other:IsA("BasePart") and not accClone:IsAncestorOf(other) then
-                            local targetPart = target:FindFirstChild(other.Name)
-                            if targetPart and targetPart ~= handle then
-                                local relative = other.CFrame:ToObjectSpace(handle.CFrame)
-                                handle.CFrame = targetPart.CFrame * relative
-                                if part0IsHandle then
-                                    joint.Part0, joint.Part1 = handle, targetPart
-                                else
-                                    joint.Part0, joint.Part1 = targetPart, handle
-                                end
-                                return true
-                            end
-                        end
-                    end
-                end
-            end
+        if humanoid and humanoid.RigType == Enum.HumanoidRigType.R15 and _charWeldR15Accessory(target, accClone, handle) then
+            return true
         end
         if humanoid and humanoid.AddAccessory then
             local okAdded = pcall(function() humanoid:AddAccessory(accClone) end)
@@ -10920,7 +10898,10 @@ do
         if not accAtt then pcall(function() accClone:Destroy() end) return false end
         local bodyAtt
         for _, object in ipairs(target:GetDescendants()) do
-            if object:IsA("Attachment") and object.Name == accAtt.Name then bodyAtt = object break end
+            if object:IsA("Attachment") and object.Name == accAtt.Name and not accClone:IsAncestorOf(object) then
+                bodyAtt = object
+                break
+            end
         end
         if not bodyAtt or not bodyAtt.Parent or not bodyAtt.Parent:IsA("BasePart") then
             pcall(function() accClone:Destroy() end) return false
@@ -11340,7 +11321,200 @@ do
         end
         return source
     end
+    local R15_ANIMATION_FOLDERS = { idle = true, walk = true, run = true, jump = true, fall = true, climb = true, swim = true, emote = true }
+    local function _charR15AnimationFolder(name)
+        local lowered = string.lower(tostring(name or ""))
+        for kind in pairs(R15_ANIMATION_FOLDERS) do
+            if lowered == kind or lowered == kind .. "animation" or lowered == kind .. "s" then return kind end
+        end
+        return nil
+    end
+    local function _charCopyR15BodyColors(source, target)
+        local sourceColors = source:FindFirstChildOfClass("BodyColors")
+        if not sourceColors then return end
+        local targetColors = target:FindFirstChildOfClass("BodyColors")
+        if not targetColors then
+            targetColors = Instance.new("BodyColors")
+            targetColors.Parent = target
+        end
+        for _, property in ipairs({ "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }) do
+            local ok, value = pcall(function() return sourceColors[property] end)
+            if ok and value ~= nil then pcall(function() targetColors[property] = value end) end
+        end
+    end
+    local function _charCopyR15Clothing(source, target, className)
+        local sourceClothing = source:FindFirstChildOfClass(className)
+        if not sourceClothing then return end
+        local ok, cloned = pcall(function() return sourceClothing:Clone() end)
+        if ok and cloned then cloned.Parent = target end
+    end
+    local function _charCopyR15Face(source, target)
+        local sourceHead = source:FindFirstChild("Head", true)
+        local targetHead = target:FindFirstChild("Head", true)
+        if not sourceHead or not targetHead then return end
+        local sourceFace = sourceHead:FindFirstChild("Face") or sourceHead:FindFirstChild("face")
+        if not sourceFace or not sourceFace:IsA("Decal") then return end
+        local targetFace = targetHead:FindFirstChild("Face") or targetHead:FindFirstChild("face")
+        if targetFace then
+            pcall(function() targetFace.Texture = sourceFace.Texture end)
+        else
+            local ok, cloned = pcall(function() return sourceFace:Clone() end)
+            if ok and cloned then
+                cloned.Name = "Face"
+                cloned.Parent = targetHead
+            end
+        end
+    end
+    local function _charCopyAnimateConfig(sourceParent, targetParent)
+        for _, object in ipairs(sourceParent:GetChildren()) do
+            if object:IsA("StringValue") then
+                local targetObject = targetParent:FindFirstChild(object.Name)
+                if not targetObject then
+                    targetObject = Instance.new("StringValue")
+                    targetObject.Name = object.Name
+                    targetObject.Parent = targetParent
+                end
+                if targetObject:IsA("StringValue") then pcall(function() targetObject.Value = object.Value end) end
+            elseif object:IsA("Animation") then
+                local targetObject = targetParent:FindFirstChild(object.Name)
+                if not targetObject then
+                    targetObject = Instance.new("Animation")
+                    targetObject.Name = object.Name
+                    targetObject.Parent = targetParent
+                end
+                if targetObject:IsA("Animation") then pcall(function() targetObject.AnimationId = object.AnimationId end) end
+            elseif object:IsA("Folder") then
+                local targetFolder = targetParent:FindFirstChild(object.Name)
+                if not targetFolder then
+                    targetFolder = Instance.new("Folder")
+                    targetFolder.Name = object.Name
+                    targetFolder.Parent = targetParent
+                end
+                _charCopyAnimateConfig(object, targetFolder)
+            end
+        end
+    end
+    local R15_ANIMATION_SLOTS = {
+        idle = { "Animation1", "Animation2" },
+        walk = { "WalkAnim" },
+        run = { "RunAnim" },
+        jump = { "JumpAnim" },
+        fall = { "FallAnim" },
+        climb = { "ClimbAnim" },
+        swim = { "SwimAnim" },
+    }
+    local function _charSetR15AnimationSlot(targetAnimate, folderName, slotName, animationId)
+        local folder = targetAnimate:FindFirstChild(folderName)
+        if not folder then
+            folder = Instance.new("Folder")
+            folder.Name = folderName
+            folder.Parent = targetAnimate
+        end
+        local value = folder:FindFirstChild(slotName)
+        if not value then
+            value = Instance.new("StringValue")
+            value.Name = slotName
+            value.Parent = folder
+        end
+        if value:IsA("StringValue") then pcall(function() value.Value = animationId end) end
+    end
+    local function _charCopyR15Animations(source, targetAnimate)
+        if not targetAnimate then return end
+        local animationsByFolder, emotionAnimations = {}, {}
+        local sourceAnimate = source:FindFirstChild("Animate", true)
+        if sourceAnimate then _charCopyAnimateConfig(sourceAnimate, targetAnimate) end
+        for _, object in ipairs(source:GetDescendants()) do
+            if object:IsA("Folder") then
+                local folderName = _charR15AnimationFolder(object.Name)
+                if folderName then
+                    local targetFolder = targetAnimate:FindFirstChild(folderName)
+                    if not targetFolder then
+                        targetFolder = Instance.new("Folder")
+                        targetFolder.Name = folderName
+                        targetFolder.Parent = targetAnimate
+                    end
+                    _charCopyAnimateConfig(object, targetFolder)
+                end
+            elseif object:IsA("Animation") and object.AnimationId ~= "" then
+                local folderName = "emote"
+                local parent = object.Parent
+                while parent and parent ~= source do
+                    local kind = _charR15AnimationFolder(parent.Name)
+                    if kind then folderName = kind break end
+                    parent = parent.Parent
+                end
+                local targetFolder = targetAnimate:FindFirstChild(folderName)
+                if not targetFolder then
+                    targetFolder = Instance.new("Folder")
+                    targetFolder.Name = folderName
+                    targetFolder.Parent = targetAnimate
+                end
+                local targetAnimation = targetFolder:FindFirstChild(object.Name)
+                if not targetAnimation then
+                    targetAnimation = Instance.new("Animation")
+                    targetAnimation.Name = object.Name
+                    targetAnimation.Parent = targetFolder
+                end
+                if targetAnimation:IsA("Animation") then pcall(function() targetAnimation.AnimationId = object.AnimationId end) end
+                if folderName == "emote" then
+                    table.insert(emotionAnimations, object)
+                elseif R15_ANIMATION_SLOTS[folderName] then
+                    animationsByFolder[folderName] = animationsByFolder[folderName] or {}
+                    table.insert(animationsByFolder[folderName], object.AnimationId)
+                end
+            elseif object:IsA("StringValue") and string.lower(object.Name):match("^emote") then
+                local targetObject = targetAnimate:FindFirstChild(object.Name, true)
+                if targetObject and targetObject:IsA("StringValue") then pcall(function() targetObject.Value = object.Value end) end
+            end
+        end
+        for folderName, animationIds in pairs(animationsByFolder) do
+            local slots = R15_ANIMATION_SLOTS[folderName]
+            for index, animationId in ipairs(animationIds) do
+                local slotName = slots[index] or slots[#slots]
+                if slotName then _charSetR15AnimationSlot(targetAnimate, folderName, slotName, animationId) end
+            end
+        end
+        for index, animation in ipairs(emotionAnimations) do
+            local targetValue = targetAnimate:FindFirstChild("Emote" .. index, true)
+            if targetValue and targetValue:IsA("StringValue") then pcall(function() targetValue.Value = animation.AnimationId end) end
+            local namedAnimation = targetAnimate:FindFirstChild(animation.Name, true)
+            if namedAnimation and namedAnimation:IsA("Animation") then pcall(function() namedAnimation.AnimationId = animation.AnimationId end) end
+        end
+        local emoteFolder = targetAnimate:FindFirstChild("emote")
+        if emoteFolder then
+            local animationIndex = 0
+            for _, child in ipairs(emoteFolder:GetChildren()) do
+                if child:IsA("Animation") then
+                    animationIndex = animationIndex + 1
+                    local sourceAnimation = emotionAnimations[animationIndex]
+                    if sourceAnimation then pcall(function() child.AnimationId = sourceAnimation.AnimationId end) end
+                end
+            end
+        end
+    end
+    local function _charApplyR15Appearance(target, appearance)
+        if not target or not appearance then return false, "invalid appearance" end
+        local humanoid = target:FindFirstChildOfClass("Humanoid")
+        if not humanoid or humanoid.RigType ~= Enum.HumanoidRigType.R15 then return false, "R15 character required" end
+        _charClearAppearance(target)
+        _charCopyR15BodyColors(appearance, target)
+        _charCopyR15Clothing(appearance, target, "Shirt")
+        _charCopyR15Clothing(appearance, target, "Pants")
+        _charCopyR15Clothing(appearance, target, "ShirtGraphic")
+        _charCopyR15Face(appearance, target)
+        for _, object in ipairs(appearance:GetDescendants()) do
+            if object:IsA("Accessory") then
+                local ok, cloned = pcall(function() return object:Clone() end)
+                if ok and cloned then _charAttachAccessory(target, cloned) end
+            end
+        end
+        pcall(function() _charCopyR15Animations(appearance, target:FindFirstChild("Animate", true)) end)
+        pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Landed) end)
+        return true
+    end
     state._avatarApply = function(userId)
+        userId = tonumber(userId)
+        if not userId then return false, "invalid user id" end
         local char = LocalPlayer.Character
         if not char then
             local okWait, waited = pcall(function() return LocalPlayer:WaitForChild("Character", 5) end)
@@ -11348,18 +11522,17 @@ do
         end
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return false, "no character" end
-        local sourceModel, loadError = state._avatarLoadModel(userId)
-        if not sourceModel then return false, tostring(loadError or "avatar model unavailable") end
-        local okTransfer, transferError = pcall(_charTransferModel, sourceModel, char)
-        if okTransfer then pcall(_charApplyAnimations, char, state._avatarLastAvatar) end
-        if not okTransfer then
-            pcall(function() sourceModel:Destroy() end)
-            return false, "avatar transfer failed: " .. tostring(transferError)
-        end
-        if state._avatarPreviewModel and state._avatarPreviewModel ~= sourceModel then
+        if hum.RigType ~= Enum.HumanoidRigType.R15 then return false, "R15 character required" end
+        local appearance
+        local okAppearance = pcall(function() appearance = Players:GetCharacterAppearanceAsync(userId) end)
+        if not okAppearance or not appearance then return false, "avatar data unavailable" end
+        local okApply, applyOk, applyError = pcall(_charApplyR15Appearance, char, appearance)
+        if not okApply then return false, tostring(applyOk) end
+        if not applyOk then return false, tostring(applyError or "apply failed") end
+        if state._avatarPreviewModel then
             pcall(function() state._avatarPreviewModel:Destroy() end)
+            state._avatarPreviewModel = nil
         end
-        state._avatarPreviewModel = sourceModel
         state._setHeadless(char, settings.Avatar.Headless)
         state._accSetHidden(char, settings.Avatar.NoAccessories)
         if state._korbloxClearBone then state._korbloxClearBone(char) end
