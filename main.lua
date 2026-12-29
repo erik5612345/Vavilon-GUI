@@ -306,6 +306,26 @@ local state = {
     AccT = setmetatable({}, { __mode = "k" }),
 }
 
+state._setAvatarTarget = function(nameOrId, userId)
+    local nickname = tostring(nameOrId)
+    local numericId = tonumber(userId)
+    if not numericId and (type(nameOrId) == "number" or type(nameOrId) == "string") then
+        numericId = tonumber(nameOrId)
+    end
+    state._avatarAppliedNickname = nickname
+    state.activeAvatarTarget = {
+        nickname = nickname,
+        userId = numericId,
+        targetUserId = numericId,
+        source = nameOrId,
+    }
+end
+
+state._clearAvatarTarget = function()
+    state._avatarAppliedNickname = nil
+    state.activeAvatarTarget = nil
+end
+
 local function _tagUserId(playerOrId)
     if type(playerOrId) == "number" then return playerOrId end
     if type(playerOrId) == "table" or typeof(playerOrId) == "Instance" then
@@ -4025,6 +4045,7 @@ state._coreGuiSweep = function(tag)
 end
 local function _killAll()
     state._killed = true
+    state._clearAvatarTarget()
     state._gameSelectOpen = false
     _keybindCapture = false
     if type(getgenv) == "function" then getgenv().VAVILON_DEAD = true end
@@ -4194,8 +4215,9 @@ local function _killAll()
             local char = LocalPlayer.Character
             state._setHeadless(char, false)
             local extra = state.NovaUI and state.NovaUI.Extra
+            if extra and type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
             if extra and type(extra.SetKorblox) == "function" then
-                pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+                pcall(extra.SetKorblox, char, false)
             end
         end
         -- v152: bring hidden accessories back (v171: the old call read an undefined
@@ -6125,28 +6147,36 @@ do
         return state.NovaUI and state.NovaUI.Extra
     end
 
-    state._avatarExtraApply = function(nameOrId)
+    local function applyCurrentAvatarState(char)
+        local extra = avatarExtra()
+        if state._setHeadless then pcall(state._setHeadless, char, settings.Avatar.Headless) end
+        if state._accSetHidden then pcall(state._accSetHidden, char, settings.Avatar.NoAccessories) end
+        if extra and type(extra.SetKorblox) == "function" then
+            pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+        end
+    end
+
+    state._avatarExtraApply = function(nameOrId, options)
+        options = options or {}
         local extra = avatarExtra()
         if not extra or type(extra.ApplyAppearance) ~= "function" then
             return false, "extra unavailable"
         end
         local char = LocalPlayer.Character
         if not char then return false, "no character" end
-        local callOk, applied, err = pcall(extra.ApplyAppearance, char, nameOrId)
+        local callOk, applied, err, appliedUserId = pcall(extra.ApplyAppearance, char, nameOrId)
         if not callOk then return false, tostring(applied) end
         if not applied then return false, tostring(err or "apply failed") end
-        state._avatarAppliedNickname = tostring(nameOrId)
-        if state._setHeadless then pcall(state._setHeadless, char, settings.Avatar.Headless) end
-        if state._accSetHidden then pcall(state._accSetHidden, char, settings.Avatar.NoAccessories) end
-        if type(extra.SetKorblox) == "function" then
-            pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
-        end
-        local preview = state._novaAvatarPreview
-        if preview then
-            if type(preview.LoadUser) == "function" then
-                pcall(function() preview:LoadUser(nameOrId) end)
-            elseif preview.VP and type(preview.VP.LoadUser) == "function" then
-                pcall(function() preview.VP.LoadUser(nameOrId) end)
+        if not options.silent then state._setAvatarTarget(nameOrId, appliedUserId) end
+        applyCurrentAvatarState(char)
+        if not options.silent then
+            local preview = state._novaAvatarPreview
+            if preview then
+                if type(preview.LoadUser) == "function" then
+                    pcall(function() preview:LoadUser(nameOrId) end)
+                elseif preview.VP and type(preview.VP.LoadUser) == "function" then
+                    pcall(function() preview.VP.LoadUser(nameOrId) end)
+                end
             end
         end
         if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
@@ -6155,7 +6185,7 @@ do
 
     state._avatarExtraReset = function()
         local extra = avatarExtra()
-        state._avatarAppliedNickname = nil
+        state._clearAvatarTarget()
         if state._avatarPreviewModel then
             pcall(function() state._avatarPreviewModel:Destroy() end)
             state._avatarPreviewModel = nil
@@ -6171,6 +6201,7 @@ do
         local char = LocalPlayer.Character
         local callOk, result, err = true, true, nil
         if extra and char then
+            if type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
             callOk, result, err = pcall(extra.ResetAppearance, char)
             if type(extra.SetKorblox) == "function" then
                 pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
@@ -6211,9 +6242,38 @@ do
         label.Visible = false
         grid.Visible = false
 
+        local stopButton = Instance.new("TextButton")
+        stopButton.Name = "StopEmote"
+        stopButton.Text = "Stop"
+        stopButton.Font = Enum.Font.Code
+        stopButton.TextSize = 11
+        stopButton.TextColor3 = Color3.fromRGB(158, 176, 204)
+        stopButton.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+        stopButton.BorderSizePixel = 0
+        stopButton.AutoButtonColor = false
+        stopButton.LayoutOrder = 999
+        stopButton.Parent = grid
+        local stopStroke = Instance.new("UIStroke")
+        stopStroke.Color = Color3.fromRGB(31, 33, 43)
+        stopStroke.Thickness = 1
+        stopStroke.Parent = stopButton
+        stopButton.MouseEnter:Connect(function()
+            stopButton.TextColor3 = Color3.fromRGB(201, 74, 90)
+        end)
+        stopButton.MouseLeave:Connect(function()
+            stopButton.TextColor3 = Color3.fromRGB(158, 176, 204)
+        end)
+        stopButton.Activated:Connect(function()
+            local current = avatarExtra()
+            local character = LocalPlayer.Character
+            if not current or not character or type(current.StopEmote) ~= "function" then return end
+            local ok, result = pcall(current.StopEmote, character)
+            if not ok then state._toast("Avatar: " .. tostring(result)) end
+        end)
+
         local function refresh()
             for _, child in ipairs(grid:GetChildren()) do
-                if child:IsA("TextButton") then child:Destroy() end
+                if child:IsA("TextButton") and child.Name ~= "StopEmote" then child:Destroy() end
             end
             local extra = avatarExtra()
             local emotes = {}
@@ -6236,6 +6296,7 @@ do
             end
             label.Visible = #emotes > 0
             grid.Visible = label.Visible
+            stopButton.LayoutOrder = #emotes + 1
             for index, emote in ipairs(emotes) do
                 local button = Instance.new("TextButton")
                 button.Name = "Emote"
@@ -6284,16 +6345,27 @@ do
 
     if not state._avatarExtraRespawnConnected then
         state._avatarExtraRespawnConnected = true
+        table.insert(state.Connections, LocalPlayer.CharacterRemoving:Connect(function(char)
+            local extra = avatarExtra()
+            if extra and type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
+        end))
         table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
             task.spawn(function()
                 local extra = avatarExtra()
-                if not extra then return end
-                if state._avatarAppliedNickname then
-                    pcall(state._avatarExtraApply, state._avatarAppliedNickname)
+                if extra and type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
+                local target = state.activeAvatarTarget
+                local applied = false
+                if target and state.activeAvatarTarget == target then
+                    local source = target.userId or target.nickname or target.source
+                    if extra and type(extra.ApplyAppearance) == "function" and source then
+                        local callOk, result = pcall(state._avatarExtraApply, source, { silent = true })
+                        applied = callOk and result == true
+                    elseif not extra and state._avatarApply and target.userId then
+                        local callOk, result = pcall(state._avatarApply, target.userId, target.nickname)
+                        applied = callOk and result == true
+                    end
                 end
-                if type(extra.SetKorblox) == "function" then
-                    pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
-                end
+                if not applied then applyCurrentAvatarState(char) end
                 local preview = state._novaAvatarPreview
                 if preview and type(preview.SetState) == "function" then
                     pcall(function()
@@ -7544,7 +7616,7 @@ end
                         state._toast("Avatar: engine not initialized")
                         return
                     end
-                    local callOk, ok, err = pcall(state._avatarApply, userId)
+                    local callOk, ok, err = pcall(state._avatarApply, userId, nick)
                     if not callOk then
                         state._toast("Avatar: " .. tostring(ok))
                         return
@@ -7568,13 +7640,14 @@ end
                         end
                     end)
                 else
+                    state._clearAvatarTarget()
                     if state._avatarPreviewModel then
                         pcall(function() state._avatarPreviewModel:Destroy() end)
                         state._avatarPreviewModel = nil
                     end
                     local extra = state.NovaUI and state.NovaUI.Extra
                     if LocalPlayer.Character and extra and type(extra.SetKorblox) == "function" then
-                        pcall(extra.SetKorblox, LocalPlayer.Character, settings.Avatar.Korblox)
+                        pcall(extra.SetKorblox, LocalPlayer.Character, false)
                     end
                     pcall(function() preview:SetCharacter(LocalPlayer.Character) end)
                     state._toast("Avatar: reset")
@@ -12080,7 +12153,7 @@ do
         pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Landed) end)
         return true
     end
-    state._avatarApply = function(userId)
+    state._avatarApply = function(userId, nickname)
         userId = tonumber(userId)
         if not userId then return false, "invalid user id" end
         local char = LocalPlayer.Character
@@ -12091,12 +12164,17 @@ do
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return false, "no character" end
         if hum.RigType ~= Enum.HumanoidRigType.R15 then return false, "R15 character required" end
-        local appearance
-        local okAppearance = pcall(function() appearance = Players:GetCharacterAppearanceAsync(userId) end)
-        if not okAppearance or not appearance then return false, "avatar data unavailable" end
+        state._avatarAppearanceCache = state._avatarAppearanceCache or {}
+        local appearance = state._avatarAppearanceCache[userId]
+        if not appearance then
+            local okAppearance = pcall(function() appearance = Players:GetCharacterAppearanceAsync(userId) end)
+            if not okAppearance or not appearance then return false, "avatar data unavailable" end
+            state._avatarAppearanceCache[userId] = appearance
+        end
         local okApply, applyOk, applyError = pcall(_charApplyR15Appearance, char, appearance)
         if not okApply then return false, tostring(applyOk) end
         if not applyOk then return false, tostring(applyError or "apply failed") end
+        state._setAvatarTarget(nickname or userId, userId)
         state._setHeadless(char, settings.Avatar.Headless)
         state._accSetHidden(char, settings.Avatar.NoAccessories)
         local extra = state.NovaUI and state.NovaUI.Extra
@@ -12148,7 +12226,7 @@ do
                 _charLog("user not found: " .. nick)
                 return
             end
-            local callOk, ok, err = pcall(state._avatarApply, userId)
+            local callOk, ok, err = pcall(state._avatarApply, userId, nick)
             if not callOk then
                 _charLog("failed: " .. tostring(ok))
             elseif ok then
@@ -16979,14 +17057,16 @@ if type(getgenv) == "function" then
         -- v139: restore game visuals (executor eject never did - other players stayed glitched)
         do
             local _lch = LocalPlayer.Character
+            state._clearAvatarTarget()
             if _lch then
                 pcall(function()
                     state._setHeadless(_lch, false)
                 end)
                 pcall(function() state._accSetHidden(_lch, false) end)
                 local extra = state.NovaUI and state.NovaUI.Extra
+                if extra and type(extra.StopEmote) == "function" then pcall(extra.StopEmote, _lch) end
                 if extra and type(extra.SetKorblox) == "function" then
-                    pcall(extra.SetKorblox, _lch, settings.Avatar.Korblox)
+                    pcall(extra.SetKorblox, _lch, false)
                 end
             end
             pcall(function() state._releaseGrabs() end)

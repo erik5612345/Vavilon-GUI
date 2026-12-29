@@ -39,6 +39,7 @@ local nextRequestId = 0
 local AVATAR_REQUEST_TIMEOUT = 20
 local descriptionCache = {}
 local appearanceCache = {}
+local modelCache = {}
 local userIdCache = {}
 local assetObjectsCache = {}
 local preloadedAssets = {}
@@ -205,9 +206,45 @@ local function fetchAppearance(userId)
 	return model
 end
 
-local function buildModel(desc)
-	return safe(function() return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15) end)
+local MODEL_SCALE_PROPERTIES = {
+	"HeightScale", "WidthScale", "DepthScale", "HeadScale", "ProportionScale", "BodyTypeScale",
+	"BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "BodyProportionScale",
+}
+
+local function modelCacheKey(userId, desc)
+	if not userId or not desc then return nil end
+	local key = { tostring(userId) }
+	for _, property in ipairs(MODEL_SCALE_PROPERTIES) do
+		local ok, value = pcall(function() return desc[property] end)
+		key[#key + 1] = tostring(ok and value or "")
+	end
+	return table.concat(key, ":")
+end
+
+local function buildModel(desc, cacheKey)
+	if cacheKey then
+		local cached = modelCache[cacheKey]
+		if cached then
+			local copied = cloneAvatarModel(cached)
+			if copied then return copied end
+			modelCache[cacheKey] = nil
+		end
+	end
+	local model = safe(function() return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15) end)
 		or safe(function() return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15) end)
+	if model and cacheKey then
+		local template = cloneAvatarModel(model)
+		if template then
+			pcall(function() template.Parent = nil end)
+			modelCache[cacheKey] = template
+			local copied = cloneAvatarModel(template)
+			if copied then
+				pcall(function() model:Destroy() end)
+				return copied
+			end
+		end
+	end
+	return model
 end
 
 local function asyncCall(fn, timeout, onTimeout, onRegister)
@@ -683,6 +720,58 @@ local function setLegTransparency(character, upper, lower, foot)
 	end
 end
 
+local KORBLOX_ORIGINAL_ASSET_IDS = { "101851696", "101851582", "139607718", "101851254" }
+
+local function isOriginalKorbloxAsset(value)
+	local text = tostring(value or "")
+	for _, id in ipairs(KORBLOX_ORIGINAL_ASSET_IDS) do
+		if text:find(id, 1, true) then return true end
+	end
+	return false
+end
+
+local function isOriginalKorbloxObject(object)
+	if not object then return false end
+	if not (object:IsA("SpecialMesh") or object:IsA("FileMesh")
+		or object:IsA("CharacterMesh") or object:IsA("MeshPart")) then
+		return false
+	end
+	for _, property in ipairs({ "MeshId", "TextureID", "TextureId", "RbxAssetId" }) do
+		local ok, value = pcall(function() return object[property] end)
+		if ok and isOriginalKorbloxAsset(value) then return true end
+	end
+	return false
+end
+
+local function removeOriginalKorbloxDuplicates(character)
+	for _, name in ipairs(RIGHT_LEG) do
+		local part = character:FindFirstChild(name)
+		if part then
+			local upper = name == "RightUpperLeg"
+			if not upper and isOriginalKorbloxObject(part) then
+				pcall(function() part.Transparency = 1 end)
+			end
+			for _, object in ipairs(part:GetDescendants()) do
+				if isOriginalKorbloxObject(object) then
+					if object:IsA("SpecialMesh") or object:IsA("FileMesh") or object:IsA("CharacterMesh") then
+						pcall(function() object:Destroy() end)
+					elseif not upper and object:IsA("BasePart") then
+						pcall(function() object.Transparency = 1 end)
+					end
+				end
+			end
+		end
+	end
+end
+
+local function rightLegForObject(character, object)
+	for _, name in ipairs(RIGHT_LEG) do
+		local part = character:FindFirstChild(name)
+		if part and (object == part or object:IsDescendantOf(part)) then return part end
+	end
+	return nil
+end
+
 local function positive(value)
 	return math.max(tonumber(value) or 1, 0.001)
 end
@@ -790,6 +879,19 @@ local function watchKorbloxScale(character)
 		end)
 	end)
 	if ok and ancestry then table.insert(connections, ancestry) end
+	local okDuplicate, duplicateConnection = pcall(function()
+		return character.DescendantAdded:Connect(function(object)
+			if character:GetAttribute(ATTR_CUSTOM) ~= true or not isOriginalKorbloxObject(object) then return end
+			local leg = rightLegForObject(character, object)
+			if not leg then return end
+			if object:IsA("SpecialMesh") or object:IsA("FileMesh") or object:IsA("CharacterMesh") then
+				pcall(function() object:Destroy() end)
+			elseif leg.Name ~= "RightUpperLeg" and object:IsA("BasePart") then
+				pcall(function() object.Transparency = 1 end)
+			end
+		end)
+	end)
+	if okDuplicate and duplicateConnection then table.insert(connections, duplicateConnection) end
 end
 
 function Extra.SetKorblox(character, enabled)
@@ -806,9 +908,15 @@ function Extra.SetKorblox(character, enabled)
 		character:SetAttribute(ATTR_CUSTOM, false)
 		return false
 	end
+	removeOriginalKorbloxDuplicates(character)
 	clearKorbloxConnections(character)
 	character:SetAttribute(ATTR_CUSTOM, true)
 	local bone = character:FindFirstChild(KORBLOX_NAME)
+	if bone then
+		for _, child in ipairs(character:GetChildren()) do
+			if child ~= bone and child.Name == KORBLOX_NAME then pcall(function() child:Destroy() end) end
+		end
+	end
 	if not bone then
 		bone = Instance.new("Part")
 		bone.Name = KORBLOX_NAME
@@ -1078,7 +1186,8 @@ function Extra.ApplyAppearance(character, nameOrId)
 		if not desc then return fail("не удалось загрузить аватар") end
 
 		request.adaptation = ScaleAdapter.Prepare(character, humanoid, desc)
-		local refModel = buildModel(request.adaptation and request.adaptation.description or desc)
+		local modelDescription = request.adaptation and request.adaptation.description or desc
+		local refModel = buildModel(modelDescription, modelCacheKey(userId, modelDescription))
 		if not current() then
 			if refModel then pcall(function() refModel:Destroy() end) end
 			return fail("запрос устарел")
@@ -1093,6 +1202,7 @@ function Extra.ApplyAppearance(character, nameOrId)
 
 		local ok, applyError = pcall(function()
 			if not current() then error("запрос устарел", 0) end
+			if type(Extra.StopEmote) == "function" then pcall(Extra.StopEmote, character) end
 			snapshot(character)
 			local custom = character:GetAttribute(ATTR_CUSTOM) == true
 			removeBone(character)
@@ -1128,7 +1238,7 @@ function Extra.ApplyAppearance(character, nameOrId)
 		completeRequest(request)
 		updateKorbloxScale(character)
 		updateKorbloxTransform(character)
-		return true
+		return true, nil, userId
 	end, AVATAR_REQUEST_TIMEOUT, function()
 		if activeRequests[character] == request then cancelRequest(request, true) end
 	end, function(cancel)
@@ -1141,6 +1251,7 @@ function Extra.ResetAppearance(character)
 	ScaleAdapter.Reset(character)
 	local active = activeRequests[character]
 	if active then cancelRequest(active) end
+	if type(Extra.StopEmote) == "function" then pcall(Extra.StopEmote, character) end
 	local snap = snapshots[character]
 	if not snap then return false, "нечего восстанавливать" end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -1216,14 +1327,40 @@ end
 ---------------------------------------------------------------- Emotes
 local emoteTracks = setmetatable({}, { __mode = "k" })
 
+function Extra.StopEmote(character)
+	local activeEmoteTrack = character and emoteTracks[character]
+	if character then emoteTracks[character] = nil end
+	if activeEmoteTrack then
+		pcall(function() activeEmoteTrack:Stop() end)
+	end
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+			if track.Priority == Enum.AnimationPriority.Action then
+				pcall(function() track:Stop() end)
+			end
+		end
+	end
+	return true
+end
+
+local function emoteValueId(value)
+	if type(value) == "table" then
+		return value[1] or value.id or value.AnimationId or value.animationId or value.assetId
+	end
+	return value
+end
+
 -- animId: имя эмоции из CurrentEmotes, id эмоции или id анимации
 function Extra.PlayEmote(character, animId)
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid then return nil, "нет Humanoid" end
-	if type(animId) == "string" and Extra.CurrentEmotes[animId] then
+	Extra.StopEmote(character)
+	if type(animId) == "string" and Extra.CurrentEmotes[animId] ~= nil then
 		local ok, played = pcall(function() return humanoid:PlayEmote(animId) end)
 		if ok and played then return true end
-		animId = Extra.CurrentEmotes[animId][1]
+		animId = emoteValueId(Extra.CurrentEmotes[animId]) or animId
 	end
 	local id = tostring(animId or ""):match("%d+")
 	if not id then return nil, "неверный id" end
@@ -1239,9 +1376,13 @@ function Extra.PlayEmote(character, animId)
 	if not animator then return nil, "нет Animator" end
 	local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
 	if not ok then return nil, tostring(track) end
-	if emoteTracks[character] then emoteTracks[character]:Stop(0.1) end
 	emoteTracks[character] = track
 	track.Priority = Enum.AnimationPriority.Action
+	pcall(function()
+		track.Stopped:Connect(function()
+			if emoteTracks[character] == track then emoteTracks[character] = nil end
+		end)
+	end)
 	track:Play(0.1)
 	return track
 end
@@ -1500,7 +1641,7 @@ function Extra.CreateViewport(viewportFrame)
 			if not userId then return false, err end
 			local desc = fetchDescription(userId)
 			if destroyed or mine ~= token then return false, "запрос устарел" end
-			local built = desc and buildModel(desc)
+			local built = desc and buildModel(desc, modelCacheKey(userId, desc))
 			if destroyed or mine ~= token then
 				if built then pcall(function() built:Destroy() end) end
 				return false, "запрос устарел"
