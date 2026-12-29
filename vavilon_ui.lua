@@ -46,6 +46,7 @@ local emoteTracks: any = setmetatable({}, { __mode = "k" })
 local hidden: any = setmetatable({}, { __mode = "k" }) -- объект -> исходная прозрачность
 local originalAnimations: any = setmetatable({}, { __mode = "k" }) -- Animation -> AnimationId
 local animationCache: any = {}
+local userIdCache: any = {}
 local characterConnection: any = nil
 local shellConnections: any = {}
 
@@ -369,14 +370,21 @@ function Extra.ResolveUserId(nameOrId: any): (number?, string?)
     local text = tostring(nameOrId or ""):gsub("^%s+", ""):gsub("%s+$", "")
     text = text:gsub("^@", "")
     if text == "" then return nil, "пустой ник или id" end
+    local cacheKey = text:lower()
+    local cached = userIdCache[cacheKey]
+    if cached then return cached end
     local numeric = tonumber(text)
     if numeric and numeric > 0 and numeric % 1 == 0 then
+        userIdCache[cacheKey] = numeric
         return numeric
     end
     local ok, userId = retry(function()
         return (Players :: any):GetUserIdFromNameAsync(text)
     end)
-    if ok and userId then return userId end
+    if ok and userId then
+        userIdCache[cacheKey] = userId
+        return userId
+    end
     return nil, "игрок не найден"
 end
 
@@ -411,25 +419,54 @@ end
 -- Худоба Da Hood
 ---------------------------------------------------------------------------
 
-local function axisThinness(source: any, scaleName: string, axis: string): number
-    local humanoid = getHumanoid(source)
-    if not humanoid then return 1 end
-    local ratio = tonumber(numberValue(humanoid, scaleName, 1)) or 1
-    local torso = source:FindFirstChild("UpperTorso")
-    local original = torso and torso:FindFirstChild("OriginalSize")
-    if torso and original and original:IsA("Vector3Value") then
-        local originalAxis = (original.Value :: any)[axis]
-        if originalAxis and originalAxis > 0 then
-            ratio *= (torso.Size :: any)[axis] / originalAxis
+local function readDaHoodNumber(object: any): number?
+    if object == nil then return nil end
+    if type(object) == "number" then return object end
+    if type(object) == "string" then return tonumber(object) end
+    if object:IsA("NumberValue") or object:IsA("IntValue") or object:IsA("StringValue") then
+        return tonumber(object.Value)
+    end
+    return nil
+end
+
+local function getDaHoodWeightObjects(): any
+    local result = {}
+    local dataFolder = Players.LocalPlayer:FindFirstChild("DataFolder")
+    local information = dataFolder and dataFolder:FindFirstChild("Information")
+    if not information then return result end
+    local muscle = information:FindFirstChild("MuscleInformation")
+    local weight = information:FindFirstChild("Weight")
+    if muscle then table.insert(result, muscle) end
+    if weight then table.insert(result, weight) end
+    if #result == 0 and readDaHoodNumber(information) then
+        table.insert(result, information)
+    end
+    return result
+end
+
+local function getDaHoodThinScale(sourceHumanoid: any): (number, number)
+    for _, object in ipairs(getDaHoodWeightObjects()) do
+        local val = readDaHoodNumber(object)
+        if val and val >= -15000 and val <= 15000 then
+            local scale
+            if val <= 0 then
+                scale = math.clamp(1 + (val / 15000) * 0.75, 0.25, 1.0)
+            else
+                scale = math.clamp(1 + (val / 15000) * 0.8, 1.0, 1.8)
+            end
+            return scale, scale
         end
     end
-    return math.clamp(ratio, MIN_SCALE, MAX_SCALE)
+    if not sourceHumanoid then return 1, 1 end
+    local width = sourceHumanoid:FindFirstChild("BodyWidthScale")
+    local depth = sourceHumanoid:FindFirstChild("BodyDepthScale")
+    local widthValue = width and tonumber(width.Value) or 1
+    local depthValue = depth and tonumber(depth.Value) or 1
+    return widthValue, depthValue
 end
 
 local function measureThinness(): (number, number)
-    local thinX = axisThinness(state.source, "BodyWidthScale", "X")
-    local thinZ = axisThinness(state.source, "BodyDepthScale", "Z")
-    return thinX, thinZ
+    return getDaHoodThinScale(getHumanoid(state.source))
 end
 
 local function applyThinness(clone: any, description: any, thinX: number, thinZ: number)
@@ -725,6 +762,18 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
         end
     end
 
+    local watchedWeightObjects: any = {}
+    local function watchWeightObjects()
+        for _, object in ipairs(getDaHoodWeightObjects()) do
+            if not watchedWeightObjects[object] then
+                watchedWeightObjects[object] = true
+                table.insert(shellConnections, object.Changed:Connect(function(property)
+                    if property == "Value" then refreshThinness() end
+                end))
+            end
+        end
+    end
+
     for _, scaleName in ipairs({ "BodyWidthScale", "BodyDepthScale" }) do
         local value = sourceHumanoid:FindFirstChild(scaleName)
         if value then
@@ -735,10 +784,12 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
     if torso then
         table.insert(shellConnections, torso:GetPropertyChangedSignal("Size"):Connect(refreshThinness))
     end
+    watchWeightObjects()
     table.insert(shellConnections, RunService.Heartbeat:Connect(function(delta)
         elapsed += delta
         if elapsed < WATCH_INTERVAL then return end
         elapsed = 0
+        watchWeightObjects()
         refreshThinness()
     end))
 
@@ -820,7 +871,14 @@ end
 -- Публичный API
 ---------------------------------------------------------------------------
 
-function Extra.ApplyAppearance(character: any, nameOrId: any): (boolean, string?, number?)
+function Extra.ApplyAppearance(arg1: any, arg2: any): (boolean, string?, number?)
+    local character, nameOrId = arg1, arg2
+    if arg2 == nil then
+        character = LocalPlayer.Character
+        nameOrId = arg1
+    else
+        character = arg1 or LocalPlayer.Character
+    end
     if resolveCharacter(character) ~= LocalPlayer.Character then
         return false, "можно менять только своего персонажа"
     end
