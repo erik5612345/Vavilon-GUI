@@ -12263,22 +12263,8 @@ do
 end
 do
     -- ---------------- keybinds HUD
-    if not state.NovaUI then
-        local uiSource
-        if type(readfile) == "function" then
-            for _, path in ipairs({ "vavilon_ui.lua", "./vavilon_ui.lua" }) do
-                local okRead, content = pcall(readfile, path)
-                if okRead and type(content) == "string" and #content > 0 then
-                    uiSource = content
-                    break
-                end
-            end
-        end
-        if not uiSource then
-            uiSource = game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/vavilon_ui.lua")
-        end
-        state.NovaUI = assert(loadstring(uiSource))(), "VAVILON UI module failed to load"
-    end
+    local uiSource = game:HttpGet("https://raw.githubusercontent.com/erik5612345/Vavilon-GUI/main/vavilon_ui.lua?t=" .. os.time())
+    state.NovaUI = assert(loadstring(uiSource))(), "VAVILON UI module failed to load"
     local _hudController = state.NovaUI:CreateKeybindHUD({
         Parent = ScreenGui,
         Connections = state.Connections,

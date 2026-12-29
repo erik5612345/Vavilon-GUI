@@ -883,9 +883,22 @@ local function legAxisRatio(upper, lower, axis, upperFallback, lowerFallback, sc
 	return (baseSize / reference) * positive(scale)
 end
 
-local function setKorbloxMeshScale(part, widthRatio, heightRatio, depthRatio)
-	local mesh = part and part:FindFirstChildOfClass("SpecialMesh")
-	if not mesh then return end
+local function ensureKorbloxMesh(part, meshId)
+	local mesh = part:FindFirstChildOfClass("SpecialMesh")
+	if not mesh then
+		mesh = Instance.new("SpecialMesh")
+		mesh.Parent = part
+	end
+	mesh.Name = "VavilonKorbloxMesh"
+	mesh.MeshType = Enum.MeshType.FileMesh
+	mesh.MeshId = meshId
+	mesh.TextureId = KORBLOX_TEXTURE_ASSET
+	return mesh
+end
+
+local function setKorbloxMeshScale(part, meshId, widthRatio, heightRatio, depthRatio)
+	if not part then return end
+	local mesh = ensureKorbloxMesh(part, meshId)
 	mesh.Scale = Vector3.new(widthRatio, heightRatio, depthRatio)
 	mesh.Offset = Vector3.new(0, 0, 0)
 end
@@ -901,8 +914,8 @@ local function updateKorbloxScale(character)
 	local depthRatio = legAxisRatio(upper, lower, "Z", KORBLOX_UPPER_REFERENCE_LEG_SIZE.Z, KORBLOX_LOWER_REFERENCE_LEG_SIZE.Z, depthScale)
 	local upperHeightRatio = partAxisRatio(upper, "Y", KORBLOX_UPPER_REFERENCE_LEG_SIZE.Y, heightScale)
 	local lowerHeightRatio = partAxisRatio(lower, "Y", KORBLOX_LOWER_REFERENCE_LEG_SIZE.Y, heightScale)
-	setKorbloxMeshScale(character:FindFirstChild(KORBLOX_UPPER_NAME, true), widthRatio, upperHeightRatio, depthRatio)
-	setKorbloxMeshScale(character:FindFirstChild(KORBLOX_LOWER_NAME, true), widthRatio, lowerHeightRatio, depthRatio)
+	setKorbloxMeshScale(character:FindFirstChild(KORBLOX_UPPER_NAME, true), KORBLOX_UPPER_MESH_ASSET, widthRatio, upperHeightRatio, depthRatio)
+	setKorbloxMeshScale(character:FindFirstChild(KORBLOX_LOWER_NAME, true), KORBLOX_LOWER_MESH_ASSET, widthRatio, lowerHeightRatio, depthRatio)
 end
 
 local function updatePartTransform(part, leg)
@@ -988,11 +1001,8 @@ local function createKorbloxPart(name, meshId, leg)
 	part.Massless = true
 	part.Color = Color3.fromRGB(45, 48, 56)
 	part:SetAttribute(KORBLOX_CUSTOM_PART_ATTR, true)
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.FileMesh
-	mesh.MeshId = meshId
-	mesh.TextureId = KORBLOX_TEXTURE_ASSET
-	mesh.Parent = part
+	local mesh = ensureKorbloxMesh(part, meshId)
+	assert(mesh.Parent == part, "Korblox SpecialMesh was not created")
 	local weld = Instance.new("Weld")
 	weld.Part0 = leg
 	weld.Part1 = part
@@ -4054,7 +4064,7 @@ modules["Character"] = function()
 --[[
 	Character: the Reaper himself.
 	  Back layer  (ZIndex 1)  hood and skull, shoulders and scythe, smoke, the moving eyes
-	  Front layer (ZIndex 60)  the bone hand, five parts, on top of the window edge
+	  Front layer (ZIndex 100)  the bone hand, five parts, on top of the window edge
 
 	character:Pose(t) places everything for the moment t of the entrance (seconds). It keeps
 	no state between calls, so the entrance can be reversed at any point without a jump.
@@ -4072,7 +4082,7 @@ local Smoke = import("Smoke")
 local Sprite = import("ReaperSprite")
 
 local BACK_LAYER = 1
-local FRONT_LAYER = 60
+local FRONT_LAYER = 100
 
 local HEADROOM = 6 -- free rows above the scythe for the breathing
 local OVERLAP = 2 -- rows of the back layer that lie under the window edge
@@ -4229,6 +4239,12 @@ function Character.new(root)
 	self._hand = {}
 	for _, part in ipairs(Sprite.Hand) do
 		local sprite = self:_addSprite(part.Name, meshes.Hand[part.Name], colors, FRONT_LAYER, self.Front)
+		sprite.Instance.Visible = true
+		sprite.Instance.ZIndex = FRONT_LAYER
+		for _, frame in ipairs(sprite.Frames) do
+			frame.Visible = true
+			frame.ZIndex = FRONT_LAYER
+		end
 		table.insert(self._hand, { sprite = sprite, row = part.FirstRow, finger = FINGERS[part.Name] })
 	end
 	return self
@@ -7051,7 +7067,7 @@ modules["Window"] = function()
 --[[
 	Window: the frame the Reaper holds, the strip of tabs, the pages, popups and keys.
 
-	Layers inside the root:  1 Reaper  2 panel  3 rail (the edge he holds)  60 his hand
+	Layers inside the root:  1 Reaper  2 panel  3 rail (the edge he holds)  100 his hand
 	The root moves only when the user drags it; the entrance animates what is inside.
 ]]
 
@@ -7247,11 +7263,13 @@ function Window:_createHeader(options)
 		Name = "Header",
 		Active = true,
 		BackgroundTransparency = 1,
+		ZIndex = 1,
 		Parent = self._content,
 	})
 	self._title = Look.text(theme, "Title", {
 		Name = "Title",
 		Text = options.Title or "Reaper",
+		ZIndex = 2,
 		Parent = self._header,
 	}, "Accent")
 
@@ -11737,6 +11755,17 @@ function Section.AddAvatarPreview(self, options)
 		if value == nil then return end
 		pcall(function() object[name] = value end)
 	end
+	local function isProtectedKorbloxObject(object)
+		local current = object
+		while current do
+			if current.GetAttribute and current:GetAttribute("VavilonCustomKorbloxPart") == true then
+				return true
+			end
+			current = current.Parent
+		end
+		return false
+	end
+
 	local function remember(object)
 		if not object or originalParts[object] then return end
 		local values = {
@@ -11749,7 +11778,7 @@ function Section.AddAvatarPreview(self, options)
 		}
 		if object:IsA("BasePart") then
 			for _, mesh in ipairs(object:GetDescendants()) do
-				if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then
+				if (mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh")) and not isProtectedKorbloxObject(mesh) then
 					local ok, copied = pcall(function() return mesh:Clone() end)
 					table.insert(values.meshes, { original = mesh, copied = ok and copied or nil, parent = mesh.Parent })
 				end
@@ -11758,7 +11787,7 @@ function Section.AddAvatarPreview(self, options)
 		originalParts[object] = values
 	end
 	local function hidePart(object)
-		if not object then return end
+		if not object or isProtectedKorbloxObject(object) then return end
 		remember(object)
 		pcall(function() object.Transparency = 1 end)
 		pcall(function() object.LocalTransparencyModifier = 1 end)
@@ -11769,7 +11798,7 @@ function Section.AddAvatarPreview(self, options)
 				object.CanTouch = false
 			end)
 			for _, mesh in ipairs(object:GetDescendants()) do
-				if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then pcall(function() mesh:Destroy() end) end
+				if (mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh")) and not isProtectedKorbloxObject(mesh) then pcall(function() mesh:Destroy() end) end
 			end
 		end
 	end
