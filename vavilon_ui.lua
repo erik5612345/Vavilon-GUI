@@ -11,9 +11,13 @@ local ContentProvider = game:GetService("ContentProvider")
 local Extra = {}
 Extra.CurrentEmotes = {}
 
-local KORBLOX_NAME = "VavilonKorbloxBone"
-local KORBLOX_MESH_ASSET = "rbxassetid://101851696"
-local KORBLOX_TEXTURE_ASSET = "rbxassetid://101851582"
+local KORBLOX_LEGACY_NAME = "VavilonKorbloxBone"
+local KORBLOX_UPPER_NAME = "VavilonKorbloxUpper"
+local KORBLOX_LOWER_NAME = "VavilonKorbloxLower"
+local KORBLOX_UPPER_MESH_ASSET = "rbxassetid://101851696"
+local KORBLOX_LOWER_MESH_ASSET = "rbxassetid://101851582"
+local KORBLOX_TEXTURE_ASSET = "rbxassetid://101851545"
+local KORBLOX_CUSTOM_PART_ATTR = "VavilonCustomKorbloxPart"
 local ATTR_CUSTOM = "VavilonCustomKorblox"
 
 local C = {
@@ -448,7 +452,8 @@ local function preloadAssets(refModel, appModel, description)
 	collectModelAssets(refModel, other, seen)
 	collectModelAssets(appModel, other, seen)
 	collectDescriptionAssets(description, other, seen)
-	addAsset(other, seen, KORBLOX_MESH_ASSET)
+	addAsset(other, seen, KORBLOX_UPPER_MESH_ASSET)
+	addAsset(other, seen, KORBLOX_LOWER_MESH_ASSET)
 	addAsset(other, seen, KORBLOX_TEXTURE_ASSET)
 	schedule(other)
 	task.wait(0.01)
@@ -718,9 +723,12 @@ local function applyAnimations(character, refModel, appModel, yield)
 end
 
 ---------------------------------------------------------------- Korblox
+local KORBLOX_UPPER_REFERENCE_LEG_SIZE = Vector3.new(1, 2, 1)
+local KORBLOX_LOWER_REFERENCE_LEG_SIZE = Vector3.new(1, 1, 1)
+
 local function removeBone(character)
 	clearKorbloxConnections(character)
-	for _, name in ipairs({ KORBLOX_NAME, "_VavilonKorbloxBone", "_VavilonKorbloxTip" }) do
+	for _, name in ipairs({ KORBLOX_UPPER_NAME, KORBLOX_LOWER_NAME, KORBLOX_LEGACY_NAME, "_VavilonKorbloxBone", "_VavilonKorbloxTip" }) do
 		local bone = character:FindFirstChild(name, true)
 		while bone do
 			bone:Destroy()
@@ -759,8 +767,19 @@ local function setLegTransparency(character, upper, lower, foot)
 	end
 end
 
+local function isCustomKorbloxObject(object)
+	local current = object
+	while current do
+		if current.GetAttribute and current:GetAttribute(KORBLOX_CUSTOM_PART_ATTR) == true then
+			return true
+		end
+		current = current.Parent
+	end
+	return false
+end
+
 local function isNativeKorbloxObject(object)
-	if not object then return false end
+	if not object or isCustomKorbloxObject(object) then return false end
 	if not (object:IsA("SpecialMesh") or object:IsA("FileMesh")
 		or object:IsA("CharacterMesh") or object:IsA("MeshPart")) then
 		return false
@@ -776,7 +795,7 @@ local function isNativeKorbloxObject(object)
 end
 
 local function findNativeKorblox(character)
-	for _, name in ipairs({ "RightLowerLeg", "RightFoot" }) do
+	for _, name in ipairs(RIGHT_LEG) do
 		local part = character:FindFirstChild(name)
 		if part then
 			if isNativeKorbloxObject(part) then return part end
@@ -789,7 +808,7 @@ local function findNativeKorblox(character)
 end
 
 local function removeNativeKorbloxDuplicates(character)
-	for _, name in ipairs({ "RightLowerLeg", "RightFoot" }) do
+	for _, name in ipairs(RIGHT_LEG) do
 		local part = character:FindFirstChild(name)
 		if part then
 			if isNativeKorbloxObject(part) then
@@ -816,14 +835,8 @@ local function removeNativeKorbloxDuplicates(character)
 	end
 end
 
-local KORBLOX_REFERENCE_LEG_SIZE = Vector3.new(1, 2, 1)
-
 local function positive(value)
 	return math.max(tonumber(value) or 1, 0.001)
-end
-
-local function axisFactor(size, reference, scale)
-	return (positive(size) / positive(reference)) * positive(scale)
 end
 
 local function korbloxScales(humanoid)
@@ -839,41 +852,73 @@ local function korbloxScales(humanoid)
 	return value("BodyHeightScale"), value("BodyWidthScale"), value("BodyDepthScale")
 end
 
-local function korbloxOffset(upper)
-	return CFrame.new(0, -upper.Size.Y * 0.5, 0)
+local function vectorAxis(value, axis)
+	if axis == "X" then return value.X end
+	if axis == "Y" then return value.Y end
+	return value.Z
+end
+
+local function originalAxis(part, axis)
+	local object = part and part:FindFirstChild("OriginalSize")
+	local value = object and object.Value
+	if type(value) ~= "Vector3" then return nil end
+	return vectorAxis(value, axis)
+end
+
+local function partAxisRatio(part, axis, fallbackReference, scale)
+	local current = positive(vectorAxis(part.Size, axis))
+	local reference = positive(originalAxis(part, axis) or fallbackReference)
+	local baseSize = current / positive(scale)
+	return (baseSize / reference) * positive(scale)
+end
+
+local function legAxisRatio(upper, lower, axis, upperFallback, lowerFallback, scale)
+	local upperCurrent = positive(vectorAxis(upper.Size, axis))
+	local lowerCurrent = positive(vectorAxis(lower.Size, axis))
+	local upperReference = positive(originalAxis(upper, axis) or upperFallback)
+	local lowerReference = positive(originalAxis(lower, axis) or lowerFallback)
+	local current = (upperCurrent + lowerCurrent) * 0.5
+	local reference = (upperReference + lowerReference) * 0.5
+	local baseSize = current / positive(scale)
+	return (baseSize / reference) * positive(scale)
+end
+
+local function setKorbloxMeshScale(part, widthRatio, heightRatio, depthRatio)
+	local mesh = part and part:FindFirstChildOfClass("SpecialMesh")
+	if not mesh then return end
+	mesh.Scale = Vector3.new(widthRatio, heightRatio, depthRatio)
+	mesh.Offset = Vector3.new(0, 0, 0)
 end
 
 local function updateKorbloxScale(character)
-	local bone = character and character:FindFirstChild(KORBLOX_NAME, true)
-	local upper = character and character:FindFirstChild("RightUpperLeg")
-	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+	if not character or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+	local upper = character:FindFirstChild("RightUpperLeg")
 	local lower = character:FindFirstChild("RightLowerLeg")
+	if not upper or not lower then return end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local heightScale, widthScale, depthScale = korbloxScales(humanoid)
-	local upperSize = upper.Size
-	local lowerSize = lower and lower.Size or upperSize
-	local legWidth = (positive(upperSize.X) + positive(lowerSize.X)) * 0.5
-	local legDepth = (positive(upperSize.Z) + positive(lowerSize.Z)) * 0.5
-	local widthFactor = axisFactor(legWidth, KORBLOX_REFERENCE_LEG_SIZE.X, widthScale)
-	local depthFactor = axisFactor(legDepth, KORBLOX_REFERENCE_LEG_SIZE.Z, depthScale)
-	local heightFactor = axisFactor(positive(upperSize.Y), KORBLOX_REFERENCE_LEG_SIZE.Y, heightScale)
-	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
-	if not mesh then return end
-	mesh.Scale = Vector3.new(widthFactor, heightFactor, depthFactor)
-	mesh.Offset = Vector3.new(0, -0.60 * heightScale, 0)
+	local widthRatio = legAxisRatio(upper, lower, "X", KORBLOX_UPPER_REFERENCE_LEG_SIZE.X, KORBLOX_LOWER_REFERENCE_LEG_SIZE.X, widthScale)
+	local depthRatio = legAxisRatio(upper, lower, "Z", KORBLOX_UPPER_REFERENCE_LEG_SIZE.Z, KORBLOX_LOWER_REFERENCE_LEG_SIZE.Z, depthScale)
+	local upperHeightRatio = partAxisRatio(upper, "Y", KORBLOX_UPPER_REFERENCE_LEG_SIZE.Y, heightScale)
+	local lowerHeightRatio = partAxisRatio(lower, "Y", KORBLOX_LOWER_REFERENCE_LEG_SIZE.Y, heightScale)
+	setKorbloxMeshScale(character:FindFirstChild(KORBLOX_UPPER_NAME, true), widthRatio, upperHeightRatio, depthRatio)
+	setKorbloxMeshScale(character:FindFirstChild(KORBLOX_LOWER_NAME, true), widthRatio, lowerHeightRatio, depthRatio)
+end
+
+local function updatePartTransform(part, leg)
+	if not part or not leg or not part.Parent then return end
+	local weld = part:FindFirstChildOfClass("Weld")
+	if weld then
+		weld.Part0, weld.Part1 = leg, part
+		weld.C0, weld.C1 = CFrame.new(0, 0, 0), CFrame.new(0, 0, 0)
+	end
+	pcall(function() part.CFrame = leg.CFrame end)
 end
 
 local function updateKorbloxTransform(character)
-	local bone = character:FindFirstChild(KORBLOX_NAME, true)
-	local upper = character:FindFirstChild("RightUpperLeg")
-	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
-	local offset = korbloxOffset(upper)
-	local weld = bone:FindFirstChildOfClass("Weld")
-	if weld then
-		weld.Part0, weld.Part1 = upper, bone
-		weld.C0, weld.C1 = offset, CFrame.new()
-	end
-	bone.CFrame = upper.CFrame * offset
+	if not character or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+	updatePartTransform(character:FindFirstChild(KORBLOX_UPPER_NAME, true), character:FindFirstChild("RightUpperLeg"))
+	updatePartTransform(character:FindFirstChild(KORBLOX_LOWER_NAME, true), character:FindFirstChild("RightLowerLeg"))
 end
 
 local function watchKorbloxScale(character)
@@ -881,7 +926,7 @@ local function watchKorbloxScale(character)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local upper = character:FindFirstChild("RightUpperLeg")
 	local lower = character:FindFirstChild("RightLowerLeg")
-	if not humanoid or not upper then return end
+	if not humanoid or not upper or not lower then return end
 	local connections = {}
 	korbloxConnections[character] = connections
 	local function changed()
@@ -930,6 +975,35 @@ local function watchKorbloxScale(character)
 	if okNative and nativeConnection then table.insert(connections, nativeConnection) end
 end
 
+local function createKorbloxPart(name, meshId, leg)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = Vector3.new(0.2, 0.2, 0.2)
+	part.Transparency = 0
+	part.LocalTransparencyModifier = 0
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.Anchored = false
+	part.Massless = true
+	part.Color = Color3.fromRGB(45, 48, 56)
+	part:SetAttribute(KORBLOX_CUSTOM_PART_ATTR, true)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.FileMesh
+	mesh.MeshId = meshId
+	mesh.TextureId = KORBLOX_TEXTURE_ASSET
+	mesh.Parent = part
+	local weld = Instance.new("Weld")
+	weld.Part0 = leg
+	weld.Part1 = part
+	weld.C0 = CFrame.new(0, 0, 0)
+	weld.C1 = CFrame.new(0, 0, 0)
+	weld.Parent = part
+	part.Parent = leg
+	part.CFrame = leg.CFrame
+	return part
+end
+
 function Extra.SetKorblox(character, enabled)
 	if not character then return false end
 	local ok, err = pcall(function()
@@ -940,37 +1014,16 @@ function Extra.SetKorblox(character, enabled)
 			return true
 		end
 		local upperLeg = character:FindFirstChild("RightUpperLeg")
-		if not upperLeg then
+		local lowerLeg = character:FindFirstChild("RightLowerLeg")
+		if not upperLeg or not lowerLeg then
 			setLegTransparency(character, 0, 0, 0)
-			error("RightUpperLeg not found", 0)
+			error("R15 right leg not found", 0)
 		end
 		setLegTransparency(character, 1, 1, 1)
 		removeNativeKorbloxDuplicates(character)
 		character:SetAttribute(ATTR_CUSTOM, true)
-		local bone = Instance.new("Part")
-		bone.Name = "VavilonKorbloxBone"
-		bone.Size = Vector3.new(0.2, 0.2, 0.2)
-		bone.Transparency = 0
-		bone.LocalTransparencyModifier = 0
-		bone.CanCollide = false
-		bone.CanTouch = false
-		bone.CanQuery = false
-		bone.Anchored = false
-		bone.Massless = true
-		bone.Color = Color3.fromRGB(45, 48, 56)
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.FileMesh
-		mesh.MeshId = "rbxassetid://101851696"
-		mesh.TextureId = "rbxassetid://101851582"
-		mesh.Parent = bone
-		local weld = Instance.new("Weld")
-		weld.Part0 = upperLeg
-		weld.Part1 = bone
-		weld.C0 = CFrame.new(0, -upperLeg.Size.Y * 0.5, 0)
-		weld.C1 = CFrame.new()
-		weld.Parent = bone
-		bone.Parent = upperLeg
-		bone.CFrame = upperLeg.CFrame * weld.C0
+		createKorbloxPart(KORBLOX_UPPER_NAME, KORBLOX_UPPER_MESH_ASSET, upperLeg)
+		createKorbloxPart(KORBLOX_LOWER_NAME, KORBLOX_LOWER_MESH_ASSET, lowerLeg)
 		setLegTransparency(character, 1, 1, 1)
 		updateKorbloxScale(character)
 		updateKorbloxTransform(character)
@@ -1337,6 +1390,7 @@ function Extra.ResetAppearance(character)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 
 	removeBone(character)
+	setLegTransparency(character, 0, 0, 0)
 	clearLook(character)
 	character:SetAttribute(ATTR_CUSTOM, false)
 
@@ -4000,7 +4054,7 @@ modules["Character"] = function()
 --[[
 	Character: the Reaper himself.
 	  Back layer  (ZIndex 1)  hood and skull, shoulders and scythe, smoke, the moving eyes
-	  Front layer (ZIndex 4)  the bone hand, five parts, on top of the window edge
+	  Front layer (ZIndex 60)  the bone hand, five parts, on top of the window edge
 
 	character:Pose(t) places everything for the moment t of the entrance (seconds). It keeps
 	no state between calls, so the entrance can be reversed at any point without a jump.
@@ -4018,7 +4072,7 @@ local Smoke = import("Smoke")
 local Sprite = import("ReaperSprite")
 
 local BACK_LAYER = 1
-local FRONT_LAYER = 4
+local FRONT_LAYER = 60
 
 local HEADROOM = 6 -- free rows above the scythe for the breathing
 local OVERLAP = 2 -- rows of the back layer that lie under the window edge
@@ -4358,6 +4412,7 @@ function Character:Pose(t)
 	local below = t < GRIP_START and 0 or (HAND_LIFT + 2) * pixel
 	self.Front.Position = UDim2.fromOffset(self._x, -Core.round(top))
 	self.Front.Size = UDim2.fromOffset(Core.round(Sprite.HandColumns * pixel), Core.round(top + below))
+	self.Front.ClipsDescendants = t < GRIP_START
 
 	local palmLift = (1 - easeInOutQuad(progress(t, GRIP_START, GRIP_TIME))) * HAND_LIFT
 	for _, part in ipairs(self._hand) do
@@ -6996,7 +7051,7 @@ modules["Window"] = function()
 --[[
 	Window: the frame the Reaper holds, the strip of tabs, the pages, popups and keys.
 
-	Layers inside the root:  1 Reaper  2 panel  3 rail (the edge he holds)  4 his hand
+	Layers inside the root:  1 Reaper  2 panel  3 rail (the edge he holds)  60 his hand
 	The root moves only when the user drags it; the entrance animates what is inside.
 ]]
 
