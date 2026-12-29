@@ -33,6 +33,7 @@ local ANIMS = { "idle", "walk", "run", "jump", "fall", "climb", "swim", "swimidl
 
 local snapshots = {}
 local generations = setmetatable({}, { __mode = "k" })
+local ScaleAdapter
 
 ---------------------------------------------------------------- helpers
 local function safe(fn, ...)
@@ -222,7 +223,10 @@ local function snapshot(character)
 	character.AncestryChanged:Connect(function(_, parent)
 		if not parent then
 			task.defer(function()
-				if not character.Parent then snapshots[character] = nil end
+				if not character.Parent then
+					snapshots[character] = nil
+					if ScaleAdapter then ScaleAdapter.Reset(character) end
+				end
 			end)
 		end
 	end)
@@ -456,6 +460,168 @@ local function applyBody(character, refModel)
 	humanoid.HipHeight = refHumanoid.HipHeight
 end
 
+ScaleAdapter = (function()
+	local states = setmetatable({}, { __mode = "k" })
+	local pending = setmetatable({}, { __mode = "k" })
+	local axes = {
+		{ key = "Width", description = "WidthScale", humanoid = "BodyWidthScale" },
+		{ key = "Depth", description = "DepthScale", humanoid = "BodyDepthScale" },
+	}
+
+	local function number(value)
+		return tonumber(value) or 1
+	end
+
+	local function same(a, b)
+		return a ~= nil and b ~= nil and math.abs(a - b) < 0.0001
+	end
+
+	local function disconnect(state)
+		if not state then return end
+		for _, connection in ipairs(state.connections) do
+			pcall(function() connection:Disconnect() end)
+		end
+		state.connections = {}
+	end
+
+	local function updateExpected(state)
+		if not state.humanoid then return end
+		for _, axis in ipairs(axes) do
+			local object = state.humanoid:FindFirstChild(axis.humanoid)
+			state.expected[axis.key] = object and object.Value or nil
+		end
+	end
+
+	local function writeScales(state)
+		state.syncing = true
+		for _, axis in ipairs(axes) do
+			local object = state.humanoid:FindFirstChild(axis.humanoid)
+			if object then
+				pcall(function()
+					object.Value = state.server[axis.key] * state.target[axis.key]
+				end)
+			end
+		end
+		pcall(updateExpected, state)
+		state.syncing = false
+	end
+
+	local rebuild
+	rebuild = function(state)
+		if state.suspended or states[state.character] ~= state or not state.character.Parent then return end
+		state.revision += 1
+		local revision = state.revision
+		if not state.description then
+			writeScales(state)
+			return
+		end
+		local ok, adapted = pcall(function() return state.description:Clone() end)
+		if not ok or not adapted then
+			writeScales(state)
+			return
+		end
+		for _, axis in ipairs(axes) do
+			adapted[axis.description] = state.server[axis.key] * state.target[axis.key]
+		end
+		local model = buildModel(adapted)
+		if not model then return end
+		if states[state.character] ~= state or revision ~= state.revision
+			or state.suspended or not state.character.Parent then
+			model:Destroy()
+			return
+		end
+		state.syncing = true
+		local applied, applyError = pcall(applyBody, state.character, model)
+		model:Destroy()
+		pcall(updateExpected, state)
+		state.syncing = false
+		if not applied then warn("[Extra] scale adaptation: " .. tostring(applyError)) end
+	end
+
+	local function watch(state, axis)
+		local object = state.humanoid:FindFirstChild(axis.humanoid)
+		if not object then return end
+		local connection = object:GetPropertyChangedSignal("Value"):Connect(function()
+			if state.suspended or states[state.character] ~= state or state.syncing then return end
+			local ok, current = pcall(function() return number(object.Value) end)
+			if not ok or same(current, state.expected[axis.key]) then return end
+			state.server[axis.key] = current
+			rebuild(state)
+		end)
+		table.insert(state.connections, connection)
+	end
+
+	local function prepare(character, humanoid, description)
+		if not description or not humanoid then return nil end
+		local previous = states[character]
+		local server, target = {}, {}
+		for _, axis in ipairs(axes) do
+			local object = humanoid:FindFirstChild(axis.humanoid)
+			local current = number(object and object.Value)
+			if previous and same(current, previous.expected[axis.key]) then
+				current = previous.server[axis.key]
+			end
+			server[axis.key] = current
+			target[axis.key] = number(description[axis.description])
+		end
+		local ok, targetDescription = pcall(function() return description:Clone() end)
+		for _, axis in ipairs(axes) do
+			description[axis.description] = server[axis.key] * target[axis.key]
+		end
+		if previous then previous.suspended = true end
+		local adaptation = {
+			character = character,
+			humanoid = humanoid,
+			description = ok and targetDescription or nil,
+			server = server,
+			target = target,
+			expected = {},
+			connections = {},
+			previous = previous,
+			revision = 0,
+			syncing = false,
+			suspended = false,
+		}
+		pending[character] = adaptation
+		return adaptation
+	end
+
+	local function commit(character, adaptation)
+		if not adaptation or adaptation.cancelled or pending[character] ~= adaptation then return false end
+		pending[character] = nil
+		local previous = adaptation.previous
+		if states[character] ~= previous then return false end
+		states[character] = adaptation
+		adaptation.previous = nil
+		if previous then disconnect(previous) end
+		writeScales(adaptation)
+		for _, axis in ipairs(axes) do watch(adaptation, axis) end
+		return true
+	end
+
+	local function cancel(adaptation)
+		if not adaptation or adaptation.cancelled then return end
+		adaptation.cancelled = true
+		local isPending = pending[adaptation.character] == adaptation
+		if isPending then pending[adaptation.character] = nil end
+		if isPending and adaptation.previous and states[adaptation.character] == adaptation.previous then
+			adaptation.previous.suspended = false
+		end
+	end
+
+	local function reset(character)
+		pending[character] = nil
+		local state = states[character]
+		states[character] = nil
+		if state then
+			state.suspended = true
+			disconnect(state)
+		end
+	end
+
+	return { Prepare = prepare, Commit = commit, Cancel = cancel, Reset = reset }
+end)()
+
 function Extra.ApplyAppearance(character, nameOrId)
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.RigType ~= Enum.HumanoidRigType.R15 then
@@ -470,14 +636,20 @@ function Extra.ApplyAppearance(character, nameOrId)
 	-- сначала всё загружаем, потом меняем: при ошибке персонаж не трогается
 	local appModel = safe(function() return Players:GetCharacterAppearanceAsync(userId) end)
 	local desc = fetchDescription(userId)
+	local adaptation = desc and ScaleAdapter.Prepare(character, humanoid, desc)
 	local refModel = desc and buildModel(desc)
 
 	local function cleanup()
 		if appModel then appModel:Destroy() end
 		if refModel then refModel:Destroy() end
 	end
-	if not refModel then cleanup() return false, "не удалось загрузить аватар" end
+	if not refModel then
+		ScaleAdapter.Cancel(adaptation)
+		cleanup()
+		return false, "не удалось загрузить аватар"
+	end
 	if generations[character] ~= generation or not character.Parent then
+		ScaleAdapter.Cancel(adaptation)
 		cleanup()
 		return false, "запрос устарел"
 	end
@@ -519,13 +691,20 @@ function Extra.ApplyAppearance(character, nameOrId)
 			safe(function() return desc:GetEquippedEmotes() end))
 	end)
 
+	if ok and generations[character] == generation and character.Parent then
+		if not ScaleAdapter.Commit(character, adaptation) then ScaleAdapter.Cancel(adaptation) end
+	else
+		ScaleAdapter.Cancel(adaptation)
+	end
 	cleanup()
 	if not ok then return false, tostring(applyError) end
+	if generations[character] ~= generation or not character.Parent then return false, "запрос устарел" end
 	return true
 end
 
 function Extra.ResetAppearance(character)
 	if not character then return false, "нет персонажа" end
+	ScaleAdapter.Reset(character)
 	generations[character] = (generations[character] or 0) + 1
 	local snap = snapshots[character]
 	if not snap then return false, "нечего восстанавливать" end
