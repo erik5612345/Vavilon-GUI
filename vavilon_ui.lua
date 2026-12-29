@@ -445,23 +445,25 @@ local function getDaHoodWeightObjects(): any
 end
 
 local function getDaHoodThinScale(sourceHumanoid: any): (number, number)
-    for _, object in ipairs(getDaHoodWeightObjects()) do
-        local val = readDaHoodNumber(object)
-        if val and val >= -15000 and val <= 15000 then
-            local scale
-            if val <= 0 then
-                scale = math.clamp(1 + (val / 15000) * 0.75, 0.25, 1.0)
-            else
-                scale = math.clamp(1 + (val / 15000) * 0.8, 1.0, 1.8)
-            end
-            return scale, scale
-        end
-    end
     if not sourceHumanoid then return 1, 1 end
     local width = sourceHumanoid:FindFirstChild("BodyWidthScale")
     local depth = sourceHumanoid:FindFirstChild("BodyDepthScale")
     local widthValue = width and tonumber(width.Value) or 1
     local depthValue = depth and tonumber(depth.Value) or 1
+    if widthValue == 1 then
+        for _, object in ipairs(getDaHoodWeightObjects()) do
+            local val = readDaHoodNumber(object)
+            if val and val >= -15000 and val <= 15000 then
+                local scale
+                if val <= 0 then
+                    scale = math.clamp(1 + (val / 15000) * 0.75, 0.25, 1.0)
+                else
+                    scale = math.clamp(1 + (val / 15000) * 0.8, 1.0, 1.8)
+                end
+                return scale, scale
+            end
+        end
+    end
     return widthValue, depthValue
 end
 
@@ -469,14 +471,14 @@ local function measureThinness(): (number, number)
     return getDaHoodThinScale(getHumanoid(state.source))
 end
 
-local function applyThinness(clone: any, description: any, thinX: number, thinZ: number)
-    local humanoid = getHumanoid(clone)
-    if not humanoid then return end
-    local width = humanoid:FindFirstChild("BodyWidthScale")
-    local depth = humanoid:FindFirstChild("BodyDepthScale")
-    if width then width.Value = math.clamp(description.WidthScale * thinX, 0.15, 2.0) end
-    if depth then depth.Value = math.clamp(description.DepthScale * thinZ, 0.15, 2.0) end
-    pcall(function() humanoid:BuildRigFromAttachments() end)
+local function applyThinness(clone: any, thinX: number, thinZ: number)
+    local cloneHumanoid = getHumanoid(clone)
+    if not cloneHumanoid then return end
+    local width = cloneHumanoid:FindFirstChild("BodyWidthScale")
+    local depth = cloneHumanoid:FindFirstChild("BodyDepthScale")
+    if width then width.Value = thinX end
+    if depth then depth.Value = thinZ end
+    pcall(function() cloneHumanoid:BuildRigFromAttachments() end)
 end
 
 ---------------------------------------------------------------------------
@@ -513,15 +515,14 @@ local function renderPreview(viewport: any, character: any): boolean
         end
         local world = Instance.new("WorldModel")
         world.Parent = viewport
-        copy:PivotTo(CFrame.new())
+        if copy:IsA("Model") then copy.PrimaryPart = root end
+        copy:PivotTo(CFrame.Angles(0, math.rad(180), 0))
         copy.Parent = world
 
-        local boxCFrame, boxSize = copy:GetBoundingBox()
         local camera = Instance.new("Camera")
         camera.FieldOfView = 30
-        local distance = (math.max(boxSize.Y, boxSize.X) * 0.6) / math.tan(math.rad(15)) + boxSize.Z
-        local center = boxCFrame.Position
-        camera.CFrame = CFrame.lookAt(center + root.CFrame.LookVector * distance, center)
+        local rootPos = root.Position
+        camera.CFrame = CFrame.lookAt(rootPos + Vector3.new(0, 0.5, -5.5), rootPos + Vector3.new(0, 0.2, 0))
         camera.Parent = viewport
         viewport.CurrentCamera = camera
     end)
@@ -691,7 +692,7 @@ local function makeGhost(clone: any)
     end
 end
 
-local function startShell(source: any, clone: any, description: any, thinW: number, thinD: number)
+local function startShell(source: any, clone: any, thinW: number, thinD: number)
     stopShell()
     local sourceRoot = source:FindFirstChild("HumanoidRootPart")
     local cloneRoot = clone:FindFirstChild("HumanoidRootPart")
@@ -757,7 +758,7 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
         local newW, newD = measureThinness()
         if math.abs(newW - thinW) > 0.005 or math.abs(newD - thinD) > 0.005 then
             thinW, thinD = newW, newD
-            applyThinness(clone, description, thinW, thinD)
+            applyThinness(clone, thinW, thinD)
             renderPreview(state.previewViewport, clone)
         end
     end
@@ -807,8 +808,10 @@ local function buildShell(baseDescription: any, generation: number, useTargetAni
 
     local thinW, thinD = measureThinness()
     local desc = baseDescription:Clone()
-    desc.WidthScale = math.clamp(desc.WidthScale * thinW, MIN_SCALE, MAX_SCALE)
-    desc.DepthScale = math.clamp(desc.DepthScale * thinD, MIN_SCALE, MAX_SCALE)
+    desc.WidthScale = 1
+    desc.DepthScale = 1
+    desc.WidthScale = desc.WidthScale * thinW
+    desc.DepthScale = desc.DepthScale * thinD
     if state.korbloxEnabled then
         desc.RightLeg = KORBLOX_RIGHT_LEG
     end
@@ -845,9 +848,9 @@ local function buildShell(baseDescription: any, generation: number, useTargetAni
     state.activeDesc = baseDescription
     clone:PivotTo(root.CFrame)
     clone.Parent = workspace.CurrentCamera
-    applyThinness(clone, baseDescription, thinW, thinD)
+    applyThinness(clone, thinW, thinD)
     hideSource(source)
-    startShell(source, clone, baseDescription, thinW, thinD)
+    startShell(source, clone, thinW, thinD)
     writeAnimations(source, animationSet)
     syncEmotes(desc)
     renderPreview(state.previewViewport, clone)
@@ -10738,7 +10741,7 @@ local function buildExtraAvatarPreview(section, options, container, viewport)
     local token = 0
     local currentModel
     local ownsModel = false
-    local yaw = 0
+    local yaw = math.rad(180)
 
     local function clearOwnedModel()
         if ownsModel and currentModel then
@@ -11009,12 +11012,13 @@ function Section.AddAvatarPreview(self, options)
 	}
 	local sourceModel, clone, rootPart
 	local originalParts = {}
-	local yaw = 0
+	local yaw = 180
 	local function updateCamera()
 		if not camera then return end
 		pcall(function()
 			camera.FieldOfView = 38
-			camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.3, -5.2), Vector3.new(0, 0.2, 0))
+			local rootPos = rootPart and rootPart.Position or Vector3.new()
+			camera.CFrame = CFrame.lookAt(rootPos + Vector3.new(0, 0.5, -5.5), rootPos + Vector3.new(0, 0.2, 0))
 		end)
 	end
 	local function clearClone()
@@ -11180,7 +11184,7 @@ function Section.AddAvatarPreview(self, options)
 			or clone:FindFirstChild("Torso", true)
 		if root then
 			if clone:IsA("Model") then pcall(function() clone.PrimaryPart = root end) end
-			pcall(function() clone:PivotTo(CFrame.new(0, 0, 0)) end)
+			pcall(function() clone:PivotTo(CFrame.Angles(0, math.rad(180), 0)) end)
 			rootPart = clone:FindFirstChild(root.Name, true) or root
 		end
 		applyState()
