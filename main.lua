@@ -7593,7 +7593,9 @@ end
                     task.spawn(function()
                         local ok, err = state._avatarExtraApply(nick)
                         if not ok then
-                            state._toast("Avatar: " .. tostring(err or "apply failed"))
+                            if err ~= "cancelled" then
+                                state._toast("Avatar: " .. tostring(err or "apply failed"))
+                            end
                         else
                             state._toast("Avatar: applied")
                         end
@@ -7687,7 +7689,7 @@ end
                     if LocalPlayer.Character then
                         local extra = state.NovaUI and state.NovaUI.Extra
                         if extra and type(extra.SetKorblox) == "function" then
-                            pcall(extra.SetKorblox, LocalPlayer.Character, value)
+                            pcall(extra.SetKorblox, LocalPlayer.Character, settings.Avatar.Korblox)
                             if preview.VP and type(preview.VP.SetKorblox) == "function" then
                                 pcall(function() preview.VP.SetKorblox(value) end)
                             end
@@ -12213,7 +12215,7 @@ do
             if state._avatarExtraApply and state.NovaUI and state.NovaUI.Extra then
                 local ok, err = state._avatarExtraApply(nick)
                 if not ok then
-                    _charLog("failed: " .. tostring(err))
+                    if err ~= "cancelled" then _charLog("failed: " .. tostring(err)) end
                 else
                     _charLog("applied visual avatar for " .. nick)
                 end
