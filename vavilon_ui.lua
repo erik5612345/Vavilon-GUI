@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
 local ContentProvider = game:GetService("ContentProvider")
+local RunService = game:GetService("RunService")
 
 local Extra = {}
 Extra.CurrentEmotes = {}
@@ -14,9 +15,9 @@ Extra.CurrentEmotes = {}
 local KORBLOX_LEGACY_NAME = "VavilonKorbloxBone"
 local KORBLOX_UPPER_NAME = "VavilonKorbloxUpper"
 local KORBLOX_LOWER_NAME = "VavilonKorbloxLower"
-local KORBLOX_UPPER_MESH_ASSET = "rbxassetid://101851696"
-local KORBLOX_LOWER_MESH_ASSET = "rbxassetid://101851582"
-local KORBLOX_TEXTURE_ASSET = "rbxassetid://101851545"
+local KORBLOX_UPPER_MESH_ASSET = "rbxassetid://902942093"
+local KORBLOX_LOWER_MESH_ASSET = "rbxassetid://902942089"
+local KORBLOX_TEXTURE_ASSET = "rbxassetid://902843398"
 local KORBLOX_CUSTOM_PART_ATTR = "VavilonCustomKorbloxPart"
 local ATTR_CUSTOM = "VavilonCustomKorblox"
 
@@ -55,6 +56,10 @@ local function clearKorbloxConnections(character)
 	local connections = korbloxConnections[character]
 	if not connections then return end
 	korbloxConnections[character] = nil
+	if connections.renderStepped then
+		pcall(function() connections.renderStepped:Disconnect() end)
+		connections.renderStepped = nil
+	end
 	for _, connection in ipairs(connections) do
 		pcall(function() connection:Disconnect() end)
 	end
@@ -725,9 +730,9 @@ end
 ---------------------------------------------------------------- Korblox
 KORBLOX_UPPER_NAME = "VavilonKorbloxUpper"
 KORBLOX_LOWER_NAME = "VavilonKorbloxLower"
-KORBLOX_UPPER_MESH_ASSET = "rbxassetid://101851696"
-KORBLOX_LOWER_MESH_ASSET = "rbxassetid://101851582"
-KORBLOX_TEXTURE_ASSET = "rbxassetid://101851545"
+KORBLOX_UPPER_MESH_ASSET = "rbxassetid://902942093"
+KORBLOX_LOWER_MESH_ASSET = "rbxassetid://902942089"
+KORBLOX_TEXTURE_ASSET = "rbxassetid://902843398"
 
 local KORBLOX_UPPER_REFERENCE_LEG_SIZE = Vector3.new(1, 1.217, 1)
 local KORBLOX_LOWER_REFERENCE_LEG_SIZE = Vector3.new(1, 1.193, 1)
@@ -855,6 +860,11 @@ local function watchKorbloxScale(character)
         end)
         if ok and connection then table.insert(connections, connection) end
     end
+    local function hidePart(part)
+        if not part or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+        if part.Transparency ~= 1 then part.Transparency = 1 end
+        if part.LocalTransparencyModifier ~= 1 then part.LocalTransparencyModifier = 1 end
+    end
     for _, name in ipairs({ "BodyWidthScale", "BodyDepthScale", "BodyHeightScale" }) do
         connect(humanoid:FindFirstChild(name), "Value", changed)
     end
@@ -863,15 +873,16 @@ local function watchKorbloxScale(character)
     for _, name in ipairs(RIGHT_LEG) do
         local part = character:FindFirstChild(name)
         if part then
-            local function hide()
-                if character:GetAttribute(ATTR_CUSTOM) ~= true then return end
-                if part.Transparency ~= 1 then part.Transparency = 1 end
-                if part.LocalTransparencyModifier ~= 1 then part.LocalTransparencyModifier = 1 end
-            end
-            connect(part, "Transparency", hide)
-            connect(part, "LocalTransparencyModifier", hide)
+            connect(part, "Transparency", function() hidePart(part) end)
+            connect(part, "LocalTransparencyModifier", function() hidePart(part) end)
         end
     end
+    connections.renderStepped = RunService.RenderStepped:Connect(function()
+        if character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+        for _, name in ipairs(RIGHT_LEG) do
+            hidePart(character:FindFirstChild(name))
+        end
+    end)
     local ok, ancestry = pcall(function()
         return character.AncestryChanged:Connect(function(_, parent)
             if not parent then clearKorbloxConnections(character) end
@@ -942,15 +953,41 @@ function Extra.SetKorblox(character, enabled)
 end
 
 ---------------------------------------------------------------- Apply / Reset
-local function applyBody(character, refModel, yield)
+local function updateHipHeight(character, humanoid, fallback)
+	if not humanoid then return end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local foot = character:FindFirstChild("RightFoot") or character:FindFirstChild("LeftFoot")
+	if root and foot then
+		local rootInverse = root.CFrame:Inverse()
+		local footBottom = rootInverse * (foot.CFrame * CFrame.new(0, -foot.Size.Y * 0.5, 0)).Position
+		local height = -root.Size.Y * 0.5 - footBottom.Y
+		if height > 0 then
+			humanoid.HipHeight = height
+			return
+		end
+	end
+	local upper = character:FindFirstChild("RightUpperLeg") or character:FindFirstChild("LeftUpperLeg")
+	local lower = character:FindFirstChild("RightLowerLeg") or character:FindFirstChild("LeftLowerLeg")
+	if upper and lower then
+		humanoid.HipHeight = math.max(upper.Size.Y + lower.Size.Y, 0.1)
+	elseif fallback then
+		humanoid.HipHeight = fallback
+	end
+end
+
+local function applyBody(character, refModel, yield, desc)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local refHumanoid = refModel:FindFirstChildOfClass("Humanoid")
-
-	-- иначе авто-скейл перезапишет наши Size из старых OriginalSize
-	humanoid.AutomaticScalingEnabled = false
+	humanoid.AutomaticScalingEnabled = true
+	local descriptionValues = desc and {
+		BodyHeightScale = desc.HeightScale,
+		HeadScale = desc.HeadScale,
+	} or {}
 	for _, name in ipairs(SCALES) do
 		local dst, src = humanoid:FindFirstChild(name), refHumanoid:FindFirstChild(name)
-		if dst and src then dst.Value = src.Value end
+		local value = descriptionValues[name]
+		if value == nil and src then value = src.Value end
+		if dst and value ~= nil then dst.Value = value end
 	end
 	if yield then yield() end
 
@@ -991,7 +1028,9 @@ local function applyBody(character, refModel, yield)
 		local src = refMotors[key]
 		if src then motor.C0, motor.C1 = src.C0, src.C1 end
 	end
-	humanoid.HipHeight = refHumanoid.HipHeight
+	humanoid.AutomaticScalingEnabled = true
+	pcall(function() humanoid:BuildRigFromAttachments() end)
+	updateHipHeight(character, humanoid, refHumanoid.HipHeight)
 end
 
 local function copyPreviewAppearance(target, source, desc, yield)
@@ -1001,7 +1040,7 @@ local function copyPreviewAppearance(target, source, desc, yield)
 	if not targetHumanoid or not sourceHumanoid then return false end
 	if sourceHumanoid.RigType ~= Enum.HumanoidRigType.R15 then return false end
 	clearLook(target, yield)
-	applyBody(target, source, yield)
+	applyBody(target, source, yield, desc)
 	for _, child in ipairs(source:GetChildren()) do
 		if child:IsA("Accessory") then
 			attachAccessory(target, cloneSafe(child))
@@ -1031,13 +1070,33 @@ ScaleAdapter = (function()
         { key = "Proportion", description = "ProportionScale", humanoid = "BodyProportionScale" },
         { key = "BodyType", description = "BodyTypeScale", humanoid = "BodyTypeScale" },
     }
+    local bodyParts = {
+        "UpperTorso", "LowerTorso",
+        "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg",
+    }
 
     local function number(value)
         return tonumber(value) or 1
     end
 
-    local function combine(server, target)
-        return math.clamp(server * target, 0.55, 1.8)
+    local function bodyRatio(character, axis)
+        local currentTotal, originalTotal = 0, 0
+        for _, name in ipairs(bodyParts) do
+            local part = character:FindFirstChild(name)
+            local original = part and part:FindFirstChild("OriginalSize")
+            if part and original and type(original.Value) == "Vector3" then
+                local currentAxis = axis == "X" and part.Size.X or part.Size.Z
+                local originalAxis = axis == "X" and original.Value.X or original.Value.Z
+                currentTotal += currentAxis
+                originalTotal += originalAxis
+            end
+        end
+        if originalTotal <= 0 then return 1 end
+        return currentTotal / originalTotal
+    end
+
+    local function combine(server, target, ratio)
+        return math.clamp(server * target * (ratio or 1), 0.25, 1.8)
     end
 
     local function same(a, b)
@@ -1060,12 +1119,14 @@ ScaleAdapter = (function()
     end
 
     local function writeScales(state)
+        state.humanoid.AutomaticScalingEnabled = true
         state.syncing = true
         for _, axis in ipairs(direct) do
             write(state.humanoid, axis.humanoid, state.target[axis.key])
         end
         for _, axis in ipairs(axes) do
-            local value = combine(state.server[axis.key], state.target[axis.key])
+            local ratio = state.bodyRatios and state.bodyRatios[axis.key]
+            local value = combine(state.server[axis.key], state.target[axis.key], ratio)
             state.expected[axis.key] = value
             write(state.humanoid, axis.humanoid, value)
         end
@@ -1073,9 +1134,20 @@ ScaleAdapter = (function()
     end
 
     local function refresh(state)
-        pcall(function() state.humanoid:BuildRigFromAttachments() end)
-        updateKorbloxScale(state.character)
-        updateKorbloxTransform(state.character)
+        local wasSyncing = state.syncing
+        state.syncing = true
+        state.humanoid.AutomaticScalingEnabled = true
+        pcall(function()
+            state.humanoid:BuildRigFromAttachments()
+            updateHipHeight(state.character, state.humanoid)
+            updateKorbloxScale(state.character)
+            updateKorbloxTransform(state.character)
+        end)
+        state.syncing = wasSyncing
+        for _, name in ipairs(bodyParts) do
+            local part = state.character:FindFirstChild(name)
+            if part then state.expectedSizes[part] = part.Size end
+        end
     end
 
     local function rebuild(state)
@@ -1102,9 +1174,30 @@ ScaleAdapter = (function()
         table.insert(state.connections, connection)
     end
 
+    local function watchBodyParts(state)
+        for _, name in ipairs(bodyParts) do
+            local part = state.character:FindFirstChild(name)
+            if part then
+                local connection = part:GetPropertyChangedSignal("Size"):Connect(function()
+                    if state.syncing or state.suspended or states[state.character] ~= state then return end
+                    local expected = state.expectedSizes[part]
+                    if expected and part.Size == expected then return end
+                    state.bodyRatios.Width = bodyRatio(state.character, "X")
+                    state.bodyRatios.Depth = bodyRatio(state.character, "Z")
+                    rebuild(state)
+                end)
+                table.insert(state.connections, connection)
+            end
+        end
+    end
+
     local function prepare(character, humanoid, description)
         if not description or not humanoid then return nil end
         local previous = states[character]
+        local bodyRatios = {
+            Width = bodyRatio(character, "X"),
+            Depth = bodyRatio(character, "Z"),
+        }
         local server, target = {}, {}
         for _, axis in ipairs(axes) do
             local object = humanoid:FindFirstChild(axis.humanoid)
@@ -1116,12 +1209,12 @@ ScaleAdapter = (function()
             target[axis.key] = number(description[axis.description])
         end
         for _, axis in ipairs(direct) do
-            target[axis.key] = tonumber(description[axis.description])
+            target[axis.key] = number(description[axis.description])
         end
         local ok, adaptedDescription = pcall(function()
             local copy = description:Clone()
             for _, axis in ipairs(axes) do
-                copy[axis.description] = combine(server[axis.key], target[axis.key])
+                copy[axis.description] = combine(server[axis.key], target[axis.key], bodyRatios[axis.key])
             end
             return copy
         end)
@@ -1132,7 +1225,9 @@ ScaleAdapter = (function()
             description = ok and adaptedDescription or nil,
             server = server,
             target = target,
+            bodyRatios = bodyRatios,
             expected = {},
+            expectedSizes = {},
             connections = {},
             previous = previous,
             revision = 0,
@@ -1155,6 +1250,7 @@ ScaleAdapter = (function()
         writeScales(adaptation)
         refresh(adaptation)
         for _, axis in ipairs(axes) do watch(adaptation, axis) end
+        watchBodyParts(adaptation)
         return true
     end
 
@@ -1256,12 +1352,11 @@ function Extra.ApplyAppearance(character, nameOrId)
             snapshot(character, yield)
             yield()
             clearLook(character, yield)
-            applyBody(character, request.refModel, yield)
+            applyBody(character, request.refModel, yield, desc)
+            humanoid.AutomaticScalingEnabled = true
             pcall(function() humanoid:BuildRigFromAttachments() end)
             local refHumanoid = request.refModel:FindFirstChildOfClass("Humanoid")
-            if refHumanoid and not humanoid.AutomaticScalingEnabled then
-                humanoid.HipHeight = refHumanoid.HipHeight
-            end
+            updateHipHeight(character, humanoid, refHumanoid and refHumanoid.HipHeight)
 
             local source = request.refModel:FindFirstChildOfClass("Accessory") and request.refModel or request.appModel
             if source then
