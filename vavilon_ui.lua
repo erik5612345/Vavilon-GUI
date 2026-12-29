@@ -38,6 +38,16 @@ local snapshots = {}
 local generations = setmetatable({}, { __mode = "k" })
 local descriptionCache = {}
 local ScaleAdapter
+local korbloxConnections = setmetatable({}, { __mode = "k" })
+
+local function clearKorbloxConnections(character)
+	local connections = korbloxConnections[character]
+	if not connections then return end
+	korbloxConnections[character] = nil
+	for _, connection in ipairs(connections) do
+		pcall(function() connection:Disconnect() end)
+	end
+end
 
 ---------------------------------------------------------------- helpers
 local function safe(fn, ...)
@@ -317,6 +327,7 @@ local function snapshot(character)
 				if not character.Parent then
 					snapshots[character] = nil
 					if ScaleAdapter then ScaleAdapter.Reset(character) end
+					clearKorbloxConnections(character)
 				end
 			end)
 		end
@@ -433,7 +444,12 @@ local function applyAnimations(character, refModel, appModel)
 end
 
 ---------------------------------------------------------------- Korblox
+local KORBLOX_REFERENCE_LEG_SIZE = Vector3.new(1, 2, 1)
+local KORBLOX_BASE_MESH_SCALE = Vector3.new(1, 1, 1)
+local KORBLOX_BASE_MESH_OFFSET = Vector3.new(0, -0.60, 0)
+
 local function removeBone(character)
+	clearKorbloxConnections(character)
 	local bone = character:FindFirstChild(KORBLOX_NAME)
 	while bone do
 		bone:Destroy()
@@ -449,30 +465,60 @@ local function setLegTransparency(character, upper, lower, foot)
 	end
 end
 
+local function positive(value)
+	return math.max(tonumber(value) or 1, 0.001)
+end
+
 local function korbloxScales(humanoid)
 	local function value(name)
-		local object = humanoid and humanoid:FindFirstChild(name)
-		return tonumber(object and object.Value) or 1
+		local ok, current = pcall(function()
+			local object = humanoid and humanoid:FindFirstChild(name)
+			if object then return object.Value end
+			return humanoid and humanoid[name]
+		end)
+		if not ok then return 1 end
+		return positive(current)
 	end
 	return value("BodyHeightScale"), value("BodyWidthScale"), value("BodyDepthScale")
 end
 
 local function korbloxOffset(upper)
 	local knee = upper:FindFirstChild("RightKneeRigAttachment")
-	return knee and knee.CFrame or CFrame.new(0, -upper.Size.Y * 0.5, 0)
+	return knee and knee.CFrame or CFrame.new(0, -positive(upper.Size.Y) * 0.5, 0)
+end
+
+local function updateKorbloxScale(character)
+	local bone = character and character:FindFirstChild(KORBLOX_NAME)
+	local upper = character and character:FindFirstChild("RightUpperLeg")
+	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+	local lower = character:FindFirstChild("RightLowerLeg")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local heightScale, widthScale, depthScale = korbloxScales(humanoid)
+	local upperSize = upper.Size
+	local lowerSize = lower and lower.Size or upperSize
+	local legWidth = (positive(upperSize.X) + positive(lowerSize.X)) * 0.5
+	local legDepth = (positive(upperSize.Z) + positive(lowerSize.Z)) * 0.5
+	local widthFactor = (legWidth / KORBLOX_REFERENCE_LEG_SIZE.X) * widthScale
+	local depthFactor = (legDepth / KORBLOX_REFERENCE_LEG_SIZE.Z) * depthScale
+	local heightFactor = (positive(upperSize.Y) / KORBLOX_REFERENCE_LEG_SIZE.Y) * heightScale
+	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
+	if not mesh then return end
+	mesh.Scale = Vector3.new(
+		KORBLOX_BASE_MESH_SCALE.X * widthFactor,
+		KORBLOX_BASE_MESH_SCALE.Y * heightFactor,
+		KORBLOX_BASE_MESH_SCALE.Z * depthFactor
+	)
+	mesh.Offset = Vector3.new(
+		KORBLOX_BASE_MESH_OFFSET.X * widthFactor,
+		KORBLOX_BASE_MESH_OFFSET.Y * heightFactor,
+		KORBLOX_BASE_MESH_OFFSET.Z * depthFactor
+	)
 end
 
 local function updateKorbloxTransform(character)
 	local bone = character:FindFirstChild(KORBLOX_NAME)
 	local upper = character:FindFirstChild("RightUpperLeg")
 	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local heightScale, widthScale, depthScale = korbloxScales(humanoid)
-	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
-	if mesh then
-		mesh.Scale = Vector3.new(heightScale * widthScale, heightScale, heightScale * depthScale)
-		mesh.Offset = Vector3.new(0, -0.60 * heightScale, 0)
-	end
 	local offset = korbloxOffset(upper)
 	local weld = bone:FindFirstChildOfClass("Weld")
 	if weld then
@@ -482,38 +528,90 @@ local function updateKorbloxTransform(character)
 	bone.CFrame = upper.CFrame * offset
 end
 
+local function watchKorbloxScale(character)
+	clearKorbloxConnections(character)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local upper = character:FindFirstChild("RightUpperLeg")
+	local lower = character:FindFirstChild("RightLowerLeg")
+	if not humanoid or not upper then return end
+	local connections = {}
+	korbloxConnections[character] = connections
+	local function changed()
+		if not character.Parent or character:GetAttribute(ATTR_CUSTOM) ~= true then
+			clearKorbloxConnections(character)
+			return
+		end
+		updateKorbloxScale(character)
+		updateKorbloxTransform(character)
+	end
+	local function connect(object, property)
+		if not object then return end
+		local ok, connection = pcall(function()
+			return object:GetPropertyChangedSignal(property):Connect(changed)
+		end)
+		if ok and connection then table.insert(connections, connection) end
+	end
+	for _, name in ipairs({ "BodyWidthScale", "BodyDepthScale", "BodyHeightScale" }) do
+		local value = humanoid:FindFirstChild(name)
+		if value then
+			connect(value, "Value")
+		else
+			connect(humanoid, name)
+		end
+	end
+	connect(upper, "Size")
+	connect(lower, "Size")
+	connect(upper:FindFirstChild("RightKneeRigAttachment"), "CFrame")
+	local ok, ancestry = pcall(function()
+		return character.AncestryChanged:Connect(function(_, parent)
+			if not parent then clearKorbloxConnections(character) end
+		end)
+	end)
+	if ok and ancestry then table.insert(connections, ancestry) end
+end
+
 function Extra.SetKorblox(character, enabled)
 	if not character then return false end
-	removeBone(character)
-	character:SetAttribute(ATTR_CUSTOM, enabled == true)
 	if not enabled then
+		removeBone(character)
+		character:SetAttribute(ATTR_CUSTOM, false)
 		local hidden = character:GetAttribute(ATTR_BUILTIN) and 1 or 0
 		setLegTransparency(character, 0, hidden, hidden)
 		return true
 	end
-
 	local upper = character:FindFirstChild("RightUpperLeg")
-	if not upper then return false end
-	setLegTransparency(character, 0, 1, 1)
-
-	local bone = Instance.new("Part")
-	bone.Name = KORBLOX_NAME
-	bone.Size = Vector3.new(1, 2, 1)
-	bone.CanCollide, bone.CanTouch, bone.CanQuery = false, false, false
-	bone.Massless = true
-
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.FileMesh
+	if not upper then
+		removeBone(character)
+		character:SetAttribute(ATTR_CUSTOM, false)
+		return false
+	end
+	clearKorbloxConnections(character)
+	character:SetAttribute(ATTR_CUSTOM, true)
+	local bone = character:FindFirstChild(KORBLOX_NAME)
+	if not bone then
+		bone = Instance.new("Part")
+		bone.Name = KORBLOX_NAME
+		bone.Size = Vector3.new(1, 2, 1)
+		bone.CanCollide, bone.CanTouch, bone.CanQuery = false, false, false
+		bone.Massless = true
+		bone.Parent = character
+	end
+	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
+	if not mesh then
+		mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.FileMesh
+		mesh.Parent = bone
+	end
 	mesh.MeshId = KORBLOX_MESH_ASSET
 	mesh.TextureId = KORBLOX_TEXTURE_ASSET
-	mesh.Parent = bone
-
-	local weld = Instance.new("Weld")
-	weld.Part0, weld.Part1 = upper, bone
-	weld.C1 = CFrame.new()
-	weld.Parent = bone
-	bone.Parent = character
+	if not bone:FindFirstChildOfClass("Weld") then
+		local weld = Instance.new("Weld")
+		weld.Parent = bone
+	end
+	setLegTransparency(character, 0, 1, 1)
+	updateKorbloxScale(character)
 	updateKorbloxTransform(character)
+	watchKorbloxScale(character)
 	return true
 end
 
@@ -629,6 +727,7 @@ ScaleAdapter = (function()
 		if state.suspended or states[state.character] ~= state or not state.character.Parent then return end
 		state.revision += 1
 		writeScales(state)
+		updateKorbloxScale(state.character)
 		updateKorbloxTransform(state.character)
 	end
 
@@ -814,6 +913,8 @@ function Extra.ApplyAppearance(character, nameOrId)
 		cleanup()
 		if not ok then return false, tostring(applyError) end
 		if generations[character] ~= generation or not character.Parent then return false, "запрос устарел" end
+		updateKorbloxScale(character)
+		updateKorbloxTransform(character)
 		return true
 	end)
 end
@@ -1153,7 +1254,10 @@ function Extra.CreateViewport(viewportFrame)
 	end
 
 	local function show(newModel)
-		if model then model:Destroy() end
+		if model then
+			clearKorbloxConnections(model)
+			model:Destroy()
+		end
 		model = newModel
 		for _, d in ipairs(model:GetDescendants()) do
 			if d:IsA("LuaSourceContainer") then d:Destroy() end
@@ -1215,6 +1319,7 @@ function Extra.CreateViewport(viewportFrame)
 		if destroyed then return end
 		destroyed = true
 		token += 1
+		if model then clearKorbloxConnections(model) end
 		for _, c in ipairs(connections) do c:Disconnect() end
 		world:Destroy()
 		camera:Destroy()
