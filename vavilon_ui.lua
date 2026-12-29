@@ -14,6 +14,7 @@ local Extra = (function()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -45,6 +46,7 @@ local emoteTracks: any = setmetatable({}, { __mode = "k" })
 local hidden: any = setmetatable({}, { __mode = "k" }) -- объект -> исходная прозрачность
 local originalAnimations: any = setmetatable({}, { __mode = "k" }) -- Animation -> AnimationId
 local animationCache: any = {}
+local userIdCache: any = {}
 local characterConnection: any = nil
 local shellConnections: any = {}
 
@@ -105,6 +107,25 @@ end
 -- Эмоции
 ---------------------------------------------------------------------------
 
+local mirroredTracks: any = setmetatable({}, { __mode = "k" })
+local BASE_ANIMATION_IDS: any = {}
+local BASE_ANIMATION_NAMES = { "idle", "walk", "run", "jump", "fall", "climb", "swim" }
+
+local function markBaseAnimation(id: any)
+    if id == nil then return end
+    local text = tostring(id)
+    BASE_ANIMATION_IDS[text] = true
+    local numeric = tonumber(text:match("%d+") or "")
+    if numeric then BASE_ANIMATION_IDS[numeric] = true end
+end
+
+for _, id in ipairs({
+    507766388, 507777826, 507767714, 507765000,
+    507767968, 507765644, 507784897, 507785072,
+}) do
+    markBaseAnimation(id)
+end
+
 local function getAssetObjects(url: string): any
     local ok, objects = pcall(function()
         return (game :: any):GetObjects(url)
@@ -123,20 +144,63 @@ local function restoreIdle(character: any)
     pcall(restartAnimate, character)
 end
 
+local function trackAnimationId(track: any): string
+    if not track then return "" end
+    local ok, animation = pcall(function() return track.Animation end)
+    if not ok or not animation then return "" end
+    local okId, animationId = pcall(function() return animation.AnimationId end)
+    if not okId or animationId == nil then return "" end
+    return tostring(animationId)
+end
+
+local function isBaseAnimationTrack(track: any): boolean
+    local id = trackAnimationId(track)
+    if id == "" then return false end
+    if BASE_ANIMATION_IDS[id] then return true end
+    local numeric = tonumber(id:match("%d+") or "")
+    if numeric and BASE_ANIMATION_IDS[numeric] then return true end
+    local lowered = id:lower()
+    for _, name in ipairs(BASE_ANIMATION_NAMES) do
+        if lowered:find(name, 1, true) then return true end
+    end
+    return false
+end
+
+local function isEmoteAnimationTrack(track: any): boolean
+    if not track then return false end
+    return not isBaseAnimationTrack(track)
+        or track.Priority == Enum.AnimationPriority.Action
+        or track.Priority == Enum.AnimationPriority.Action4
+end
+
+local function stopAnimatorEmoteTracks(animator: any)
+    if not animator then return end
+    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+        if isEmoteAnimationTrack(track) then
+            pcall(function() track:Stop(0.1) end)
+        end
+    end
+end
+
+local function stopMirroredTracks()
+    for sourceTrack, cloneTrack in pairs(mirroredTracks) do
+        mirroredTracks[sourceTrack] = nil
+        if cloneTrack then pcall(function() cloneTrack:Stop(0.1) end) end
+    end
+end
+
 local function stopEmoteTracks(character: any)
     if not character then return end
     local active = emoteTracks[character]
     emoteTracks[character] = nil
-    if active then
-        pcall(function() active:Stop(0.1) end)
-    end
+    if active then pcall(function() active:Stop(0.1) end) end
     local _, animator = getAnimator(character)
-    if not animator then return end
-    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-        if track.Priority == Enum.AnimationPriority.Action4 or track.Priority == Enum.AnimationPriority.Action then
-            pcall(function() track:Stop(0.1) end)
-        end
+    stopAnimatorEmoteTracks(animator)
+    if state.clone and (character == LocalPlayer.Character or character == state.source or character == state.clone) then
+        local _, cloneAnimator = getAnimator(state.clone)
+        if cloneAnimator ~= animator then stopAnimatorEmoteTracks(cloneAnimator) end
     end
+    stopMirroredTracks()
 end
 
 function Extra.StopEmote(character: any)
@@ -171,9 +235,42 @@ local function takeOverTrack(character: any, animator: any, track: any)
     end)
 end
 
+local function mirrorEmoteTrack(sourceTrack: any)
+    if isBaseAnimationTrack(sourceTrack) or not isEmoteAnimationTrack(sourceTrack) then return end
+    if mirroredTracks[sourceTrack] then return end
+    local clone = state.clone
+    if not clone then return end
+    local _, cloneAnimator = getAnimator(clone)
+    if not cloneAnimator then return end
+    local animationId = trackAnimationId(sourceTrack)
+    if animationId == "" then return end
+    local animation = Instance.new("Animation")
+    animation.AnimationId = animationId
+    local ok, cloneTrack = pcall(function() return cloneAnimator:LoadAnimation(animation) end)
+    if not ok or not cloneTrack then return end
+    mirroredTracks[sourceTrack] = cloneTrack
+    cloneTrack.Priority = Enum.AnimationPriority.Action4
+    pcall(function()
+        table.insert(shellConnections, sourceTrack.Stopped:Connect(function()
+            if mirroredTracks[sourceTrack] == cloneTrack then
+                mirroredTracks[sourceTrack] = nil
+            end
+            pcall(function() cloneTrack:Stop(0.1) end)
+        end))
+        table.insert(shellConnections, cloneTrack.Stopped:Connect(function()
+            if mirroredTracks[sourceTrack] == cloneTrack then
+                mirroredTracks[sourceTrack] = nil
+            end
+        end))
+    end)
+    pcall(function() cloneTrack:Play(0.1) end)
+end
+
 function Extra.PlayEmote(character: any, animId: any): (any, string?)
     character = resolveCharacter(character)
-    local humanoid, animator = getAnimator(character)
+    local target = character
+    if state.clone and character == LocalPlayer.Character then target = state.clone end
+    local humanoid, animator = getAnimator(target)
     if not humanoid then return nil, "нет Humanoid" end
     if not animator then return nil, "нет Animator" end
 
@@ -229,38 +326,75 @@ function Extra.PlayEmote(character: any, animId: any): (any, string?)
     return track
 end
 
+local function installHumanoidDescription(character: any, description: any)
+    local humanoid = getHumanoid(character)
+    if not humanoid or not description then return end
+    for _, child in ipairs(humanoid:GetChildren()) do
+        if child:IsA("HumanoidDescription") then
+            pcall(function() child:Destroy() end)
+        end
+    end
+    description.Name = "HumanoidDescription"
+    description.Parent = humanoid
+end
+
 local function syncEmotes(description: any)
     table.clear(Extra.CurrentEmotes)
+    if not description then return end
     local ok, emotes = pcall(function() return description:GetEmotes() end)
     if ok and emotes then
         for name, ids in pairs(emotes) do
             Extra.CurrentEmotes[name] = ids
         end
     end
+    local sourceOk, sourceDescription = pcall(function() return description:Clone() end)
+    local cloneOk, cloneDescription = pcall(function() return description:Clone() end)
+    if sourceOk then installHumanoidDescription(state.source, sourceDescription) end
+    if cloneOk then installHumanoidDescription(state.clone, cloneDescription) end
+    pcall(function()
+        StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, true)
+    end)
 end
 
 ---------------------------------------------------------------------------
 -- Пользователи и описания
 ---------------------------------------------------------------------------
 
+local function retry(callback: any): (boolean, any)
+    local ok, result = false, nil
+    for attempt = 1, 3 do
+        ok, result = pcall(callback)
+        if ok and result ~= nil and result ~= false then return true, result end
+        if attempt < 3 then task.wait(0.25) end
+    end
+    return false, result
+end
+
 function Extra.ResolveUserId(nameOrId: any): (number?, string?)
     local text = tostring(nameOrId or ""):gsub("^%s+", ""):gsub("%s+$", "")
     text = text:gsub("^@", "")
     if text == "" then return nil, "пустой ник или id" end
+    local cacheKey = text:lower()
     local numeric = tonumber(text)
     if numeric and numeric > 0 and numeric % 1 == 0 then
+        userIdCache[cacheKey] = numeric
         return numeric
     end
-    local ok, userId = pcall(function()
+    local cached = userIdCache[cacheKey]
+    if cached then return cached end
+    local ok, userId = retry(function()
         return (Players :: any):GetUserIdFromNameAsync(text)
     end)
-    if ok and userId then return userId end
+    if ok and userId then
+        userIdCache[cacheKey] = userId
+        return userId
+    end
     return nil, "игрок не найден"
 end
 
 local function fetchDescription(userId: number): any
     local players: any = Players
-    local ok, description = pcall(function()
+    local ok, description = retry(function()
         return players:GetHumanoidDescriptionFromUserIdAsync(userId)
     end)
     if not ok then
@@ -268,7 +402,8 @@ local function fetchDescription(userId: number): any
             return players:GetHumanoidDescriptionFromUserId(userId)
         end)
     end
-    return ok and description or nil
+    if ok and description then return description end
+    return nil
 end
 
 local function getOwnDescription(): any
@@ -278,7 +413,10 @@ local function getOwnDescription(): any
         local humanoid = getHumanoid(state.source)
         if humanoid then
             local ok, applied = pcall(function() return humanoid:GetAppliedDescription() end)
-            description = ok and applied or nil
+            if ok and applied then
+                local cloneOk, copied = pcall(function() return applied:Clone() end)
+                description = cloneOk and copied or applied
+            end
         end
     end
     state.ownDesc = description
@@ -289,43 +427,34 @@ end
 -- Худоба Da Hood
 ---------------------------------------------------------------------------
 
--- Считается ТОЛЬКО по настоящему персонажу, чтобы множитель не накладывался сам на себя
-local function axisThinness(source: any, scaleName: string, axis: string, base: number): number
+local function axisThinness(source: any, scaleName: string, axis: string): number
     local humanoid = getHumanoid(source)
-    if not humanoid or base <= 0 then return 1 end
-    local ratio = numberValue(humanoid, scaleName, base) / base
-
-    -- Прямое сжатие деталей. При BodyType > 0 размеры меняет сам тип тела, поэтому пропускаем
+    if not humanoid then return 1 end
+    local ratio = tonumber(numberValue(humanoid, scaleName, 1)) or 1
     local torso = source:FindFirstChild("UpperTorso")
     local original = torso and torso:FindFirstChild("OriginalSize")
-    if original and original:IsA("Vector3Value") and numberValue(humanoid, "BodyTypeScale", 0) <= 0.01 then
+    if torso and original and original:IsA("Vector3Value") then
         local originalAxis = (original.Value :: any)[axis]
-        if originalAxis > 0 then
-            local sizeRatio = (torso.Size :: any)[axis] / originalAxis / base
-            -- берём более заметное отклонение, не перемножая (Size уже включает Scale)
-            if math.abs(sizeRatio - 1) > math.abs(ratio - 1) + 0.02 then
-                ratio = sizeRatio
-            end
+        if originalAxis and originalAxis > 0 then
+            ratio *= (torso.Size :: any)[axis] / originalAxis
         end
     end
-    return ratio
+    return math.clamp(ratio, MIN_SCALE, MAX_SCALE)
 end
 
 local function measureThinness(): (number, number)
-    local own = getOwnDescription()
-    local baseW = own and own.WidthScale or 1
-    local baseD = own and own.DepthScale or 1
-    return axisThinness(state.source, "BodyWidthScale", "X", baseW),
-        axisThinness(state.source, "BodyDepthScale", "Z", baseD)
+    local thinX = axisThinness(state.source, "BodyWidthScale", "X")
+    local thinZ = axisThinness(state.source, "BodyDepthScale", "Z")
+    return thinX, thinZ
 end
 
-local function applyThinness(clone: any, description: any, thinW: number, thinD: number)
+local function applyThinness(clone: any, description: any, thinX: number, thinZ: number)
     local humanoid = getHumanoid(clone)
     if not humanoid then return end
     local width = humanoid:FindFirstChild("BodyWidthScale")
     local depth = humanoid:FindFirstChild("BodyDepthScale")
-    if width then width.Value = math.clamp(description.WidthScale * thinW, MIN_SCALE, MAX_SCALE) end
-    if depth then depth.Value = math.clamp(description.DepthScale * thinD, MIN_SCALE, MAX_SCALE) end
+    if width then width.Value = math.clamp(description.WidthScale * thinX, MIN_SCALE, MAX_SCALE) end
+    if depth then depth.Value = math.clamp(description.DepthScale * thinZ, MIN_SCALE, MAX_SCALE) end
     pcall(function() humanoid:BuildRigFromAttachments() end)
 end
 
@@ -445,10 +574,12 @@ local function writeAnimations(character: any, set: any)
     local animate = character and character:FindFirstChild("Animate")
     if not animate then return end
     for animation, id in pairs(originalAnimations) do
+        markBaseAnimation(id)
         if animation:IsDescendantOf(animate) then animation.AnimationId = id end
     end
     if set then
         for folderName, ids in pairs(set) do
+            for _, id in ipairs(ids) do markBaseAnimation(id) end
             local folder = animate:FindFirstChild(folderName)
             if folder then
                 local index = 0
@@ -459,6 +590,7 @@ local function writeAnimations(character: any, set: any)
                         index += 1
                         if originalAnimations[animation] == nil then
                             originalAnimations[animation] = animation.AnimationId
+                            markBaseAnimation(animation.AnimationId)
                         end
                         animation.AnimationId = ids[(index - 1) % #ids + 1]
                     end
@@ -474,11 +606,10 @@ end
 ---------------------------------------------------------------------------
 
 local function hideSource(source: any)
+    if not source then return end
     for _, object in ipairs(source:GetDescendants()) do
-        if (object:IsA("BasePart") or object:IsA("Decal")) and not object:FindFirstAncestorOfClass("Tool") then
-            if hidden[object] == nil then
-                hidden[object] = object.Transparency
-            end
+        if object:IsA("BasePart") or object:IsA("Decal") then
+            if hidden[object] == nil then hidden[object] = object.Transparency end
             object.Transparency = 1
             object.LocalTransparencyModifier = 1
         end
@@ -500,6 +631,7 @@ end
 ---------------------------------------------------------------------------
 
 local function stopShell()
+    stopMirroredTracks()
     for _, connection in ipairs(shellConnections) do
         connection:Disconnect()
     end
@@ -540,7 +672,7 @@ local function makeGhost(clone: any)
     end
 end
 
-local function startShell(source: any, clone: any, description: any, thinW: number, thinD: number)
+local function startShell(source: any, clone: any, description: any, thinX: number, thinZ: number)
     stopShell()
     local sourceRoot = source:FindFirstChild("HumanoidRootPart")
     local cloneRoot = clone:FindFirstChild("HumanoidRootPart")
@@ -550,14 +682,12 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
     local ragdoll = false
     local elapsed = 0
 
-    -- ноги клона на той же высоте, что и ноги настоящего персонажа
     local function follow()
         local offset = (cloneHumanoid.HipHeight + cloneRoot.Size.Y / 2)
             - (sourceHumanoid.HipHeight + sourceRoot.Size.Y / 2)
         cloneRoot.CFrame = sourceRoot.CFrame + Vector3.new(0, offset, 0)
     end
 
-    -- PreSimulation: анимации настоящего персонажа на этом кадре уже посчитаны
     table.insert(shellConnections, RunService.PreSimulation:Connect(function()
         if not source.Parent or not sourceRoot.Parent then return end
         ragdoll = false
@@ -570,7 +700,7 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
             if motor and motor.Enabled then
                 cloneMotor.Transform = motor.Transform
             else
-                ragdoll = true -- K.O. / регдолл: суставы отключены
+                ragdoll = true
             end
         end
         for _, part in ipairs(clone:GetDescendants()) do
@@ -578,7 +708,11 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
         end
     end))
 
-    -- после камеры, иначе её скрипт перезапишет LocalTransparencyModifier
+    local _, sourceAnimator = getAnimator(source)
+    if sourceAnimator then
+        table.insert(shellConnections, sourceAnimator.AnimationPlayed:Connect(mirrorEmoteTrack))
+    end
+
     RunService:BindToRenderStep(RENDER_STEP, Enum.RenderPriority.Camera.Value + 1, function()
         if not source.Parent or not sourceRoot.Parent then return end
         local camera = workspace.CurrentCamera
@@ -586,13 +720,8 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
         follow()
         local head = source:FindFirstChild("Head")
         local firstPerson = head and (camera.CFrame.Position - head.Position).Magnitude < 1
-        -- при регдолле временно показываем настоящее тело вместо клона
-        if ragdoll then
-            showSource()
-        else
-            hideSource(source)
-        end
-        local modifier = (ragdoll or firstPerson) and 1 or 0
+        hideSource(source)
+        local modifier = (firstPerson and not ragdoll) and 1 or 0
         for _, object in ipairs(clone:GetDescendants()) do
             if object:IsA("BasePart") or object:IsA("Decal") then
                 object.LocalTransparencyModifier = modifier
@@ -600,17 +729,30 @@ local function startShell(source: any, clone: any, description: any, thinW: numb
         end
     end)
 
-    -- худоба от еды
+    local function refreshThinness()
+        local newX, newZ = measureThinness()
+        if math.abs(newX - thinX) > 0.005 or math.abs(newZ - thinZ) > 0.005 then
+            thinX, thinZ = newX, newZ
+            applyThinness(clone, description, thinX, thinZ)
+            renderPreview(state.previewViewport, clone)
+        end
+    end
+
+    for _, scaleName in ipairs({ "BodyWidthScale", "BodyDepthScale" }) do
+        local value = sourceHumanoid:FindFirstChild(scaleName)
+        if value then
+            table.insert(shellConnections, value:GetPropertyChangedSignal("Value"):Connect(refreshThinness))
+        end
+    end
+    local torso = source:FindFirstChild("UpperTorso")
+    if torso then
+        table.insert(shellConnections, torso:GetPropertyChangedSignal("Size"):Connect(refreshThinness))
+    end
     table.insert(shellConnections, RunService.Heartbeat:Connect(function(delta)
         elapsed += delta
         if elapsed < WATCH_INTERVAL then return end
         elapsed = 0
-        local newW, newD = measureThinness()
-        if math.abs(newW - thinW) > 0.005 or math.abs(newD - thinD) > 0.005 then
-            thinW, thinD = newW, newD
-            applyThinness(clone, description, thinW, thinD)
-            renderPreview(state.previewViewport, clone)
-        end
+        refreshThinness()
     end))
 
     follow()
@@ -624,11 +766,18 @@ local function buildShell(baseDescription: any, generation: number, useTargetAni
     if not root or not humanoid then return false, "персонаж не готов" end
     if humanoid.RigType ~= Enum.HumanoidRigType.R15 then return false, "нужен R15-персонаж" end
     state.source = source
+    if not state.ownDesc then
+        local ok, applied = pcall(function() return humanoid:GetAppliedDescription() end)
+        if ok and applied then
+            local cloneOk, copied = pcall(function() return applied:Clone() end)
+            state.ownDesc = cloneOk and copied or applied
+        end
+    end
 
-    local thinW, thinD = measureThinness()
+    local thinX, thinZ = measureThinness()
     local desc = baseDescription:Clone()
-    desc.WidthScale = math.clamp(desc.WidthScale * thinW, MIN_SCALE, MAX_SCALE)
-    desc.DepthScale = math.clamp(desc.DepthScale * thinD, MIN_SCALE, MAX_SCALE)
+    desc.WidthScale = math.clamp(desc.WidthScale * thinX, MIN_SCALE, MAX_SCALE)
+    desc.DepthScale = math.clamp(desc.DepthScale * thinZ, MIN_SCALE, MAX_SCALE)
     if state.korbloxEnabled then
         desc.RightLeg = KORBLOX_RIGHT_LEG
     end
@@ -665,11 +814,11 @@ local function buildShell(baseDescription: any, generation: number, useTargetAni
     state.activeDesc = baseDescription
     clone:PivotTo(root.CFrame)
     clone.Parent = workspace.CurrentCamera
-    applyThinness(clone, baseDescription, thinW, thinD)
+    applyThinness(clone, baseDescription, thinX, thinZ)
     hideSource(source)
-    startShell(source, clone, baseDescription, thinW, thinD)
+    startShell(source, clone, baseDescription, thinX, thinZ)
     writeAnimations(source, animationSet)
-    syncEmotes(baseDescription)
+    syncEmotes(desc)
     renderPreview(state.previewViewport, clone)
     return true
 end
@@ -691,7 +840,14 @@ end
 -- Публичный API
 ---------------------------------------------------------------------------
 
-function Extra.ApplyAppearance(character: any, nameOrId: any): (boolean, string?, number?)
+function Extra.ApplyAppearance(arg1: any, arg2: any): (boolean, string?, number?)
+    local character, nameOrId = arg1, arg2
+    if arg2 == nil then
+        character = LocalPlayer.Character
+        nameOrId = arg1
+    else
+        character = arg1 or LocalPlayer.Character
+    end
     if resolveCharacter(character) ~= LocalPlayer.Character then
         return false, "можно менять только своего персонажа"
     end
