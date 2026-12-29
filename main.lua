@@ -303,7 +303,6 @@ local state = {
     PlayerTags = {},
     PriorityTags = {},
     AutoTargetTags = {},
-    KorbloxCache = setmetatable({}, { __mode = "k" }),
     AccT = setmetatable({}, { __mode = "k" }),
 }
 
@@ -4194,10 +4193,10 @@ local function _killAll()
         if LocalPlayer.Character then
             local char = LocalPlayer.Character
             state._setHeadless(char, false)
-            -- v126: Korblox hides the RIGHT leg, so restore the RIGHT leg (from cache values)
-            if state._korbloxRestore then state._korbloxRestore(char) end
-            if state._korbloxClearBone then state._korbloxClearBone(char) end
-            state.KorbloxCache = setmetatable({}, { __mode = "k" })
+            local extra = state.NovaUI and state.NovaUI.Extra
+            if extra and type(extra.SetKorblox) == "function" then
+                pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+            end
         end
         -- v152: bring hidden accessories back (v171: the old call read an undefined
         -- global char - always nil - so hidden accessories silently stayed hidden)
@@ -7522,7 +7521,9 @@ end
                     task.spawn(function()
                         local ok, err = state._avatarExtraApply(nick)
                         if not ok then
-                            state._toast("Avatar: " .. tostring(err or "apply failed"))
+                            if err ~= "cancelled" then
+                                state._toast("Avatar: " .. tostring(err or "apply failed"))
+                            end
                         else
                             state._toast("Avatar: applied")
                         end
@@ -7571,8 +7572,9 @@ end
                         pcall(function() state._avatarPreviewModel:Destroy() end)
                         state._avatarPreviewModel = nil
                     end
-                    if LocalPlayer.Character and state._korbloxClearBone then
-                        pcall(state._korbloxClearBone, LocalPlayer.Character)
+                    local extra = state.NovaUI and state.NovaUI.Extra
+                    if LocalPlayer.Character and extra and type(extra.SetKorblox) == "function" then
+                        pcall(extra.SetKorblox, LocalPlayer.Character, settings.Avatar.Korblox)
                     end
                     pcall(function() preview:SetCharacter(LocalPlayer.Character) end)
                     state._toast("Avatar: reset")
@@ -7614,12 +7616,10 @@ end
                     if LocalPlayer.Character then
                         local extra = state.NovaUI and state.NovaUI.Extra
                         if extra and type(extra.SetKorblox) == "function" then
-                            pcall(extra.SetKorblox, LocalPlayer.Character, value)
+                            pcall(extra.SetKorblox, LocalPlayer.Character, settings.Avatar.Korblox)
                             if preview.VP and type(preview.VP.SetKorblox) == "function" then
                                 pcall(function() preview.VP.SetKorblox(value) end)
                             end
-                        elseif state._korbloxApply then
-                            state._korbloxApply(LocalPlayer.Character)
                         end
                     end
                     syncPreview()
@@ -12099,8 +12099,10 @@ do
         if not applyOk then return false, tostring(applyError or "apply failed") end
         state._setHeadless(char, settings.Avatar.Headless)
         state._accSetHidden(char, settings.Avatar.NoAccessories)
-        if state._korbloxClearBone then state._korbloxClearBone(char) end
-        if state._korbloxApply then state._korbloxApply(char) end
+        local extra = state.NovaUI and state.NovaUI.Extra
+        if extra and type(extra.SetKorblox) == "function" then
+            pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+        end
         if state._avatarPreviewModel then
             pcall(function() state._avatarPreviewModel:Destroy() end)
             state._avatarPreviewModel = nil
@@ -12135,7 +12137,7 @@ do
             if state._avatarExtraApply and state.NovaUI and state.NovaUI.Extra then
                 local ok, err = state._avatarExtraApply(nick)
                 if not ok then
-                    _charLog("failed: " .. tostring(err))
+                    if err ~= "cancelled" then _charLog("failed: " .. tostring(err)) end
                 else
                     _charLog("applied visual avatar for " .. nick)
                 end
@@ -13532,232 +13534,6 @@ table.insert(state.Connections, services.UIS.JumpRequest:Connect(function()
         end
     end
 end))
-
-do
-    local function removeBone(char)
-        if not char then return end
-        local bones = {}
-        for _, object in ipairs(char:GetDescendants()) do
-            if object.Name == "_VavilonKorbloxBone"
-                or (object.Name == "_VavilonKorbloxTip" and object.Parent and object.Parent.Name ~= "_VavilonKorbloxBone") then
-                table.insert(bones, object)
-            end
-        end
-        for _, bone in ipairs(bones) do pcall(function() bone:Destroy() end) end
-    end
-    local function cachePart(part)
-        local cached = state.KorbloxCache[part]
-        if cached then return cached end
-        cached = {
-            mat = part.Material,
-            col = part.Color,
-            tr = part.Transparency,
-            ltm = part.LocalTransparencyModifier,
-            canCollide = part.CanCollide,
-            canQuery = part.CanQuery,
-            canTouch = part.CanTouch,
-            meshes = {},
-        }
-        for _, mesh in ipairs(part:GetDescendants()) do
-            if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then
-                local ok, copied = pcall(function() return mesh:Clone() end)
-                table.insert(cached.meshes, { copied = ok and copied or nil, parent = mesh.Parent })
-            end
-        end
-        state.KorbloxCache[part] = cached
-        return cached
-    end
-    local function hideLegPart(part)
-        if not part then return end
-        cachePart(part)
-        pcall(function()
-            part.Transparency = 1
-            part.LocalTransparencyModifier = 1
-            part.CanCollide = false
-            part.CanQuery = false
-            part.CanTouch = false
-        end)
-        for _, mesh in ipairs(part:GetDescendants()) do
-            if mesh:IsA("CharacterMesh") or mesh:IsA("SpecialMesh") then pcall(function() mesh:Destroy() end) end
-        end
-    end
-    local function restorePart(part)
-        local cached = part and state.KorbloxCache[part]
-        if not cached then return end
-        pcall(function()
-            part.Material = cached.mat
-            part.Color = cached.col
-            part.Transparency = cached.tr or 0
-            part.LocalTransparencyModifier = cached.ltm or 0
-            part.CanCollide = cached.canCollide
-            part.CanQuery = cached.canQuery
-            part.CanTouch = cached.canTouch
-        end)
-        for _, mesh in ipairs(cached.meshes) do
-            if mesh.copied and not mesh.copied.Parent then pcall(function() mesh.copied.Parent = mesh.parent or part end) end
-        end
-        state.KorbloxCache[part] = nil
-    end
-    local function restoreLeg(char)
-        if not char then return end
-        for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" }) do
-            restorePart(char:FindFirstChild(name, true))
-        end
-    end
-    state._korbloxRestore = restoreLeg
-    local function boneAnchor(char, r15)
-        if r15 then
-            return char:FindFirstChild("RightUpperLeg", true)
-                or char:FindFirstChild("UpperTorso", true)
-                or char:FindFirstChild("LowerTorso", true)
-                or char:FindFirstChild("HumanoidRootPart", true)
-        end
-        return char:FindFirstChild("Right Leg", true)
-            or char:FindFirstChild("Torso", true)
-            or char:FindFirstChild("UpperTorso", true)
-            or char:FindFirstChild("HumanoidRootPart", true)
-    end
-    local function placeBone(bone, anchor, legLength)
-        if not bone or not anchor or not anchor:IsA("BasePart") then return end
-        legLength = math.max(1.5, tonumber(legLength) or 2.5)
-        local baseLength = math.max(1.2, legLength * 0.7)
-        bone.Size = Vector3.new(0.45, baseLength, 0.45)
-        bone.Color = Color3.fromRGB(28, 30, 38)
-        bone.Material = Enum.Material.SmoothPlastic
-        bone.CanCollide = false
-        bone.CanQuery = false
-        bone.CanTouch = false
-        bone.CFrame = CFrame.new(anchor.Position.X, anchor.Position.Y - anchor.Size.Y * 0.5 - baseLength * 0.5, anchor.Position.Z)
-        for _, joint in ipairs(bone:GetDescendants()) do
-            if joint:IsA("Weld") then
-                pcall(function()
-                    joint.Part0 = bone
-                    joint.Part1 = anchor
-                    joint.C0 = CFrame.new()
-                    joint.C1 = anchor.CFrame:ToObjectSpace(bone.CFrame)
-                end)
-            end
-        end
-        local tip = bone:FindFirstChild("_VavilonKorbloxTip", true)
-        if tip then
-            tip.Size = Vector3.new(0.55, 0.35, 0.55)
-            tip.Color = Color3.fromRGB(92, 225, 230)
-            tip.CFrame = CFrame.new(bone.Position.X, bone.Position.Y - baseLength * 0.5 - 0.175, bone.Position.Z)
-            for _, joint in ipairs(tip:GetChildren()) do
-                if joint:IsA("WeldConstraint") then
-                    pcall(function()
-                        joint.Part0 = tip
-                        joint.Part1 = bone
-                    end)
-                end
-            end
-        end
-    end
-    local function createBone(char, anchor, legLength)
-        if not anchor then return end
-        local bone = Instance.new("Part")
-        bone.Name = "_VavilonKorbloxBone"
-        bone.Material = Enum.Material.SmoothPlastic
-        bone.Transparency = 0
-        bone.LocalTransparencyModifier = 0
-        bone.CanCollide = false
-        bone.CanQuery = false
-        bone.CanTouch = false
-        bone.Massless = true
-        bone.Anchored = false
-        bone.CastShadow = false
-        local weld = Instance.new("Weld")
-        weld.Name = "VavilonKorbloxWeld"
-        weld.Parent = bone
-        local tip = Instance.new("Part")
-        tip.Name = "_VavilonKorbloxTip"
-        tip.Material = Enum.Material.Neon
-        tip.Transparency = 0
-        tip.LocalTransparencyModifier = 0
-        tip.CanCollide = false
-        tip.CanQuery = false
-        tip.CanTouch = false
-        tip.Massless = true
-        tip.Anchored = false
-        tip.CastShadow = false
-        tip.Parent = bone
-        local tipWeld = Instance.new("WeldConstraint")
-        tipWeld.Part0 = tip
-        tipWeld.Part1 = bone
-        tipWeld.Parent = tip
-        bone.Parent = char
-        placeBone(bone, anchor, legLength)
-    end
-    state._korbloxClearBone = removeBone
-    state._korbloxApply = function(char)
-        if not char then return end
-        local extra = state.NovaUI and state.NovaUI.Extra
-        if extra and type(extra.SetKorblox) == "function" then
-            if state._korbloxClearBone then state._korbloxClearBone(char) end
-            if state._korbloxRestore then state._korbloxRestore(char) end
-            pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
-            return
-        end
-        if not settings.Avatar.Korblox then
-            removeBone(char)
-            restoreLeg(char)
-            return
-        end
-        local rightUpper = char:FindFirstChild("RightUpperLeg", true)
-        local rightLower = char:FindFirstChild("RightLowerLeg", true)
-        local rightFoot = char:FindFirstChild("RightFoot", true)
-        local rightLeg = char:FindFirstChild("Right Leg", true)
-        local r15 = rightUpper ~= nil or rightLower ~= nil or rightFoot ~= nil
-        restorePart(rightUpper)
-        for _, part in pairs({ rightLower, rightFoot, rightLeg }) do hideLegPart(part) end
-        local anchor = boneAnchor(char, r15)
-        local legLength = rightLeg and rightLeg.Size.Y or 2.5
-        if r15 then
-            legLength = (rightUpper and rightUpper.Size.Y or 0)
-                + (rightLower and rightLower.Size.Y or 0)
-                + (rightFoot and rightFoot.Size.Y * 0.5 or 0)
-            if legLength <= 0 then legLength = 2.5 end
-        end
-        local existing = char:FindFirstChild("_VavilonKorbloxBone", true)
-        if existing and (
-            not existing:FindFirstChild("_VavilonKorbloxTip", true)
-            or existing:FindFirstChildOfClass("SpecialMesh")
-            or existing:FindFirstChildOfClass("CharacterMesh")
-        ) then
-            removeBone(char)
-            existing = nil
-        end
-        if existing then
-            placeBone(existing, anchor, legLength)
-        else
-            createBone(char, anchor, legLength)
-        end
-    end
-end
-;(function()
-    local _timer = { Connected = true }
-    function _timer:Disconnect()
-        self.Connected = false
-    end
-    table.insert(state.Connections, _timer)
-    local _tick = CTN_NO_VIRTUALIZE(function()
-        local char = LocalPlayer.Character
-        if not char then return end
-        local extra = state.NovaUI and state.NovaUI.Extra
-        local hasExtraBone = extra and char:FindFirstChild("VavilonKorbloxBone", true)
-        local hasBone = char:FindFirstChild("_VavilonKorbloxBone", true) or hasExtraBone
-        if not settings.Avatar.Korblox and not next(state.KorbloxCache) and not hasBone then return end
-        if extra and hasExtraBone and settings.Avatar.Korblox and not next(state.KorbloxCache) then return end
-        state._korbloxApply(char)
-    end)
-    task.spawn(function()
-        while _timer.Connected and not state._killed do
-            task.wait(0.25)
-            if not _timer.Connected or state._killed then break end
-            _tick()
-        end
-    end)
-end)()
 
 local function _espText(v, tag, hum, showHp, showDist, myRoot, root)
     local txt = v.Name
@@ -17208,8 +16984,10 @@ if type(getgenv) == "function" then
                     state._setHeadless(_lch, false)
                 end)
                 pcall(function() state._accSetHidden(_lch, false) end)
-                if state._korbloxRestore then state._korbloxRestore(_lch) end
-                if state._korbloxClearBone then state._korbloxClearBone(_lch) end
+                local extra = state.NovaUI and state.NovaUI.Extra
+                if extra and type(extra.SetKorblox) == "function" then
+                    pcall(extra.SetKorblox, _lch, settings.Avatar.Korblox)
+                end
             end
             pcall(function() state._releaseGrabs() end)
             -- v174: same stability gate as the eject path - UNLOAD used to
