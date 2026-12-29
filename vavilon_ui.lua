@@ -13,7 +13,7 @@ Extra.CurrentEmotes = {}
 
 local KORBLOX_NAME = "VavilonKorbloxBone"
 local KORBLOX_MESH_ASSET = "rbxassetid://101851696"
-local KORBLOX_TEXTURE_ASSET = "rbxassetid://101851254"
+local KORBLOX_TEXTURE_ASSET = "rbxassetid://101851582"
 local ATTR_CUSTOM = "VavilonCustomKorblox"
 
 local C = {
@@ -698,8 +698,6 @@ end
 
 ---------------------------------------------------------------- Korblox
 local KORBLOX_REFERENCE_LEG_SIZE = Vector3.new(1, 2, 1)
-local KORBLOX_BASE_MESH_SCALE = Vector3.new(1, 1, 1)
-local KORBLOX_BASE_MESH_OFFSET = Vector3.new(0, -0.60, 0)
 
 local function removeBone(character)
 	clearKorbloxConnections(character)
@@ -716,58 +714,40 @@ local function setLegTransparency(character, upper, lower, foot)
 	local values = { upper, lower, foot }
 	for i, name in ipairs(RIGHT_LEG) do
 		local part = character:FindFirstChild(name)
-		if part then part.Transparency = values[i] end
-	end
-end
-
-local KORBLOX_ORIGINAL_ASSET_IDS = { "101851696", "101851582", "139607718", "101851254" }
-
-local function isOriginalKorbloxAsset(value)
-	local text = tostring(value or "")
-	for _, id in ipairs(KORBLOX_ORIGINAL_ASSET_IDS) do
-		if text:find(id, 1, true) then return true end
-	end
-	return false
-end
-
-local function isOriginalKorbloxObject(object)
-	if not object then return false end
-	if not (object:IsA("SpecialMesh") or object:IsA("FileMesh")
-		or object:IsA("CharacterMesh") or object:IsA("MeshPart")) then
-		return false
-	end
-	for _, property in ipairs({ "MeshId", "TextureID", "TextureId", "RbxAssetId" }) do
-		local ok, value = pcall(function() return object[property] end)
-		if ok and isOriginalKorbloxAsset(value) then return true end
-	end
-	return false
-end
-
-local function removeOriginalKorbloxDuplicates(character)
-	for _, name in ipairs(RIGHT_LEG) do
-		local part = character:FindFirstChild(name)
 		if part then
-			local upper = name == "RightUpperLeg"
-			if not upper and isOriginalKorbloxObject(part) then
-				pcall(function() part.Transparency = 1 end)
-			end
-			for _, object in ipairs(part:GetDescendants()) do
-				if isOriginalKorbloxObject(object) then
-					if object:IsA("SpecialMesh") or object:IsA("FileMesh") or object:IsA("CharacterMesh") then
-						pcall(function() object:Destroy() end)
-					elseif not upper and object:IsA("BasePart") then
-						pcall(function() object.Transparency = 1 end)
-					end
-				end
+			part.Transparency = values[i]
+			if part:IsA("BasePart") then
+				part.LocalTransparencyModifier = values[i]
 			end
 		end
 	end
 end
 
-local function rightLegForObject(character, object)
-	for _, name in ipairs(RIGHT_LEG) do
+local function isNativeKorbloxObject(object)
+	if not object then return false end
+	if not (object:IsA("SpecialMesh") or object:IsA("FileMesh")
+		or object:IsA("CharacterMesh") or object:IsA("MeshPart")) then
+		return false
+	end
+	for _, property in ipairs({ "MeshId", "RbxAssetId" }) do
+		local ok, value = pcall(function() return object[property] end)
+		local text = tostring(value or "")
+		if text:find("101851696", 1, true) or text:find("101851582", 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function findNativeKorblox(character)
+	for _, name in ipairs({ "RightLowerLeg", "RightFoot" }) do
 		local part = character:FindFirstChild(name)
-		if part and (object == part or object:IsDescendantOf(part)) then return part end
+		if part then
+			if isNativeKorbloxObject(part) then return part end
+			for _, object in ipairs(part:GetDescendants()) do
+				if isNativeKorbloxObject(object) then return object end
+			end
+		end
 	end
 	return nil
 end
@@ -811,19 +791,10 @@ local function updateKorbloxScale(character)
 	local legDepth = (positive(upperSize.Z) + positive(lowerSize.Z)) * 0.5
 	local widthFactor = axisFactor(legWidth, KORBLOX_REFERENCE_LEG_SIZE.X, widthScale)
 	local depthFactor = axisFactor(legDepth, KORBLOX_REFERENCE_LEG_SIZE.Z, depthScale)
-	local heightFactor = axisFactor(upperSize.Y, KORBLOX_REFERENCE_LEG_SIZE.Y, heightScale)
 	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
 	if not mesh then return end
-	mesh.Scale = Vector3.new(
-		KORBLOX_BASE_MESH_SCALE.X * widthFactor,
-		KORBLOX_BASE_MESH_SCALE.Y * heightFactor,
-		KORBLOX_BASE_MESH_SCALE.Z * depthFactor
-	)
-	mesh.Offset = Vector3.new(
-		KORBLOX_BASE_MESH_OFFSET.X * widthFactor,
-		KORBLOX_BASE_MESH_OFFSET.Y * heightFactor,
-		KORBLOX_BASE_MESH_OFFSET.Z * depthFactor
-	)
+	mesh.Scale = Vector3.new(heightScale * widthFactor, heightScale, heightScale * depthFactor)
+	mesh.Offset = Vector3.new(0, -0.60 * heightScale, 0)
 end
 
 local function updateKorbloxTransform(character)
@@ -879,69 +850,55 @@ local function watchKorbloxScale(character)
 		end)
 	end)
 	if ok and ancestry then table.insert(connections, ancestry) end
-	local okDuplicate, duplicateConnection = pcall(function()
+	local okNative, nativeConnection = pcall(function()
 		return character.DescendantAdded:Connect(function(object)
-			if character:GetAttribute(ATTR_CUSTOM) ~= true or not isOriginalKorbloxObject(object) then return end
-			local leg = rightLegForObject(character, object)
-			if not leg then return end
-			if object:IsA("SpecialMesh") or object:IsA("FileMesh") or object:IsA("CharacterMesh") then
-				pcall(function() object:Destroy() end)
-			elseif leg.Name ~= "RightUpperLeg" and object:IsA("BasePart") then
-				pcall(function() object.Transparency = 1 end)
-			end
+			if character:GetAttribute(ATTR_CUSTOM) ~= true or not isNativeKorbloxObject(object) then return end
+			task.defer(function()
+				if not character.Parent or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+				if not findNativeKorblox(character) then return end
+				removeBone(character)
+				character:SetAttribute(ATTR_CUSTOM, false)
+				setLegTransparency(character, 0, 1, 1)
+			end)
 		end)
 	end)
-	if okDuplicate and duplicateConnection then table.insert(connections, duplicateConnection) end
+	if okNative and nativeConnection then table.insert(connections, nativeConnection) end
 end
 
 function Extra.SetKorblox(character, enabled)
 	if not character then return false end
+	removeBone(character)
+	character:SetAttribute(ATTR_CUSTOM, false)
 	if not enabled then
-		removeBone(character)
-		character:SetAttribute(ATTR_CUSTOM, false)
 		setLegTransparency(character, 0, 0, 0)
 		return true
 	end
 	local upper = character:FindFirstChild("RightUpperLeg")
 	if not upper then
-		removeBone(character)
-		character:SetAttribute(ATTR_CUSTOM, false)
+		setLegTransparency(character, 0, 0, 0)
 		return false
 	end
-	removeOriginalKorbloxDuplicates(character)
-	clearKorbloxConnections(character)
+	if findNativeKorblox(character) then
+		setLegTransparency(character, 0, 1, 1)
+		return true
+	end
 	character:SetAttribute(ATTR_CUSTOM, true)
-	local bone = character:FindFirstChild(KORBLOX_NAME)
-	if bone then
-		for _, child in ipairs(character:GetChildren()) do
-			if child ~= bone and child.Name == KORBLOX_NAME then pcall(function() child:Destroy() end) end
-		end
-	end
-	if not bone then
-		bone = Instance.new("Part")
-		bone.Name = KORBLOX_NAME
-		bone.Size = Vector3.new(1, 2, 1)
-		bone.CanCollide, bone.CanTouch, bone.CanQuery = false, false, false
-		bone.Massless = true
-		bone.Parent = character
-	end
-	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
-	if not mesh then
-		mesh = Instance.new("SpecialMesh")
-		mesh.Parent = bone
-	end
-	for _, child in ipairs(bone:GetChildren()) do
-		if child:IsA("CharacterMesh") or child:IsA("FileMesh") or (child:IsA("SpecialMesh") and child ~= mesh) then
-			child:Destroy()
-		end
-	end
+	local bone = Instance.new("Part")
+	bone.Name = KORBLOX_NAME
+	bone.Size = Vector3.new(0.2, 0.2, 0.2)
+	bone.Transparency = 0
+	bone.CanCollide = false
+	bone.CanTouch = false
+	bone.CanQuery = false
+	bone.Massless = true
+	local mesh = Instance.new("SpecialMesh")
 	mesh.MeshType = Enum.MeshType.FileMesh
 	mesh.MeshId = KORBLOX_MESH_ASSET
 	mesh.TextureId = KORBLOX_TEXTURE_ASSET
-	if not bone:FindFirstChildOfClass("Weld") then
-		local weld = Instance.new("Weld")
-		weld.Parent = bone
-	end
+	mesh.Parent = bone
+	local weld = Instance.new("Weld")
+	weld.Parent = bone
+	bone.Parent = character
 	setLegTransparency(character, 0, 1, 1)
 	updateKorbloxScale(character)
 	updateKorbloxTransform(character)
