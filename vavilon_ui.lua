@@ -107,24 +107,29 @@ local function findMotors(character)
 	return list
 end
 
+local restartingAnimations = setmetatable({}, { __mode = "k" })
+
 local function restartAnimate(character)
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local animate = character:FindFirstChild("Animate")
-	if animate and animate:IsA("LocalScript") then animate.Disabled = true end
-	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
-	if animator then
-		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-			local p = track.Priority
-			if p == Enum.AnimationPriority.Core or p == Enum.AnimationPriority.Idle or p == Enum.AnimationPriority.Movement then
-				track:Stop(0)
-			end
-		end
-	end
-	if animate and animate:IsA("LocalScript") then
-		task.defer(function()
-			if animate.Parent then animate.Disabled = false end
-		end)
-	end
+    if restartingAnimations[character] then return end
+    restartingAnimations[character] = true
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local animate = character:FindFirstChild("Animate")
+    local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+    if animate and animate:IsA("LocalScript") then animate.Disabled = true end
+    if animator then
+        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+            pcall(function() track:Stop(0) end)
+        end
+    end
+    if animate and animate:IsA("LocalScript") then
+        task.spawn(function()
+            task.wait()
+            if animate.Parent then animate.Disabled = false end
+            restartingAnimations[character] = nil
+        end)
+    else
+        restartingAnimations[character] = nil
+    end
 end
 
 local function syncEmotes(character, emotes, equipped)
@@ -741,8 +746,84 @@ local KORBLOX_LOWER_OFFSET = Vector3.new(0, 0, 0)
 local KORBLOX_MIN_SCALE = 0.65
 local KORBLOX_MAX_SCALE = 1.8
 
+local function isCustomKorbloxObject(object)
+    local current = object
+    while current do
+        if current.GetAttribute and current:GetAttribute(KORBLOX_CUSTOM_PART_ATTR) == true then
+            return true
+        end
+        current = current.Parent
+    end
+    return false
+end
+
+local function setAttachmentVisibility(object, hidden)
+    if not object:IsA("BasePart") or isCustomKorbloxObject(object) then return end
+    if hidden then
+        if object:GetAttribute("_KorbloxAccessoryTrans") == nil then
+            object:SetAttribute("_KorbloxAccessoryTrans", object.Transparency)
+            object:SetAttribute("_KorbloxAccessoryTransModifier", object.LocalTransparencyModifier)
+        end
+        object.Transparency = 1
+        object.LocalTransparencyModifier = 1
+    else
+        local original = object:GetAttribute("_KorbloxAccessoryTrans")
+        if original ~= nil then
+            object.Transparency = original
+            object.LocalTransparencyModifier = object:GetAttribute("_KorbloxAccessoryTransModifier") or 0
+            object:SetAttribute("_KorbloxAccessoryTrans", nil)
+            object:SetAttribute("_KorbloxAccessoryTransModifier", nil)
+        end
+    end
+end
+
+local function isRightLegPart(part)
+    return part and part:IsA("BasePart") and (part.Name == "RightLowerLeg" or part.Name == "RightFoot")
+end
+
+local function isRightLegAccessory(object)
+    for _, descendant in ipairs(object:GetDescendants()) do
+        if descendant:IsA("Attachment") then
+            local parent = descendant.Parent
+            if parent and (parent.Name == "RightLowerLeg" or parent.Name == "RightFoot") then
+                return true
+            end
+        elseif descendant:IsA("Weld") or descendant:IsA("WeldConstraint") or descendant:IsA("Motor6D") then
+            if isRightLegPart(descendant.Part0) or isRightLegPart(descendant.Part1) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function hideRightLegAttachments(character, hidden)
+    if not hidden then
+        for _, object in ipairs(character:GetDescendants()) do
+            setAttachmentVisibility(object, false)
+        end
+        return
+    end
+    for _, rootName in ipairs({ "RightLowerLeg", "RightFoot" }) do
+        local root = character:FindFirstChild(rootName)
+        if root then
+            for _, object in ipairs(root:GetDescendants()) do
+                setAttachmentVisibility(object, true)
+            end
+        end
+    end
+    for _, object in ipairs(character:GetDescendants()) do
+        if (object:IsA("Accessory") or object:IsA("WrapLayer")) and isRightLegAccessory(object) then
+            for _, visual in ipairs(object:GetDescendants()) do
+                setAttachmentVisibility(visual, true)
+            end
+        end
+    end
+end
+
 local function removeBone(character)
     clearKorbloxConnections(character)
+    hideRightLegAttachments(character, false)
     for _, name in ipairs({ KORBLOX_UPPER_NAME, KORBLOX_LOWER_NAME, KORBLOX_LEGACY_NAME, "_VavilonKorbloxBone", "_VavilonKorbloxTip" }) do
         local bone = character:FindFirstChild(name, true)
         while bone do
@@ -813,12 +894,29 @@ local function updateKorbloxScale(character)
     local heightScale, widthScale, depthScale = korbloxScales(humanoid)
     local upperReference = KORBLOX_UPPER_REFERENCE_LEG_SIZE
     local lowerReference = KORBLOX_LOWER_REFERENCE_LEG_SIZE
-    local width = korbloxRatio(widthScale, (upper.Size.X + lower.Size.X) * 0.5, (upperReference.X + lowerReference.X) * 0.5)
-    local depth = korbloxRatio(depthScale, (upper.Size.Z + lower.Size.Z) * 0.5, (upperReference.Z + lowerReference.Z) * 0.5)
-    local height = korbloxRatio(heightScale, upper.Size.Y + lower.Size.Y, upperReference.Y + lowerReference.Y)
-    local scale = Vector3.new(width, height, depth)
-    setKorbloxMeshScale(character:FindFirstChild(KORBLOX_UPPER_NAME, true), scale, KORBLOX_UPPER_OFFSET)
-    setKorbloxMeshScale(character:FindFirstChild(KORBLOX_LOWER_NAME, true), scale, KORBLOX_LOWER_OFFSET)
+    local upperScale = Vector3.new(
+        korbloxRatio(widthScale, upper.Size.X, upperReference.X),
+        korbloxRatio(heightScale, upper.Size.Y, upperReference.Y),
+        korbloxRatio(depthScale, upper.Size.Z, upperReference.Z)
+    )
+    local lowerScale = Vector3.new(
+        korbloxRatio(widthScale, lower.Size.X, lowerReference.X),
+        korbloxRatio(heightScale, lower.Size.Y, lowerReference.Y),
+        korbloxRatio(depthScale, lower.Size.Z, lowerReference.Z)
+    )
+    local upperPart = character:FindFirstChild(KORBLOX_UPPER_NAME, true)
+    local lowerPart = character:FindFirstChild(KORBLOX_LOWER_NAME, true)
+    setKorbloxMeshScale(upperPart, upperScale, KORBLOX_UPPER_OFFSET)
+    setKorbloxMeshScale(lowerPart, lowerScale, KORBLOX_LOWER_OFFSET)
+    local upperMesh = upperPart and upperPart:FindFirstChildOfClass("SpecialMesh")
+    local lowerMesh = lowerPart and lowerPart:FindFirstChildOfClass("SpecialMesh")
+    if upperMesh and lowerMesh then
+        local upperHeight = positive(upper.Size.Y) * upperScale.Y
+        local lowerHeight = positive(lower.Size.Y) * lowerScale.Y
+        local centerDistance = (positive(upper.Size.Y) + positive(lower.Size.Y)) * 0.5
+        local jointOffset = centerDistance - (upperHeight + lowerHeight) * 0.5
+        lowerMesh.Offset = KORBLOX_LOWER_OFFSET * lowerScale + Vector3.new(0, jointOffset, 0)
+    end
 end
 
 local function updatePartTransform(part, leg)
@@ -882,6 +980,14 @@ local function watchKorbloxScale(character)
         for _, name in ipairs(RIGHT_LEG) do
             hidePart(character:FindFirstChild(name))
         end
+        hideRightLegAttachments(character, true)
+        for _, name in ipairs({ KORBLOX_UPPER_NAME, KORBLOX_LOWER_NAME }) do
+            local custom = character:FindFirstChild(name, true)
+            if custom then
+                custom.Transparency = 0
+                custom.LocalTransparencyModifier = 0
+            end
+        end
     end)
     local ok, ancestry = pcall(function()
         return character.AncestryChanged:Connect(function(_, parent)
@@ -934,6 +1040,7 @@ function Extra.SetKorblox(character, enabled)
         end
         setLegTransparency(character, 1, 1, 1)
         character:SetAttribute(ATTR_CUSTOM, true)
+        hideRightLegAttachments(character, true)
         createKorbloxPart(KORBLOX_UPPER_NAME, KORBLOX_UPPER_MESH_ASSET, upperLeg)
         createKorbloxPart(KORBLOX_LOWER_NAME, KORBLOX_LOWER_MESH_ASSET, lowerLeg)
         updateKorbloxScale(character)
@@ -955,24 +1062,32 @@ end
 ---------------------------------------------------------------- Apply / Reset
 local function updateHipHeight(character, humanoid, fallback)
 	if not humanoid then return end
-	local root = character:FindFirstChild("HumanoidRootPart")
-	local foot = character:FindFirstChild("RightFoot") or character:FindFirstChild("LeftFoot")
-	if root and foot then
-		local rootInverse = root.CFrame:Inverse()
-		local footBottom = rootInverse * (foot.CFrame * CFrame.new(0, -foot.Size.Y * 0.5, 0)).Position
-		local height = -root.Size.Y * 0.5 - footBottom.Y
-		if height > 0 then
-			humanoid.HipHeight = height
-			return
-		end
-	end
 	local upper = character:FindFirstChild("RightUpperLeg") or character:FindFirstChild("LeftUpperLeg")
 	local lower = character:FindFirstChild("RightLowerLeg") or character:FindFirstChild("LeftLowerLeg")
-	if upper and lower then
+	local foot = character:FindFirstChild("RightFoot") or character:FindFirstChild("LeftFoot")
+	if upper and lower and foot then
+		humanoid.HipHeight = math.max(upper.Size.Y + lower.Size.Y + foot.Size.Y, 0.1)
+	elseif upper and lower then
 		humanoid.HipHeight = math.max(upper.Size.Y + lower.Size.Y, 0.1)
 	elseif fallback then
 		humanoid.HipHeight = fallback
 	end
+end
+
+local function scaleVector(value, scale)
+	return Vector3.new(value.X * scale.X, value.Y * scale.Y, value.Z * scale.Z)
+end
+
+local function scaleAttachmentCFrame(cf, scale)
+	return CFrame.new(scaleVector(cf.Position, scale)) * cf.Rotation
+end
+
+local function sizeScale(oldSize, newSize)
+	return Vector3.new(
+		oldSize.X ~= 0 and newSize.X / oldSize.X or 1,
+		oldSize.Y ~= 0 and newSize.Y / oldSize.Y or 1,
+		oldSize.Z ~= 0 and newSize.Z / oldSize.Z or 1
+	)
 end
 
 local function applyBody(character, refModel, yield, desc)
@@ -1000,6 +1115,16 @@ local function applyBody(character, refModel, yield, desc)
 				dst.TextureID = src.TextureID
 				replaceWrapTargets(dst, src)
 			end
+			local scale = sizeScale(dst.Size, src.Size)
+			for _, att in ipairs(dst:GetChildren()) do
+				if att:IsA("Attachment") then
+					att.CFrame = scaleAttachmentCFrame(att.CFrame, scale)
+					local originalPosition = att:FindFirstChild("OriginalPosition")
+					if originalPosition and type(originalPosition.Value) == "Vector3" then
+						originalPosition.Value = scaleVector(originalPosition.Value, scale)
+					end
+				end
+			end
 			dst.Size = src.Size
 			dst.Color = src.Color
 
@@ -1009,14 +1134,16 @@ local function applyBody(character, refModel, yield, desc)
 			for _, att in ipairs(src:GetChildren()) do
 				if att:IsA("Attachment") then
 					local target = dst:FindFirstChild(att.Name)
-					if not target then
+					local created = false
+					if not target or not target:IsA("Attachment") then
 						target = Instance.new("Attachment")
 						target.Name = att.Name
+						target.CFrame = att.CFrame
 						target.Parent = dst
+						created = true
 					end
-					target.CFrame = att.CFrame
 					local a, b = att:FindFirstChild("OriginalPosition"), target:FindFirstChild("OriginalPosition")
-					if a and b then b.Value = a.Value end
+					if created and a and b then b.Value = a.Value end
 				end
 			end
 		end
@@ -1031,6 +1158,7 @@ local function applyBody(character, refModel, yield, desc)
 	humanoid.AutomaticScalingEnabled = true
 	pcall(function() humanoid:BuildRigFromAttachments() end)
 	updateHipHeight(character, humanoid, refHumanoid.HipHeight)
+	restartAnimate(character)
 end
 
 local function copyPreviewAppearance(target, source, desc, yield)
@@ -1140,6 +1268,7 @@ ScaleAdapter = (function()
         pcall(function()
             state.humanoid:BuildRigFromAttachments()
             updateHipHeight(state.character, state.humanoid)
+            restartAnimate(state.character)
             updateKorbloxScale(state.character)
             updateKorbloxTransform(state.character)
         end)
