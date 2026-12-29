@@ -133,42 +133,44 @@ end
 
 ---------------------------------------------------------------- ResolveUserId
 function Extra.ResolveUserId(nameOrId)
-	local text = tostring(nameOrId or ""):match("^%s*(.-)%s*$")
-	if text == "" then return nil, "пустой ввод" end
-	local cacheKey = text:lower()
+	if nameOrId == nil then return nil, "пустой ввод" end
+	local clean = tostring(nameOrId):match("^%s*(.-)%s*$")
+	if clean == "" then return nil, "пустой ввод" end
+	local numericId = tonumber(clean)
+	if numericId then
+		userIdCache[clean:lower()] = numericId
+		return numericId
+	end
+	local cacheKey = clean:lower()
 	local cached = userIdCache[cacheKey]
 	if cached then return cached end
-	if text:match("^%d+$") then
-		local id = tonumber(text)
-		userIdCache[cacheKey] = id
-		return id
-	end
 
-	local req = request or http_request or (syn and syn.request)
-	if req then
-		local ok, id = pcall(function()
-			local res = req({
-				Url = "https://users.roblox.com/v1/usernames/users",
-				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = HttpService:JSONEncode({ usernames = { text }, excludeBannedUsers = false }),
-			})
-			assert(res and res.StatusCode == 200, "HTTP error")
-			local body = HttpService:JSONDecode(res.Body)
-			return body.data[1] and body.data[1].id
-		end)
-		if ok and id then
-			userIdCache[cacheKey] = id
-			return id
-		end
-	end
-
-	local ok, id = pcall(function() return Players:GetUserIdFromNameAsync(text) end)
+	local ok, id = pcall(function() return Players:GetUserIdFromNameAsync(clean) end)
 	if ok and id then
 		userIdCache[cacheKey] = id
 		return id
 	end
-	return nil, "пользователь не найден: " .. text
+	if not ok then
+		local req = request or http_request or (syn and syn.request)
+		if req then
+			local requestOk, resolvedId = pcall(function()
+				local res = req({
+					Url = "https://users.roblox.com/v1/usernames/users",
+					Method = "POST",
+					Headers = { ["Content-Type"] = "application/json" },
+					Body = HttpService:JSONEncode({ usernames = { clean }, excludeBannedUsers = false }),
+				})
+				assert(res and res.StatusCode == 200, "HTTP error")
+				local body = HttpService:JSONDecode(res.Body)
+				return body.data[1] and body.data[1].id
+			end)
+			if requestOk and resolvedId then
+				userIdCache[cacheKey] = resolvedId
+				return resolvedId
+			end
+		end
+	end
+	return nil, "пользователь не найден: " .. clean
 end
 
 local function fetchDescription(userId)
@@ -719,10 +721,10 @@ end
 local function removeBone(character)
 	clearKorbloxConnections(character)
 	for _, name in ipairs({ KORBLOX_NAME, "_VavilonKorbloxBone", "_VavilonKorbloxTip" }) do
-		local bone = character:FindFirstChild(name)
+		local bone = character:FindFirstChild(name, true)
 		while bone do
 			bone:Destroy()
-			bone = character:FindFirstChild(name)
+			bone = character:FindFirstChild(name, true)
 		end
 	end
 end
@@ -769,6 +771,34 @@ local function findNativeKorblox(character)
 	return nil
 end
 
+local function removeNativeKorbloxDuplicates(character)
+	for _, name in ipairs({ "RightLowerLeg", "RightFoot" }) do
+		local part = character:FindFirstChild(name)
+		if part then
+			if isNativeKorbloxObject(part) then
+				part.Transparency = 1
+				part.LocalTransparencyModifier = 1
+			end
+			local duplicates = {}
+			for _, object in ipairs(part:GetDescendants()) do
+				if isNativeKorbloxObject(object) then
+					table.insert(duplicates, object)
+				end
+			end
+			for _, object in ipairs(duplicates) do
+				if object.Parent then
+					if object:IsA("SpecialMesh") or object:IsA("FileMesh") or object:IsA("CharacterMesh") then
+						object:Destroy()
+					elseif object:IsA("BasePart") then
+						object.Transparency = 1
+						object.LocalTransparencyModifier = 1
+					end
+				end
+			end
+		end
+	end
+end
+
 local function positive(value)
 	return math.max(tonumber(value) or 1, 0.001)
 end
@@ -792,7 +822,7 @@ local function korbloxOffset(upper)
 end
 
 local function updateKorbloxScale(character)
-	local bone = character and character:FindFirstChild(KORBLOX_NAME)
+	local bone = character and character:FindFirstChild(KORBLOX_NAME, true)
 	local upper = character and character:FindFirstChild("RightUpperLeg")
 	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -804,7 +834,7 @@ local function updateKorbloxScale(character)
 end
 
 local function updateKorbloxTransform(character)
-	local bone = character:FindFirstChild(KORBLOX_NAME)
+	local bone = character:FindFirstChild(KORBLOX_NAME, true)
 	local upper = character:FindFirstChild("RightUpperLeg")
 	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
 	local offset = korbloxOffset(upper)
@@ -864,7 +894,7 @@ local function watchKorbloxScale(character)
 				if not findNativeKorblox(character) then return end
 				removeBone(character)
 				character:SetAttribute(ATTR_CUSTOM, false)
-				setLegTransparency(character, 0, 1, 1)
+				setLegTransparency(character, 0, 0, 0)
 			end)
 		end)
 	end)
@@ -873,42 +903,59 @@ end
 
 function Extra.SetKorblox(character, enabled)
 	if not character then return false end
-	removeBone(character)
-	character:SetAttribute(ATTR_CUSTOM, false)
-	if not enabled then
-		setLegTransparency(character, 0, 0, 0)
-		return true
-	end
-	local upper = character:FindFirstChild("RightUpperLeg")
-	if not upper then
-		setLegTransparency(character, 0, 0, 0)
-		return false
-	end
-	if findNativeKorblox(character) then
+	local ok, err = pcall(function()
+		removeBone(character)
+		character:SetAttribute(ATTR_CUSTOM, false)
+		if not enabled then
+			setLegTransparency(character, 0, 0, 0)
+			return true
+		end
+		local rightUpperLeg = character:FindFirstChild("RightUpperLeg")
+		if not rightUpperLeg then
+			setLegTransparency(character, 0, 0, 0)
+			error("RightUpperLeg not found", 0)
+		end
+		removeNativeKorbloxDuplicates(character)
+		character:SetAttribute(ATTR_CUSTOM, true)
+		local bone = Instance.new("Part")
+		bone.Name = "VavilonKorbloxBone"
+		bone.Size = Vector3.new(0.2, 0.2, 0.2)
+		bone.Transparency = 0
+		bone.CanCollide = false
+		bone.CanTouch = false
+		bone.CanQuery = false
+		bone.Anchored = false
+		bone.Massless = true
+		bone.Color = Color3.fromRGB(45, 48, 56)
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.FileMesh
+		mesh.MeshId = "rbxassetid://101851696"
+		mesh.TextureId = "rbxassetid://101851582"
+		mesh.Parent = bone
+		local offset = korbloxOffset(rightUpperLeg)
+		local weld = Instance.new("Weld")
+		weld.Part0 = rightUpperLeg
+		weld.Part1 = bone
+		weld.C0 = offset
+		weld.C1 = CFrame.new()
+		weld.Parent = bone
+		bone.Parent = rightUpperLeg
+		bone.CFrame = rightUpperLeg.CFrame * offset
 		setLegTransparency(character, 0, 1, 1)
+		updateKorbloxScale(character)
+		updateKorbloxTransform(character)
+		watchKorbloxScale(character)
 		return true
+	end)
+	if not ok then
+		pcall(function()
+			removeBone(character)
+			character:SetAttribute(ATTR_CUSTOM, false)
+			setLegTransparency(character, 0, 0, 0)
+		end)
+		warn("[Vavilon Korblox]", err)
+		return false, tostring(err)
 	end
-	character:SetAttribute(ATTR_CUSTOM, true)
-	local bone = Instance.new("Part")
-	bone.Name = KORBLOX_NAME
-	bone.Size = Vector3.new(0.2, 0.2, 0.2)
-	bone.Transparency = 0
-	bone.CanCollide = false
-	bone.CanTouch = false
-	bone.CanQuery = false
-	bone.Massless = true
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.FileMesh
-	mesh.MeshId = KORBLOX_MESH_ASSET
-	mesh.TextureId = KORBLOX_TEXTURE_ASSET
-	mesh.Parent = bone
-	local weld = Instance.new("Weld")
-	weld.Parent = bone
-	bone.Parent = character
-	setLegTransparency(character, 0, 1, 1)
-	updateKorbloxScale(character)
-	updateKorbloxTransform(character)
-	watchKorbloxScale(character)
 	return true
 end
 
