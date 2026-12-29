@@ -734,9 +734,26 @@ local function setLegTransparency(character, upper, lower, foot)
 	for i, name in ipairs(RIGHT_LEG) do
 		local part = character:FindFirstChild(name)
 		if part then
-			part.Transparency = values[i]
-			if part:IsA("BasePart") then
-				part.LocalTransparencyModifier = values[i]
+			if values[i] == 1 then
+				if part:GetAttribute("_OrigTrans") == nil then
+					part:SetAttribute("_OrigTrans", part.Transparency)
+					if part:IsA("BasePart") then
+						part:SetAttribute("_OrigTransModifier", part.LocalTransparencyModifier)
+					end
+				end
+				part.Transparency = 1
+				if part:IsA("BasePart") then
+					part.LocalTransparencyModifier = 1
+				end
+			else
+				local original = part:GetAttribute("_OrigTrans")
+				local originalModifier = part:GetAttribute("_OrigTransModifier")
+				part.Transparency = original ~= nil and original or values[i]
+				if part:IsA("BasePart") then
+					part.LocalTransparencyModifier = originalModifier ~= nil and originalModifier or values[i]
+				end
+				part:SetAttribute("_OrigTrans", nil)
+				part:SetAttribute("_OrigTransModifier", nil)
 			end
 		end
 	end
@@ -799,8 +816,14 @@ local function removeNativeKorbloxDuplicates(character)
 	end
 end
 
+local KORBLOX_REFERENCE_LEG_SIZE = Vector3.new(1, 2, 1)
+
 local function positive(value)
 	return math.max(tonumber(value) or 1, 0.001)
+end
+
+local function axisFactor(size, reference, scale)
+	return (positive(size) / positive(reference)) * positive(scale)
 end
 
 local function korbloxScales(humanoid)
@@ -817,19 +840,26 @@ local function korbloxScales(humanoid)
 end
 
 local function korbloxOffset(upper)
-	local knee = upper:FindFirstChild("RightKneeRigAttachment")
-	return knee and knee.CFrame or CFrame.new(0, -upper.Size.Y * 0.5, 0)
+	return CFrame.new(0, -upper.Size.Y * 0.5, 0)
 end
 
 local function updateKorbloxScale(character)
 	local bone = character and character:FindFirstChild(KORBLOX_NAME, true)
 	local upper = character and character:FindFirstChild("RightUpperLeg")
 	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+	local lower = character:FindFirstChild("RightLowerLeg")
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local heightScale, widthScale, depthScale = korbloxScales(humanoid)
+	local upperSize = upper.Size
+	local lowerSize = lower and lower.Size or upperSize
+	local legWidth = (positive(upperSize.X) + positive(lowerSize.X)) * 0.5
+	local legDepth = (positive(upperSize.Z) + positive(lowerSize.Z)) * 0.5
+	local widthFactor = axisFactor(legWidth, KORBLOX_REFERENCE_LEG_SIZE.X, widthScale)
+	local depthFactor = axisFactor(legDepth, KORBLOX_REFERENCE_LEG_SIZE.Z, depthScale)
+	local heightFactor = axisFactor(positive(upperSize.Y), KORBLOX_REFERENCE_LEG_SIZE.Y, heightScale)
 	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
 	if not mesh then return end
-	mesh.Scale = Vector3.new(heightScale * widthScale, heightScale, heightScale * depthScale)
+	mesh.Scale = Vector3.new(widthFactor, heightFactor, depthFactor)
 	mesh.Offset = Vector3.new(0, -0.60 * heightScale, 0)
 end
 
@@ -879,7 +909,6 @@ local function watchKorbloxScale(character)
 	end
 	connect(upper, "Size")
 	connect(lower, "Size")
-	connect(upper:FindFirstChild("RightKneeRigAttachment"), "CFrame")
 	local ok, ancestry = pcall(function()
 		return character.AncestryChanged:Connect(function(_, parent)
 			if not parent then clearKorbloxConnections(character) end
@@ -910,17 +939,19 @@ function Extra.SetKorblox(character, enabled)
 			setLegTransparency(character, 0, 0, 0)
 			return true
 		end
-		local rightUpperLeg = character:FindFirstChild("RightUpperLeg")
-		if not rightUpperLeg then
+		local upperLeg = character:FindFirstChild("RightUpperLeg")
+		if not upperLeg then
 			setLegTransparency(character, 0, 0, 0)
 			error("RightUpperLeg not found", 0)
 		end
+		setLegTransparency(character, 1, 1, 1)
 		removeNativeKorbloxDuplicates(character)
 		character:SetAttribute(ATTR_CUSTOM, true)
 		local bone = Instance.new("Part")
 		bone.Name = "VavilonKorbloxBone"
 		bone.Size = Vector3.new(0.2, 0.2, 0.2)
 		bone.Transparency = 0
+		bone.LocalTransparencyModifier = 0
 		bone.CanCollide = false
 		bone.CanTouch = false
 		bone.CanQuery = false
@@ -932,16 +963,15 @@ function Extra.SetKorblox(character, enabled)
 		mesh.MeshId = "rbxassetid://101851696"
 		mesh.TextureId = "rbxassetid://101851582"
 		mesh.Parent = bone
-		local offset = korbloxOffset(rightUpperLeg)
 		local weld = Instance.new("Weld")
-		weld.Part0 = rightUpperLeg
+		weld.Part0 = upperLeg
 		weld.Part1 = bone
-		weld.C0 = offset
+		weld.C0 = CFrame.new(0, -upperLeg.Size.Y * 0.5, 0)
 		weld.C1 = CFrame.new()
 		weld.Parent = bone
-		bone.Parent = rightUpperLeg
-		bone.CFrame = rightUpperLeg.CFrame * offset
-		setLegTransparency(character, 0, 1, 1)
+		bone.Parent = upperLeg
+		bone.CFrame = upperLeg.CFrame * weld.C0
+		setLegTransparency(character, 1, 1, 1)
 		updateKorbloxScale(character)
 		updateKorbloxTransform(character)
 		watchKorbloxScale(character)
