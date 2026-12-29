@@ -6169,14 +6169,18 @@ do
         if not applied then return false, tostring(err or "apply failed") end
         if not options.silent then state._setAvatarTarget(nameOrId, appliedUserId) end
         applyCurrentAvatarState(char)
-        if not options.silent then
-            local preview = state._novaAvatarPreview
-            if preview then
-                if type(preview.LoadUser) == "function" then
-                    pcall(function() preview:LoadUser(nameOrId) end)
-                elseif preview.VP and type(preview.VP.LoadUser) == "function" then
-                    pcall(function() preview.VP.LoadUser(nameOrId) end)
-                end
+        if state._avatarPreviewModel then
+            pcall(function() state._avatarPreviewModel:Destroy() end)
+            state._avatarPreviewModel = nil
+        end
+        local preview = state._novaAvatarPreview
+        if preview then
+            if type(preview.SetCharacter) == "function" then
+                pcall(function() preview:SetCharacter(char) end)
+            elseif not options.silent and type(preview.LoadUser) == "function" then
+                pcall(function() preview:LoadUser(appliedUserId or nameOrId) end)
+            elseif not options.silent and preview.VP and type(preview.VP.LoadUser) == "function" then
+                pcall(function() preview.VP.LoadUser(appliedUserId or nameOrId) end)
             end
         end
         if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
