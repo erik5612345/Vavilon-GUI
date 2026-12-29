@@ -4333,6 +4333,8 @@ local function _killAll()
         getgenv().VAVILON_STORM = nil
         getgenv().VAVILON_DEAD = true
     end
+    local _extra = state.NovaUI and state.NovaUI.Extra
+    if _extra and type(_extra.Unload) == "function" then pcall(_extra.Unload) end
     state._novaWindow = nil
     state._kbHud = nil
     state._kbHudController = nil
@@ -6147,11 +6149,11 @@ do
         return state.NovaUI and state.NovaUI.Extra
     end
 
-    local function applyCurrentAvatarState(char)
+    local function applyCurrentAvatarState(char, skipKorblox)
         local extra = avatarExtra()
         if state._setHeadless then pcall(state._setHeadless, char, settings.Avatar.Headless) end
         if state._accSetHidden then pcall(state._accSetHidden, char, settings.Avatar.NoAccessories) end
-        if extra and type(extra.SetKorblox) == "function" then
+        if not skipKorblox and extra and type(extra.SetKorblox) == "function" then
             pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
         end
     end
@@ -6413,27 +6415,34 @@ do
             watchEmoteStop(char)
             task.spawn(function()
                 stopAvatarEmote(char)
-                local target = state.activeAvatarTarget
-                local appliedNickname = state._avatarAppliedNickname
-                local applied = false
-                if target and appliedNickname and state.activeAvatarTarget == target then
-                    task.wait(0.6)
-                    if state._killed or LocalPlayer.Character ~= char or not char.Parent
-                        or state.activeAvatarTarget ~= target
-                        or state._avatarAppliedNickname ~= appliedNickname then
-                        return
+                local extra = avatarExtra()
+                local extraHandlesRespawn = extra
+                    and type(extra.ApplyAppearance) == "function"
+                    and type(extra.SetKorblox) == "function"
+                if not extraHandlesRespawn then
+                    local target = state.activeAvatarTarget
+                    local appliedNickname = state._avatarAppliedNickname
+                    local applied = false
+                    if target and appliedNickname and state.activeAvatarTarget == target then
+                        task.wait(0.6)
+                        if state._killed or LocalPlayer.Character ~= char or not char.Parent
+                            or state.activeAvatarTarget ~= target
+                            or state._avatarAppliedNickname ~= appliedNickname then
+                            return
+                        end
+                        local source = target.userId or target.nickname or target.source or appliedNickname
+                        if extra and type(extra.ApplyAppearance) == "function" and source then
+                            local callOk, result = pcall(state._avatarExtraApply, source, { silent = true })
+                            applied = callOk and result == true
+                        elseif not extra and state._avatarApply and target.userId then
+                            local callOk, result = pcall(state._avatarApply, target.userId, target.nickname)
+                            applied = callOk and result == true
+                        end
                     end
-                    local source = target.userId or target.nickname or target.source or appliedNickname
-                    local extra = avatarExtra()
-                    if extra and type(extra.ApplyAppearance) == "function" and source then
-                        local callOk, result = pcall(state._avatarExtraApply, source, { silent = true })
-                        applied = callOk and result == true
-                    elseif not extra and state._avatarApply and target.userId then
-                        local callOk, result = pcall(state._avatarApply, target.userId, target.nickname)
-                        applied = callOk and result == true
-                    end
+                    if not applied then applyCurrentAvatarState(char) end
+                else
+                    applyCurrentAvatarState(char, true)
                 end
-                if not applied then applyCurrentAvatarState(char) end
                 local preview = state._novaAvatarPreview
                 if preview and type(preview.SetState) == "function" then
                     pcall(function()
@@ -17180,6 +17189,8 @@ if type(getgenv) == "function" then
         if type(getgenv) == "function" then getgenv().VAVILON_DRAWINGS = {} end
         pcall(function() ScreenGui:Destroy() end)
         pcall(function() if state._novaWindow then state._novaWindow:Destroy() end end)
+        local _extra = state.NovaUI and state.NovaUI.Extra
+        if _extra and type(_extra.Unload) == "function" then pcall(_extra.Unload) end
         getgenv().VAVILON_GAME_SEEN = nil
         getgenv().VAVILON_DRAWINGS = {}
         getgenv().VAVILON_HOOKS = {}
