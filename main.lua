@@ -6347,20 +6347,84 @@ do
         return grid
     end
 
+    local emoteStopConnections = setmetatable({}, { __mode = "k" })
+
+    local function stopAvatarEmote(char)
+        local extra = avatarExtra()
+        if extra and type(extra.StopEmote) == "function" then
+            pcall(extra.StopEmote, char)
+        end
+    end
+
+    local function clearEmoteStopConnections(char)
+        local connections = emoteStopConnections[char]
+        if not connections then return end
+        emoteStopConnections[char] = nil
+        for _, connection in ipairs(connections) do
+            pcall(function() connection:Disconnect() end)
+        end
+    end
+
+    local function watchEmoteStop(char)
+        if not char then return end
+        clearEmoteStopConnections(char)
+        local connections = {}
+        emoteStopConnections[char] = connections
+        local watchedHumanoids, watchedKO = {}, {}
+
+        local function connectHumanoid(humanoid)
+            if not humanoid or watchedHumanoids[humanoid] then return end
+            watchedHumanoids[humanoid] = true
+            table.insert(connections, humanoid.Died:Connect(function()
+                stopAvatarEmote(char)
+            end))
+        end
+
+        local function connectKO(value)
+            if not value or not value:IsA("BoolValue") or watchedKO[value] then return end
+            watchedKO[value] = true
+            if value.Value == true then stopAvatarEmote(char) end
+            table.insert(connections, value:GetPropertyChangedSignal("Value"):Connect(function()
+                if value.Value == true then stopAvatarEmote(char) end
+            end))
+        end
+
+        connectHumanoid(char:FindFirstChildOfClass("Humanoid"))
+        connectKO(char:FindFirstChild("K.O", true))
+        table.insert(connections, char.DescendantAdded:Connect(function(object)
+            if object:IsA("Humanoid") then
+                connectHumanoid(object)
+            elseif object.Name == "K.O" and object:IsA("BoolValue") then
+                connectKO(object)
+            end
+        end))
+        table.insert(connections, char.AncestryChanged:Connect(function(_, parent)
+            if not parent then clearEmoteStopConnections(char) end
+        end))
+    end
+
     if not state._avatarExtraRespawnConnected then
         state._avatarExtraRespawnConnected = true
         table.insert(state.Connections, LocalPlayer.CharacterRemoving:Connect(function(char)
-            local extra = avatarExtra()
-            if extra and type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
+            stopAvatarEmote(char)
+            clearEmoteStopConnections(char)
         end))
         table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char)
+            watchEmoteStop(char)
             task.spawn(function()
-                local extra = avatarExtra()
-                if extra and type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
+                stopAvatarEmote(char)
                 local target = state.activeAvatarTarget
+                local appliedNickname = state._avatarAppliedNickname
                 local applied = false
-                if target and state.activeAvatarTarget == target then
-                    local source = target.userId or target.nickname or target.source
+                if target and appliedNickname and state.activeAvatarTarget == target then
+                    task.wait(0.6)
+                    if state._killed or LocalPlayer.Character ~= char or not char.Parent
+                        or state.activeAvatarTarget ~= target
+                        or state._avatarAppliedNickname ~= appliedNickname then
+                        return
+                    end
+                    local source = target.userId or target.nickname or target.source or appliedNickname
+                    local extra = avatarExtra()
                     if extra and type(extra.ApplyAppearance) == "function" and source then
                         local callOk, result = pcall(state._avatarExtraApply, source, { silent = true })
                         applied = callOk and result == true
@@ -6382,6 +6446,7 @@ do
                 end
             end)
         end))
+        if LocalPlayer.Character then watchEmoteStop(LocalPlayer.Character) end
     end
 end
 
@@ -7694,10 +7759,10 @@ end
                         local extra = state.NovaUI and state.NovaUI.Extra
                         if extra and type(extra.SetKorblox) == "function" then
                             pcall(extra.SetKorblox, LocalPlayer.Character, settings.Avatar.Korblox)
-                            if preview.VP and type(preview.VP.SetKorblox) == "function" then
-                                pcall(function() preview.VP.SetKorblox(value) end)
-                            end
                         end
+                    end
+                    if preview.VP and type(preview.VP.SetKorblox) == "function" then
+                        pcall(function() preview.VP.SetKorblox(value) end)
                     end
                     syncPreview()
                     _novaPreviewChanged()
