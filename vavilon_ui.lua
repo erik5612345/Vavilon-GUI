@@ -1911,14 +1911,14 @@ local ExtraIcons = Icons
 local Scenes = (function()
 --[[
     VAVILON-GUI // vavilon_scenes.lua
-    8 пиксель-арт баннеров. Только визуал: модуль не читает и не меняет игру.
+    10 пиксель-арт баннеров. Только визуал: модуль не читает и не меняет игру.
 
-    local Scenes = require(path.to.vavilon_scenes)
     local ctl = Scenes.BuildSilentAim(banner, state, callbacks)
     ctl.Update({ fov = 180 })   -- поля можно передавать частично
     ctl.Destroy()
 
     Виртуальная сетка 192 x 96 (пропорция 2:1), растягивается под баннер.
+    Hitbox и Orbit расширяют сетку под пропорции баннера (квадратные пиксели).
 ]]
 
 local RunService = game:GetService("RunService")
@@ -3078,6 +3078,445 @@ function Scenes.BuildSkinChanger(bannerFrame, state, callbacks)
     end)
     return ctx.finish()
 end
+---------------------------------------------------------------- wide scenes
+-- Сетка подстраивается под пропорции баннера: вся ширина занята, пиксели квадратные.
+local CYAN, PANEL = rgb(92, 225, 230), rgb(14, 16, 22)
+
+local function wideScene(bannerFrame, state, title, build)
+    local ctx = scene(bannerFrame, state, title)
+    local world, lastW, lastH
+
+    local function rebuild()
+        if not ctx.alive then return end
+        local size = ctx.root.AbsoluteSize
+        local w, h = GW, GH
+        if size.X > 0 and size.Y > 0 then
+            local u = math.min(size.Y / GH, size.X / GW)
+            w, h = size.X / u, size.Y / u
+        end
+        if world and math.abs(w - lastW) < 0.5 and math.abs(h - lastH) < 0.5 then return end
+        lastW, lastH = w, h
+        table.clear(ctx.steps)
+        if world then world:Destroy() end
+        world = Instance.new("Frame")
+        world.BackgroundTransparency = 1
+        world.BorderSizePixel = 0
+        world.Size = UDim2.fromScale(1, 1)
+        world.ZIndex = 1
+        world.Parent = ctx.root
+        dims[world] = { w = w, h = h, z = 1 }
+        build(ctx, world, w, h)
+        for _, fn in ipairs(ctx.steps) do fn(0, ctx.t, ctx.state) end
+    end
+
+    local ctl = ctx.finish()
+    table.insert(ctx.conns, ctx.root:GetPropertyChangedSignal("AbsoluteSize"):Connect(rebuild))
+    rebuild()
+    return ctl
+end
+
+-- принимает и Settings целиком (S.Hitbox / S.Strafe), и саму подтаблицу
+local function sub(S, key)
+    return type(S[key]) == "table" and S[key] or S
+end
+
+local function pick(S, default, ...)
+    for _, key in ipairs({ ... }) do
+        local v = tonumber(S[key])
+        if v then return v end
+    end
+    return default
+end
+
+local function iceFlame(ctx, p, x, y, z)
+    local halo2 = px(p, x - 7, y - 8, 16, 18, CYAN, 0.04, z)
+    local halo = px(p, x - 3, y - 4, 8, 10, CYAN, 0.08, z)
+    local outer = px(p, x, y, 2, 4, CYAN, 1, z)
+    local core = px(p, x, y + 2, 2, 2, C.glint, 1, z)
+    local tip = px(p, x, y - 1, 1, 1, C.ice, 0.9, z)
+    local sparks = {}
+    for i = 1, 3 do sparks[i] = px(p, x, y, 0.7, 0.7, CYAN, 1, z) end
+    local seed = x * 0.37
+    table.insert(ctx.steps, function(_, t)
+        local n = math.noise(t * 7, seed)
+        halo.BackgroundTransparency = 0.91 + n * 0.05
+        halo2.BackgroundTransparency = 0.96 + n * 0.025
+        move(outer, x, y - math.max(n, 0) * 2)
+        resize(outer, 2, 4 + math.max(n, 0) * 2)
+        move(tip, x + (n > 0 and 1 or 0), y - 1 - math.abs(n) * 3)
+        core.BackgroundTransparency = math.abs(n) * 0.5
+        for i, s in ipairs(sparks) do
+            local k = (t * 0.8 + i / 3 + seed) % 1
+            move(s, x + 1 + math.sin(t * 3 + i * 2) * 3 * k, y - k * 15)
+            s.BackgroundTransparency = k
+        end
+    end)
+end
+
+local function candle(ctx, p, x, baseY, height, z)
+    px(p, x - 3, baseY, 8, 2, C.iron, 1, z)
+    px(p, x - 1, baseY - height, 4, height, C.ice, 0.7, z)
+    px(p, x - 1, baseY - height, 1, height, C.glint, 0.8, z)
+    px(p, x + 2, baseY - height + 1, 1, 4, C.glint, 0.6, z)
+    iceFlame(ctx, p, x, baseY - height - 5, z + 1)
+end
+
+-- стрельчатая арка: x = левый край ниши, w = ширина проёма
+local function gothicArch(p, x, top, w, bottom, z)
+    local rows, rh = 14, 2
+    for i = 0, rows - 1 do
+        local ww = w * math.max(0.08, ((i + 1) / rows) ^ 0.62)
+        local ax, y = x + (w - ww) / 2, top + i * rh
+        px(p, ax, y, ww, rh, C.bg, 1, z)
+        px(p, ax - 3, y, 3, rh, C.stone, 1, z); px(p, ax + ww, y, 3, rh, C.stone, 1, z)
+        px(p, ax - 1, y, 1, rh, C.stone2, 1, z); px(p, ax + ww, y, 1, rh, C.stone2, 1, z)
+    end
+    local y = top + rows * rh
+    px(p, x, y, w, bottom - y, C.bg, 1, z)
+    px(p, x - 3, y, 3, bottom - y, C.stone, 1, z); px(p, x + w, y, 3, bottom - y, C.stone, 1, z)
+    px(p, x - 1, y, 1, bottom - y, C.stone2, 1, z); px(p, x + w, y, 1, bottom - y, C.stone2, 1, z)
+    for by = y + 5, bottom - 4, 9 do
+        px(p, x - 3, by, 3, 1, C.bg, 1, z); px(p, x + w, by, 3, 1, C.bg, 1, z)
+    end
+    px(p, x + w / 2 - 2, top - 3, 4, 4, C.stone2, 1, z)
+    px(p, x + w / 2 - 0.5, top - 7, 1, 4, C.steel, 1, z)
+    px(p, x - 5, bottom - 3, w + 10, 3, C.stone2, 1, z)
+end
+
+---------------------------------------------------------------- 9. HITBOX
+-- шкала превью сжата: size = HITBOX_MAX даёт самый большой параллелепипед
+local HITBOX_MAX = 30
+
+local function buildHitbox(ctx, p, W, H)
+    local oy = H - GH -- лишняя высота уходит в стену сверху
+    local cx, floorY = W / 2, oy + 74
+    local mid = oy + 52 -- центр фигуры и хитбокса
+
+    bricks(p, 0, 0, W, floorY, C.stone3, C.line, 83)
+    px(p, 0, 0, W, floorY, C.bg, 0.42)
+    crack(p, W * 0.28, oy + 10, 9, 14); crack(p, W * 0.74, oy + 18, 11, 6)
+    px(p, 0, oy + 2, W, 3, C.stone, 0.7); px(p, 0, oy + 2, W, 1, C.stone2, 0.7)
+
+    local archW = math.min(30, W * 0.14)
+    for _, x in ipairs({ 6, W - 6 - archW }) do gothicArch(p, x, oy + 14, archW, floorY, 2) end
+    for _, x in ipairs({ 6 + archW / 2 - 1, W - 7 - archW / 2 }) do candle(ctx, p, x, floorY - 4, 12, 3) end
+    for _, x in ipairs({ W * 0.27, W * 0.73 }) do -- настенные факелы
+        px(p, x - 2, oy + 36, 6, 2, C.iron, 1, 3)
+        px(p, x, oy + 36, 2, 10, C.wood2, 1, 3)
+        px(p, x - 1, oy + 45, 4, 2, C.iron, 1, 3)
+        iceFlame(ctx, p, x, oy + 31, 4)
+    end
+
+    -- пол: перспективная сетка
+    px(p, 0, floorY, W, H - floorY, C.bg2, 1, 3)
+    px(p, 0, floorY, W, 1, C.steel, 0.8, 4)
+    for _, d in ipairs({ 3, 7, 12, 18 }) do px(p, 0, floorY + d, W, 0.7, C.line, 1, 4) end
+    local vy = floorY - 22
+    for i = -9, 9 do
+        for y = floorY + 1, H - 1, 1.5 do
+            local x = cx + i * W / 14 * (y - vy) / (H - vy)
+            if x >= 0 and x < W then px(p, x, y, 0.8, 1.5, C.line, 1, 4) end
+        end
+    end
+    px(p, cx - 24, floorY + 3, 48, 3, C.black, 0.55, 5)
+
+    -- боковые шкалы и прицельные метки
+    local scaleX = { 6 + archW + 9, W - 6 - archW - 10 }
+    for side, x in ipairs(scaleX) do
+        px(p, x, oy + 14, 1, 58, C.steel, 0.8, 5)
+        for i = 0, 29 do
+            local len = i % 5 == 0 and 5 or 2
+            px(p, side == 1 and x + 1 or x - len, oy + 14 + i * 2, len, 0.6, C.ice, i % 5 == 0 and 0.9 or 0.45, 5)
+        end
+    end
+    local markers = { px(p, 0, 0, 4, 1.4, CYAN, 1, 6), px(p, 0, 0, 4, 1.4, CYAN, 1, 6) }
+    for _, m in ipairs({ { cx - 68, oy + 24 }, { cx + 68, oy + 24 }, { cx - 68, oy + 62 }, { cx + 68, oy + 62 } }) do
+        px(p, m[1] - 3, m[2], 7, 0.7, C.steel, 0.8, 5); px(p, m[1], m[2] - 3, 0.7, 7, C.steel, 0.8, 5)
+    end
+
+    local fig = r15(p, cx - 12, oy + 26, 10, 1)
+    fig.highlight(nil)
+
+    -- 3D-каркас: задняя грань (z 8) -> фигура (z 10) -> боковые грани и передняя (z 14)
+    local tinted = {}
+    local function part(gw, gh, z, alpha)
+        local f = px(p, 0, 0, gw, gh, CYAN, alpha, z)
+        table.insert(tinted, f)
+        return f
+    end
+    local function rect(z, alpha)
+        local e = { part(1, 1, z, alpha), part(1, 1, z, alpha), part(1, 1, z, alpha), part(1, 1, z, alpha) }
+        return function(x, y, w, h)
+            move(e[1], x, y); resize(e[1], w, 1)
+            move(e[2], x, y + h - 1); resize(e[2], w, 1)
+            move(e[3], x, y); resize(e[3], 1, h)
+            move(e[4], x + w - 1, y); resize(e[4], 1, h)
+        end
+    end
+    local backFill, frontFill = part(1, 1, 7, 0.1), part(1, 1, 13, 0.1)
+    local backRect, frontRect = rect(8, 0.55), rect(15, 1)
+    local STRIPS = 12
+    local topFill, sideFill = {}, {}
+    for i = 1, STRIPS do
+        topFill[i] = part(1, 1, 12, 0.1)
+        sideFill[i] = part(1, 1, 12, 0.1)
+    end
+    local edges = {}
+    for i = 1, 4 do
+        edges[i] = dotPool(p, 40, CYAN, 1, i == 4 and 8 or 14) -- 4-е ребро скрытое
+        for _, d in ipairs(edges[i].dots) do
+            table.insert(tinted, d)
+        end
+    end
+    local corners = {}
+    for i = 1, 8 do
+        local z = i <= 4 and 16 or 9
+        corners[i] = { px(p, 0, 0, 5, 1.6, C.glint, i <= 4 and 1 or 0.6, z), px(p, 0, 0, 1.6, 5, C.glint, i <= 4 and 1 or 0.6, z) }
+    end
+
+    px(p, 3, H - 10, W - 6, 9, C.bg, 0.94, 24)
+    px(p, 3, H - 10, 1, 9, CYAN, 1, 25)
+    local dimsText = label(p, 7, H - 9, W * 0.6 - 7, 7, "", C.glint, 26)
+    local volText = label(p, W * 0.6, H - 9, W * 0.4 - 7, 7, "", C.ice, 26)
+    volText.TextXAlignment = Enum.TextXAlignment.Right
+
+    local cw, ch, cd
+    local function toPixels(v, lo, hi)
+        return lo + math.clamp(v / HITBOX_MAX, 0, 1) ^ 0.6 * (hi - lo)
+    end
+
+    table.insert(ctx.steps, function(dt, t, S)
+        local hb = sub(S, "Hitbox")
+        local uniform = pick(hb, 10, "Size", "HeadSize")
+        local sx = pick(hb, uniform, "Width", "SizeX", "X")
+        local sy = pick(hb, uniform, "Height", "SizeY", "Y")
+        local sz = pick(hb, uniform, "Depth", "SizeZ", "Z")
+        local trValue = num(hb.Transparency, 0.7)
+        local tr = trValue > 1 and math.clamp(trValue / 100, 0, 1) or math.clamp(trValue, 0, 1)
+        local color = typeof(hb.Color) == "Color3" and hb.Color or CYAN
+
+        local tw, th, td = toPixels(sx, 12, 96), toPixels(sy, 16, 58), toPixels(sz, 5, 30)
+        local k = damp(12, dt)
+        cw, ch, cd = lerp(cw or tw, tw, k), lerp(ch or th, th, k), lerp(cd or td, td, k)
+
+        local dx, dy = cd * 0.8, -cd * 0.45
+        local fx, fy = cx - cw / 2 - dx / 2, mid - ch / 2 - dy / 2
+        local bx, by = fx + dx, fy + dy
+        frontRect(fx, fy, cw, ch); backRect(bx, by, cw, ch)
+
+        local fill = (1 - tr) * 0.35
+        move(frontFill, fx, fy); resize(frontFill, cw, ch)
+        frontFill.BackgroundTransparency = 1 - fill * 0.55
+        move(backFill, bx, by); resize(backFill, cw, ch)
+        backFill.BackgroundTransparency = 1 - fill * 0.45
+        for i = 1, STRIPS do
+            local a = i / STRIPS
+            move(topFill[i], fx + dx * a, fy + dy * a); resize(topFill[i], cw, -dy / STRIPS)
+            topFill[i].BackgroundTransparency = 1 - fill
+            move(sideFill[i], fx + cw + dx * (i - 1) / STRIPS, fy + dy * a); resize(sideFill[i], dx / STRIPS, ch)
+            sideFill[i].BackgroundTransparency = 1 - fill * 0.75
+        end
+
+        local x2, y2 = fx + cw - 1, fy + ch - 1
+        edges[1].line(fx, fy, bx, by)
+        edges[2].line(x2, fy, x2 + dx, by)
+        edges[3].line(x2, y2, x2 + dx, y2 + dy)
+        edges[4].line(fx, y2, bx, y2 + dy)
+
+        for _, f in ipairs(tinted) do f.BackgroundColor3 = color end
+
+        for face, o in ipairs({ { fx, fy }, { bx, by } }) do
+            for i, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+                local pair = corners[(face - 1) * 4 + i]
+                local x, y = o[1] + c[1] * cw, o[2] + c[2] * ch
+                move(pair[1], x - c[1] * 5, y - c[2] * 1.6)
+                move(pair[2], x - c[1] * 1.6, y - c[2] * 5)
+            end
+        end
+
+        local my = math.clamp(fy, oy + 14, oy + 70) + math.sin(t * 2) * 0.4
+        move(markers[1], scaleX[1] - 4, my)
+        move(markers[2], scaleX[2] + 1, my)
+
+        dimsText.Text = string.format("X %.1f  Y %.1f  Z %.1f", sx, sy, sz)
+        volText.Text = string.format("VOL %d // T %.2f", math.floor(sx * sy * sz + 0.5), tr)
+    end)
+end
+
+function Scenes.BuildHitbox(bannerFrame, state)
+    return wideScene(bannerFrame, state, "HITBOX // SIZE LAB", buildHitbox)
+end
+
+---------------------------------------------------------------- 10. ORBIT
+-- масштабы превью: значения настройки, дающие максимум на экране
+local ORBIT_MAX_RADIUS, ORBIT_MAX_HEIGHT = 100, 200
+local ORBIT_RAD_PER_SPEED = 0.025
+
+local function buildOrbit(ctx, p, W, H)
+    local oy = H - GH
+    local cx, groundY = W / 2, oy + 74
+    local rng = Random.new(53)
+
+    for i = 0, 7 do px(p, 0, i * (oy + 56) / 8, W, (oy + 56) / 8 + 0.5, rgb(5 + i, 6 + i * 2, 10 + i * 3)) end
+    for _ = 1, 40 do px(p, rng:NextNumber(0, W), rng:NextNumber(2, oy + 36), 0.8, 0.8, C.glint, rng:NextNumber(0.2, 0.7)) end
+    local mx = W * 0.72 -- луна
+    px(p, mx - 9, oy + 3, 28, 28, C.ice, 0.04)
+    px(p, mx + 2, oy + 8, 8, 2, C.glint, 0.8); px(p, mx, oy + 10, 12, 10, C.glint, 0.8)
+    px(p, mx + 2, oy + 20, 8, 2, C.glint, 0.8); px(p, mx + 3, oy + 12, 3, 3, C.ice, 0.9)
+
+    bricks(p, 0, oy + 48, W, 16, C.stone3, C.line, 29) -- стена двора
+    px(p, 0, oy + 47, W, 2, C.stone, 1)
+    for x = 30, W - 30, 16 do
+        px(p, x, oy + 42, 1, 6, C.iron, 1); px(p, x - 1, oy + 41, 3, 2, C.steel, 0.8)
+    end
+
+    local function column(x, top, alpha, z)
+        px(p, x, top, 10, oy + 66 - top, C.stone3, alpha, z)
+        px(p, x + 1, top, 1, oy + 66 - top, C.stone2, alpha, z)
+        for _, i in ipairs({ 3, 6 }) do px(p, x + i, top + 2, 1, oy + 62 - top, C.bg, 0.7 * alpha, z) end
+        px(p, x - 3, top - 3, 16, 3, C.stone, alpha, z); px(p, x - 1, top - 6, 12, 3, C.stone3, alpha, z)
+        px(p, x - 3, top - 3, 16, 1, C.stone2, alpha, z)
+        px(p, x - 3, oy + 66, 16, 3, C.stone, alpha, z)
+    end
+    column(34, oy + 30, 0.6, 2); column(W - 44, oy + 30, 0.6, 2)
+    column(8, oy + 14, 1, 3); column(W - 18, oy + 14, 1, 3)
+    candle(ctx, p, 25, oy + 66, 10, 4); candle(ctx, p, W - 27, oy + 66, 10, 4)
+
+    -- каменная плитка с перспективой
+    px(p, 0, oy + 63, W, H - oy - 63, C.bg2, 1, 4)
+    local rows = { 63, 67, 72, 78, 86, 96 }
+    for i = 1, #rows - 1 do
+        local y, h = oy + rows[i], rows[i + 1] - rows[i]
+        local tw = 14 + i * 5
+        local x = -((i % 2) * tw / 2)
+        while x < W do
+            px(p, x + 0.6, y + 0.6, tw - 1.2, h - 1.2, C.stone3, rng:NextNumber(0.35, 0.85), 4)
+            px(p, x + 0.6, y + 0.6, tw - 1.2, 0.6, C.stone2, 0.35, 4)
+            x += tw
+        end
+    end
+
+    local ring = {}
+    for i = 1, 56 do ring[i] = px(p, 0, 0, 2, 1, C.ice, 0.8, 6) end
+    local drop = {}
+    for i = 1, 24 do drop[i] = px(p, 0, 0, 0.8, 1.6, CYAN, 0.6, 6) end
+    local spot = px(p, 0, 0, 8, 2, CYAN, 0.45, 6)
+
+    px(p, cx - 13, groundY - 2, 26, 3, C.black, 0.6, 7)
+    local fig = r15(p, cx - 12, groundY - 52, 10, 1)
+    fig.highlight(nil)
+
+    local trail = {}
+    for i = 1, 9 do trail[i] = px(p, 0, 0, 7 - i * 0.6, 7 - i * 0.6, CYAN, 0.45, 7) end
+
+    local ghost = group(p, 0, 0, 16, 20, 14)
+    local body = {}
+    local function g(x, y, w, h, color, alpha)
+        local f = px(ghost, x, y, w, h, color or C.ice, alpha or 0.85)
+        table.insert(body, { f = f, a = alpha or 0.85 })
+        return f
+    end
+    g(5, 0, 6, 2); g(3, 2, 10, 2); g(2, 4, 12, 8); g(1, 7, 14, 6)
+    g(3, 2, 2, 6, C.glint, 0.9); g(12, 4, 2, 9, C.steel, 0.9)
+    g(0, 9, 1, 4, C.ice, 0.5); g(15, 9, 1, 4, C.ice, 0.5)
+    local hem = {}
+    for i = 1, 4 do
+        hem[i] = { top = g(1 + (i - 1) * 3.7, 13, 3, 3), tip = g(1.5 + (i - 1) * 3.7, 16, 1.5, 3, C.ice, 0.55) }
+    end
+    local eyes = group(ghost, 0, 0, 16, 20)
+    local function eye(x)
+        for _, d in ipairs({ { x - 1, 5, 5, 5, C.bg, 1 }, { x, 6, 3, 3, CYAN, 1 }, { x + 1, 6, 1, 1, C.glint, 1 } }) do
+            local f = px(eyes, d[1], d[2], d[3], d[4], d[5], d[6])
+            table.insert(body, { f = f, a = d[6] })
+        end
+    end
+    eye(4); eye(10)
+
+    px(p, 3, H - 10, W - 6, 9, C.bg, 0.94, 24)
+    px(p, 3, H - 10, 1, 9, CYAN, 1, 25)
+    local readout = label(p, 7, H - 9, W - 14, 7, "", C.glint, 26)
+
+    local angle, cr, ch = 0.8, nil, nil
+    local wasFront
+
+    table.insert(ctx.steps, function(dt, t, S)
+        local s = sub(S, "Strafe")
+        local radius = pick(s, 10, "Radius", "OrbitRadius")
+        local height = pick(s, 5, "Height", "OrbitHeight")
+        local speed = pick(s, 10, "Speed", "OrbitSpeed")
+
+        local maxRx = math.max(30, math.min(W / 2 - 34, 100))
+        local tr = lerp(18, maxRx, math.clamp(radius / ORBIT_MAX_RADIUS, 0, 1))
+        local th = math.clamp(height / ORBIT_MAX_HEIGHT, -0.4, 1) * 28
+        local k = damp(10, dt)
+        cr, ch = lerp(cr or tr, tr, k), lerp(ch or th, th, k)
+        angle = (angle + dt * math.clamp(speed, -500, 500) * ORBIT_RAD_PER_SPEED) % (math.pi * 2)
+
+        local rx, ry, alt = cr, math.min(cr * 0.24, 11), 22 + ch
+        local function at(a)
+            return cx + math.cos(a) * rx, groundY + math.sin(a) * ry, math.sin(a)
+        end
+
+        for i, d in ipairs(ring) do
+            local x, y, depth = at(i / #ring * math.pi * 2)
+            move(d, x - 1, y - 0.5)
+            d.ZIndex = depth < 0 and 6 or 11
+            d.BackgroundTransparency = depth < 0 and 0.6 or 0.15
+        end
+
+        local x, floor, depth = at(angle)
+        local y = floor - alt + math.sin(t * 4) * 1.2
+        local front = depth >= 0
+        local dim = front and 1 or 0.55
+
+        move(ghost, x - 8, y - 9)
+        if front ~= wasFront then
+            wasFront = front
+            local z = front and 16 or 8
+            ghost.ZIndex = z
+            for _, o in ipairs(ghost:GetDescendants()) do
+                if o:IsA("GuiObject") then o.ZIndex = z end
+            end
+            eyes.ZIndex = z
+            for _, o in ipairs(eyes:GetDescendants()) do
+                if o:IsA("GuiObject") then o.ZIndex = z + 1 end
+            end
+        end
+        for _, b in ipairs(body) do b.f.BackgroundTransparency = 1 - b.a * dim end
+        for i, h in ipairs(hem) do
+            local wave = math.sin(t * 9 + i * 1.7) * 1.4
+            resize(h.top, 3, 3 + wave * 0.6)
+            move(h.tip, 1.5 + (i - 1) * 3.7 + wave * 0.5, 15.5 + wave)
+        end
+        local heading = -math.sin(angle) * (speed >= 0 and 1 or -1)
+        move(eyes, speed == 0 and 0 or heading * 1.2, 0)
+
+        local dir = speed >= 0 and 1 or -1
+        for i, d in ipairs(trail) do
+            local tx, tf, td = at(angle - dir * i * 0.13)
+            local size = 7 - i * 0.6
+            move(d, tx - size / 2, tf - alt + math.sin(t * 9 - i) * 1.2 - size / 2 + 2)
+            d.Visible = speed ~= 0
+            d.ZIndex = td < 0 and 7 or 15
+            d.BackgroundTransparency = 1 - (0.45 - i * 0.045) * (td < 0 and 0.55 or 1)
+        end
+
+        move(spot, x - 4, floor - 1)
+        spot.ZIndex = front and 11 or 6
+        for i, d in ipairs(drop) do
+            local dy = y + 11 + (i - 1) * 3.2
+            d.Visible = dy < floor - 1
+            move(d, x - 0.4, dy)
+            d.ZIndex = front and 15 or 7
+        end
+
+        readout.Text = string.format("R %.1f  H %.1f  SPD %.1f // %s", radius, height, speed, front and "FRONT" or "BEHIND")
+    end)
+end
+
+function Scenes.BuildOrbit(bannerFrame, state)
+    return wideScene(bannerFrame, state, "ORBIT // TRAJECTORY LAB", buildOrbit)
+end
 return Scenes
 end)()
 
@@ -3087,6 +3526,294 @@ local function import(name)
 		loaded[name] = modules[name]()
 	end
 	return loaded[name]
+end
+
+modules["GothicTabs"] = function()
+--[[
+    VAVILON-GUI // vavilon_tabs.lua
+    Готические каменные плашки верхних вкладок. Только оформление и переключение.
+
+    local bar = Tabs.new(topPanel)
+    bar:AddTab("Hitbox", Icons.Hitbox, function()
+        return Scenes.BuildHitbox(banner, Settings.Hitbox)  -- контроллер с .Destroy()
+    end)
+    bar:Select("Hitbox")
+    bar:Destroy()
+
+    icon может быть:
+      * function(holder) — ваш рендер, рисует в holder 12x12
+      * GuiObject — шаблон, будет склонирован
+      * таблица из 12 строк, где "0", "." и пробел = пусто
+]]
+
+local Tabs = {}
+Tabs.__index = Tabs
+
+local hex = Color3.fromHex
+local C = {
+    bg = hex("#0B0C10"), bgHover = hex("#0E1016"), bgOn = hex("#12151E"), void = hex("#050507"),
+    line = hex("#1F212B"), ice = hex("#9EB0CC"), glint = hex("#D6E4FF"), cyan = hex("#5CE1E6"),
+}
+local HEIGHT = 30
+
+local function px(parent, position, size, color, z)
+    local f = Instance.new("Frame")
+    f.BorderSizePixel = 0
+    f.Position = position
+    f.Size = size
+    f.BackgroundColor3 = color
+    f.ZIndex = z
+    f.Parent = parent
+    return f
+end
+
+local function drawIcon(holder, icon)
+    if type(icon) == "function" then
+        icon(holder)
+    elseif typeof(icon) == "Instance" then
+        local copy = icon:Clone()
+        copy.Position = UDim2.fromOffset(0, 0)
+        copy.Parent = holder
+    elseif type(icon) == "table" then
+        for y, row in ipairs(icon) do
+            for x = 1, #row do
+                local ch = row:sub(x, x)
+                if ch ~= "0" and ch ~= "." and ch ~= " " then
+                    px(holder, UDim2.fromOffset(x - 1, y - 1), UDim2.fromOffset(1, 1), C.ice, holder.ZIndex)
+                end
+            end
+        end
+    end
+end
+
+-- перекрашиваются только пиксели, форма иконки не меняется
+local function tint(holder, color)
+    for _, o in ipairs(holder:GetDescendants()) do
+        if o:IsA("ImageLabel") then
+            o.ImageColor3 = color
+        elseif o:IsA("GuiObject") and o.BackgroundTransparency < 1 then
+            o.BackgroundColor3 = color
+        end
+    end
+end
+
+-- options.tintIcons = true: перекрашивать и ваши function/GuiObject иконки под состояние вкладки
+function Tabs.new(parent, options)
+    local list = Instance.new("ScrollingFrame")
+    list.Name = "VavilonTabs"
+    list.BackgroundColor3 = C.void
+    list.BorderSizePixel = 0
+    list.Active = true
+    list.Size = UDim2.new(1, 0, 0, HEIGHT + 10)
+    list.CanvasSize = UDim2.new()
+    list.AutomaticCanvasSize = Enum.AutomaticSize.X
+    list.ScrollingDirection = Enum.ScrollingDirection.X
+    list.ScrollBarThickness = 2
+    list.ScrollBarImageColor3 = C.ice
+    list.ZIndex = parent.ZIndex + 1
+    list.Parent = parent
+
+    local layout = Instance.new("UIListLayout")
+    layout.FillDirection = Enum.FillDirection.Horizontal
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 4)
+    layout.Parent = list
+
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 4)
+    padding.PaddingRight = UDim.new(0, 4)
+    padding.PaddingTop = UDim.new(0, 3)
+    padding.Parent = list
+
+    local self = setmetatable({ root = list, tabs = {}, order = 0, conns = {}, alive = true,
+        tintIcons = options and options.tintIcons == true }, Tabs)
+    table.insert(self.conns, list.Destroying:Connect(function() self:Destroy() end))
+    return self
+end
+
+function Tabs:_paint(tab)
+    local on = self.active == tab
+    local hover = tab.hover and not on
+    local b = tab.button
+    b.BackgroundColor3 = on and C.bgOn or (hover and C.bgHover or C.bg)
+    tab.stroke.Color = on and C.ice or (hover and C.ice:Lerp(C.line, 0.55) or C.line)
+    tab.bevel.BackgroundColor3 = on and C.glint or C.ice
+    tab.bevel.BackgroundTransparency = on and 0 or (hover and 0.45 or 0.8)
+    tab.base.BackgroundColor3 = on and C.ice or C.void
+    tab.glowTop.Visible = on
+    tab.glowBottom.Visible = on
+    for _, n in ipairs(tab.notches) do n.Visible = on end
+    local color = (on or hover) and C.glint or C.ice
+    tab.text.TextColor3 = color
+    if tab.tintable then tint(tab.icon, color) end
+end
+
+function Tabs:AddTab(name, icon, build)
+    assert(self.alive, "Tabs destroyed")
+    assert(not self.tabs[name], "duplicate tab: " .. name)
+    self.order += 1
+    local z = self.root.ZIndex + 1
+
+    local b = Instance.new("TextButton")
+    b.Name = name
+    b.LayoutOrder = self.order
+    b.AutomaticSize = Enum.AutomaticSize.X
+    b.Size = UDim2.fromOffset(0, HEIGHT)
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    b.Active = true
+    b.Text = ""
+    b.ZIndex = z
+    b.Parent = self.root
+
+    -- контент задаёт ширину; декор со Scale лежит в отдельном слое и ширину не раздувает
+    local content = Instance.new("Frame")
+    content.BackgroundTransparency = 1
+    content.AutomaticSize = Enum.AutomaticSize.X
+    content.Size = UDim2.fromOffset(0, HEIGHT)
+    content.ZIndex = z + 2
+    content.Parent = b
+
+    local holder = Instance.new("Frame")
+    holder.BackgroundTransparency = 1
+    holder.Position = UDim2.fromOffset(9, 9)
+    holder.Size = UDim2.fromOffset(12, 12)
+    holder.ZIndex = z + 3
+    holder.Parent = content
+    drawIcon(holder, icon)
+    for _, o in ipairs(holder:GetDescendants()) do -- для ZIndexBehavior.Global
+        if o:IsA("GuiObject") and o.ZIndex < z + 3 then o.ZIndex = z + 3 end
+    end
+
+    local text = Instance.new("TextLabel")
+    text.BackgroundTransparency = 1
+    text.Position = UDim2.fromOffset(27, 0)
+    text.AutomaticSize = Enum.AutomaticSize.X
+    text.Size = UDim2.fromOffset(0, HEIGHT)
+    text.Font = Enum.Font.Code
+    text.TextSize = 12
+    text.TextXAlignment = Enum.TextXAlignment.Left
+    text.Text = name
+    text.ZIndex = z + 3
+    text.Parent = content
+    local pad = Instance.new("UIPadding")
+    pad.PaddingRight = UDim.new(0, 10)
+    pad.Parent = text
+
+    local s = Instance.new("UIStroke")
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Thickness = 1
+    s.Parent = b
+
+    local tab = { name = name, button = b, icon = holder, text = text, stroke = s, build = build, hover = false,
+        tintable = type(icon) == "table" or self.tintIcons }
+
+    -- ширина декора следует за контентом в пикселях
+    local deco = Instance.new("Frame")
+    deco.BackgroundTransparency = 1
+    deco.Size = UDim2.fromOffset(0, HEIGHT)
+    deco.ZIndex = z + 1
+    deco.Parent = b
+
+    local function full(y, h, color, dz)
+        return px(deco, UDim2.new(0, 1, 0, y), UDim2.new(1, -2, 0, h), color, z + dz)
+    end
+    tab.bevel = full(1, 1, C.ice, 2)
+    tab.base = full(HEIGHT - 3, 2, C.void, 2)
+    tab.glowTop = full(2, 3, C.glint, 1)
+    tab.glowTop.BackgroundTransparency = 0.82
+    tab.glowBottom = full(HEIGHT - 6, 3, C.ice, 1)
+    tab.glowBottom.BackgroundTransparency = 0.78
+
+    -- каменные сколы
+    for _, c in ipairs({ { 0, 4, 6, 3 }, { 1, -9, HEIGHT - 9, 4 } }) do
+        local chip = px(deco, UDim2.new(c[1], c[2], 0, c[3]), UDim2.fromOffset(c[4], 1), C.ice, z + 1)
+        chip.BackgroundTransparency = 0.82
+    end
+
+    tab.notches = {}
+    for _, c in ipairs({ { 0, 0, 0, 0 }, { 1, -1, 0, 0 }, { 0, 0, 1, -1 }, { 1, -1, 1, -1 } }) do
+        local sx, sy = c[1], c[3]
+        table.insert(tab.notches, px(deco, UDim2.new(sx, sx == 1 and -5 or 0, sy, sy == 1 and -2 or 0), UDim2.fromOffset(5, 2), C.cyan, z + 4))
+        table.insert(tab.notches, px(deco, UDim2.new(sx, sx == 1 and -2 or 0, sy, sy == 1 and -5 or 0), UDim2.fromOffset(2, 5), C.cyan, z + 4))
+    end
+
+    local function fit()
+        deco.Size = UDim2.fromOffset(b.AbsoluteSize.X / self:_scale(), HEIGHT)
+    end
+
+    for _, c in ipairs({
+        b:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit),
+        b.MouseEnter:Connect(function() tab.hover = true; self:_paint(tab) end),
+        b.MouseLeave:Connect(function() tab.hover = false; self:_paint(tab) end),
+        b.Activated:Connect(function() self:Select(name) end),
+    }) do
+        table.insert(self.conns, c)
+    end
+
+    self.tabs[name] = tab
+    fit()
+    self:_paint(tab)
+    return b
+end
+
+-- учитывает UIScale на предках, чтобы декор не "уезжал"
+function Tabs:_scale()
+    local scale, node = 1, self.root
+    while node do
+        local s = node:FindFirstChildOfClass("UIScale")
+        if s then scale *= s.Scale end
+        node = node.Parent
+    end
+    return math.max(scale, 0.01)
+end
+
+function Tabs:SetActive(name)
+    local tab = self.tabs[name]
+    if not self.alive or not tab then return end
+    local previous = self.active
+    self.active = tab
+    if previous and previous ~= tab then self:_paint(previous) end
+    self:_paint(tab)
+end
+
+function Tabs:_closeScene()
+    local ctl = self.controller
+    self.controller = nil
+    if ctl and ctl.Destroy then ctl.Destroy() end -- отключает RenderStepped сцены
+end
+
+function Tabs:Select(name)
+    local tab = self.tabs[name]
+    if not self.alive or not tab or self.active == tab then return end
+    local previous = self.active
+    self:_closeScene()
+    self.active = tab
+    if previous then self:_paint(previous) end
+    self:_paint(tab)
+    if tab.build then self.controller = tab.build() end
+end
+
+-- вызвать при закрытии/сворачивании меню
+function Tabs:Close()
+    self:_closeScene()
+    local previous = self.active
+    self.active = nil
+    if previous then self:_paint(previous) end
+end
+
+function Tabs:Destroy()
+    if not self.alive then return end
+    self.alive = false
+    self:_closeScene()
+    for _, c in ipairs(self.conns) do c:Disconnect() end
+    table.clear(self.conns)
+    table.clear(self.tabs)
+    self.active = nil
+    self.root:Destroy()
+end
+
+return Tabs
 end
 
 modules["Character"] = function()
@@ -9593,6 +10320,7 @@ local Crypt = import("Crypt")
 local Graveyard = import("Graveyard")
 local Raven = import("Raven")
 local Valley = import("Valley")
+local GothicTabs = import("GothicTabs")
 
 local Adapter = { ReaperUI = ReaperUI }
 Adapter.Extra = Extra
@@ -9809,8 +10537,20 @@ local function iconFor(name)
 	return ICONS[name] or "Sliders"
 end
 
-local VAVILON_TAB_WIDTH = 132
-local VAVILON_TAB_GAP = 4
+local GOTHIC_PIXEL_ALIASES = {
+    Hitbox = "Hitbox Expander",
+    Rage = "Hitbox Expander",
+    avatar = "Avatar",
+    Combat = "Camlock",
+    Orbit = "Misc",
+}
+
+local function gothicIcon(name)
+    local pixelName = GOTHIC_PIXEL_ALIASES[name] or name
+    return function(holder)
+        ExtraIcons.Render(pixelName, holder, Color3.fromRGB(158, 176, 204))
+    end
+end
 
 local function addTabMethods(tab, name, subtitle)
 	tab.Name = name
@@ -9890,55 +10630,63 @@ function Adapter.CreateWindow(self, options)
 	local baseIsVisible = window.IsVisible
 	local baseDestroy = window.Destroy
 
-	window._tabScroll.ScrollBarThickness = 2
+	window._tabScroll.Visible = false
+	local gothicTabs = GothicTabs.new(window._strip, { tintIcons = true })
+	gothicTabs.root.Name = "GothicTabs"
+	gothicTabs.root.Position = UDim2.fromOffset(4, 4)
+	gothicTabs.root.Size = UDim2.new(1, -8, 1, -8)
+	gothicTabs.root.ZIndex = 10
+	window._gothicTabs = gothicTabs
 
-	function window:_fitTabs(atOnce)
-		local count = #self.Tabs
-		if count == 0 or not self._stripWidth then return end
-		local x = 0
-		for _, tab in ipairs(self.Tabs) do
-			tab:_place(x, VAVILON_TAB_WIDTH, true, atOnce)
-			if tab == self._current then
-				local method = atOnce and "Set" or "To"
-				self._markerX[method](self._markerX, x)
-				self._markerWidth[method](self._markerWidth, VAVILON_TAB_WIDTH)
-			end
-			x = x + VAVILON_TAB_WIDTH + VAVILON_TAB_GAP
-		end
-		self._tabScroll.CanvasSize = UDim2.fromOffset(math.max(0, x - VAVILON_TAB_GAP), 0)
+	function window:_fitTabs()
 	end
 
 	function window:_revealTab(tab)
-		if not tab or not self._tabScroll then return end
-		local x = (tab.Index - 1) * (VAVILON_TAB_WIDTH + VAVILON_TAB_GAP)
-		local visible = self._tabScroll.AbsoluteSize.X
-		if visible <= 0 then visible = self._stripWidth or 800 end
-		local current = self._tabScroll.CanvasPosition.X
+		local controller = self._gothicTabs
+		local entry = tab and controller and controller.tabs[tab.Name]
+		if not entry then return end
+		local root = controller.root
+		local button = entry.button
+		local visible = root.AbsoluteSize.X
+		if visible <= 0 then return end
+		local x = button.AbsolutePosition.X - root.AbsolutePosition.X + root.CanvasPosition.X
+		local current = root.CanvasPosition.X
 		if x < current then
-			self._tabScroll.CanvasPosition = Vector2.new(x, 0)
-		elseif x + VAVILON_TAB_WIDTH > current + visible then
-			self._tabScroll.CanvasPosition = Vector2.new(x + VAVILON_TAB_WIDTH - visible, 0)
+			root.CanvasPosition = Vector2.new(x, 0)
+		elseif x + button.AbsoluteSize.X > current + visible then
+			root.CanvasPosition = Vector2.new(x + button.AbsoluteSize.X - visible, 0)
 		end
 	end
 
 	function window:AddTab(name, subtitle, title)
+		local options
+		local tabSubtitle
 		if type(name) == "table" then
-			if type(name.Icon) ~= "string" or not Icons.Shapes[name.Icon] then
-				name.Icon = iconFor(name.Name)
+			options = name
+			if type(options.Icon) ~= "string" or not Icons.Shapes[options.Icon] then
+				options.Icon = iconFor(options.Name)
 			end
-			local tab = baseAddTab(self, name)
-			local result = addTabMethods(tab, name.Name, name.Subtitle)
-			self:_fitTabs(true)
-			return result
+			tabSubtitle = options.Subtitle
+		else
+			options = { Name = name, Icon = iconFor(name) }
+			tabSubtitle = subtitle
 		end
-		local tab = baseAddTab(self, { Name = name, Icon = iconFor(name) })
-		local result = addTabMethods(tab, name, subtitle)
+		local tab = baseAddTab(self, options)
+		local result = addTabMethods(tab, options.Name, tabSubtitle)
+		local tabName = options.Name
+		tab._gothicButton = gothicTabs:AddTab(tabName, gothicIcon(tabName), function()
+			window:SelectTab(tab)
+		end)
+		if self._current == tab then gothicTabs:SetActive(tabName) end
 		self:_fitTabs(true)
 		return result
 	end
 
 	function window:SelectTab(tab, instant)
 		baseSelectTab(self, tab)
+		if self._gothicTabs and tab then
+			self._gothicTabs:SetActive(tab.Name)
+		end
 		self:_revealTab(tab)
 		if self._tabCallback then self._tabCallback(tab) end
 	end
@@ -9956,6 +10704,10 @@ function Adapter.CreateWindow(self, options)
 	end
 
 	function window:Destroy(keepGui)
+		if self._gothicTabs then
+			self._gothicTabs:Destroy()
+			self._gothicTabs = nil
+		end
 		baseDestroy(self, keepGui)
 	end
 
@@ -12445,882 +13197,6 @@ local function buildInterface(window, tab)
 	})
 end
 
-local PAGE_SCENES = {
-	["Silent Aim"] = { Label = "SILENT AIM // TARGET FIELD", Kind = "aim" },
-	["Bullet Spread"] = { Label = "BULLET SPREAD // GRAVEYARD", Kind = "bullet" },
-	Camlock = { Label = "CAMLOCK // NIGHT TRACK", Kind = "camlock" },
-	Hitbox = { Label = "HITBOX // SIZE LAB", Kind = "hitbox" },
-	Resolver = { Label = "RESOLVER // DESYNC GHOST", Kind = "resolver" },
-	Visuals = { Label = "VISUALS // REQUIEM PIANO", Kind = "visuals" },
-	ESP = { Label = "ESP // NIGHT ALLEY", Kind = "esp" },
-	Misc = { Label = "MISC // HAUNTED GRAVEYARD", Kind = "misc" },
-	["Skin Changer"] = { Label = "SKIN CHANGER // WEAPON STAND", Kind = "skin" },
-}
-
-local PAGE_SCENE_ROWS = 36
-local VAVILON_ICE = Color3.fromRGB(158, 176, 204)
-local VAVILON_DARK = Color3.fromRGB(5, 5, 7)
-local VAVILON_PANEL = Color3.fromRGB(10, 11, 15)
-local VAVILON_STROKE = Color3.fromRGB(31, 33, 43)
-
-local function buildPageScene(scene, config, options, tab)
-	options = options or {}
-	local theme = scene.Window.Theme
-	local accent = theme:Color("Accent")
-	local settings = options.Settings
-	local function read(path, fallback)
-		local current = settings
-		for _, key in ipairs(path) do
-			if type(current) ~= "table" then return fallback end
-			current = current[key]
-		end
-		if current == nil then return fallback end
-		return current
-	end
-	local function rect(parent, x, y, width, height, color, layer, transparency)
-		local frame = scene:Rect(parent, x, y, width, height, color, layer or 1)
-		if transparency then frame.BackgroundTransparency = transparency end
-		return frame
-	end
-	local function text(kind, side, x, y, width, token)
-		return scene:Text(kind, side, x, y, width, token)
-	end
-	local back = scene:Group(scene.Middle, 1)
-	local middle = scene:Group(scene.Middle, 3)
-	local front = scene:Group(scene.Middle, 5)
-	local fx = scene:Group(scene.Middle, 7)
-	local overlay = scene:Group(scene.Middle, 9)
-	local ambientClouds, ambientFog = {}, {}
-	local function sky(top, bottom, starCount)
-		for index = 0, 7 do
-			rect(back, -180, index * 4, 360, 4, Core.mix(top, bottom, index / 7), 1)
-		end
-		for index = 1, starCount or 0 do
-			local x = (scene.scatter(index, 3) - 0.5) * 330
-			local y = 1 + scene.scatter(index, 7) * 18
-			rect(back, x, y, index % 6 == 0 and 2 or 1, index % 6 == 0 and 2 or 1, index % 4 == 0 and "F" or "9", 2)
-		end
-		local moonX, moonY = 112, 8
-		local glow = scene:Shapes(back, scene.disc(15, "D"), moonX, moonY, 2)
-		for _, frame in ipairs(glow.Frames) do frame.BackgroundTransparency = 0.93 end
-		scene:Shapes(back, scene.disc(11, "9"), moonX, moonY, 2)
-		scene:Shapes(back, scene.disc(10, "A"), moonX, moonY, 2)
-		for _, crater in ipairs({ { -5, -3, 3, 2 }, { 3, -5, 2, 2 }, { 5, 3, 3, 2 }, { -4, 5, 2, 1 } }) do
-			rect(back, moonX + crater[1], moonY + crater[2], crater[3], crater[4], "9", 3)
-		end
-		for index, y in ipairs({ 7, 15, 23 }) do
-			local cloud = scene:Group(back, 3)
-			rect(cloud, 0, 0, 28, 1, "8", 3, 0.35)
-			rect(cloud, 5, 1, 32, 1, "6", 3, 0.35)
-			rect(cloud, 11, -1, 12, 1, "8", 3, 0.35)
-			table.insert(ambientClouds, { group = cloud, y = y, speed = 1.1 + index * 0.45, start = index * 53 })
-		end
-		scene:Shapes(back, scene.ridge(-180, 180, 35, "3", function(x)
-			return 30 - 2.2 * math.sin(x * 0.07) - 1.4 * math.sin(x * 0.19 + 1)
-		end), 0, 2)
-		for x = -176, 176, 7 do
-			rect(back, x, 31 + (x % 3), 1, 2, "5", 3)
-			rect(back, x + 2, 32 - (x % 2), 1, 1, "6", 3)
-		end
-		for _, wood in ipairs({
-			{ 145, 12, 7, 22 }, { 143, 18, 2, 12 }, { 141, 25, 3, 9 }, { 137, 29, 8, 2 },
-			{ 128, 27, 12, 2 }, { 119, 25, 10, 1 }, { 151, 20, 2, 8 }, { 154, 16, 5, 2 },
-		}) do
-			rect(back, wood[1], wood[2], wood[3], wood[4], "1", 2)
-		end
-		for _, pixel in ipairs({ { 126, 19, 5, 2 }, { 130, 17, 3, 2 }, { 124, 20, 2, 1 }, { 132, 19, 4, 1 }, { 127, 22, 1, 3 }, { 131, 22, 1, 3 } }) do
-			rect(back, pixel[1], pixel[2], pixel[3], pixel[4], "1", 3)
-		end
-		for index = 1, 10 do
-			local frame = rect(front, -150 + index * 25, 24 + index % 3, 20, 1, "A", 6, 0.84)
-			table.insert(ambientFog, { frame = frame, index = index })
-		end
-	end
-	local function fog(parent, count, baseY)
-		local frames = {}
-		for index = 1, count do
-			frames[index] = rect(parent, -150 + index * 25, baseY + index % 3, 20, 1, "A", 6, 0.84)
-		end
-		return frames
-	end
-	local function moveFog(frames, now)
-		for index, frame in ipairs(frames) do
-			scene:Put(frame, -150 + (index * 25 + now * 2) % 300, 23 + index % 3)
-		end
-	end
-	local function crosshair(parent, x, y, layer)
-		local group = scene:Group(parent, layer)
-		rect(group, -7, 0, 14, 1, VAVILON_ICE, layer)
-		rect(group, 0, -7, 1, 14, VAVILON_ICE, layer)
-		rect(group, -1, -1, 2, 2, "F", layer + 1)
-		scene:Put(group, x, y)
-		return group
-	end
-	local function gun(parent, x, y, layer, color)
-		layer = layer or 6
-		color = color or "D"
-		local group = scene:Group(parent, layer)
-		local lit = {}
-		local function piece(px, py, width, height, key, glow)
-			local frame = rect(group, px, py, width, height, key, layer)
-			if glow then lit[#lit + 1] = frame end
-		end
-		piece(-25, -3, 44, 5, color, true)
-		piece(-20, -5, 30, 2, "A", false)
-		piece(-8, 2, 25, 10, "7", true)
-		piece(-4, 4, 15, 3, VAVILON_ICE, true)
-		piece(5, 12, 8, 18, "5", false)
-		piece(-13, 12, 6, 10, "6", true)
-		piece(-19, -8, 8, 5, "8", false)
-		piece(12, -1, 12, 3, "9", false)
-		scene:Put(group, x, y)
-		return group, lit
-	end
-	local function body(parent, x, y, layer, interactive)
-		layer = layer or 6
-		local group = scene:Group(parent, layer)
-		local zones = {}
-		local function zone(key, label, silentPart, camPart, zx, zy, width, height)
-			local fill = rect(group, zx, zy, width, height, Color3.fromRGB(24, 29, 40), layer)
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = VAVILON_ICE
-			stroke.Thickness = 2
-			stroke.Transparency = 0.12
-			stroke.Enabled = false
-			stroke.Parent = fill
-			zones[#zones + 1] = { key = key, label = label, silent = silentPart, cam = camPart, x = zx, y = zy, w = width, h = height, frame = fill, stroke = stroke }
-		end
-		zone("Head", "HEAD", "Head", "Head", -3, 0, 6, 6)
-		zone("Torso", "TORSO", "Body", "UpperTorso", -5, 6, 10, 10)
-		zone("ArmL", "ARMS", "Left Arm", "LeftUpperArm", -9, 6, 3, 11)
-		zone("ArmR", "ARMS", "Right Arm", "RightUpperArm", 6, 6, 3, 11)
-		zone("LegL", "LEGS", "Left Leg", "LeftUpperLeg", -4, 16, 3, 10)
-		zone("LegR", "LEGS", "Right Leg", "RightUpperLeg", 1, 16, 3, 10)
-		rect(group, -2, 2, 1, 1, VAVILON_ICE, layer + 1, 0.35)
-		rect(group, 1, 2, 1, 1, VAVILON_ICE, layer + 1, 0.35)
-		rect(group, -4, 7, 8, 1, VAVILON_STROKE, layer + 1)
-		rect(group, -1, 8, 2, 6, VAVILON_STROKE, layer + 1, 0.5)
-		rect(group, -5, 15, 10, 1, VAVILON_ICE, layer + 1, 0.45)
-		rect(group, -3, 18, 1, 6, VAVILON_STROKE, layer + 1)
-		rect(group, 2, 18, 1, 6, VAVILON_STROKE, layer + 1)
-		scene:Put(group, x, y)
-		local figure = { Group = group, Zones = zones, X = x, Y = y }
-		function figure:RepositionButtons()
-			for _, z in ipairs(zones) do
-				if z.button then
-					local originX = scene.Stage.AbsoluteSize.X * 0.5
-					if scene.Columns > 0 then originX = scene.Columns * scene.Cell * 0.5 end
-					z.button.Position = UDim2.fromOffset(
-						Core.round(originX + (self.X + z.x) * scene.Cell),
-						Core.round((self.Y + z.y) * scene.Cell)
-					)
-				end
-			end
-		end
-		function figure:Move(nx, ny)
-			self.X, self.Y = nx, ny
-			scene:Put(group, nx, ny)
-			self:RepositionButtons()
-		end
-		if interactive == false then return figure end
-		scene.Stage:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() figure:RepositionButtons() end)
-		for _, z in ipairs(zones) do
-			local button = Core.new("TextButton", {
-				Name = "BodyZone_" .. z.key,
-				Text = "",
-				BackgroundTransparency = 1,
-				Active = true,
-				ZIndex = 40,
-				Parent = scene.Stage,
-			})
-			button.Size = UDim2.fromOffset(Core.round(z.w * scene.Cell), Core.round(z.h * scene.Cell))
-			z.button = button
-			button.InputBegan:Connect(function(input)
-				if Core.isPress(input) then figure:Select(z, true) end
-			end)
-		end
-		figure:RepositionButtons()
-		local selected
-		local function matches(zone, value)
-			if zone.silent == value or zone.cam == value then return true end
-			if zone.key == "Torso" and (value == "HumanoidRootPart" or value == "LowerTorso" or value == "Torso" or value == "Body") then return true end
-			if zone.key == "ArmL" and value == "LeftArm" then return true end
-			if zone.key == "ArmR" and value == "RightArm" then return true end
-			if zone.key == "LegL" and value == "LeftLeg" then return true end
-			if zone.key == "LegR" and value == "RightLeg" then return true end
-			return false
-		end
-		function figure:Select(zone, notify)
-			selected = zone
-			for _, item in ipairs(zones) do item.stroke.Enabled = item == zone end
-			if notify and options.OnTargetPart then options.OnTargetPart(zone.silent, zone.cam, zone.label) end
-			if notify and figure.OnSelect then figure.OnSelect(zone) end
-		end
-		function figure:Refresh()
-			if not options.GetTargetPart then return end
-			local value = options.GetTargetPart()
-			for _, zone in ipairs(zones) do
-				if matches(zone, value) then
-					if selected ~= zone then figure:Select(zone, false) end
-					return
-				end
-			end
-		end
-		function figure:SelectAt(relX, relY)
-			for _, zone in ipairs(zones) do
-				if relX >= zone.x and relX <= zone.x + zone.w and relY >= zone.y and relY <= zone.y + zone.h then
-					self:Select(zone, true)
-					return zone
-				end
-			end
-			if relX < -10 or relX > 10 or relY < 0 or relY > 27 then return nil end
-			local zone
-			if relY < 6 then
-				if math.abs(relX) <= 6 then zone = zones[1] end
-			elseif relY < 16 then
-				if relX < -5 then zone = zones[3]
-				elseif relX > 5 then zone = zones[4]
-				else zone = zones[2] end
-			else
-				if relX < 0 then zone = zones[5] else zone = zones[6] end
-			end
-			if zone then self:Select(zone, true) end
-			return zone
-		end
-		function figure:Selected() return selected end
-		local initial = options.GetTargetPart and options.GetTargetPart() or "Head"
-		for _, zone in ipairs(zones) do
-			if matches(zone, initial) then
-				figure:Select(zone, false)
-				break
-			end
-		end
-		if not selected then figure:Select(zones[1], false) end
-		return figure
-	end
-	local label = text("Strong", "Right", 8, 4, 300, "Accent")
-	label.Text = config.Label
-	local status = text("Small", "Left", 8, 72, 300, "TextDim")
-	status.Text = ""
-	local clickHandler
-	local onActivate
-	local update
-	local function pointFromInput(input)
-		local inputPosition = Core.vector2(input.Position)
-		local stagePosition = Core.vector2(scene.Stage.AbsolutePosition)
-		local position = inputPosition - stagePosition
-		local columns = scene.Columns > 0 and scene.Columns or 100
-		return position.X / scene.Cell - columns / 2, position.Y / scene.Cell
-	end
-	local function tintFigure(figure, color, transparency)
-		for _, zone in ipairs(figure.Zones) do
-			zone.frame.BackgroundColor3 = color
-			zone.frame.BackgroundTransparency = transparency
-			zone.stroke.Enabled = false
-		end
-		for _, object in ipairs(figure.Group:GetChildren()) do
-			if object:IsA("Frame") then
-				object.BackgroundColor3 = color
-				object.BackgroundTransparency = transparency
-			end
-		end
-	end
-	local function stageButton(name, x, y, width, height, layer)
-		local button = Core.new("TextButton", {
-			Name = name,
-			Text = "",
-			BackgroundTransparency = 1,
-			Active = true,
-			ZIndex = layer or 40,
-			Parent = scene.Stage,
-		})
-		button.Size = UDim2.fromOffset(Core.round(width * scene.Cell), Core.round(height * scene.Cell))
-		local function place()
-			local originX = scene.Stage.AbsoluteSize.X * 0.5
-			if scene.Columns > 0 then originX = scene.Columns * scene.Cell * 0.5 end
-			button.Position = UDim2.fromOffset(Core.round(originX + x * scene.Cell), Core.round(y * scene.Cell))
-		end
-		scene.Stage:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
-		place()
-		return button, place
-	end
-	local function graveyard(back, front)
-		rect(front, -180, 27, 360, 5, Color3.fromRGB(8, 10, 14), 4)
-		rect(back, -180, 15, 360, 2, Color3.fromRGB(35, 39, 49), 3)
-		rect(back, -180, 22, 360, 2, Color3.fromRGB(28, 32, 41), 3)
-		for x = -174, 174, 18 do
-			rect(back, x, 11, 2, 17, Color3.fromRGB(42, 46, 57), 3)
-			rect(back, x - 1, 10, 4, 2, Color3.fromRGB(62, 67, 79), 4)
-			rect(back, x, 24, 1, 4, Color3.fromRGB(20, 24, 31), 4)
-		end
-		for _, grave in ipairs({
-			{ -142, 18, 15, 9, false }, { -112, 20, 11, 7, true }, { -70, 17, 17, 10, false },
-			{ 92, 19, 14, 8, true }, { 126, 17, 17, 10, false }, { 153, 21, 10, 6, true },
-		}) do
-			local x, y, w, h, cross = grave[1], grave[2], grave[3], grave[4], grave[5]
-			rect(front, x, y, w, h, Color3.fromRGB(48, 51, 61), 5)
-			rect(front, x + 1, y - 1, w - 2, 2, Color3.fromRGB(75, 78, 89), 6)
-			rect(front, x + 2, y + 2, 2, h - 3, Color3.fromRGB(30, 33, 42), 6)
-			if cross then
-				rect(front, x + w / 2 - 1, y - 7, 2, 9, Color3.fromRGB(70, 73, 84), 6)
-				rect(front, x + w / 2 - 5, y - 4, 10, 2, Color3.fromRGB(70, 73, 84), 6)
-			else
-				rect(front, x + 4, y + 3, w - 8, 2, Color3.fromRGB(25, 28, 36), 6)
-				rect(front, x + 5, y + 6, w - 10, 1, Color3.fromRGB(25, 28, 36), 6)
-			end
-			rect(front, x + w - 3, y + 1, 2, 2, Color3.fromRGB(18, 20, 27), 7)
-		end
-		for index = 1, 30 do
-			local x = -176 + (index * 37) % 350
-			rect(front, x, 26 - index % 3, 1, 2, Color3.fromRGB( 30, 45, 35), 6)
-		end
-	end
-	local function weaponArt(parent, x, y, layer, kind, color)
-		layer = layer or 7
-		color = color or "D"
-		kind = string.lower(tostring(kind or "revolver"))
-		local group = scene:Group(parent, layer)
-		local lit = {}
-		local function piece(px, py, width, height, key, glow)
-			local frame = rect(group, px, py, width, height, key or color, layer)
-			if glow then lit[#lit + 1] = frame end
-		end
-		if kind:find("shotgun", 1, true) then
-			piece(-29, -4, 49, 3, color, true)
-			piece(-27, -6, 42, 1, "A", false)
-			piece(-9, 0, 17, 4, "7", true)
-			piece(17, -2, 14, 8, "6", false)
-			piece(23, 4, 8, 5, "5", false)
-		elseif kind:find("knife", 1, true) then
-			piece(-29, -3, 36, 3, color, true)
-			piece(-34, -2, 5, 1, "A", true)
-			piece(7, -4, 3, 7, VAVILON_ICE, false)
-			piece(10, -2, 15, 6, "6", false)
-			piece(13, 0, 9, 1, "A", false)
-		elseif kind:find("rifle", 1, true) then
-			piece(-31, -4, 54, 3, color, true)
-			piece(-12, -8, 17, 3, "7", true)
-			piece(-7, -11, 3, 3, VAVILON_ICE, true)
-			piece(20, -2, 14, 7, "6", false)
-			piece(-4, 0, 7, 12, "7", true)
-			piece(7, 1, 5, 8, "5", false)
-		elseif kind:find("smg", 1, true) or kind:find("glock", 1, true) or kind:find("pistol", 1, true) then
-			piece(-20, -4, 34, 4, color, true)
-			piece(12, -3, 7, 2, "A", true)
-			piece(-3, 0, 8, 13, "7", true)
-			piece(-13, 0, 6, 8, "6", false)
-			piece(-17, -7, 9, 3, "8", false)
-		else
-			piece(-25, -4, 34, 4, color, true)
-			piece(-4, -6, 12, 11, "7", true)
-			piece(-1, -4, 6, 6, VAVILON_ICE, true)
-			piece(5, 3, 8, 15, "6", false)
-			piece(8, 5, 4, 10, "A", false)
-			piece(-19, -7, 8, 3, "8", false)
-			piece(-10, 3, 9, 2, "5", false)
-		end
-		scene:Put(group, x, y)
-		return group, lit
-	end
-	if config.Kind == "aim" then
-		sky(Color3.fromRGB(3, 5, 10), Color3.fromRGB(15, 20, 30), 18)
-		for x = -90, 90, 10 do rect(back, x, 0, 1, 29, Color3.fromRGB(24, 31, 43), 2) end
-		for y = 2, 28, 4 do rect(back, -100, y, 200, 1, Color3.fromRGB(24, 31, 43), 2) end
-		rect(front, 18, 21, 34, 7, Color3.fromRGB(15, 18, 25), 5)
-		rect(front, 18, 21, 34, 1, VAVILON_STROKE, 6)
-		local figure = body(fx, 35, 7, 7, true)
-		local weapon, _ = gun(front, -72, 24, 5, "8")
-		local cross = crosshair(overlay, 38, 10, 9)
-		local circle, trajectory = {}, {}
-		for index = 1, 48 do circle[index] = rect(fx, 0, 0, 1, 1, VAVILON_ICE, 7, 0.5) end
-		for index = 1, 20 do trajectory[index] = rect(fx, 0, 0, 1, 1, VAVILON_ICE, 8, 0.2) end
-		local pointerX, pointerY = 38, 10
-		figure.OnSelect = function(zone)
-			pointerX, pointerY = figure.X + zone.x + zone.w / 2, figure.Y + zone.y + zone.h / 2
-		end
-		update = function(dt, now)
-			figure:Refresh()
-			local selected = figure:Selected()
-			local tx, ty = figure.X + selected.x + selected.w / 2, figure.Y + selected.y + selected.h / 2
-			local fov = math.clamp(tonumber(read({ "Silent", "FOV" }, 1000)) or 1000, 0, 1000)
-			local radius = math.clamp(fov / 1000 * 18, 2, 18)
-			scene:Put(cross, pointerX, pointerY)
-			for index = 1, 48 do
-				local angle = (index - 1) / 48 * math.pi * 2
-				scene:Put(circle[index], pointerX + math.cos(angle) * radius, pointerY + math.sin(angle) * radius * 0.55)
-			end
-			local distance = math.sqrt((pointerX - tx) ^ 2 + (pointerY - ty) ^ 2)
-			local inFov = distance <= radius
-			for index = 1, 20 do
-				local t = index / 20
-				local frame = trajectory[index]
-				frame.Visible = inFov
-				scene:Put(frame, -72 + (tx + 72) * t, 24 + (ty - 24) * t - math.sin(t * math.pi) * 8)
-			end
-			local chance = tonumber(read({ "Silent", "HitChance" }, 100)) or 100
-			status.Text = string.format("TARGET: %s // FOV %.0f // HIT CHANCE %.0f%%", selected.label, fov, chance)
-		end
-		clickHandler = function(input)
-			local x, y = pointFromInput(input)
-			local relX, relY = x - figure.X, y - figure.Y
-			local selected = figure:SelectAt(relX, relY)
-			if selected then
-				pointerX, pointerY = figure.X + selected.x + selected.w / 2, figure.Y + selected.y + selected.h / 2
-			end
-		end
-		scene.Stage.InputChanged:Connect(function(input)
-			if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
-			pointerX, pointerY = pointFromInput(input)
-		end)
-	elseif config.Kind == "camlock" then
-		sky(Color3.fromRGB(4, 6, 14), Color3.fromRGB(20, 25, 38), 24)
-		local mist = fog(front, 12, 23)
-		local figure = body(fx, 0, 7, 7, true)
-		local cross = crosshair(overlay, 48, 14, 9)
-		local crossX, crossY = 48, 14
-		update = function(dt, now)
-			figure:Refresh()
-			figure:Move(math.sin(now * 0.35) * 12, 7 + math.sin(now * 0.8) * 2)
-			moveFog(mist, now)
-			local selected = figure:Selected()
-			local active = options.IsCamlockEnabled and options.IsCamlockEnabled() or (options.IsCamlockActive and options.IsCamlockActive() or false)
-			local targetX = figure.X + selected.x + selected.w / 2 + (tonumber(read({ "Camlock", "PredictionX" }, 0)) or 0) * 20
-			local targetY = figure.Y + selected.y + selected.h / 2 + (tonumber(read({ "Camlock", "PredictionY" }, 0)) or 0) * 20
-			local goalX, goalY = active and targetX or 48, active and targetY or 14
-			local smooth = math.clamp(tonumber(read({ "Camlock", "Smooth" }, 0)) or 0, 0, 1)
-			local blend = 1 - math.exp(-(12 - smooth * 10) * math.max(dt, 0.001))
-			crossX = Core.lerp(crossX, goalX, blend)
-			crossY = Core.lerp(crossY, goalY, blend)
-			scene:Put(cross, crossX, crossY)
-			status.Text = (active and "CAMLOCK: ACTIVE" or "CAMLOCK: STANDBY") .. " // TARGET: " .. selected.label
-			status.TextColor3 = active and VAVILON_ICE or theme:Color("TextDim")
-		end
-		clickHandler = function(input)
-			local x, y = pointFromInput(input)
-			figure:SelectAt(x - figure.X, y - figure.Y)
-		end
-	elseif config.Kind == "bullet" then
-		sky(Color3.fromRGB(3, 5, 10), Color3.fromRGB(18, 19, 28), 22)
-		graveyard(back, front)
-		rect(front, -23, 7, 46, 20, Color3.fromRGB(43, 46, 56), 5)
-		rect(front, -20, 5, 40, 3, Color3.fromRGB(82, 84, 96), 6)
-		rect(front, -18, 9, 36, 16, Color3.fromRGB(55, 58, 69), 6)
-		rect(front, -2, 9, 4, 16, Color3.fromRGB(20, 22, 29), 7)
-		rect(front, -11, 13, 22, 4, Color3.fromRGB(20, 22, 29), 7)
-		for _, crack in ipairs({
-			{ -16, 10, 5, 1 }, { -12, 11, 1, 4 }, { 9, 18, 6, 1 }, { 13, 15, 1, 4 },
-			{ -7, 22, 4, 1 }, { 4, 10, 1, 3 }, { 16, 11, 3, 1 },
-		}) do
-			rect(front, crack[1], crack[2], crack[3], crack[4], Color3.fromRGB(20, 22, 29), 7)
-		end
-		for index = 1, 24 do
-			local x = -176 + (index * 29) % 350
-			rect(front, x, 26 - index % 3, 1, 2, Color3.fromRGB(30, 45, 35), 6)
-		end
-		gun(front, -78, 23, 6, "8")
-		local muzzle = rect(fx, -45, 19, 6, 6, VAVILON_ICE, 8, 0.08)
-		muzzle.Visible = false
-		local offsets = {
-			{ -8, -4 }, { -5, 3 }, { -3, -2 }, { -1, 5 }, { 1, -5 }, { 3, 2 }, { 5, -3 }, { 8, 4 },
-			{ -7, 1 }, { -2, -4 }, { 2, 4 }, { 6, -1 }, { 0, 1 }, { 4, -4 },
-		}
-		local marks, tracers, zone = {}, {}, {}
-		for index = 1, #offsets do
-			marks[index] = rect(fx, 0, 15, index % 3 == 0 and 2 or 1, index % 3 == 0 and 2 or 1, index % 3 == 0 and "F" or VAVILON_ICE, 9)
-			tracers[index] = rect(fx, 0, 20, 2, 1, VAVILON_ICE, 8, 0.15)
-		end
-		for index = 1, 36 do zone[index] = rect(fx, 0, 15, 1, 1, VAVILON_ICE, 7, 0.55) end
-		local burstAt = -100
-		onActivate = function()
-			burstAt = os.clock()
-			if options.OnShot then pcall(options.OnShot) end
-		end
-		update = function()
-			local horizontal = math.clamp(tonumber(read({ "Silent", "HorizontalSpread" }, read({ "Silent", "Spread" }, 100))) or 0, 0, 100) / 100
-			local vertical = math.clamp(tonumber(read({ "Silent", "VerticalSpread" }, read({ "Silent", "Spread" }, 100))) or 0, 0, 100) / 100
-			local age = os.clock() - burstAt
-			local burst = age >= 0 and age < 0.48
-			muzzle.Visible = burst and age < 0.09
-			if muzzle.Visible then
-				muzzle.BackgroundTransparency = age / 0.09 * 0.7
-				scene:Put(muzzle, -45 + age * 18, 19 - age * 12, 6, 6)
-			end
-			for index, offset in ipairs(offsets) do
-				local targetX = offset[1] * horizontal * 1.5
-				local targetY = 15 + offset[2] * vertical * 1.2
-				local mark = marks[index]
-				mark.Visible = burst and age > 0.08
-				mark.BackgroundTransparency = math.clamp((age - 0.08) / 0.4, 0, 0.85)
-				scene:Put(mark, targetX, targetY)
-				local t = age * 2.8 - index / #offsets
-				local tracer = tracers[index]
-				tracer.Visible = burst and t >= 0 and t <= 1
-				if tracer.Visible then
-					scene:Put(tracer, -43 + (targetX + 43) * t, 20 + (targetY - 20) * t, 2, 1)
-				end
-			end
-			for index = 1, 36 do
-				local angle = (index - 1) / 36 * math.pi * 2
-				scene:Put(zone[index], math.cos(angle) * (horizontal * 25 + 1), 15 + math.sin(angle) * (vertical * 11 + 1))
-			end
-			status.Text = string.format("X %.0f%% // Y %.0f%% // CLICK: BURST", horizontal * 100, vertical * 100)
-		end
-	elseif config.Kind == "hitbox" then
-		sky(Color3.fromRGB(4, 5, 10), Color3.fromRGB(17, 20, 29), 12)
-		rect(front, -28, 25, 56, 3, Color3.fromRGB(48, 50, 61), 5)
-		rect(front, -21, 22, 42, 3, Color3.fromRGB(35, 37, 47), 5)
-		local figure = body(front, 0, 7, 6, false)
-		local cube = {}
-		for index = 1, 12 do cube[index] = rect(fx, 0, 0, 1, 1, VAVILON_ICE, 8, 0.45) end
-		update = function()
-			local base = math.clamp(tonumber(read({ "Hitbox", "HeadSize" }, 5)) or 5, 1, 30)
-			local width = math.clamp(tonumber(read({ "Hitbox", "Width" }, base)) or base, 1, 30)
-			local height = math.clamp(tonumber(read({ "Hitbox", "Height" }, base)) or base, 1, 30)
-			local depth = math.clamp(tonumber(read({ "Hitbox", "Depth" }, base)) or base, 1, 30)
-			local transparency = math.clamp(tonumber(read({ "Hitbox", "Transparency" }, 0.5)) or 0, 0, 1)
-			local color = read({ "Hitbox", "Color" }, VAVILON_ICE)
-			if typeof(color) ~= "Color3" then color = VAVILON_ICE end
-			local w, h, d = width * 0.65, height * 0.65, depth * 0.35
-			local edges = {
-				{ -w, -h, w * 2, 1 }, { -w, h, w * 2, 1 }, { -w, -h, 1, h * 2 }, { w, -h, 1, h * 2 },
-				{ -w + d, -h - d, w * 2, 1 }, { -w + d, h - d, w * 2, 1 }, { -w + d, -h - d, 1, h * 2 }, { w + d, -h - d, 1, h * 2 },
-				{ -w, -h, 1, d }, { w, -h, 1, d }, { -w, h, 1, d }, { w, h, 1, d },
-			}
-			for index, edge in ipairs(edges) do
-				scene:Put(cube[index], edge[1], 15 + edge[2], edge[3], edge[4])
-				cube[index].BackgroundColor3 = color
-				cube[index].BackgroundTransparency = transparency
-			end
-			status.Text = string.format("SIZE X %.1f // Y %.1f // Z %.1f", width, height, depth)
-		end
-	elseif config.Kind == "resolver" then
-		sky(Color3.fromRGB(3, 5, 13), Color3.fromRGB(18, 22, 35), 26)
-		rect(front, -180, 27, 360, 5, Color3.fromRGB(9, 12, 18), 4)
-		for x = -170, 170, 20 do
-			rect(back, x, 20, 1, 7, Color3.fromRGB(30, 35, 45), 3)
-		end
-		local mist = fog(front, 12, 23)
-		local ghost = body(fx, -48, 7, 6, false)
-		tintFigure(ghost, VAVILON_ICE, 0.58)
-		local real = body(fx, 40, 7, 7, false)
-		tintFigure(real, Color3.fromRGB(28, 32, 43), 0.08)
-		local capture = crosshair(overlay, 40, 14, 9)
-		local trail = {}
-		for index = 1, 14 do trail[index] = rect(fx, 0, 0, 2, 2, VAVILON_ICE, 7, 0.68) end
-		local ghostLabel = text("Small", "Left", 8, 54, 180, "Accent")
-		ghostLabel.Text = "GHOST // FAKE POSITION"
-		ghostLabel.Size = UDim2.fromOffset(180, 16)
-		local realLabel = text("Small", "Right", 8, 54, 180, "TextDim")
-		realLabel.Text = "REAL // R15"
-		realLabel.Size = UDim2.fromOffset(180, 16)
-		local reticleX, reticleY = 40, 14
-		update = function(dt, now)
-			moveFog(mist, now)
-			local forgiveness = math.clamp(tonumber(read({ "Resolver", "Forgiveness" }, 10)) or 10, 0, 20)
-			local refresh = math.clamp(tonumber(read({ "Resolver", "Refresh" }, 1.5)) or 1.5, 0.1, 10)
-			local travel = (now * (0.12 + 0.35 / refresh)) % 1
-			local ghostX = -65 + travel * 112
-			local ghostY = 7 + math.sin(now * 2.2) * 2
-			ghost:Move(ghostX, ghostY)
-			for index = 1, #trail do
-				local frame = trail[index]
-				frame.Visible = index < 10
-				scene:Put(frame, ghostX - index * 2.2, ghostY + 10 + math.sin(now * 3 + index) * 1.5, 2, 2)
-			end
-			local targetX = ghostX + 5
-			local targetY = ghostY + 10
-			local response = math.clamp((2 + forgiveness * 0.45) / math.max(refresh, 0.1), 0.8, 14)
-			local blend = 1 - math.exp(-response * math.max(dt, 0.001))
-			reticleX = Core.lerp(reticleX, targetX, blend)
-			reticleY = Core.lerp(reticleY, targetY, blend)
-			scene:Put(capture, reticleX, reticleY)
-			status.Text = string.format("DESYNC // FORGIVENESS %.0f // REFRESH %.1fs", forgiveness, refresh)
-		end
-	elseif config.Kind == "esp" then
-		sky(Color3.fromRGB(3, 5, 12), Color3.fromRGB(17, 22, 34), 20)
-		rect(back, -150, 5, 45, 23, Color3.fromRGB(12, 15, 23), 3)
-		rect(back, 105, 5, 45, 23, Color3.fromRGB(12, 15, 23), 3)
-		for x = -145, -115, 10 do rect(back, x, 8, 1, 18, Color3.fromRGB(28, 31, 42), 4) end
-		for x = 110, 140, 10 do rect(back, x, 8, 1, 18, Color3.fromRGB(28, 31, 42), 4) end
-		rect(front, -48, 7, 3, 20, Color3.fromRGB(42, 45, 55), 5)
-		rect(front, -53, 4, 13, 5, Color3.fromRGB(65, 68, 79), 6)
-		rect(front, -50, 5, 7, 3, VAVILON_ICE, 7, 0.25)
-		local mist = fog(front, 12, 23)
-		local figure = body(front, 0, 7, 6, false)
-		local bounds = rect(fx, -10, 7, 20, 27, VAVILON_ICE, 6, 1)
-		bounds.Active = false
-		local function pixelFrame(color, layer, transparency)
-			return rect(scene.Stage, 0, 0, 1, 1, color, layer, transparency)
-		end
-		local function placePixel(frame, left, top, width, height)
-			local origin = scene.Stage.AbsolutePosition
-			frame.Position = UDim2.fromOffset(Core.round(left - origin.X), Core.round(top - origin.Y))
-			frame.Size = UDim2.fromOffset(Core.round(width), Core.round(height))
-		end
-		local box, skeleton, tracers = {}, {}, {}
-		for index = 1, 4 do box[index] = pixelFrame(VAVILON_ICE, 8, 0.25) end
-		for index = 1, 6 do skeleton[index] = pixelFrame("E", 8, 0.2) end
-		for index = 1, 16 do tracers[index] = pixelFrame(Color3.fromRGB(255, 40, 60), 8, 0.35) end
-		local healthBack = pixelFrame("1", 8, 0)
-		local healthFill = pixelFrame("F", 9, 0)
-		local armorBack = pixelFrame("1", 8, 0)
-		local armorFill = pixelFrame(Color3.fromRGB(88, 155, 255), 9, 0)
-		local nameLabel = text("Small", "Left", 8, 54, 280, "Accent")
-		nameLabel.Text = "PLAYER // 100 HP"
-		local distanceLabel = text("Small", "Right", 8, 54, 200, "Accent")
-		distanceLabel.Text = "DIST 42m"
-		update = function(dt, now)
-			moveFog(mist, now)
-			local showBox = read({ "ESP", "Box" }, false) == true
-			local showSkeleton = read({ "ESP", "Skeleton" }, false) == true
-			local showName = read({ "ESP", "Name" }, false) == true
-			local showHealth = read({ "ESP", "Health" }, false) == true
-			local showTracers = read({ "ESP", "Tracer" }, false) == true
-			local showArmor = read({ "ESP", "Armor" }, false) == true
-			local showDistance = read({ "ESP", "Distance" }, false) == true
-			local left = bounds.AbsolutePosition.X - 3
-			local top = bounds.AbsolutePosition.Y - 3
-			local right = bounds.AbsolutePosition.X + bounds.AbsoluteSize.X + 3
-			local bottom = bounds.AbsolutePosition.Y + bounds.AbsoluteSize.Y + 3
-			local edges = {
-				{ left, top, right - left, 2 }, { left, bottom - 2, right - left, 2 },
-				{ left, top, 2, bottom - top }, { right - 2, top, 2, bottom - top },
-			}
-			for index, edge in ipairs(edges) do
-				placePixel(box[index], edge[1], edge[2], edge[3], edge[4])
-				box[index].Visible = showBox
-			end
-			local centerX = bounds.AbsolutePosition.X + bounds.AbsoluteSize.X / 2
-			local centerY = bounds.AbsolutePosition.Y + bounds.AbsoluteSize.Y / 2
-			local bones = {
-				{ centerX, top + 12, 2, bounds.AbsoluteSize.Y * 0.35 },
-				{ centerX - bounds.AbsoluteSize.X * 0.28, centerY - 8, bounds.AbsoluteSize.X * 0.56, 2 },
-				{ centerX - 8, centerY + 4, 16, 2 },
-				{ centerX - 6, centerY + 4, 2, 22 }, { centerX + 4, centerY + 4, 2, 22 },
-				{ centerX, bottom - 18, 2, 16 },
-			}
-			for index, bone in ipairs(bones) do
-				placePixel(skeleton[index], bone[1], bone[2], bone[3], bone[4])
-				skeleton[index].Visible = showSkeleton
-			end
-			for index = 1, 16 do
-				local t = index / 16
-				local frame = tracers[index]
-				frame.Visible = showTracers
-				placePixel(frame, left - 100 + 100 * t, bottom - 4 + (centerY - bottom + 4) * t, 3, 2)
-			end
-			local stageOrigin = scene.Stage.AbsolutePosition
-			nameLabel.Position = UDim2.fromOffset(Core.round(left - stageOrigin.X), Core.round(top - stageOrigin.Y - 18))
-			distanceLabel.Position = UDim2.fromOffset(Core.round(right - stageOrigin.X), Core.round(bottom - stageOrigin.Y + 4))
-			nameLabel.Visible = showName
-			distanceLabel.Visible = showDistance
-			placePixel(healthBack, left, bottom + 5, right - left, 4)
-			placePixel(healthFill, left + 1, bottom + 6, (right - left - 2) * 0.82, 2)
-			healthBack.Visible, healthFill.Visible = showHealth, showHealth
-			placePixel(armorBack, left, bottom + 11, right - left, 4)
-			placePixel(armorFill, left + 1, bottom + 12, (right - left - 2) * 0.62, 2)
-			armorBack.Visible, armorFill.Visible = showArmor, showArmor
-			status.Text = showTracers and "NIGHT ALLEY // ESP CLIPPED TO SCENE" or "NIGHT ALLEY // ESP PREVIEW"
-		end
-	elseif config.Kind == "visuals" then
-		sky(Color3.fromRGB(4, 4, 9), Color3.fromRGB(17, 14, 23), 8)
-		rect(back, -150, 4, 300, 24, Color3.fromRGB(12, 11, 17), 2)
-		for index = 1, 7 do
-			rect(back, -140 + index * 42, 6 + index % 2 * 2, 34, 18, Color3.fromRGB(18, 16, 24), 3)
-			rect(back, -138 + index * 42, 8 + index % 2 * 2, 30, 1, Color3.fromRGB(31, 27, 38), 4)
-		end
-		rect(front, -74, 5, 148, 25, Color3.fromRGB(11, 12, 16), 5)
-		rect(front, -70, 7, 140, 21, Color3.fromRGB(24, 25, 33), 6)
-		rect(front, -74, 5, 148, 2, Color3.fromRGB(31, 33, 43), 7)
-		rect(front, -74, 28, 148, 2, Color3.fromRGB(31, 33, 43), 7)
-		for _, x in ipairs({ -66, 58 }) do
-			rect(front, x, 29, 8, 3, Color3.fromRGB(11, 12, 16), 5)
-			rect(front, x + 1, 31, 6, 1, Color3.fromRGB(31, 33, 43), 6)
-		end
-		rect(front, -52, 9, 104, 3, Color3.fromRGB(31, 33, 43), 7)
-		rect(front, -45, 10, 90, 1, VAVILON_ICE, 8, 0.45)
-		rect(front, -62, 14, 124, 14, Color3.fromRGB(8, 9, 13), 7)
-		local soundService = game:GetService("SoundService")
-		local whiteNotes = { 0, 2, 3, 5, 7, 8, 10, 12, 14, 15 }
-		local blackNotes = { 1, 3, 6, 8, 11, 13, 15 }
-		local keys = {}
-		local function playNote(note)
-			local sound = Instance.new("Sound")
-			sound.Name = "RequiemNote"
-			sound.SoundId = "rbxassetid://9120299506"
-			sound.Volume = 0.32
-			sound.PlaybackSpeed = 2 ^ (note / 12)
-			sound.Parent = soundService
-			local ok = pcall(function() soundService:PlayLocalSound(sound) end)
-			if not ok then ok = pcall(function() sound:Play() end) end
-			task.delay(1.8, function() pcall(function() sound:Destroy() end) end)
-			if not ok then pcall(function() sound:Destroy() end) end
-		end
-		local function makeKey(index, x, y, width, height, black, note)
-			local button = stageButton("PianoKey_" .. index, x, y, width, height, black and 42 or 40)
-			button.BackgroundColor3 = black and Color3.fromRGB(20, 22, 29) or Color3.fromRGB(200, 210, 227)
-			button.BackgroundTransparency = 0
-			button.Text = black and "" or ({ "C", "D", "Eb", "F", "G", "Ab", "Bb", "C", "D", "Eb" })[index] or ""
-			button.TextSize = 10
-			button.Font = Enum.Font.Code
-			button.TextColor3 = black and VAVILON_ICE or Color3.fromRGB(20, 22, 29)
-			local keyStroke = Instance.new("UIStroke")
-			keyStroke.Color = black and Color3.fromRGB(31, 33, 43) or Color3.fromRGB(120, 132, 153)
-			keyStroke.Thickness = 1
-			keyStroke.Parent = button
-			local key = { Button = button, Stroke = keyStroke, Black = black, PressedUntil = 0, Note = note }
-			keys[#keys + 1] = key
-			button.Activated:Connect(function()
-				key.PressedUntil = os.clock() + 0.14
-				button.BackgroundColor3 = VAVILON_ICE
-				button.TextColor3 = Color3.fromRGB(5, 5, 7)
-				playNote(note)
-			end)
-		end
-		for index = 1, 10 do makeKey(index, -60 + (index - 1) * 12, 15, 12, 12, false, whiteNotes[index]) end
-		local boundaries = { 1, 2, 4, 5, 6, 8, 9 }
-		for index, boundary in ipairs(boundaries) do
-			makeKey(100 + index, -60 + boundary * 12 - 3, 15, 6, 7, true, blackNotes[index])
-		end
-		update = function(dt, now)
-			local reacting = read({ "HitEffect", "Enabled" }, false) == true or read({ "HitSounds", "Enabled" }, false) == true
-			for _, key in ipairs(keys) do
-				local pressed = os.clock() < key.PressedUntil
-				if not pressed then
-					key.Button.BackgroundColor3 = key.Black and Color3.fromRGB(20, 22, 29) or Color3.fromRGB(200, 210, 227)
-					key.Button.TextColor3 = key.Black and VAVILON_ICE or Color3.fromRGB(20, 22, 29)
-				end
-				key.Stroke.Color = (pressed or (reacting and math.sin(now * 5 + key.Note) > 0.75)) and VAVILON_ICE or (key.Black and Color3.fromRGB(31, 33, 43) or Color3.fromRGB(120, 132, 153))
-			end
-			status.Text = reacting and "C MINOR // HARMONIC MINOR // REACTING" or "C MINOR // HARMONIC MINOR // CLICK KEYS"
-		end
-	elseif config.Kind == "skin" then
-		sky(Color3.fromRGB(4, 5, 10), Color3.fromRGB(20, 17, 23), 12)
-		rect(back, -180, 0, 360, 32, Color3.fromRGB(20, 17, 20), 1)
-		for y = 4, 30, 6 do rect(back, -180, y, 360, 1, Color3.fromRGB(42, 35, 40), 2) end
-		for x = -150, 150, 50 do
-			rect(back, x, 3, 42, 25, Color3.fromRGB(25, 21, 25), 2)
-			rect(back, x + 2, 5, 38, 1, Color3.fromRGB(48, 39, 43), 3)
-		end
-		rect(front, -60, 24, 120, 3, Color3.fromRGB(62, 48, 43), 5)
-		rect(front, -52, 21, 104, 3, Color3.fromRGB(48, 38, 38), 5)
-		for _, x in ipairs({ -50, 50 }) do
-			rect(front, x - 2, 7, 4, 17, Color3.fromRGB(57, 45, 43), 5)
-			rect(front, x - 3, 6, 6, 2, Color3.fromRGB(83, 65, 54), 6)
-		end
-		local currentSkin = tab.Page:GetAttribute("VavilonSkin") or "Default"
-		local currentWeapon = tab.Page:GetAttribute("VavilonWeapon") or "Revolver"
-		local weaponHolder = scene:Group(fx, 7)
-		local weaponGroup, lit
-		local selectionLabel = text("Small", "Right", 8, 54, 300, "Accent")
-		selectionLabel.Size = UDim2.fromOffset(300, 16)
-		local function skinColor(name)
-			name = tostring(name or "Default")
-			local hash = 0
-			for index = 1, #name do hash = (hash * 33 + string.byte(name, index)) % 997 end
-			local colors = { VAVILON_ICE, Color3.fromRGB(143, 112, 160), Color3.fromRGB(88, 155, 255), Color3.fromRGB(163, 230, 53), Color3.fromRGB(251, 191, 36) }
-			return colors[hash % #colors + 1]
-		end
-		local function paint()
-			for _, frame in ipairs(lit or {}) do frame.BackgroundColor3 = skinColor(currentSkin) end
-			selectionLabel.Text = "WEAPON // " .. tostring(currentWeapon):upper() .. " // " .. tostring(currentSkin):upper()
-		end
-		local function rebuildWeapon()
-			for _, child in ipairs(weaponHolder:GetChildren()) do child:Destroy() end
-			weaponGroup, lit = weaponArt(weaponHolder, 0, 13, 7, currentWeapon, "D")
-			paint()
-		end
-		local glint = rect(fx, -30, 8, 2, 18, VAVILON_ICE, 8, 0.62)
-		scene.SetSkin = function(_, skin)
-			currentSkin = skin or "Default"
-			paint()
-		end
-		scene.SetWeapon = function(_, weaponName, skin)
-			currentWeapon = weaponName or currentWeapon
-			currentSkin = skin or currentSkin
-			rebuildWeapon()
-		end
-		status.Text = "SKIN LAB // LIVE REPAINT"
-		rebuildWeapon()
-		update = function(dt, now)
-			if weaponGroup then scene:Put(weaponGroup, math.sin(now * 0.7) * 1.5, 13 + math.sin(now * 1.4) * 0.5) end
-			scene:Put(glint, -32 + (now * 18) % 64, 8, 2, 18)
-			glint.BackgroundTransparency = 0.45 + 0.25 * math.sin(now * 3)
-		end
-	elseif config.Kind == "misc" then
-		sky(Color3.fromRGB(3, 5, 13), Color3.fromRGB(18, 23, 38), 28)
-		graveyard(back, front)
-		local mist = fog(front, 12, 23)
-		local ghost = body(fx, -60, 2, 7, false)
-		tintFigure(ghost, VAVILON_ICE, 0.5)
-		local trail = {}
-		for index = 1, 18 do trail[index] = rect(fx, 0, 0, 2, 2, VAVILON_ICE, 7, 0.72) end
-		local travel = 0
-		update = function(dt, now)
-			moveFog(mist, now)
-			local speedValue = math.clamp(tonumber(read({ "Speed", "Value" }, 50)) or 50, 16, 500)
-			local jumpValue = math.clamp(tonumber(read({ "Jump", "Value" }, 100)) or 100, 30, 500)
-			local speed = speedValue / 50
-			local jumpPower = jumpValue / 100
-			for index = 1, #trail do
-				local frame = trail[index]
-				frame.Visible = index < 14
-				frame.BackgroundTransparency = 0.55 + index / #trail * 0.35
-			end
-			travel = (travel + math.max(dt, 0.001) * speed * 0.08) % 1
-			local x = -65 + travel * 130
-			local jump = math.max(0, math.sin(travel * math.pi * 3)) * 7 * jumpPower
-			ghost:Move(x, 2 - jump)
-			for index = 1, #trail do
-				scene:Put(trail[index], x - index * 2.4, 12 - jump + math.sin(now * 4 + index) * 1.5, 2, 2)
-			end
-			local swing = math.sin(now * 10 * speed) * 1.5
-			for _, zone in ipairs(ghost.Zones) do
-				if zone.key == "ArmL" or zone.key == "LegR" then
-					scene:Put(zone.frame, zone.x, zone.y + swing)
-				elseif zone.key == "ArmR" or zone.key == "LegL" then
-					scene:Put(zone.frame, zone.x, zone.y - swing)
-				end
-			end
-			status.Text = string.format("SPEED %.0f // JUMP %.0f // GHOST", speedValue, jumpValue)
-		end
-	end
-	local dragged = false
-	local pressPosition
-	local clickOnPress = config.Kind == "aim" or config.Kind == "camlock"
-	local grip = scene:OnDrag(function()
-		dragged = false
-		pressPosition = nil
-	end, function(x, y)
-		if math.abs(x) + math.abs(y) > 1 then dragged = true end
-		if update then update(0, 0) end
-	end)
-	if grip then
-		grip.InputBegan:Connect(function(input)
-			if Core.isPress(input) then
-				dragged = false
-				pressPosition = input
-				if clickOnPress and clickHandler then clickHandler(input) end
-			end
-		end)
-		grip.Activated:Connect(function()
-			if not dragged and pressPosition and clickHandler and not clickOnPress then clickHandler(pressPosition) end
-			if onActivate then onActivate() end
-			pressPosition = nil
-		end)
-	end
-	scene.Step = function(dt, now)
-		for _, cloud in ipairs(ambientClouds) do
-			local span = scene.Columns + 60
-			scene:Put(cloud.group, -((cloud.start + now * cloud.speed) % span), cloud.y)
-		end
-		for _, item in ipairs(ambientFog) do
-			scene:Put(item.frame, -150 + (item.index * 25 + now * 2) % 300, 23 + item.index % 3)
-		end
-		if update then update(dt, now) end
-	end
-end
-
 local SceneIntegration = (function()
     local builders = {
         ["Silent Aim"] = Scenes.BuildSilentAim,
@@ -13331,8 +13207,14 @@ local SceneIntegration = (function()
         ESP = Scenes.BuildESP,
         Misc = Scenes.BuildMisc,
         ["Skin Changer"] = Scenes.BuildSkinChanger,
-        Hitbox = Extra.BuildHitboxExpander,
+        Hitbox = Scenes.BuildHitbox,
+        Orbit = Scenes.BuildOrbit,
     }
+
+    local SCENE_ALIASES = { Rage = "Hitbox", Combat = "Camlock" }
+    local function canonical(tabName)
+        return SCENE_ALIASES[tabName] or tabName
+    end
 
     local function number(value, fallback)
         return tonumber(value) or fallback
@@ -13472,17 +13354,24 @@ local SceneIntegration = (function()
     return {
         Rows = 58,
         Supports = function(tabName)
-            return builders[tabName] ~= nil
+            return builders[canonical(tabName)] ~= nil
         end,
         Build = function(scene, tabName, options, tab)
             options = options or {}
+            tabName = canonical(tabName)
             local settings = options.Settings or {}
+            local liveState = tabName == "Hitbox" or tabName == "Orbit"
+            if tabName == "Hitbox" then settings.Hitbox = settings.Hitbox or {} end
+            if tabName == "Orbit" then settings.Strafe = settings.Strafe or {} end
             if tabName == "Silent Aim" then settings.Silent = settings.Silent or {} end
             if tabName == "Camlock" then settings.Camlock = settings.Camlock or {} end
             scene.Stage.Active = true
-            local state = readState(tabName, settings, tab)
+            local state = liveState and settings or readState(tabName, settings, tab)
             local controller
             local callbacks = {}
+            callbacks.onKeyPress = function(index)
+                if options.OnShot then pcall(options.OnShot, index) end
+            end
             if tabName == "Silent Aim" or tabName == "Camlock" then
                 callbacks.onSelectPart = function(part)
                     local silentPart = actualPart("Silent Aim", part, field(settings.Silent, "AimPart", "Head"))
@@ -13502,6 +13391,10 @@ local SceneIntegration = (function()
                 if descendant:IsA("TextButton") then descendant.Active = true end
             end
             local function sync(force)
+                if liveState then
+                    if controller and controller.Update then controller.Update() end
+                    return
+                end
                 local nextState = readState(tabName, settings, tab)
                 local changed = force == true
                 for key, value in pairs(nextState) do
@@ -13517,7 +13410,16 @@ local SceneIntegration = (function()
             end
             function scene:Update(nextState)
                 if nextState then
-                    for key, value in pairs(nextState) do state[key] = value end
+                    if liveState then
+                        local key = tabName == "Hitbox" and "Hitbox" or "Strafe"
+                        local target = settings[key]
+                        local source = type(nextState[key]) == "table" and nextState[key] or nextState
+                        for field, value in pairs(source) do
+                            if field ~= "Hitbox" and field ~= "Strafe" then target[field] = value end
+                        end
+                    else
+                        for key, value in pairs(nextState) do state[key] = value end
+                    end
                 end
                 if controller and controller.Update then controller.Update(state) end
             end
@@ -13541,17 +13443,10 @@ local SceneIntegration = (function()
 end)()
 
 function Adapter.BuildTabScene(self, tab, tabName, options)
-	if SceneIntegration.Supports(tabName) then
-		return tab:AddScene({
-			Rows = SceneIntegration.Rows,
-			Build = function(scene) SceneIntegration.Build(scene, tabName, options, tab) end,
-		})
-	end
-	local config = PAGE_SCENES[tabName]
-	if not config then return nil end
+	if not SceneIntegration.Supports(tabName) then return nil end
 	return tab:AddScene({
-		Rows = PAGE_SCENE_ROWS,
-		Build = function(scene) buildPageScene(scene, config, options, tab) end,
+		Rows = SceneIntegration.Rows,
+		Build = function(scene) SceneIntegration.Build(scene, tabName, options, tab) end,
 	})
 end
 
