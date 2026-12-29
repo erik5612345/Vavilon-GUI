@@ -13708,7 +13708,8 @@ do
         local rightFoot = char:FindFirstChild("RightFoot", true)
         local rightLeg = char:FindFirstChild("Right Leg", true)
         local r15 = rightUpper ~= nil or rightLower ~= nil or rightFoot ~= nil
-        for _, part in pairs({ rightUpper, rightLower, rightFoot, rightLeg }) do hideLegPart(part) end
+        restorePart(rightUpper)
+        for _, part in pairs({ rightLower, rightFoot, rightLeg }) do hideLegPart(part) end
         local anchor = boneAnchor(char, r15)
         local legLength = rightLeg and rightLeg.Size.Y or 2.5
         if r15 then

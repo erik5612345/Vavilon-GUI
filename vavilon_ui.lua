@@ -6,12 +6,15 @@ local Extra = (function()
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
+local ContentProvider = game:GetService("ContentProvider")
 
 local Extra = {}
 Extra.CurrentEmotes = {}
 
 local KORBLOX_NAME = "VavilonKorbloxBone"
 local KORBLOX_LEG_ASSET = 139607718
+local KORBLOX_MESH_ASSET = "rbxassetid://101851696"
+local KORBLOX_TEXTURE_ASSET = "rbxassetid://101851254"
 local ATTR_BUILTIN = "VavilonBuiltinKorblox"
 local ATTR_CUSTOM = "VavilonCustomKorblox"
 
@@ -33,6 +36,7 @@ local ANIMS = { "idle", "walk", "run", "jump", "fall", "climb", "swim", "swimidl
 
 local snapshots = {}
 local generations = setmetatable({}, { __mode = "k" })
+local descriptionCache = {}
 local ScaleAdapter
 
 ---------------------------------------------------------------- helpers
@@ -138,13 +142,100 @@ function Extra.ResolveUserId(nameOrId)
 end
 
 local function fetchDescription(userId)
-	return safe(function() return Players:GetHumanoidDescriptionFromUserIdAsync(userId) end)
+	local cached = descriptionCache[userId]
+	if cached then return cached end
+	local description = safe(function() return Players:GetHumanoidDescriptionFromUserIdAsync(userId) end)
 		or safe(function() return Players:GetHumanoidDescriptionFromUserId(userId) end)
+	if description then descriptionCache[userId] = description end
+	return description
 end
 
 local function buildModel(desc)
 	return safe(function() return Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15) end)
 		or safe(function() return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15) end)
+end
+
+local function asyncCall(fn)
+	local completed = Instance.new("BindableEvent")
+	task.spawn(function()
+		task.wait()
+		local result = table.pack(pcall(fn))
+		completed:Fire(result)
+	end)
+	local result = completed.Event:Wait()
+	completed:Destroy()
+	if not result[1] then return false, result[2] end
+	return table.unpack(result, 2, result.n)
+end
+
+local DESCRIPTION_ASSET_PROPERTIES = {
+	"Hair", "Face", "Head", "DynamicHead", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg",
+	"Shirt", "Pants", "Backpack", "Hat", "HairAccessory", "FaceAccessory", "NeckAccessory",
+	"ShoulderAccessory", "WaistAccessory", "FrontAccessory", "BackAccessory", "ClimbingAccessory",
+	"MovementAccessory", "ClimbAnimation", "FallAnimation", "IdleAnimation", "JumpAnimation",
+	"RunAnimation", "SwimAnimation", "WalkAnimation", "MoodAnimation",
+}
+local INSTANCE_ASSET_PROPERTIES = {
+	"MeshId", "TextureID", "TextureId", "ShirtTemplate", "PantsTemplate", "ShirtGraphic",
+	"AnimationId", "Texture", "RbxAssetId",
+}
+
+local function addAsset(assets, seen, value)
+	if type(value) == "number" and value > 0 then
+		value = "rbxassetid://" .. tostring(value)
+	elseif type(value) == "string" and value:match("^%d+$") then
+		value = "rbxassetid://" .. value
+	end
+	if type(value) ~= "string" or not value:match("^rbxassetid://") or seen[value] then return end
+	seen[value] = true
+	table.insert(assets, value)
+end
+
+local function collectObjectAssets(object, assets, seen)
+	for _, property in ipairs(INSTANCE_ASSET_PROPERTIES) do
+		local ok, value = pcall(function() return object[property] end)
+		if ok then addAsset(assets, seen, value) end
+	end
+end
+
+local function collectModelAssets(model, assets, seen)
+	if not model then return end
+	collectObjectAssets(model, assets, seen)
+	for _, object in ipairs(model:GetDescendants()) do
+		collectObjectAssets(object, assets, seen)
+	end
+end
+
+local function collectDescriptionAssets(description, assets, seen)
+	if not description then return end
+	for _, property in ipairs(DESCRIPTION_ASSET_PROPERTIES) do
+		local ok, value = pcall(function() return description[property] end)
+		if ok then addAsset(assets, seen, value) end
+	end
+	local function collectEmotes(emotes)
+		if type(emotes) ~= "table" then return end
+		for _, emote in ipairs(emotes) do
+			if type(emote) == "table" then
+				addAsset(assets, seen, emote[1] or emote.id or emote.assetId or emote.AnimationId)
+			else
+				addAsset(assets, seen, emote)
+			end
+		end
+	end
+	collectEmotes(safe(function() return description:GetEmotes() end))
+	collectEmotes(safe(function() return description:GetEquippedEmotes() end))
+end
+
+local function preloadAssets(refModel, appModel, description)
+	local assets, seen = {}, {}
+	collectModelAssets(refModel, assets, seen)
+	collectModelAssets(appModel, assets, seen)
+	collectDescriptionAssets(description, assets, seen)
+	addAsset(assets, seen, KORBLOX_MESH_ASSET)
+	addAsset(assets, seen, KORBLOX_TEXTURE_ASSET)
+	if #assets > 0 then
+		pcall(ContentProvider.PreloadAsync, ContentProvider, assets)
+	end
 end
 
 ---------------------------------------------------------------- snapshot
@@ -358,6 +449,39 @@ local function setLegTransparency(character, upper, lower, foot)
 	end
 end
 
+local function korbloxScales(humanoid)
+	local function value(name)
+		local object = humanoid and humanoid:FindFirstChild(name)
+		return tonumber(object and object.Value) or 1
+	end
+	return value("BodyHeightScale"), value("BodyWidthScale"), value("BodyDepthScale")
+end
+
+local function korbloxOffset(upper)
+	local knee = upper:FindFirstChild("RightKneeRigAttachment")
+	return knee and knee.CFrame or CFrame.new(0, -upper.Size.Y * 0.5, 0)
+end
+
+local function updateKorbloxTransform(character)
+	local bone = character:FindFirstChild(KORBLOX_NAME)
+	local upper = character:FindFirstChild("RightUpperLeg")
+	if not bone or not upper or character:GetAttribute(ATTR_CUSTOM) ~= true then return end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local heightScale, widthScale, depthScale = korbloxScales(humanoid)
+	local mesh = bone:FindFirstChildOfClass("SpecialMesh")
+	if mesh then
+		mesh.Scale = Vector3.new(heightScale * widthScale, heightScale, heightScale * depthScale)
+		mesh.Offset = Vector3.new(0, -0.60 * heightScale, 0)
+	end
+	local offset = korbloxOffset(upper)
+	local weld = bone:FindFirstChildOfClass("Weld")
+	if weld then
+		weld.Part0, weld.Part1 = upper, bone
+		weld.C0, weld.C1 = offset, CFrame.new()
+	end
+	bone.CFrame = upper.CFrame * offset
+end
+
 function Extra.SetKorblox(character, enabled)
 	if not character then return false end
 	removeBone(character)
@@ -370,11 +494,7 @@ function Extra.SetKorblox(character, enabled)
 
 	local upper = character:FindFirstChild("RightUpperLeg")
 	if not upper then return false end
-	setLegTransparency(character, 1, 1, 1)
-
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local heightValue = humanoid and humanoid:FindFirstChild("BodyHeightScale")
-	local scale = heightValue and heightValue.Value or 1
+	setLegTransparency(character, 0, 1, 1)
 
 	local bone = Instance.new("Part")
 	bone.Name = KORBLOX_NAME
@@ -384,18 +504,16 @@ function Extra.SetKorblox(character, enabled)
 
 	local mesh = Instance.new("SpecialMesh")
 	mesh.MeshType = Enum.MeshType.FileMesh
-	mesh.MeshId = "rbxassetid://101851696"
-	mesh.TextureId = "rbxassetid://101851254"
-	mesh.Scale = Vector3.one * scale
+	mesh.MeshId = KORBLOX_MESH_ASSET
+	mesh.TextureId = KORBLOX_TEXTURE_ASSET
 	mesh.Parent = bone
 
-	local offset = CFrame.new(0, -0.66 * scale, 0)
-	bone.CFrame = upper.CFrame * offset
 	local weld = Instance.new("Weld")
 	weld.Part0, weld.Part1 = upper, bone
-	weld.C0 = offset
+	weld.C1 = CFrame.new()
 	weld.Parent = bone
 	bone.Parent = character
+	updateKorbloxTransform(character)
 	return true
 end
 
@@ -510,32 +628,8 @@ ScaleAdapter = (function()
 	rebuild = function(state)
 		if state.suspended or states[state.character] ~= state or not state.character.Parent then return end
 		state.revision += 1
-		local revision = state.revision
-		if not state.description then
-			writeScales(state)
-			return
-		end
-		local ok, adapted = pcall(function() return state.description:Clone() end)
-		if not ok or not adapted then
-			writeScales(state)
-			return
-		end
-		for _, axis in ipairs(axes) do
-			adapted[axis.description] = state.server[axis.key] * state.target[axis.key]
-		end
-		local model = buildModel(adapted)
-		if not model then return end
-		if states[state.character] ~= state or revision ~= state.revision
-			or state.suspended or not state.character.Parent then
-			model:Destroy()
-			return
-		end
-		state.syncing = true
-		local applied, applyError = pcall(applyBody, state.character, model)
-		model:Destroy()
-		pcall(updateExpected, state)
-		state.syncing = false
-		if not applied then warn("[Extra] scale adaptation: " .. tostring(applyError)) end
+		writeScales(state)
+		updateKorbloxTransform(state.character)
 	end
 
 	local function watch(state, axis)
@@ -564,15 +658,18 @@ ScaleAdapter = (function()
 			server[axis.key] = current
 			target[axis.key] = number(description[axis.description])
 		end
-		local ok, targetDescription = pcall(function() return description:Clone() end)
-		for _, axis in ipairs(axes) do
-			description[axis.description] = server[axis.key] * target[axis.key]
-		end
+		local ok, adaptedDescription = pcall(function()
+			local copy = description:Clone()
+			for _, axis in ipairs(axes) do
+				copy[axis.description] = server[axis.key] * target[axis.key]
+			end
+			return copy
+		end)
 		if previous then previous.suspended = true end
 		local adaptation = {
 			character = character,
 			humanoid = humanoid,
-			description = ok and targetDescription or nil,
+			description = ok and adaptedDescription or nil,
 			server = server,
 			target = target,
 			expected = {},
@@ -594,6 +691,7 @@ ScaleAdapter = (function()
 		states[character] = adaptation
 		adaptation.previous = nil
 		if previous then disconnect(previous) end
+		disconnect(adaptation)
 		writeScales(adaptation)
 		for _, axis in ipairs(axes) do watch(adaptation, axis) end
 		return true
@@ -630,76 +728,94 @@ function Extra.ApplyAppearance(character, nameOrId)
 	local generation = (generations[character] or 0) + 1
 	generations[character] = generation
 
-	local userId, err = Extra.ResolveUserId(nameOrId)
-	if not userId then return false, err end
+	return asyncCall(function()
+		local appModel, refModel, adaptation
+		local function cleanup()
+			if appModel then appModel:Destroy() end
+			if refModel then refModel:Destroy() end
+		end
+		local function stale()
+			if generations[character] == generation and character.Parent then return false end
+			ScaleAdapter.Cancel(adaptation)
+			cleanup()
+			return true
+		end
+		if stale() then return false, "запрос устарел" end
 
-	-- сначала всё загружаем, потом меняем: при ошибке персонаж не трогается
-	local appModel = safe(function() return Players:GetCharacterAppearanceAsync(userId) end)
-	local desc = fetchDescription(userId)
-	local adaptation = desc and ScaleAdapter.Prepare(character, humanoid, desc)
-	local refModel = desc and buildModel(desc)
+		local userId, err = Extra.ResolveUserId(nameOrId)
+		if stale() then return false, "запрос устарел" end
+		if not userId then
+			cleanup()
+			return false, err
+		end
 
-	local function cleanup()
-		if appModel then appModel:Destroy() end
-		if refModel then refModel:Destroy() end
-	end
-	if not refModel then
-		ScaleAdapter.Cancel(adaptation)
-		cleanup()
-		return false, "не удалось загрузить аватар"
-	end
-	if generations[character] ~= generation or not character.Parent then
-		ScaleAdapter.Cancel(adaptation)
-		cleanup()
-		return false, "запрос устарел"
-	end
+		appModel = safe(function() return Players:GetCharacterAppearanceAsync(userId) end)
+		if stale() then return false, "запрос устарел" end
+		local desc = fetchDescription(userId)
+		if stale() then return false, "запрос устарел" end
+		if not desc then
+			cleanup()
+			return false, "не удалось загрузить аватар"
+		end
 
-	local ok, applyError = pcall(function()
-		snapshot(character)
-		local custom = character:GetAttribute(ATTR_CUSTOM) == true
-		removeBone(character)
-		clearLook(character)
-		applyBody(character, refModel)
+		adaptation = ScaleAdapter.Prepare(character, humanoid, desc)
+		refModel = buildModel(adaptation and adaptation.description or desc)
+		if stale() then return false, "запрос устарел" end
+		if not refModel then
+			ScaleAdapter.Cancel(adaptation)
+			cleanup()
+			return false, "не удалось загрузить аватар"
+		end
 
-		-- refModel первым: его аксессуары уже отмасштабированы под тело
-		local source = refModel:FindFirstChildOfClass("Accessory") and refModel or appModel
-		if source then
-			for _, child in ipairs(source:GetChildren()) do
-				if child:IsA("Accessory") then attachAccessory(character, cloneSafe(child)) end
+		pcall(preloadAssets, refModel, appModel, desc)
+		if stale() then return false, "запрос устарел" end
+
+		local ok, applyError = pcall(function()
+			snapshot(character)
+			local custom = character:GetAttribute(ATTR_CUSTOM) == true
+			removeBone(character)
+			clearLook(character)
+			applyBody(character, refModel)
+
+			local source = refModel:FindFirstChildOfClass("Accessory") and refModel or appModel
+			if source then
+				for _, child in ipairs(source:GetChildren()) do
+					if child:IsA("Accessory") then attachAccessory(character, cloneSafe(child)) end
+				end
 			end
-		end
-		for _, className in ipairs(CLOTHES) do
-			local item = refModel:FindFirstChildOfClass(className)
-				or (appModel and appModel:FindFirstChildOfClass(className))
-			if item then cloneSafe(item).Parent = character end
-		end
+			for _, className in ipairs(CLOTHES) do
+				local item = refModel:FindFirstChildOfClass(className)
+					or (appModel and appModel:FindFirstChildOfClass(className))
+				if item then cloneSafe(item).Parent = character end
+			end
 
-		applyFace(character, refModel, appModel, desc)
+			applyFace(character, refModel, appModel, desc)
 
-		local builtin = detectBuiltinKorblox(refModel, desc)
-		character:SetAttribute(ATTR_BUILTIN, builtin)
-		if custom then
-			Extra.SetKorblox(character, true)
+			local builtin = detectBuiltinKorblox(refModel, desc)
+			character:SetAttribute(ATTR_BUILTIN, builtin)
+			if custom then
+				Extra.SetKorblox(character, true)
+			else
+				local hidden = builtin and 1 or 0
+				setLegTransparency(character, 0, hidden, hidden)
+			end
+
+			applyAnimations(character, refModel, appModel)
+			restartAnimate(character)
+			syncEmotes(character, safe(function() return desc:GetEmotes() end),
+				safe(function() return desc:GetEquippedEmotes() end))
+		end)
+
+		if ok and generations[character] == generation and character.Parent then
+			if not ScaleAdapter.Commit(character, adaptation) then ScaleAdapter.Cancel(adaptation) end
 		else
-			local hidden = builtin and 1 or 0
-			setLegTransparency(character, 0, hidden, hidden)
+			ScaleAdapter.Cancel(adaptation)
 		end
-
-		applyAnimations(character, refModel, appModel)
-		restartAnimate(character)
-		syncEmotes(character, safe(function() return desc:GetEmotes() end),
-			safe(function() return desc:GetEquippedEmotes() end))
+		cleanup()
+		if not ok then return false, tostring(applyError) end
+		if generations[character] ~= generation or not character.Parent then return false, "запрос устарел" end
+		return true
 	end)
-
-	if ok and generations[character] == generation and character.Parent then
-		if not ScaleAdapter.Commit(character, adaptation) then ScaleAdapter.Cancel(adaptation) end
-	else
-		ScaleAdapter.Cancel(adaptation)
-	end
-	cleanup()
-	if not ok then return false, tostring(applyError) end
-	if generations[character] ~= generation or not character.Parent then return false, "запрос устарел" end
-	return true
 end
 
 function Extra.ResetAppearance(character)
@@ -1054,25 +1170,35 @@ function Extra.CreateViewport(viewportFrame)
 		if destroyed then return false, "уничтожен" end
 		token += 1
 		local mine = token
-		local userId, err = Extra.ResolveUserId(nameOrId)
-		if not userId then return false, err end
-		local desc = fetchDescription(userId)
-		local built = desc and buildModel(desc)
-		if destroyed or mine ~= token then
-			if built then built:Destroy() end
-			return false, "запрос устарел"
-		end
-		if not built then return false, "не удалось загрузить аватар" end
+		return asyncCall(function()
+			if destroyed or mine ~= token then return false, "запрос устарел" end
+			local userId, err = Extra.ResolveUserId(nameOrId)
+			if destroyed or mine ~= token then return false, "запрос устарел" end
+			if not userId then return false, err end
+			local desc = fetchDescription(userId)
+			if destroyed or mine ~= token then return false, "запрос устарел" end
+			local built = desc and buildModel(desc)
+			if destroyed or mine ~= token then
+				if built then built:Destroy() end
+				return false, "запрос устарел"
+			end
+			if not built then return false, "не удалось загрузить аватар" end
+			pcall(preloadAssets, built, nil, desc)
+			if destroyed or mine ~= token then
+				built:Destroy()
+				return false, "запрос устарел"
+			end
 
-		show(built)
-		local builtin = detectBuiltinKorblox(model, desc)
-		model:SetAttribute(ATTR_BUILTIN, builtin)
-		if korblox then
-			Extra.SetKorblox(model, true)
-		elseif builtin then
-			setLegTransparency(model, 0, 1, 1)
-		end
-		return true
+			show(built)
+			local builtin = detectBuiltinKorblox(model, desc)
+			model:SetAttribute(ATTR_BUILTIN, builtin)
+			if korblox then
+				Extra.SetKorblox(model, true)
+			elseif builtin then
+				setLegTransparency(model, 0, 1, 1)
+			end
+			return true
+		end)
 	end
 
 	function controller.SetKorblox(enabled)
@@ -10263,10 +10389,9 @@ function Section.AddAvatarPreview(self, options)
 			local rightUpper = clone:FindFirstChild("RightUpperLeg", true)
 			local rightLower = clone:FindFirstChild("RightLowerLeg", true)
 			local rightFoot = clone:FindFirstChild("RightFoot", true)
-			hidePart(rightUpper)
+			if not rightUpper then hidePart(clone:FindFirstChild("Right Leg", true)) end
 			hidePart(rightLower)
 			hidePart(rightFoot)
-			hidePart(clone:FindFirstChild("Right Leg", true))
 			createBone(clone, rightUpper, rightLower, rightFoot)
 		end
 		status.Text = state.Korblox and "KORBLOX BONE // LIVE" or "DRAG TO ROTATE"
