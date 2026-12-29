@@ -15,7 +15,14 @@ local hs = game:GetService("HttpService")
 local authUrl = "${domain}/auth?key=" .. hs:UrlEncode(tostring(key)) .. "&hwid=" .. hs:UrlEncode(tostring(hwid)) .. "&module=${mod}"
 local okMarker = "-- VAVILON_AUTH_OK"
 local ok, res = pcall(function() return game:HttpGet(authUrl) end)
-if ok and res and res:sub(1, #okMarker) == okMarker then loadstring(res)() else warn("[Auth] Access denied: " .. tostring(res)) end
+if ok and type(res) == "string" and res:sub(1, #okMarker) == okMarker then
+    local compileOk, fn, compileError = pcall(loadstring, res)
+    if not compileOk or not fn then warn("[Auth] Invalid script payload: " .. tostring(compileError or fn)) return end
+    local runOk, runError = pcall(fn)
+    if not runOk then warn("[Auth] Script error: " .. tostring(runError)) end
+else
+    warn("[Auth] Access denied: " .. tostring(res))
+end
 `;
 
 async function verifyDiscordRequest(request, bodyText, publicKeyHex) {
