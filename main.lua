@@ -3915,35 +3915,246 @@ end
 local _applyTheme, _applySky, _customSky, _fovCircle, _camCircle, _triggerCircle, _updateFovCircle, _skyStash, _applyBackground, _vis
 local _saveConfig, _loadConfig, _configFile, _getConfigPath, _listSavedConfigs, _deleteConfig, _resetToDefaults
 
-local function _makeFrameCircle()
-    local f = Instance.new("Frame")
-    f.AnchorPoint = Vector2.new(0.5, 0.5)
-    f.BackgroundTransparency = 1
-    f.BorderSizePixel = 0
-    f.ZIndex = 50
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(1, 0)
-    corner.Parent = f
-    local stroke = Instance.new("UIStroke")
-    stroke.Thickness = 1.5
-    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Parent = f
-    f.Parent = ScreenGui
-    return setmetatable({}, {
-        __index = function(_, k)
-            if k == "Remove" then return function() f:Destroy() end end
-            if k == "Visible" then return f.Visible end
-            if k == "Radius" then return f.Size.X.Offset / 2 end
-            if k == "Color" then return stroke.Color end
-            if k == "Thickness" then return stroke.Thickness end
+local function _makeFrameCircle(styleName)
+    local root = Instance.new("Frame")
+    root.AnchorPoint = Vector2.new(0.5, 0.5)
+    root.BackgroundTransparency = 1
+    root.BorderSizePixel = 0
+    root.ZIndex = 50
+    root.Size = UDim2.fromOffset(0, 0)
+    root.Parent = ScreenGui
+
+    local ICE = Color3.fromRGB(158, 176, 204)
+    local GLINT = Color3.fromRGB(214, 228, 255)
+    local CYAN = Color3.fromRGB(92, 225, 230)
+    local VOID = Color3.fromRGB(5, 5, 7)
+    local TAU = math.pi * 2
+    local items, rings = {}, {}
+
+    local function new(class, parent, props)
+        local object = Instance.new(class)
+        for key, value in pairs(props or {}) do object[key] = value end
+        object.Parent = parent
+        return object
+    end
+
+    local function block(width, height, color, alpha, z, tinted)
+        local frame = new("Frame", root, {
+            AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0,
+            BackgroundColor3 = color, Size = UDim2.fromOffset(width, height), ZIndex = z or 3,
+        })
+        table.insert(items, {
+            o = frame, prop = "BackgroundTransparency", colorProp = "BackgroundColor3",
+            alpha = alpha, tinted = color ~= VOID, baseColor = color,
+        })
+        return frame
+    end
+
+    local function ring(color, alpha, thickness, z, sheen, tinted)
+        local frame = new("Frame", root, {
+            AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, ZIndex = z,
+        })
+        new("UICorner", frame, { CornerRadius = UDim.new(1, 0) })
+        local stroke = new("UIStroke", frame, { Color = color, Thickness = thickness })
+        table.insert(items, {
+            o = stroke, prop = "Transparency", colorProp = "Color",
+            alpha = alpha, tinted = color ~= VOID, baseColor = color,
+        })
+        local gradient
+        if sheen then
+            gradient = new("UIGradient", stroke, {
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 0),
+                    NumberSequenceKeypoint.new(0.5, 0.75),
+                    NumberSequenceKeypoint.new(1, 0),
+                }),
+            })
+        end
+        local api = { stroke = stroke, gradient = gradient, baseThickness = thickness }
+        function api.setRadius(radius)
+            local size = math.max(radius * 2, 0)
+            frame.Size = UDim2.fromOffset(size, size)
+        end
+        table.insert(rings, api)
+        return api
+    end
+
+    local function orbit(frame, angle, radius, turn)
+        frame.Position = UDim2.fromOffset(math.cos(angle) * radius, math.sin(angle) * radius)
+        frame.Rotation = math.deg(angle) + 90 + (turn or 0)
+    end
+
+    local function many(count, make)
+        local result = {}
+        for index = 1, count do result[index] = make(index) end
+        return result
+    end
+
+    local layout, animate
+    if styleName == "Camlock" then
+        local shadow = ring(VOID, 0.65, 4, 1, false, false)
+        local thin = ring(CYAN, 0.25, 1, 2, false, true)
+        local dashes = many(24, function() return block(10, 2, CYAN, 0.95, 3, true) end)
+        local dots = many(36, function() return block(2, 2, GLINT, 0.6, 3, false) end)
+        local brackets = many(4, function()
+            return {
+                block(16, 3, GLINT, 1, 5, true),
+                block(3, 8, GLINT, 1, 5, true),
+                block(3, 8, GLINT, 1, 5, true),
+            }
+        end)
+        layout = function(radius)
+            shadow.setRadius(radius)
+            thin.setRadius(radius)
+            local length = math.clamp(TAU * radius / 24 * 0.55, 3, 18)
+            for _, dash in ipairs(dashes) do dash.Size = UDim2.fromOffset(length, 2) end
+        end
+        animate = function(time, radius, active)
+            for index, dash in ipairs(dashes) do
+                orbit(dash, index / #dashes * TAU + time * 0.45, radius)
+            end
+            for index, dot in ipairs(dots) do
+                dot.Visible = radius > 34
+                orbit(dot, index / #dots * TAU - time * 0.3, radius - 7)
+            end
+            local reach = radius + (active and 4 or 8 + math.sin(time * 3) * 2)
+            local spread = math.min(9 / math.max(radius, 1), 0.5)
+            for index, bracket in ipairs(brackets) do
+                local angle = (index - 0.5) / 4 * TAU
+                orbit(bracket[1], angle, reach)
+                orbit(bracket[2], angle - spread, reach - 3)
+                orbit(bracket[3], angle + spread, reach - 3)
+            end
+        end
+    elseif styleName == "Trigger" then
+        local shadow = ring(VOID, 0.6, 3, 1, false, false)
+        local outer = ring(ICE, 0.7, 1, 2, false, true)
+        local pulse = ring(CYAN, 0.45, 1, 2, false, false)
+        local ticks = many(4, function()
+            return {
+                block(4, 10, VOID, 0.9, 3, false),
+                block(2, 8, GLINT, 1, 4, true),
+            }
+        end)
+        local gems = many(4, function() return block(4, 4, CYAN, 1, 5, true) end)
+        local core = block(2, 2, GLINT, 1, 6, false)
+        layout = function(radius)
+            shadow.setRadius(radius)
+            outer.setRadius(radius)
+            pulse.setRadius(radius)
+            core.Position = UDim2.fromOffset(0, 0)
+        end
+        animate = function(time, radius, active)
+            local phase = (time * (active and 2.4 or 0.9)) % 1
+            pulse.setRadius(radius * (0.35 + phase * 0.65))
+            for index, tick in ipairs(ticks) do
+                local angle = index / 4 * TAU
+                orbit(tick[1], angle, radius)
+                orbit(tick[2], angle, radius)
+            end
+            for index, gem in ipairs(gems) do
+                orbit(gem, (index - 0.5) / 4 * TAU + time * 0.8, radius, 45)
+            end
+        end
+    else
+        local shadow = ring(VOID, 0.6, 4, 1, false, false)
+        local outer = ring(GLINT, 1, 1.5, 2, true, true)
+        local inner = ring(ICE, 0.35, 1, 2, false, false)
+        local runes = many(32, function(index)
+            return block(1.5, index % 4 == 0 and 7 or 3, ICE, index % 4 == 0 and 0.8 or 0.45, 3, index % 4 == 0)
+        end)
+        local spikes = many(4, function()
+            return {
+                block(9, 9, VOID, 0.9, 4, false),
+                block(6, 6, GLINT, 1, 5, true),
+                block(2, 2, CYAN, 1, 6, false),
+                block(2, 10, ICE, 0.9, 3, true),
+            }
+        end)
+        layout = function(radius)
+            shadow.setRadius(radius)
+            outer.setRadius(radius)
+            inner.setRadius(math.max(radius - 7, 2))
+        end
+        animate = function(time, radius)
+            if outer.gradient then outer.gradient.Rotation = (time * 70) % 360 end
+            for index, rune in ipairs(runes) do
+                rune.Visible = radius > 30
+                orbit(rune, index / #runes * TAU - time * 0.12, radius - 3.5, 0)
+            end
+            for index, spike in ipairs(spikes) do
+                local angle = index / 4 * TAU + time * 0.25
+                for part = 1, 3 do orbit(spike[part], angle, radius, 45) end
+                orbit(spike[4], angle, radius + 9, 0)
+            end
+        end
+    end
+
+    local self = {
+        _radius = styleName == "Trigger" and 36 or 120, _opacity = 1, _speed = 1, _thickness = 1.5,
+        _active = false, _dirty = true, _removed = false, _animate = animate, _time = 0, _lastClock = nil,
+    }
+    local function repaint()
+        local strength = self._opacity * (self._active and 1 or 0.72)
+        for _, item in ipairs(items) do
+            item.o[item.prop] = 1 - item.alpha * strength
+            item.o[item.colorProp] = item.tinted and self._color or item.baseColor
+        end
+    end
+    function self:Update()
+        if self._removed or not root.Visible then return end
+        if self._dirty then
+            self._dirty = false
+            layout(self._radius)
+            repaint()
+        end
+        local now = os.clock()
+        local dt = self._lastClock and math.min(now - self._lastClock, 0.05) or 0
+        rawset(self, "_lastClock", now)
+        self._time = self._time + dt * self._speed * (self._active and 2.2 or 1)
+        self._animate(self._time, self._radius, self._active)
+    end
+    function self:Remove()
+        self._removed = true
+        root:Destroy()
+    end
+    return setmetatable(self, {
+        __index = function(_, key)
+            if key == "Visible" then return root.Visible end
+            if key == "Radius" then return self._radius end
+            if key == "Color" then return self._color end
+            if key == "Active" then return self._active end
+            if key == "Opacity" then return self._opacity end
+            if key == "Speed" then return self._speed end
+            if key == "Thickness" then return self._thickness end
+            if key == "Position" then return root.Position end
             return nil
         end,
-        __newindex = function(_, k, v)
-            if k == "Visible" then f.Visible = v
-            elseif k == "Radius" then f.Size = UDim2.new(0, v * 2, 0, v * 2)
-            elseif k == "Color" then stroke.Color = v
-            elseif k == "Position" then f.Position = UDim2.new(0, v.X, 0, v.Y)
-            elseif k == "Thickness" then stroke.Thickness = v
+        __newindex = function(_, key, value)
+            if key == "Visible" then
+                root.Visible = value
+                self._dirty = true
+            elseif key == "Radius" then
+                self._radius = math.max(0, tonumber(value) or 0)
+                self._dirty = true
+            elseif key == "Color" then
+                rawset(self, "_color", value)
+                self._dirty = true
+            elseif key == "Position" then
+                root.Position = UDim2.fromOffset(value.X, value.Y)
+            elseif key == "Active" then
+                self._active = value == true
+                self._dirty = true
+            elseif key == "Opacity" then
+                self._opacity = math.clamp(tonumber(value) or 1, 0, 1)
+                self._dirty = true
+            elseif key == "Speed" then
+                self._speed = tonumber(value) or 1
+            elseif key == "Thickness" then
+                self._thickness = tonumber(value) or 1.5
+                for _, api in ipairs(rings) do
+                    api.stroke.Thickness = api.baseThickness * (self._thickness / 1.5)
+                end
             end
         end,
     })
@@ -3962,7 +4173,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
     end
     pcall(function()
         if visible then
-            if not _fovCircle then _fovCircle = _makeFrameCircle() _fcR = nil _fcC = nil end
+            if not _fovCircle then _fovCircle = _makeFrameCircle("Silent") _fcR = nil _fcC = nil end
             if not _fovCircle.Visible then _fovCircle.Visible = true end
             local r = math.max(0, settings.Silent.FOV or 0)
             if _fcR ~= r then _fcR = r _fovCircle.Radius = r end
@@ -3970,11 +4181,12 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _fcC ~= col then _fcC = col _fovCircle.Color = col end
             local m = _mouseViewportPosition()
             _fovCircle.Position = m
+            _fovCircle.Active = _silentOn()
         elseif _fovCircle and _fovCircle.Visible then
             _fovCircle.Visible = false
         end
         if camVisible then
-            if not _camCircle then _camCircle = _makeFrameCircle() _ccR = nil _ccC = nil end
+            if not _camCircle then _camCircle = _makeFrameCircle("Camlock") _ccR = nil _ccC = nil end
             if not _camCircle.Visible then _camCircle.Visible = true end
             local r2 = math.max(0, settings.Camlock.FOVRadius or 0)
             if _ccR ~= r2 then _ccR = r2 _camCircle.Radius = r2 end
@@ -3982,20 +4194,25 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _ccC ~= col2 then _ccC = col2 _camCircle.Color = col2 end
             local m2 = _mouseViewportPosition()
             _camCircle.Position = m2
+            _camCircle.Active = _Camlock.Active
         elseif _camCircle and _camCircle.Visible then
             _camCircle.Visible = false
         end
         if triggerVisible then
-            if not _triggerCircle then _triggerCircle = _makeFrameCircle() _trR = nil _trC = nil end
+            if not _triggerCircle then _triggerCircle = _makeFrameCircle("Trigger") _trR = nil _trC = nil end
             if not _triggerCircle.Visible then _triggerCircle.Visible = true end
             local r3 = math.max(0, settings.TriggerBot.FOV or 0)
             if _trR ~= r3 then _trR = r3 _triggerCircle.Radius = r3 end
             local col3 = _triggerCircleColor
             if _trC ~= col3 then _trC = col3 _triggerCircle.Color = col3 end
             _triggerCircle.Position = _mouseViewportPosition()
+            _triggerCircle.Active = settings.TriggerBot.Active or settings.TriggerBot.Mode == "Always"
         elseif _triggerCircle and _triggerCircle.Visible then
             _triggerCircle.Visible = false
         end
+        if _fovCircle and _fovCircle.Visible then _fovCircle:Update() end
+        if _camCircle and _camCircle.Visible then _camCircle:Update() end
+        if _triggerCircle and _triggerCircle.Visible then _triggerCircle:Update() end
     end)
 end)
 
@@ -4214,9 +4431,9 @@ local function _killAll()
         state._dmgFeedRows = {}
         _Camlock.unbind()
         settings.Silent.ShowCircle = false
-        if _fovCircle then pcall(function() _fovCircle.Visible = false end) _fovCircle = nil end
-        if _camCircle then pcall(function() _camCircle.Visible = false end) _camCircle = nil end
-        if _triggerCircle then pcall(function() _triggerCircle.Visible = false end) _triggerCircle = nil end
+        if _fovCircle then pcall(function() _fovCircle:Remove() end) _fovCircle = nil end
+        if _camCircle then pcall(function() _camCircle:Remove() end) _camCircle = nil end
+        if _triggerCircle then pcall(function() _triggerCircle:Remove() end) _triggerCircle = nil end
         pcall(function() if mouse1release then mouse1release() end end)
         if LocalPlayer.Character then
             local h = LocalPlayer.Character:FindFirstChild("Humanoid")
