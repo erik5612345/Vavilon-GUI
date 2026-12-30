@@ -12300,7 +12300,7 @@ function Adapter.CreateKeybindHUD(self, options)
 		rowPadding.Parent = row
 		local indicator = Core.new("Frame", {
 			Name = "Indicator",
-			Position = UDim2.fromOffset(4, 8),
+			Position = UDim2.fromOffset(-8, 6),
 			Size = UDim2.fromOffset(2, 12),
 			BackgroundColor3 = ice,
 			BackgroundTransparency = self._transparency,
