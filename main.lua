@@ -3117,7 +3117,7 @@ _ok, _res = pcall(function()
     return require(services.ReplicatedStorage.Modules.GunHandler)
 end)
 end
-if _ok then
+if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
     _gh = _res
     _old = _gh.getAim
     -- v299: with repeated injects in ONE session a dead getAim wrapper stayed
@@ -3132,41 +3132,51 @@ if _ok then
             getgenv().VAVILON_GUN_ORIG = _old
         end
     end
-    _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist)
+    _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist, ...)
+        local _origin, _maxDist = origin, maxDist
+        if origin == _gh then
+            _origin = maxDist
+            _maxDist = ...
+        end
         -- v156: pass through untouched after eject - a stale hook layer broke all shooting
-        if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist) end
+        if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist, ...) end
         local silentPart
-        if _silentOn() then
+        if _silentOn() and typeof(_origin) == "Vector3" then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos, aimPart = _silentAimPos()
                 silentPart = aimPart
-                aimPos = __ctnEnv.HB_CLAMP(aimPos, aimPart, origin)
-                return _aimDirection(origin, aimPos, maxDist)
+                aimPos = __ctnEnv.HB_CLAMP(aimPos, aimPart, _origin)
+                return _aimDirection(_origin, aimPos, _maxDist)
             end)
-            if okAim and sdir and sdist and sdir.X == sdir.X and sdist == sdist then return sdir, sdist end
+            if okAim and typeof(sdir) == "Vector3" and typeof(sdist) == "number"
+                and sdir.X == sdir.X and sdir.Y == sdir.Y and sdir.Z == sdir.Z
+                and sdist == sdist and sdist > 0 then return sdir, sdist end
             if settings.Hitbox.Enabled and silentPart and silentPart.Parent then
-                local okFallback, fallbackDir, fallbackDist = pcall(_aimDirection, origin, silentPart.Position, maxDist)
-                if okFallback and fallbackDir and fallbackDist and fallbackDir.X == fallbackDir.X and fallbackDist == fallbackDist then
+                local okFallback, fallbackDir, fallbackDist = pcall(_aimDirection, _origin, silentPart.Position, _maxDist)
+                if okFallback and typeof(fallbackDir) == "Vector3" and typeof(fallbackDist) == "number"
+                    and fallbackDir.X == fallbackDir.X and fallbackDir.Y == fallbackDir.Y and fallbackDir.Z == fallbackDir.Z
+                    and fallbackDist == fallbackDist and fallbackDist > 0 then
                     return fallbackDir, fallbackDist
                 end
             end
         end
-        local fdir, fdist = _old(origin, maxDist)
-        if settings.Hitbox.Enabled and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
-            local aimPos = origin + fdir * fdist
+        local fdir, fdist = _old(origin, maxDist, ...)
+        if settings.Hitbox.Enabled and typeof(_origin) == "Vector3"
+            and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
+            local aimPos = _origin + fdir * fdist
             local fallbackPart = _silentOn() and _aimPartCache or nil
-            local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart, origin)
+            local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart, _origin)
             if clamped ~= aimPos then
-                local off = clamped - origin
+                local off = clamped - _origin
                 local mag = off.Magnitude
                 if mag > 0.0001 and mag == mag then
                     fdir = off.Unit
-                    fdist = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
+                    fdist = (_maxDist and _maxDist > 0) and math.min(mag, _maxDist) or mag
                 end
             end
         end
-        if fdir then
-            fdir = _avoidWhitelist(origin, fdir, fdist)
+        if fdir and typeof(_origin) == "Vector3" then
+            fdir = _avoidWhitelist(_origin, fdir, fdist)
         end
         return fdir, fdist
     end)
