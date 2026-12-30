@@ -1800,7 +1800,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1 },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1, AutoShoot = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -9083,6 +9083,7 @@ local function _buildPageContent(page, tabName)
             if settings.Silent.Mode ~= "Always" then
                 _makeKeybind(panel, yOff, "Silent Keybind", settings.Silent.Bind, function(v) settings.Silent.Bind = v end) yOff = yOff + 37
             end
+            _makeToggle(panel, yOff, "Auto Shoot", "silent_autoshoot", settings.Silent.AutoShoot, function(v) settings.Silent.AutoShoot = v end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Wall Check", "silent_wall", settings.Silent.Wall, function(v) settings.Silent.Wall = v end) yOff = yOff + 35
             -- v558: visible Live Check toggle - the downed/dead filter was
             -- unconditional since v489, now it can be seen and turned off
@@ -11929,30 +11930,35 @@ _getConfigPath = function(name)
 end
 
 _listSavedConfigs = function()
-    local res = {}
-    if listfiles then
-        if isfolder and isfolder("Vavilon.cfg") then
-            local lok, files = pcall(listfiles, "Vavilon.cfg")
-            if lok and type(files) == "table" then
-                for _, f in ipairs(files) do
-                    local nm = tostring(f):match("([^/\\]+)%.cfg$")
-                    if nm and nm ~= "default" then table.insert(res, nm) end
-                end
-            end
+    local res, seen = {}, {}
+    local function add(name)
+        if not name or name == "" or name:lower() == "default" then return end
+        local key = name:lower()
+        if not seen[key] then
+            seen[key] = true
+            table.insert(res, name)
         end
-        local lok2, files2 = pcall(listfiles, "")
-        if lok2 and type(files2) == "table" then
-            local have = {}
-            for _, n0 in ipairs(res) do have[n0:lower()] = true end
-            for _, f in ipairs(files2) do
-                local nm = tostring(f):match("vavilon%_config%_([^/\\]+)%.json$")
-                -- v488: a config saved in the new folder shadows the legacy
-                -- root json with the same name - listing both looked like a
-                -- duplicated config
-                if nm and not have[nm:lower()] then table.insert(res, nm) end
+    end
+    local function scan(path, legacy)
+        if not listfiles then return end
+        local ok, files
+        if path == nil then ok, files = pcall(listfiles) else ok, files = pcall(listfiles, path) end
+        if not ok or type(files) ~= "table" then return end
+        for _, f in ipairs(files) do
+            local text = tostring(f)
+            if legacy then
+                local nm = text:lower():match("vavilon%_config%_([^/\\]+)%.json$")
+                if nm then add(nm) end
+            else
+                local nm = text:match("([^/\\]+)%.cfg$")
+                if nm then add(nm) end
             end
         end
     end
+    scan("Vavilon.cfg", false)
+    scan("", true)
+    scan(".", true)
+    scan(nil, true)
     table.sort(res)
     return res
 end
@@ -11978,7 +11984,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, AutoShoot = settings.Silent.AutoShoot, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -12067,6 +12073,7 @@ _loadConfig = function(name)
             _uiScale.Scale = settings.UIScale
         end
         if type(data.Silent) == "table" then
+            if data.Silent.AutoShoot ~= nil then settings.Silent.AutoShoot = data.Silent.AutoShoot == true end
             if type(data.Silent.PriorityOnly) == "boolean" then settings.Silent.PriorityOnly = data.Silent.PriorityOnly end
             if type(data.Silent.FOV) == "number" then settings.Silent.FOV = data.Silent.FOV end
             if type(data.Silent.MaxDist) == "number" then settings.Silent.MaxDist = data.Silent.MaxDist > 0 and data.Silent.MaxDist or 500 end
@@ -16377,6 +16384,40 @@ state._triggerFindTarget = function(tool)
     end
     return state._triggerPart
 end
+
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
+    if not settings.Silent.Enabled or not settings.Silent.AutoShoot or not _silentOn() then return end
+    if _main.Visible then return end
+    local now = os.clock()
+    if now < (state._silentAutoShootNext or 0) then return end
+    local char = LocalPlayer.Character
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not (tool and (tool:FindFirstChild("Ammo") or tool:FindFirstChild("Magazine") or state._isGunTool(tool))) then return end
+    local ammo = state._gunAmmoOf and state._gunAmmoOf(tool)
+    if type(ammo) == "number" and ammo <= 0 then return end
+    local aimPos, aimPart = _silentAimPos()
+    if typeof(aimPos) ~= "Vector3" or not aimPart or not aimPart.Parent or not aimPart:IsA("BasePart") then return end
+    local player = _charPlayer(aimPart)
+    if not player or player == LocalPlayer or _tagOf(player) == "whitelist" then return end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid or (settings.Silent.Live and (humanoid.Health <= 0 or _checkKnock(character))) then return end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local screen, onScreen = cam:WorldToViewportPoint(aimPart.Position)
+    local fov = tonumber(settings.Silent.FOV) or 1000
+    if not screen or not onScreen or screen.Z <= 0 or fov <= 0 then return end
+    if (Vector2.new(screen.X, screen.Y) - _mouseViewportPosition()).Magnitude > fov then return end
+    local origin = cam.CFrame.Position
+    if not state._silentGunWallClear(origin, aimPart) then return end
+    local limit = tonumber(settings.Silent.MaxDist) or 500
+    if limit <= 0 then limit = 500 end
+    local toolRange = state._triggerToolRange and state._triggerToolRange(tool) or 0
+    if toolRange > 0 then limit = math.min(limit, toolRange) end
+    if (aimPos - origin).Magnitude > limit + 0.5 then return end
+    state._silentAutoShootNext = now + 0.05
+    pcall(function() tool:Activate() end)
+end)))
 
 local _triggerNext, _noClipOn = 0, false
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
