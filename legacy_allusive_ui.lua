@@ -3000,6 +3000,33 @@ __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos, preferredPart, origin)
     return pos
 end)
 
+state._silentGunWallClear = function(origin, part)
+    if not settings.Silent.Wall then return true end
+    if typeof(origin) ~= "Vector3" or not part or not part.Parent then return false end
+    local player = _charPlayer(part)
+    if not player or not player.Character then return false end
+    local offset = part.Position - origin
+    local distance = offset.Magnitude
+    if distance <= 0.001 or distance ~= distance then return false end
+    local params = state._silentGunWallParams
+    if not params then
+        params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.RespectCanCollide = true
+        state._silentGunWallParams = params
+    end
+    local ignore = {}
+    if LocalPlayer.Character then table.insert(ignore, LocalPlayer.Character) end
+    table.insert(ignore, player.Character)
+    params.FilterDescendantsInstances = ignore
+    return workspace:Raycast(origin, offset, params) == nil
+end
+
+state._vavilonGunPack = table.pack or function(...)
+    return { n = select("#", ...), ... }
+end
+state._vavilonGunUnpack = unpack or table.unpack
+
 local _gh, _old
 -- v522: copy lite - a hostile GunHandler module could kill the whole load
 local _ok, _res = false, nil
@@ -3031,18 +3058,50 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
         end
         -- v156: pass through untouched after eject - a stale hook layer broke all shooting
         if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist, ...) end
-        local silentPart
+        local silentPart, silentAllowed
         if _silentOn() and typeof(_origin) == "Vector3" then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos, aimPart = _silentAimPos()
                 silentPart = aimPart
+                if not aimPart or not aimPart.Parent or not aimPart:IsA("BasePart") or typeof(aimPos) ~= "Vector3" then return nil end
+                local player = _charPlayer(aimPart)
+                if not player or player == LocalPlayer or state._isWhitelisted(player) then return nil end
+                local character = player.Character
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                if not humanoid then return nil end
+                if settings.Silent.Live and (humanoid.Health <= 0 or _checkKnock(character)) then return nil end
+                local automatic = state._atAimOn or _Camlock.Active
+                    or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
+                local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                if tool and not automatic and not state._isGunTool(tool) then return nil end
+                local ammo = tool and state._gunAmmoOf and state._gunAmmoOf(tool)
+                if type(ammo) == "number" and ammo <= 0 then return nil end
                 aimPos = __ctnEnv.HB_CLAMP(aimPos, aimPart, _origin)
-                return _aimDirection(_origin, aimPos, _maxDist)
+                local offset = aimPos - _origin
+                local distance = offset.Magnitude
+                local limit = tonumber(settings.Silent.MaxDist) or 500
+                if limit <= 0 then limit = 500 end
+                if type(_maxDist) == "number" and _maxDist > 0 then limit = math.min(limit, _maxDist) end
+                if tool and state._triggerToolRange then
+                    local toolRange = state._triggerToolRange(tool)
+                    if toolRange > 0 then limit = math.min(limit, toolRange) end
+                end
+                if distance <= 0.0001 or distance ~= distance or distance > limit + 0.5 then return nil end
+                if not automatic and not settings.Silent.VoidTarget then
+                    local screen, onScreen = camera:WorldToViewportPoint(aimPart.Position)
+                    local fov = tonumber(settings.Silent.FOV) or 1000
+                    if not screen or not onScreen or screen.Z <= 0 or fov <= 0 then return nil end
+                    local mouse = _mouseViewportPosition()
+                    if (Vector2.new(screen.X, screen.Y) - mouse).Magnitude > fov * 1.25 then return nil end
+                end
+                if not state._silentGunWallClear(_origin, aimPart) then return nil end
+                silentAllowed = true
+                return _aimDirection(_origin, aimPos, limit)
             end)
             if okAim and typeof(sdir) == "Vector3" and typeof(sdist) == "number"
                 and sdir.X == sdir.X and sdir.Y == sdir.Y and sdir.Z == sdir.Z
                 and sdist == sdist and sdist > 0 then return sdir, sdist end
-            if settings.Hitbox.Enabled and silentPart and silentPart.Parent then
+            if settings.Hitbox.Enabled and silentAllowed and silentPart and silentPart.Parent then
                 local okFallback, fallbackDir, fallbackDist = pcall(_aimDirection, _origin, silentPart.Position, _maxDist)
                 if okFallback and typeof(fallbackDir) == "Vector3" and typeof(fallbackDist) == "number"
                     and fallbackDir.X == fallbackDir.X and fallbackDir.Y == fallbackDir.Y and fallbackDir.Z == fallbackDir.Z
@@ -3051,11 +3110,12 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                 end
             end
         end
-        local fdir, fdist = _old(origin, maxDist, ...)
+        local _results = state._vavilonGunPack(_old(origin, maxDist, ...))
+        local fdir, fdist = _results[1], _results[2]
         if settings.Hitbox.Enabled and typeof(_origin) == "Vector3"
             and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
             local aimPos = _origin + fdir * fdist
-            local fallbackPart = _silentOn() and _aimPartCache or nil
+            local fallbackPart = silentAllowed and _aimPartCache or nil
             local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart, _origin)
             if clamped ~= aimPos then
                 local off = clamped - _origin
@@ -3066,10 +3126,11 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                 end
             end
         end
-        if fdir and typeof(_origin) == "Vector3" then
+        if fdir and typeof(fdir) == "Vector3" and typeof(_origin) == "Vector3" then
             fdir = _avoidWhitelist(_origin, fdir, fdist)
         end
-        return fdir, fdist
+        _results[1], _results[2] = fdir, fdist
+        return state._vavilonGunUnpack(_results, 1, _results.n)
     end)
 end
 
