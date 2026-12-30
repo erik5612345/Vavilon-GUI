@@ -272,11 +272,9 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local mouse = LocalPlayer:GetMouse()
 local camera = workspace.CurrentCamera
 local function _mouseViewportPosition()
-    local m = services.UIS:GetMouseLocation()
     local gi = services.GuiService:GetGuiInset()
-    return Vector2.new(m.X - gi.X, m.Y - gi.Y)
+    return Vector2.new(mouse.X - gi.X, mouse.Y - gi.Y)
 end
-state._mouseViewportPosition = _mouseViewportPosition
 
 local DAHOOD_DEFAULT_FOG = {
     FogColor = Color3.fromRGB(194, 194, 194),
@@ -306,6 +304,11 @@ local state = {
     AutoTargetTags = {},
     AccT = setmetatable({}, { __mode = "k" }),
 }
+
+state._mouseViewportPosition = _mouseViewportPosition
+state._mouseGuiPosition = function()
+    return Vector2.new(mouse.X, mouse.Y)
+end
 
 state._setAvatarTarget = function(nameOrId, userId)
     local nickname = tostring(nameOrId)
@@ -4167,7 +4170,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _fcR ~= r then _fcR = r _fovCircle.Radius = r end
             local col = settings.ESP.Color
             if _fcC ~= col then _fcC = col _fovCircle.Color = col end
-            local m = _mouseViewportPosition()
+            local m = state._mouseGuiPosition()
             _fovCircle.Position = m
             _fovCircle.Active = _silentOn()
         elseif _fovCircle and _fovCircle.Visible then
@@ -4180,7 +4183,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _ccR ~= r2 then _ccR = r2 _camCircle.Radius = r2 end
             local col2 = _camCircleColor
             if _ccC ~= col2 then _ccC = col2 _camCircle.Color = col2 end
-            local m2 = _mouseViewportPosition()
+            local m2 = state._mouseGuiPosition()
             _camCircle.Position = m2
             _camCircle.Active = _Camlock.Active
         elseif _camCircle and _camCircle.Visible then
@@ -4193,7 +4196,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _trR ~= r3 then _trR = r3 _triggerCircle.Radius = r3 end
             local col3 = _triggerCircleColor
             if _trC ~= col3 then _trC = col3 _triggerCircle.Color = col3 end
-            _triggerCircle.Position = _mouseViewportPosition()
+            _triggerCircle.Position = state._mouseGuiPosition()
             _triggerCircle.Active = settings.TriggerBot.Active or settings.TriggerBot.Mode == "Always"
         elseif _triggerCircle and _triggerCircle.Visible then
             _triggerCircle.Visible = false
