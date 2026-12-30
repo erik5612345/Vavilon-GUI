@@ -272,9 +272,8 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local mouse = LocalPlayer:GetMouse()
 local camera = workspace.CurrentCamera
 local function _mouseViewportPosition()
-    local m = services.UIS:GetMouseLocation()
     local gi = services.GuiService:GetGuiInset()
-    return Vector2.new(m.X - gi.X, m.Y - gi.Y)
+    return Vector2.new(mouse.X - gi.X, mouse.Y - gi.Y)
 end
 
 local DAHOOD_DEFAULT_FOG = {
@@ -308,6 +307,11 @@ local state = {
     KorbloxCache = setmetatable({}, { __mode = "k" }),
     AccT = setmetatable({}, { __mode = "k" }),
 }
+
+state._mouseViewportPosition = _mouseViewportPosition
+state._mouseGuiPosition = function()
+    return Vector2.new(mouse.X, mouse.Y)
+end
 
 state._hbDestroyVisual = function(c)
     if not c then return end
@@ -916,9 +920,9 @@ state._loadHcLayer = function()
         end
 
         local function _hcClosestPart(char)
-            local m = lp:GetMouse()
+            local m = hcState._mouseViewportPosition()
             if not m then return nil end
-            local mx, my = m.X, m.Y + (hcState._hcInsetY or 36)
+            local mx, my = m.X, m.Y
             local cam = workspace.CurrentCamera
             if not cam then return nil end
             local closest, shortest = nil, math.huge
@@ -1192,8 +1196,8 @@ state._loadHcLayer = function()
                                         return _camP and _camP:WorldToViewportPoint(_ppart.Position) or nil
                                     end)
                                     if _okP and _spP and _spP.Z > 0 then
-                                        local _mP = lp:GetMouse()
-                                        local _dP = _mP and math.sqrt((_spP.X - _mP.X) ^ 2 + (_spP.Y - (_mP.Y + (hcState._hcInsetY or 36))) ^ 2) or 0
+                                        local _mP = hcState._mouseViewportPosition()
+                                        local _dP = _mP and math.sqrt((_spP.X - _mP.X) ^ 2 + (_spP.Y - _mP.Y) ^ 2) or 0
                                         if _dP <= (s.FOV or 1000) then _priIn = true break end
                                     end
                                 end
@@ -1213,8 +1217,8 @@ state._loadHcLayer = function()
                         return cam and cam:WorldToViewportPoint(part.Position) or nil
                     end)
                     if okV and sp and sp.Z > 0 then
-                        local m0 = lp:GetMouse()
-                        local d0 = m0 and math.sqrt((sp.X - m0.X) ^ 2 + (sp.Y - (m0.Y + (hcState._hcInsetY or 36))) ^ 2) or 0
+                        local m0 = hcState._mouseViewportPosition()
+                        local d0 = m0 and math.sqrt((sp.X - m0.X) ^ 2 + (sp.Y - m0.Y) ^ 2) or 0
                         local fov0 = s.FOV or 1000
                         if d0 <= fov0 and (part.Position - cam.CFrame.Position).Magnitude <= _md and (not s.Wall or _hcWallClear(part, c)) then
                             local pos = _hcLeadPos(part, s)
@@ -1235,12 +1239,12 @@ state._loadHcLayer = function()
                     dbg("full scan entry: players=" .. #players:GetPlayers())
                 end
             end
-            local okM, mouse = pcall(function() return lp:GetMouse() end)
+            local okM, mouse = pcall(function() return hcState._mouseViewportPosition() end)
             if not okM or not mouse then
                 dbg("full scan exit: GetMouse pcall failed")
                 return nil
             end
-            local mx, my = mouse.X, mouse.Y + (hcState._hcInsetY or 36)
+            local mx, my = mouse.X, mouse.Y
             local fov = (s.FOV or 1000)
             local cam = workspace.CurrentCamera
             if not cam then return nil end
@@ -1638,12 +1642,9 @@ state._loadHcLayer = function()
         local _camGen = (hcState._hcLayerGen or 0) + 1
         hcState._hcLayerGen = _camGen
         task.spawn(function()
-            hcState._hcInsetY = 36
             while hcState._hcLayerGen == _camGen and not hcState._killed do
                 pcall(function()
                     if not camera.Parent then camera = workspace.CurrentCamera end
-                    local _ix = hcServices.GuiService:GetGuiInset()
-                    hcState._hcInsetY = (_ix and _ix.Y) or 36
                 end)
                 task.wait(2)
             end
@@ -2236,14 +2237,19 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
 end
 
 local _Camlock = { Target = nil, Active = false, Connection = nil }
+_Camlock.PauseForSilent = function()
+    return _Camlock.SilentOn and _Camlock.SilentOn() == true
+end
 
 local _camUpdate = CTN_NO_VIRTUALIZE(function()
     state._camlockActive = _Camlock.Active
+    local silentPaused = _Camlock.PauseForSilent()
     if not settings.Camlock.Enabled then
         _Camlock.Active = false
         _Camlock.Target = nil
         return
     end
+    if silentPaused then return end
     if settings.Camlock.Mode == "Always" and not _Camlock.Active then
         local autoTarget = _camGetBestTarget()
         if autoTarget then
@@ -2416,6 +2422,7 @@ local function _silentOn()
     if settings.Silent.Mode == "Always" then return true end
     return settings.Silent.Active == true
 end
+_Camlock.SilentOn = _silentOn
 
 local _aimPartOf = CTN_NO_VIRTUALIZE(function(char)
     if settings.Silent.AimPart == "Closest Part" then
@@ -2634,20 +2641,6 @@ local function _getTarget(fov, forceScan)
             end
         end
     end
-    do
-        if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
-            local cchar = _Camlock.Target.Character
-            local chum = cchar:FindFirstChildOfClass("Humanoid")
-            if chum and (not settings.Silent.Live or (chum.Health > 0 and not _checkKnock(cchar)))
-                and _tagOf(_Camlock.Target) ~= "whitelist" then
-                local cpart = _aimPartOf(cchar)
-                if cpart and (cpart.Position - _origin).Magnitude <= _maxDist and ((not settings.Silent.Wall or _silentWallClear(cpart)) or (settings.Silent.VoidTarget and _voidLike(cpart))) then
-                    state._lastSilentPlr = _Camlock.Target
-                    return cpart
-                end
-            end
-        end
-    end
     local best, bestPlr = nil, nil
     local bestDist = fov or settings.Silent.FOV
     local pBest, pBestPlr = nil, nil
@@ -2863,8 +2856,7 @@ end)
 local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
-    local camTarget = _Camlock.Active and _Camlock.Target or nil
-    local _cacheValid = (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent) and state._aimCacheCamTarget == camTarget
+    local _cacheValid = (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
     if _cacheValid and _aimPartCache and state._aimCachePos then
         local _okMove, _move = pcall(function() return (_aimPartCache.Position - state._aimCachePos).Magnitude end)
         if not _okMove or _move >= 1 then _cacheValid = false end
@@ -2916,7 +2908,6 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     _aimPartCache = tgtPart
     state._aimCachePos = tgtPart and tgtPart.Position or nil
     _aimCacheTime = now
-    state._aimCacheCamTarget = camTarget
     return pos, tgtPart
 end)
 local function _silentAimPos()
@@ -3070,7 +3061,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                 local humanoid = character and character:FindFirstChildOfClass("Humanoid")
                 if not humanoid then return nil end
                 if settings.Silent.Live and (humanoid.Health <= 0 or _checkKnock(character)) then return nil end
-                local automatic = state._atAimOn or _Camlock.Active
+                local automatic = state._atAimOn
                     or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
                 local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
                 if tool and not automatic and not state._isGunTool(tool) then return nil end
@@ -3199,7 +3190,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
             if not state._shotTgt then
                 state._shotTgt = function()
                     if _silentOn() and state._lastSilentPlr then return state._lastSilentPlr end
-                    if _Camlock.Active and _Camlock.Target then return _Camlock.Target end
+                    if not _silentOn() and _Camlock.Active and _Camlock.Target then return _Camlock.Target end
                     local _hct = state._hcHitTarget
                     if _hct and _hct.plr and _hct.plr.Parent and os.clock() - (_hct.t or 0) <= 3 then return _hct.plr end
                     return nil
@@ -6768,7 +6759,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _fcR ~= r then _fcR = r _fovCircle.Radius = r end
             local col = settings.ESP.Color
             if _fcC ~= col then _fcC = col _fovCircle.Color = col end
-            local m = _mouseViewportPosition()
+            local m = state._mouseGuiPosition()
             _fovCircle.Position = m
         elseif _fovCircle and _fovCircle.Visible then
             _fovCircle.Visible = false
@@ -6780,7 +6771,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _ccR ~= r2 then _ccR = r2 _camCircle.Radius = r2 end
             local col2 = _camCircleColor
             if _ccC ~= col2 then _ccC = col2 _camCircle.Color = col2 end
-            local m2 = _mouseViewportPosition()
+            local m2 = state._mouseGuiPosition()
             _camCircle.Position = m2
         elseif _camCircle and _camCircle.Visible then
             _camCircle.Visible = false
@@ -6792,7 +6783,7 @@ _updateFovCircle = CTN_NO_VIRTUALIZE(function()
             if _trR ~= r3 then _trR = r3 _triggerCircle.Radius = r3 end
             local col3 = _triggerCircleColor
             if _trC ~= col3 then _trC = col3 _triggerCircle.Color = col3 end
-            _triggerCircle.Position = _mouseViewportPosition()
+            _triggerCircle.Position = state._mouseGuiPosition()
         elseif _triggerCircle and _triggerCircle.Visible then
             _triggerCircle.Visible = false
         end
@@ -7300,7 +7291,7 @@ do
     _hitNext = nowHS + 0.1
     pcall(function()
         local tgt
-        if _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tgt = _Camlock.Target end
+        if not _silentOn() and _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then tgt = _Camlock.Target end
         if not tgt and _strafeTarget then tgt = _strafeTarget end
         -- v383: the HC layer's own silent target must win over the DH-style
         -- _silentAimData - in Hood Customs the DH picker resolves from the
@@ -7366,7 +7357,7 @@ do
                     -- no shot packet needed, so this works in every game and
                     -- copy where health replicates.
                     local _sticky = _silentOn() and state._lastSilentPlr == plr
-                    local _locked = _sticky or (_Camlock.Active and _Camlock.Target == plr)
+                    local _locked = _sticky or (not _silentOn() and _Camlock.Active and _Camlock.Target == plr)
                     local _myHit
                     if state._myShotAt then
                         local _shotWindow = state._myShotTgt == plr and 1.5 or 0.6
@@ -17257,7 +17248,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if settings.AutoTarget.Enabled and state._atStomp then return end
     if state._shopBusy then return end
     local tgt = _strafeTarget
-    if not settings.AutoTarget.Enabled and _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
+    if not _silentOn() and not settings.AutoTarget.Enabled and _Camlock.Active and _Camlock.Target and _Camlock.Target.Character then
         tgt = _Camlock.Target
     end
     if not tgt then return end
@@ -17562,7 +17553,7 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
                 if _strafeTarget then
                     _strafeTarget = nil
                 else
-                    _strafeTarget = (_Camlock.Active and not settings.AutoTarget.Enabled and _Camlock.Target) or _strafePick()
+                    _strafeTarget = _strafePick()
                 end
                 if state.CurrentTab == "Rage" then
                     task.defer(function() if _showPageFn then _showPageFn("Rage") end end)
