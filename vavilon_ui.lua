@@ -11942,7 +11942,7 @@ function Adapter.CreateModeSelector(self, options)
 		Name = "_vavilonModeSelector",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = theme:Color("Background"),
-		BackgroundTransparency = 0.35,
+		BackgroundTransparency = 1,
 		ZIndex = 1,
 		Parent = parent,
 	})
