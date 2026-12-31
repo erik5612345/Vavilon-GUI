@@ -17426,6 +17426,7 @@ local _rfState = {
     cached = setmetatable({}, { __mode = "k" }),
     hooked = setmetatable({}, { __mode = "k" }),
     queued = setmetatable({}, { __mode = "k" }),
+    lastShot = setmetatable({}, { __mode = "k" }),
     conns = setmetatable({}, { __mode = "k" }),
     nextScan = 0,
     nextMaint = 0,
@@ -17440,6 +17441,7 @@ _rfRearm = function(on)
     table.clear(_rfState.conns)
     table.clear(_rfState.hooked)
     table.clear(_rfState.queued)
+    table.clear(_rfState.lastShot)
     table.clear(_rfState.cached)
     if on then
         _rfState.nextScan = 0
@@ -17531,11 +17533,19 @@ local function _rfScanTool(tool)
 end
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
     if not settings.RapidFire.Enabled then return end
+    local nowRF0 = os.clock()
+    local floorRF = math.max(settings.RapidFire.Floor or 0, 0.05)
+    for toolRF, listRF in pairs(_rfState.cached) do
+        local lastRF = _rfState.lastShot[toolRF]
+        if lastRF and nowRF0 - lastRF >= floorRF then
+            _rfZeroList(listRF)
+            _rfState.lastShot[toolRF] = nil
+        end
+    end
     if type(getconnections) ~= "function" then return end
     -- v197: 10Hz cap - the v196 log hit "C stack overflow" inside this
     -- Heartbeat; hammering the injector signal internals at 60Hz is the
     -- prime suspect
-    local nowRF0 = os.clock()
     if nowRF0 < (state._rfNext or 0) then return end
     state._rfNext = nowRF0 + 0.1
     local char2 = LocalPlayer.Character
@@ -17567,12 +17577,15 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not _rfState.hooked[tool] then
         local okH, conn = pcall(function()
             return tool.Activated:Connect(function()
-                if not settings.RapidFire.Enabled or _rfState.queued[tool] then return end
+                if not settings.RapidFire.Enabled then return end
+                _rfState.lastShot[tool] = os.clock()
+                if _rfState.queued[tool] then return end
                 local c = _rfState.cached[tool]
                 if c and #c > 0 then
                     _rfState.queued[tool] = true
                     task.defer(function()
                         _rfState.queued[tool] = nil
+                        if not settings.RapidFire.Enabled or _rfState.cached[tool] ~= c then return end
                         _rfZeroList(c)
                     end)
                 end
