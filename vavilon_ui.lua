@@ -5242,6 +5242,9 @@ function Row.new(section, options)
 		Look.states(row, function(state)
 			lit:To(state == "Idle" and 0 or 1)
 		end)
+		if section.Tab and section.Tab._registerDemoCleanup then
+			section.Tab:_registerDemoCleanup(function() lit:Stop() end)
+		end
 	end
 	row.Parent = section.List
 	return row, label
@@ -8591,10 +8594,11 @@ return function(section, options)
 	local row, label = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8 })
 	local niche = Core.new("Frame", {
 		Name = "Niche",
-		AnchorPoint = Vector2.new(1, 0.5),
+		AnchorPoint = Vector2.new(0, 0.5),
 		BackgroundTransparency = 1,
-		Position = UDim2.fromScale(1, 0.5),
+		Position = UDim2.new(1, -WIDTH, 0.5, -HEIGHT / 2),
 		Size = UDim2.fromOffset(WIDTH, HEIGHT),
+		ZIndex = 10,
 		Parent = row,
 	})
 	Look.fill(theme, niche, "Pit", 1)
@@ -8622,7 +8626,7 @@ return function(section, options)
 	local core = part("Core", "Glow", 0, 0, 0, 0, 5)
 	local thread = part("Thread", "Bone", 0, 0, 0, 0, 4)
 
-	local phase = section:_nextOrder() * 3 -- neighbours do not flicker together
+	local phase = (section._order or 0) * 3 -- neighbours do not flicker together
 	local lean, grow = 0, 0
 	local power
 
@@ -8632,7 +8636,7 @@ return function(section, options)
 		flame.Position = UDim2.fromOffset(MIDDLE - width / 2, WICK + 1 - height)
 		flame.Size = UDim2.fromOffset(width, height)
 		local point = share > 0.5 and 3 or 0
-		tip.Position = UDim2.fromOffset(MIDDLE - 1 + lean, WICK + 1 - height - point)
+		tip.Position = UDim2.fromOffset(MIDDLE - 1, WICK + 1 - height - point)
 		tip.Size = UDim2.fromOffset(2, point)
 		local heart = Core.round(5 * share)
 		core.Position = UDim2.fromOffset(MIDDLE - 1, WICK + 1 - heart)
@@ -8643,10 +8647,16 @@ return function(section, options)
 	power = window.Motion:Value(value and 1 or 0, 15, draw, 0.02)
 
 	local wisp = window.Motion:Value(1, 4, function(share)
-		thread.Position = UDim2.fromOffset(MIDDLE - 1 + (share > 0.4 and share < 0.7 and 1 or 0), Core.round(WICK - 3 - share * 11))
+		thread.Position = UDim2.fromOffset(MIDDLE - 1, Core.round(WICK - 3 - share * 11))
 		thread.Size = UDim2.fromOffset(2, 4)
 		thread.BackgroundTransparency = math.min(1, 0.45 + share * 0.55)
 	end, 0.02)
+	if section.Tab and section.Tab._registerDemoCleanup then
+		section.Tab:_registerDemoCleanup(function()
+			power:Stop()
+			wisp:Stop()
+		end)
+	end
 
 	local function render(quietly)
 		theme:Shift(label, { TextColor3 = value and "Text" or "TextDim" })
