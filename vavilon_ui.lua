@@ -62,6 +62,7 @@ local descriptionCache: any = {} -- [userId] = HumanoidDescription (не изм�
 local animationCache: any = {}
 local hidden: any = {} -- объект source -> исходная Transparency
 local visualOriginal: any = setmetatable({}, { __mode = "k" })
+local visualApplied: any = setmetatable({}, { __mode = "k" })
 local originalAnimations: any = setmetatable({}, { __mode = "k" })
 local bindings: any = {}
 local lifeConnections: any = {}
@@ -372,22 +373,26 @@ local function isToolObject(object: any): boolean
     return object:IsA("Tool") or object:FindFirstAncestorOfClass("Tool") ~= nil
 end
 
-local function visualObjectHidden(object: any): boolean
-    if isToolObject(object) then return false end
+local function visualObjectKinds(object: any): (boolean, boolean)
+    local head, accessory = false, false
     local current = object
     while current do
-        if state.noAccessories and current:IsA("Accessory") then return true end
-        if state.headless and (current.Name == "Head" or current.Name == "Face") then return true end
+        if current.Name == "Head" or current.Name == "Face" then
+            head = true
+        end
+        if current:IsA("Accessory") then
+            accessory = true
+        end
         current = current.Parent
     end
-    return false
+    return head, accessory
 end
 
 local function visualBase(object: any)
     local original = visualOriginal[object]
     if not original then
         local transparency = object.Transparency
-        local ltm = object.LocalTransparencyModifier
+        local ltm = object.LocalTransparencyModifier or 0
         if hidden[object] ~= nil then
             transparency = hidden[object]
             ltm = 0
@@ -401,11 +406,29 @@ local function visualBase(object: any)
     return original
 end
 
-local function setVisualObjectHidden(object: any, hide: boolean)
-    if isToolObject(object) then return end
+local function applyVisualObjectState(object: any): boolean
+    if isToolObject(object) then return false end
+    local head, accessory = visualObjectKinds(object)
+    if not head and not accessory then return false end
     local original = visualBase(object)
+    local applied = visualApplied[object]
+    if not applied then
+        applied = {}
+        visualApplied[object] = applied
+    end
+    if head and state.headless then
+        applied.headless = true
+    else
+        applied.headless = nil
+    end
+    if accessory and state.noAccessories then
+        applied.noAccessories = true
+    else
+        applied.noAccessories = nil
+    end
+    local hidden = applied.headless == true or applied.noAccessories == true
     pcall(function()
-        if hide then
+        if hidden then
             object.Transparency = 1
             object.LocalTransparencyModifier = 1
         else
@@ -413,6 +436,7 @@ local function setVisualObjectHidden(object: any, hide: boolean)
             object.LocalTransparencyModifier = original.ltm
         end
     end)
+    return hidden
 end
 
 local function applyVisualStateToModel(model: any)
@@ -420,7 +444,7 @@ local function applyVisualStateToModel(model: any)
     pcall(function()
         for _, object in ipairs(model:GetDescendants()) do
             if object:IsA("BasePart") or object:IsA("Decal") then
-                setVisualObjectHidden(object, visualObjectHidden(object))
+                applyVisualObjectState(object)
             end
         end
     end)
@@ -496,18 +520,24 @@ end
 ---------------------------------------------------------------------------
 
 local function restoreHiddenObject(object: any, transparency: any)
-    hidden[object] = nil
     local original = visualOriginal[object]
+    local base = transparency
+    local ltm = 0
+    if original then
+        base = original.transparency
+        ltm = original.ltm or 0
+    elseif base == nil then
+        base = object.Transparency
+    end
+    if not original then
+        original = { transparency = base, ltm = ltm }
+        visualOriginal[object] = original
+    end
+    hidden[object] = nil
+    visualApplied[object] = nil
     pcall(function()
-        local base = transparency
-        if original then
-            base = original.transparency
-        elseif base == nil then
-            base = object.Transparency
-        end
-        local hide = visualObjectHidden(object)
-        object.Transparency = hide and 1 or base
-        object.LocalTransparencyModifier = hide and 1 or (original and original.ltm or 0)
+        object.Transparency = base
+        object.LocalTransparencyModifier = ltm
     end)
 end
 
@@ -805,11 +835,11 @@ local function bind(source: any)
             for _, object in ipairs(cloneVisuals) do
                 if isToolObject(object) then
                     object.LocalTransparencyModifier = 0
-                elseif visualObjectHidden(object) then
-                    setVisualObjectHidden(object, true)
                 else
-                    if visualOriginal[object] then setVisualObjectHidden(object, false) end
-                    object.LocalTransparencyModifier = if firstPerson then 1 else 0
+                    local isHidden = applyVisualObjectState(object)
+                    if not isHidden then
+                        object.LocalTransparencyModifier = if firstPerson then 1 else 0
+                    end
                 end
             end
         end)
