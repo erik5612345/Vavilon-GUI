@@ -7357,6 +7357,18 @@ end
                 end)
             end
             end
+            panel:AddToggle("Rapid Fire", settings.RapidFire.Enabled, function(value)
+                settings.RapidFire.Enabled = value
+                state.Values["rapid_enabled"] = value
+                _playClick()
+                if _rfRearm then _rfRearm(value) end
+                _novaPreviewChanged()
+            end)
+            panel:AddSlider("Fire Rate Floor (s)", 0, 0.2, settings.RapidFire.Floor, function(value)
+                settings.RapidFire.Floor = value
+                state.Values["rapid_floor"] = value
+                _novaPreviewChanged()
+            end, nil, 0.01)
             if panelR then
                 leftYOff = yOff
                 panel = panelR
