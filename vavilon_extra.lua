@@ -715,6 +715,7 @@ local function bind(source: any)
         pcall(function()
             cloneHumanoid:BuildRigFromAttachments()
             collectClone()
+            applyVisualStateToModel(clone)
             local depth = legDepth(clone)
             if depth then
                 cloneHumanoid.HipHeight = math.max(depth - cloneRoot.Size.Y / 2, 0)
@@ -831,13 +832,15 @@ local function bind(source: any)
             follow()
             local head = source:FindFirstChild("Head")
             local firstPerson = head and (camera.CFrame.Position - head.Position).Magnitude < 1
-            for _, object in ipairs(cloneVisuals) do
-                if isToolObject(object) then
-                    object.LocalTransparencyModifier = 0
-                else
-                    local isHidden = applyVisualObjectState(object)
-                    if not isHidden then
-                        object.LocalTransparencyModifier = if firstPerson then 1 else 0
+            for _, object in ipairs(clone:GetDescendants()) do
+                if object:IsA("BasePart") or object:IsA("Decal") then
+                    if isToolObject(object) then
+                        object.LocalTransparencyModifier = 0
+                    else
+                        local isHidden = applyVisualObjectState(object)
+                        if not isHidden then
+                            object.LocalTransparencyModifier = if firstPerson then 1 else 0
+                        end
                     end
                 end
             end
