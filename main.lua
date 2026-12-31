@@ -6437,7 +6437,7 @@ do
         end
     end
 
-    state._avatarExtraApply = function(nameOrId, options)
+    state._avatarExtraApply = function(nameOrId, options, callback)
         options = options or {}
         local extra = avatarExtra()
         if not extra or type(extra.ApplyAppearance) ~= "function" then
@@ -6445,57 +6445,79 @@ do
         end
         local char = LocalPlayer.Character
         if not char then return false, "no character" end
-        local callOk, applied, err, appliedUserId = pcall(extra.ApplyAppearance, char, nameOrId)
-        if not callOk then return false, tostring(applied) end
-        if not applied then return false, tostring(err or "apply failed") end
-        if not options.silent then state._setAvatarTarget(nameOrId, appliedUserId) end
-        applyCurrentAvatarState(char)
-        if state._avatarPreviewModel then
-            pcall(function() state._avatarPreviewModel:Destroy() end)
-            state._avatarPreviewModel = nil
-        end
-        local preview = state._novaAvatarPreview
-        if preview then
-            if type(preview.SetCharacter) == "function" then
-                pcall(function() preview:SetCharacter(char) end)
-            elseif not options.silent and type(preview.LoadUser) == "function" then
-                pcall(function() preview:LoadUser(appliedUserId or nameOrId) end)
-            elseif not options.silent and preview.VP and type(preview.VP.LoadUser) == "function" then
-                pcall(function() preview.VP.LoadUser(appliedUserId or nameOrId) end)
+        local callOk, accepted, callError = pcall(extra.ApplyAppearance, char, nameOrId, function(ok, err, appliedUserId)
+            if not ok then
+                if callback then callback(false, err, appliedUserId) end
+                return
             end
-        end
-        if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
+            if not options.silent then state._setAvatarTarget(nameOrId, appliedUserId) end
+            applyCurrentAvatarState(char, true)
+            if state._avatarPreviewModel then
+                pcall(function() state._avatarPreviewModel:Destroy() end)
+                state._avatarPreviewModel = nil
+            end
+            local preview = state._novaAvatarPreview
+            if preview then
+                if type(preview.SetCharacter) == "function" then
+                    pcall(function() preview:SetCharacter(char) end)
+                elseif not options.silent and type(preview.LoadUser) == "function" then
+                    pcall(function() preview:LoadUser(appliedUserId or nameOrId) end)
+                elseif not options.silent and preview.VP and type(preview.VP.LoadUser) == "function" then
+                    pcall(function() preview.VP.LoadUser(appliedUserId or nameOrId) end)
+                end
+                if preview.Viewport and type(extra.UpdatePreview) == "function" then
+                    task.delay(0.1, function()
+                        if LocalPlayer.Character == char and char.Parent then
+                            pcall(extra.UpdatePreview, char, preview.Viewport)
+                        end
+                    end)
+                end
+            end
+            if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
+            if callback then callback(true, nil, appliedUserId) end
+        end)
+        if not callOk then return false, tostring(accepted or callError) end
+        if not accepted then return false, "apply failed" end
         return true
     end
 
-    state._avatarExtraReset = function()
+    state._avatarExtraReset = function(callback)
         local extra = avatarExtra()
-        state._clearAvatarTarget()
-        if state._avatarPreviewModel then
-            pcall(function() state._avatarPreviewModel:Destroy() end)
-            state._avatarPreviewModel = nil
-        end
-        local preview = state._novaAvatarPreview
-        if preview then
-            if type(preview.Reset) == "function" then
-                pcall(function() preview:Reset() end)
-            elseif preview.VP and type(preview.VP.Reset) == "function" then
-                pcall(function() preview.VP.Reset() end)
-            end
+        if not extra or type(extra.ResetAppearance) ~= "function" then
+            return false, "extra unavailable"
         end
         local char = LocalPlayer.Character
-        local callOk, result, err = true, true, nil
-        if extra and char then
-            if type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
-            callOk, result, err = pcall(extra.ResetAppearance, char)
-            if type(extra.SetKorblox) == "function" then
-                pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
+        if not char then return false, "no character" end
+        if type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
+        local callOk, accepted, callError = pcall(extra.ResetAppearance, char, function(ok, err, userId)
+            if ok then
+                state._clearAvatarTarget()
+                if state._avatarPreviewModel then
+                    pcall(function() state._avatarPreviewModel:Destroy() end)
+                    state._avatarPreviewModel = nil
+                end
+                local preview = state._novaAvatarPreview
+                if preview then
+                    if type(preview.Reset) == "function" then
+                        pcall(function() preview:Reset() end)
+                    elseif preview.VP and type(preview.VP.Reset) == "function" then
+                        pcall(function() preview.VP.Reset() end)
+                    end
+                    if preview.Viewport and type(extra.UpdatePreview) == "function" then
+                        task.delay(0.1, function()
+                            if LocalPlayer.Character == char and char.Parent then
+                                pcall(extra.UpdatePreview, nil, preview.Viewport)
+                            end
+                        end)
+                    end
+                end
+                extra.CurrentEmotes = {}
+                if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
             end
-            extra.CurrentEmotes = {}
-        end
-        if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
-        if not callOk then return false, tostring(result) end
-        if result == false then return false, tostring(err or "nothing to restore") end
+            if callback then callback(ok, err, userId) end
+        end)
+        if not callOk then return false, tostring(accepted or callError) end
+        if not accepted then return false, "reset failed" end
         return true
     end
 
@@ -6711,7 +6733,7 @@ do
                         end
                         local source = target.userId or target.nickname or target.source or appliedNickname
                         if extra and type(extra.ApplyAppearance) == "function" and source then
-                            local callOk, result = pcall(state._avatarExtraApply, source, { silent = true })
+                            local callOk, result = pcall(state._avatarExtraApply, source, { silent = true }, function(ok) if not ok then applyCurrentAvatarState(char) end end)
                             applied = callOk and result == true
                         elseif not extra and state._avatarApply and target.userId then
                             local callOk, result = pcall(state._avatarApply, target.userId, target.nickname)
@@ -7979,8 +8001,7 @@ end
                     return
                 end
                 if state._avatarExtraApply then
-                    task.spawn(function()
-                        local ok, err = state._avatarExtraApply(nick)
+                    local accepted, applyError = state._avatarExtraApply(nick, nil, function(ok, err)
                         if not ok then
                             if err ~= "cancelled" then
                                 state._toast("Avatar: " .. tostring(err or "apply failed"))
@@ -7989,6 +8010,9 @@ end
                             state._toast("Avatar: applied")
                         end
                     end)
+                    if not accepted then
+                        state._toast("Avatar: " .. tostring(applyError or "apply failed"))
+                    end
                     return
                 end
                 task.spawn(function()
@@ -8020,14 +8044,16 @@ end
             panel:AddButton({ Name = "Apply avatar", Primary = true, Callback = applyFromBox })
             panel:AddButton({ Name = "Reset", Callback = function()
                 if state._avatarExtraReset then
-                    task.spawn(function()
-                        local ok, err = state._avatarExtraReset()
+                    local accepted, resetError = state._avatarExtraReset(function(ok, err)
                         if not ok then
                             state._toast("Avatar: " .. tostring(err or "reset failed"))
                         else
                             state._toast("Avatar: reset")
                         end
                     end)
+                    if not accepted then
+                        state._toast("Avatar: " .. tostring(resetError or "reset failed"))
+                    end
                 else
                     state._clearAvatarTarget()
                     if state._avatarPreviewModel then
@@ -8075,17 +8101,25 @@ end
                 Default = settings.Avatar.Korblox,
                 Callback = function(value)
                     settings.Avatar.Korblox = value
-                    if LocalPlayer.Character then
-                        local extra = state.NovaUI and state.NovaUI.Extra
-                        if extra and type(extra.SetKorblox) == "function" then
-                            pcall(extra.SetKorblox, LocalPlayer.Character, settings.Avatar.Korblox)
+                    local extra = state.NovaUI and state.NovaUI.Extra
+                    if LocalPlayer.Character and extra and type(extra.SetKorblox) == "function" then
+                        local callOk, accepted, setError = pcall(extra.SetKorblox, LocalPlayer.Character, value, function(ok, err)
+                            if not ok then state._toast("Avatar: " .. tostring(err or "Korblox failed")) end
+                            syncPreview()
+                            _novaPreviewChanged()
+                        end)
+                        if not callOk or not accepted then
+                            state._toast("Avatar: " .. tostring(setError or accepted or "Korblox failed"))
+                            syncPreview()
+                            _novaPreviewChanged()
                         end
+                    else
+                        syncPreview()
+                        _novaPreviewChanged()
                     end
                     if preview.VP and type(preview.VP.SetKorblox) == "function" then
                         pcall(function() preview.VP.SetKorblox(value) end)
                     end
-                    syncPreview()
-                    _novaPreviewChanged()
                 end,
             })
             syncPreview()
@@ -12616,12 +12650,14 @@ do
         _charLastText, _charLastAt = text, now
         task.spawn(function()
             if state._avatarExtraApply and state.NovaUI and state.NovaUI.Extra then
-                local ok, err = state._avatarExtraApply(nick)
-                if not ok then
-                    if err ~= "cancelled" then _charLog("failed: " .. tostring(err)) end
-                else
-                    _charLog("applied visual avatar for " .. nick)
-                end
+                local accepted, applyError = state._avatarExtraApply(nick, nil, function(ok, err)
+                    if not ok then
+                        if err ~= "cancelled" then _charLog("failed: " .. tostring(err)) end
+                    else
+                        _charLog("applied visual avatar for " .. nick)
+                    end
+                end)
+                if not accepted then _charLog("failed: " .. tostring(applyError or "apply failed")) end
                 return
             end
             local userId = state._avatarResolveUserId(nick)
