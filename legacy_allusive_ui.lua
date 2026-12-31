@@ -1966,6 +1966,8 @@ state._gunCfgOf = function(toolName)
 end
 state._isGunTool = function(t)
     if not (t and t:IsA("Tool")) then return false end
+    local nm = tostring(t.Name):lower()
+    if nm:find("knife") or nm:find("sword") or nm:find("katana") or nm:find("bat") or nm:find("phone") or nm:find("wallet") or nm:find("lockpick") or nm:find("bag") or nm:find("mask") or nm:find("flashlight") then return false end
     if state._gunCfgOf(t.Name) then return true end
     local okAm, am = pcall(state._gunAmmoOf, t)
     if okAm and type(am) == "number" then return true end
@@ -1973,8 +1975,6 @@ state._isGunTool = function(t)
     -- Ammo value at all, so the ammo check misses them (DB never showed up
     -- in the Whitelist-dock Gun picker). Melee/utility names are excluded
     -- first, then any gun-like keyword matches.
-    local nm = tostring(t.Name):lower()
-    if nm:find("knife") or nm:find("sword") or nm:find("katana") or nm:find("bat") or nm:find("phone") or nm:find("wallet") or nm:find("lockpick") or nm:find("bag") or nm:find("mask") or nm:find("flashlight") then return false end
     for _, kw in ipairs({ "gun", "rifle", "shotgun", "pistol", "smg", "revolver", "deagle", "sniper", "launcher", "flame", "uzi", "glock", "scar", "famas", "mp5", "vector", "ak47", "aug", "p90", "lmg", "drum", "barrel", "barrage", "flint", "sawed", "silencer", "tactical", "double", "db" }) do
         if nm:find(kw, 1, true) then return true end
     end
@@ -4528,17 +4528,27 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
 
     local element = { type = "toggle", container = container, label = label, thumb = thumb, isOn = val, key = key }
     table.insert(state.Elements, element)
+    local containerTween, thumbTween, strokeTween, thumbSizeTween
+    local thumbTweenVersion = 0
 
     local function anim(t)
-        services.TweenService:Create(container, TweenInfo.new(0.2), {
+        if containerTween then containerTween:Cancel() end
+        if thumbTween then thumbTween:Cancel() end
+        if strokeTween then strokeTween:Cancel() end
+        containerTween = services.TweenService:Create(container, TweenInfo.new(0.2), {
             BackgroundColor3 = t and _tabSelectColor or Color3.fromRGB(82, 82, 94),
             BackgroundTransparency = t and 0 or 0.35
-        }):Play()
-        services.TweenService:Create(thumb, TweenInfo.new(0.2), {
+        })
+        containerTween:Play()
+        thumbTween = services.TweenService:Create(thumb, TweenInfo.new(0.2), {
             Position = t and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9),
             BackgroundColor3 = t and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(18, 18, 22)
-        }):Play()
-        pcall(function() services.TweenService:Create(cstroke, TweenInfo.new(0.2), { Transparency = t and 0.2 or 0.8 }):Play() end)
+        })
+        thumbTween:Play()
+        pcall(function()
+            strokeTween = services.TweenService:Create(cstroke, TweenInfo.new(0.2), { Transparency = t and 0.2 or 0.8 })
+            strokeTween:Play()
+        end)
     end
 
     local function toggle()
@@ -4548,11 +4558,17 @@ local function _makeToggle(parent, y, text, key, val, cb, refresh, modes, mode, 
         _playClick()
         anim(val)
         -- v201: thumb pop + toast feedback
+        thumbTweenVersion = thumbTweenVersion + 1
+        local tweenVersion = thumbTweenVersion
+        if thumbSizeTween then thumbSizeTween:Cancel() end
         pcall(function()
-            services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 21, 0, 21) }):Play()
+            thumbSizeTween = services.TweenService:Create(thumb, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0, 21, 0, 21) })
+            thumbSizeTween:Play()
             task.delay(0.08, function()
+                if tweenVersion ~= thumbTweenVersion or not thumb.Parent then return end
                 pcall(function()
-                    services.TweenService:Create(thumb, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 18, 0, 18) }):Play()
+                    thumbSizeTween = services.TweenService:Create(thumb, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.new(0, 18, 0, 18) })
+                    thumbSizeTween:Play()
                 end)
             end)
         end)
@@ -9970,6 +9986,7 @@ local function _buildPageContent(page, tabName)
                     else
                         -- v153: OFF = stop everything immediately, no jumping to another player
                         _strafeTarget = nil
+                        state._atActivePlr = nil
                         state._atStomp = false
                         state._atAimOn = false
                         -- v277: clear retaliation marks, the orbit hold too
@@ -9998,14 +10015,11 @@ local function _buildPageContent(page, tabName)
                 end, function()
                     settings.AutoTarget.VoidHold = not (settings.AutoTarget.VoidHold ~= false)
                 end)
-                -- v288: gun picker - click cycles All -> your guns -> All
-                local _gunList = { "All" }
+                -- v288: gun picker - click cycles only detected guns
+                local _gunList = {}
                 local function _gunListRebuild()
-                    -- v406: rescan on every click - the old list was built once
-                    -- when the page was drawn, guns bought after that never
-                    -- entered it and the button cycled All -> All forever
-                    _gunList = { "All" }
-                    local _seenG = { All = true }
+                    _gunList = {}
+                    local _seenG = {}
                     local _bpG = LocalPlayer:FindFirstChildOfClass("Backpack")
                     local _chG = LocalPlayer.Character
                     local function _addGun(t)
@@ -10019,12 +10033,19 @@ local function _buildPageContent(page, tabName)
                 end
                 _gunListRebuild()
                 atBtn(270, 126, function()
-                    return "Gun: " .. ((settings.AutoTarget.Gun or "") == "" and "All" or settings.AutoTarget.Gun)
+                    return "Gun: " .. (settings.AutoTarget.Gun ~= "" and settings.AutoTarget.Gun or "Select")
                 end, function()
                     _gunListRebuild()
-                    local cur = (settings.AutoTarget.Gun or "") == "" and 1 or (table.find(_gunList, settings.AutoTarget.Gun) or 1)
-                    local nxt = _gunList[(cur % #_gunList) + 1]
-                    settings.AutoTarget.Gun = (nxt == "All") and "" or nxt
+                    if #_gunList == 0 then
+                        settings.AutoTarget.Gun = ""
+                        return
+                    end
+                    if settings.AutoTarget.Gun == "" or not table.find(_gunList, settings.AutoTarget.Gun) then
+                        settings.AutoTarget.Gun = _gunList[1]
+                        return
+                    end
+                    local cur = table.find(_gunList, settings.AutoTarget.Gun) or 0
+                    settings.AutoTarget.Gun = _gunList[(cur % #_gunList) + 1]
                 end)
                 -- v400: auto reload during Auto Target - toggleable
                 atBtn(402, 126, function()
@@ -16050,7 +16071,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
                 for _, _cont in ipairs({ _cc, LocalPlayer:FindFirstChildOfClass("Backpack") }) do
                     if _cont then
                         for _, t in ipairs(_cont:GetChildren()) do
-                            if t:IsA("Tool") and (_gunSel == "" or t.Name == _gunSel) then
+                            if t:IsA("Tool") and t.Name == _gunSel then
                                 _ammoTotal = _ammoTotal + (state._gunAmmoOf(t) or 0)
                                 if not _resNames[t.Name] then
                                     _resNames[t.Name] = true
@@ -16497,6 +16518,8 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if state._atTagAt then state._atTagAt[uidL] = nil end
     if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
     if state._atRetaliate then state._atRetaliate[uidL] = nil end
+    if state._atActivePlr == plr then state._atActivePlr = nil end
+    if _strafeTarget == plr then _strafeTarget = nil end
     if state._tgtSel then state._tgtSel[uidL] = nil end
     if state._atHoldFor then state._atHoldFor[uidL] = nil end
     if state._atStompCount then state._atStompCount[uidL] = nil end
@@ -16511,7 +16534,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
     if not settings.AutoTarget.Enabled or settings.AutoTarget.Retaliate == false then return end
     local nowR = os.clock()
     if nowR < (state._retalNext or 0) then return end
-    state._retalNext = nowR + 0.2
+    state._retalNext = nowR + 0.05
     local charR = LocalPlayer.Character
     local humR = charR and charR:FindFirstChildOfClass("Humanoid")
     local rootR = charR and charR:FindFirstChild("HumanoidRootPart")
@@ -16576,6 +16599,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         -- screen and the respawn, so AT engages the killer right after we
         -- are back; non-lethal damage keeps the old 15s window
         state._atRetaliate[best.UserId] = os.clock() + (_lethal and 60 or 15)
+        state._atActivePlr = best
+        _strafeTarget = best
+        state._atCamPlr = best
         state._atHoldFor = nil
         state._atHoldUntil = nil
         pcall(function() if state._toast then state._toast("Retaliating: " .. best.Name .. (_lethal and " (after respawn)" or ""), themes[state.Current].Accent) end end)
@@ -16601,10 +16627,44 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     -- v277: target check = user-tagged Auto Target players PLUS retaliation
     -- marks (players who shot me while AT was armed, 15s TTL)
     local _atRetal = state._atRetaliate
+    local function _atIsRetaliation(plr)
+        local rt = _atRetal and _atRetal[plr.UserId]
+        return rt ~= nil and rt > nowAT
+    end
     local function _atIsTarget(plr)
+        if _tagOf(plr) == "whitelist" then return false end
         if _tagOf(plr) == "autotarget" then return true end
-        local _rt = _atRetal and _atRetal[plr.UserId]
-        return _rt ~= nil and _rt > nowAT
+        return _atIsRetaliation(plr)
+    end
+    local activeTarget, activePriority, activeTagAt, activeDist
+    local selfChar = LocalPlayer.Character
+    local selfRoot = selfChar and selfChar:FindFirstChild("HumanoidRootPart")
+    for _, plr in ipairs(services.Players:GetPlayers()) do
+        if plr ~= LocalPlayer and _atIsTarget(plr) and plr.Character then
+            local c = plr.Character
+            local tr = c:FindFirstChild("HumanoidRootPart")
+            local h = c:FindFirstChildOfClass("Humanoid")
+            local be = c:FindFirstChild("BodyEffects")
+            local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
+            local downed = (ko and ko.Value) or (h and h.Health <= 0) or _camIsKnocked(c)
+            local priority = _atIsRetaliation(plr) and 3 or (downed and 2 or 1)
+            local tagAt = (state._atTagAt and state._atTagAt[plr.UserId]) or 0
+            local dist = (tr and selfRoot) and (tr.Position - selfRoot.Position).Magnitude or 0
+            if not activeTarget
+                or priority > activePriority
+                or (priority == activePriority and tagAt > activeTagAt)
+                or (priority == activePriority and tagAt == activeTagAt and dist < activeDist) then
+                activeTarget, activePriority, activeTagAt, activeDist = plr, priority, tagAt, dist
+            end
+        end
+    end
+    state._atActivePlr = settings.AutoTarget.Enabled and activeTarget or nil
+    if settings.AutoTarget.Enabled and _strafeTarget ~= activeTarget then
+        _strafeTarget = activeTarget
+        state._atCamPlr = activeTarget
+    end
+    local function _atIsActiveTarget(plr)
+        return plr == activeTarget
     end
     -- v277: orbit hold - after a body is finished, keep flying around the map
     -- (~60 speed) until EVERY finished target respawns (or a new body needs a
@@ -16653,13 +16713,14 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if state._shopBusy then return end
     local main = state._mainRemoteOf()
     if not main then return end
+    local _atStompedThisTick = false
     -- Spam Stomp: finish any downed body right next to us (no teleport)
     if settings.AutoTarget.Enabled then
         -- v301: NEWEST selection first - a freshly tagged knocked body is
         -- stomped before older ones instead of waiting for join order
         local _stompOrder = {}
         for _, plr in ipairs(services.Players:GetPlayers()) do
-            if plr ~= LocalPlayer and _atIsTarget(plr) then _stompOrder[#_stompOrder + 1] = plr end
+            if plr ~= LocalPlayer and _atIsActiveTarget(plr) then _stompOrder[#_stompOrder + 1] = plr end
         end
         table.sort(_stompOrder, function(a, b)
             local ta = (state._atTagAt and state._atTagAt[a.UserId]) or 0
@@ -16668,10 +16729,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
             return tostring(a.UserId) < tostring(b.UserId)
         end)
         for _, plr in ipairs(_stompOrder) do
-            -- v176: stomp ONLY players the user tagged "Auto Target" (LMB in the
-            -- player list) - the old loop finished ANY downed body standing next
-            -- to us, including players we never selected
-            if plr ~= LocalPlayer and _atIsTarget(plr) then
+            -- v176: stomp only the single active target; whitelist stays excluded
+            if plr ~= LocalPlayer and _atIsActiveTarget(plr) then
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and be:FindFirstChild("K.O")
@@ -16718,7 +16777,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         _glueOk = false
                     end
                 end
-                if (not ko or ko.Value) and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
+                if not _atStompedThisTick and (not ko or ko.Value) and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v164: compute the body WITHOUT requiring HumanoidRootPart - the
                     -- game removes HRP from knocked characters, which made Spam Stomp
                     -- silently skip almost every downed body
@@ -16773,6 +16832,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 end
                             end)
                         end
+                        if _firedS > 0 then _atStompedThisTick = true end
                         state._stompFires = (state._stompFires or 0) + _firedS
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + _firedS
                         -- v164: recycle the budget on cap instead of abandoning the body -
@@ -16791,11 +16851,11 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     state._atBusy = true
     state._atJustEquipped = false
     local okAT, errAT = pcall(function()
-        -- targets = ONLY players tagged "Auto Target" in the Whitelist tab (multiple supported);
-        -- v151: no fallback - untagged players are never targeted, fired at or stomped
+        -- targets = one active target; retaliation shooters take priority;
+        -- v151: whitelisted players are never targeted, fired at or stomped
         local list = {}
         for _, plr in ipairs(services.Players:GetPlayers()) do
-            if plr ~= LocalPlayer and _atIsTarget(plr) then
+            if not _atStompedThisTick and plr ~= LocalPlayer and _atIsActiveTarget(plr) then
                 local c = plr.Character
                 if c then
                     -- v158: downed (K.O) bodies are handled ONLY by the stomp pass -
@@ -16822,6 +16882,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         -- v301: the NEWEST selection attacks first, distance is the tiebreak -
         -- retargeting to a freshly tagged player no longer waits for the old one
         table.sort(list, function(a, b)
+            local ra = _atIsRetaliation(a.plr) and 1 or 0
+            local rb = _atIsRetaliation(b.plr) and 1 or 0
+            if ra ~= rb then return ra > rb end
             local ta = (state._atTagAt and state._atTagAt[a.plr.UserId]) or 0
             local tb = (state._atTagAt and state._atTagAt[b.plr.UserId]) or 0
             if ta ~= tb then return ta > tb end
@@ -16855,7 +16918,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         -- the map, leaving mangled "plasticine" remains. Also capped at 6 stomps per
         -- body (K.O can stay true on a corpse until respawn).
         for _, plr in ipairs(services.Players:GetPlayers()) do
-            if plr ~= LocalPlayer and _atIsTarget(plr) then
+            if plr ~= LocalPlayer and _atIsActiveTarget(plr) then
                 local c = plr.Character
                 local be = c and c:FindFirstChild("BodyEffects")
                 local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
@@ -16937,7 +17000,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         _glueOk = false
                     end
                 end
-                if (not ko or ko.Value) and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
+                if not _atStompedThisTick and (not ko or ko.Value) and _glueOk and state._stompable(c) and (state._atStompCount[plr.UserId] or 0) < 6 then
                     -- v160: glue to the LAST GROUND position - the game parks knocked
                     -- character models high in the sky, so gluing to their parts
                     -- teleported us into the sky and stomps never landed on the body
@@ -16998,6 +17061,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 end
                             end)
                         end
+                        if _firedS > 0 then _atStompedThisTick = true end
                         state._stompFires = (state._stompFires or 0) + _firedS
                         state._atStompCount[plr.UserId] = (state._atStompCount[plr.UserId] or 0) + _firedS
                         -- v165: recycle the budget INSTANTLY - stomping must never be
@@ -17014,8 +17078,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         -- v402: the v199 reload block moved ABOVE pass 1 - its old spot sat after
         -- the pass-1 glue, whose `return` skipped it during every stomp, so an
         -- empty gun never reloaded while (and right after) finishing a body
-        -- pass 2: attack the closest alive tagged target (orbit keeps its own flight)
+        -- pass 2: attack the active target (retaliation first; orbit keeps its flight)
         for _, e in ipairs(list) do
+            if _atStompedThisTick then break end
             do
                 -- v150: fly around the target with the orbit engine; silent aim is forced
                 -- onto this player via _strafeTarget, so the cursor position is irrelevant
@@ -17065,7 +17130,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                                 -- report nil ammo as well and must never land in
                                 -- the hands ("holding a sword, cannot shoot" bug)
                                 -- v419: gun check is normalized now (see _isGunTool)
-                                if state._isGunTool(t) and ((settings.AutoTarget.Gun or "") == "" or t.Name == settings.AutoTarget.Gun) then
+                                if state._isGunTool(t) and (t.Name == settings.AutoTarget.Gun) then
                                     local am = state._gunAmmoOf(t)
                                     -- v298: an empty gun must STAY armed - reload
                                     -- happens in the hands; the old am>0 check
@@ -17100,7 +17165,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                         -- v293: with the Gun picker set, the trigger reads THAT gun
                         -- (the held tool can be a melee while AT re-arms the gun)
                         local _gunSel3 = settings.AutoTarget.Gun or ""
-                        local _tGun = _tHeld
+                        local _tGun = _gunSel3 ~= "" and _tHeld or nil
                         if _gunSel3 ~= "" and (not _tHeld or _tHeld.Name ~= _gunSel3) then
                             local _bp3 = LocalPlayer:FindFirstChildOfClass("Backpack")
                             _tGun = _bp3 and _bp3:FindFirstChild(_gunSel3)
@@ -17143,8 +17208,8 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                 for _, tool2 in ipairs(char:GetChildren()) do
                     if tool2:IsA("Tool") then
                         -- v419: gun check is normalized now (see _isGunTool)
-                        -- v284: gun picker - fire only the chosen gun (empty = all)
-                        if state._isGunTool(tool2) and ((settings.AutoTarget.Gun or "") == "" or tool2.Name == settings.AutoTarget.Gun) then
+                        -- v284: gun picker - fire only the chosen gun (empty = no gun)
+                        if state._isGunTool(tool2) and (tool2.Name == settings.AutoTarget.Gun) then
                             local _am2 = state._gunAmmoOf(tool2)
                             -- v196/v199: empty gun (0/40) = reload inside Auto
                             -- Target - retries every 0.4s; one shared reload key
@@ -17174,7 +17239,9 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
                     end
                 end
                 if #_fireQ > 0 and not (e.plr.Character and e.plr.Character:FindFirstChildOfClass("ForceField")) then
+                    local _fireTarget = e.plr
                     task.defer(function()
+                        if state._atActivePlr ~= _fireTarget then return end
                         for _, _fq in ipairs(_fireQ) do
                             if _fq and _fq.Parent then pcall(function() _fq:Activate() end) end
                         end
@@ -17364,64 +17431,98 @@ local _rfState = {
     nextMaint = 0,
 }
 _rfRearm = function(on)
+    if _rfState.restoreList then
+        for _, list in pairs(_rfState.cached) do
+            _rfState.restoreList(list)
+        end
+    end
+    for _, c in pairs(_rfState.conns) do pcall(function() c:Disconnect() end) end
+    table.clear(_rfState.conns)
+    table.clear(_rfState.hooked)
+    table.clear(_rfState.queued)
+    table.clear(_rfState.cached)
     if on then
-        table.clear(_rfState.cached)
-        table.clear(_rfState.hooked)
         _rfState.nextScan = 0
         _rfState.nextMaint = 0
-    else
-        for _, c in pairs(_rfState.conns) do pcall(function() c:Disconnect() end) end
-        table.clear(_rfState.conns)
-        table.clear(_rfState.hooked)
-        table.clear(_rfState.queued)
     end
 end
+
+_rfState.isCooldownName = function(name)
+    local n = tostring(name or ""):lower()
+    return n:find("cool", 1, true) ~= nil
+        or n:find("delay", 1, true) ~= nil
+        or n == "rate"
+        or n == "firerate"
+        or n == "fire_rate"
+        or n == "cd"
+        or (n:find("next", 1, true) ~= nil and n:find("shot", 1, true) ~= nil)
+        or (n:find("last", 1, true) ~= nil and n:find("shot", 1, true) ~= nil)
+end
+
 local function _rfZeroList(list)
-    -- v418: Floor 0 = unlimited fire rate = the per-shot gun logic runs flat
-    -- out and the FPS tanks while the bind is held; 0.05s stays the minimum
     local floor = math.max(settings.RapidFire.Floor or 0, 0.05)
     for _, item in ipairs(list) do
-        local fn = item.fn
         for _, i in ipairs(item.idx) do
-            -- v515: only touch cooldown-like values (0 < v <= 3) - copy
-            -- guns keep ammo/damage as numeric upvalues too, and zeroing
-            -- those blocked all shots
-            local ok, val = pcall(debug.getupvalue, fn, i)
-            if ok and type(val) == "number" and val > floor and val <= 3 then
-                pcall(debug.setupvalue, fn, i, floor)
+            local ok, name, value = pcall(debug.getupvalue, item.fn, i)
+            if ok and _rfState.isCooldownName(name) and type(value) == "number" and value > floor and value <= 3 then
+                if item.original[i] == nil then item.original[i] = value end
+                pcall(debug.setupvalue, item.fn, i, floor)
             end
         end
     end
 end
+
+_rfState.restoreList = function(list)
+    for _, item in ipairs(list) do
+        for i, original in pairs(item.original) do
+            pcall(debug.setupvalue, item.fn, i, original)
+        end
+    end
+end
+
 local function _rfScanTool(tool)
     local list = {}
     pcall(function()
         for _, v in ipairs(getconnections(tool.Activated)) do
             local fn = v.Function
             if type(fn) == "function" then
-                local idxs = {}
+                local idxs, original = {}, {}
                 local ok, info = pcall(debug.getinfo, fn)
                 if ok and type(info) == "table" and info.nups then
                     for i = 1, info.nups do
-                        local ok2, c = pcall(debug.getupvalue, fn, i)
-                        if ok2 and type(c) == "number" and c > 0 and c <= 3 then
+                        local ok2, name, value = pcall(debug.getupvalue, fn, i)
+                        if ok2 and _rfState.isCooldownName(name) and type(value) == "number" and value > 0 and value <= 3 then
                             table.insert(idxs, i)
-                            pcall(debug.setupvalue, fn, i, 0)
+                            original[i] = value
                         end
                     end
                 elseif type(getupvalues) == "function" then
                     local ok3, ups = pcall(getupvalues, fn)
                     if ok3 and type(ups) == "table" then
-                        for i, c in pairs(ups) do
-                            if type(i) == "number" and type(c) == "number" and c > 0 and c <= 3 then
-                                table.insert(idxs, i)
-                                pcall(debug.setupvalue, fn, i, 0)
+                        for key, value in pairs(ups) do
+                            local index = type(key) == "number" and key or nil
+                            local name = type(key) == "string" and key or nil
+                            if not index then
+                                local n = 1
+                                while true do
+                                    local okName, upname = pcall(debug.getupvalue, fn, n)
+                                    if not okName or upname == nil then break end
+                                    if upname == key then index, name = n, upname break end
+                                    n = n + 1
+                                end
+                            elseif not name then
+                                local okName, upname = pcall(debug.getupvalue, fn, index)
+                                if okName then name = upname end
+                            end
+                            if index and _rfState.isCooldownName(name) and type(value) == "number" and value > 0 and value <= 3 then
+                                table.insert(idxs, index)
+                                original[index] = value
                             end
                         end
                     end
                 end
                 if #idxs > 0 then
-                    table.insert(list, { fn = fn, idx = idxs })
+                    table.insert(list, { fn = fn, idx = idxs, original = original })
                 end
             end
         end
