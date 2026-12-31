@@ -2411,7 +2411,8 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
     local HitPosition = _camGetHitPosition(_Camlock.Target)
     if not HitPosition then return end
-    local Smoothing = 1 - math.clamp(settings.Camlock.Smooth or 0, 0, 1)
+    local Smoothness = math.clamp(settings.Camlock.Smooth or 0, 0, 1)
+    local Smoothing = 1 - Smoothness
     if settings.Camlock.PullStrengthEnabled then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
         if RootPart then
@@ -2432,6 +2433,13 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         local ed = ec.d[settings.Camlock.EasingDirection]
         if not ed then ed = Enum.EasingDirection[settings.Camlock.EasingDirection] ec.d[settings.Camlock.EasingDirection] = ed end
         EasedSmoothing = math.clamp(services.TweenService:GetValue(Smoothing, es, ed), 0.05, 1)
+        if not settings.Camlock.PullStrengthEnabled then
+            if Smoothness <= 0 then
+                EasedSmoothing = 1
+            elseif Smoothness >= 1 then
+                EasedSmoothing = 0.05
+            end
+        end
     end
     camera.CFrame = camera.CFrame:Lerp(services._cframeNew(camera.CFrame.Position, HitPosition), EasedSmoothing)
 end)
@@ -6448,10 +6456,23 @@ do
         return state.NovaUI and state.NovaUI.Extra
     end
 
+    state._applyAvatarVisualState = function(char)
+        if not char then return end
+        local extra = avatarExtra()
+        if extra and type(extra.SetVisualState) == "function" then
+            pcall(extra.SetVisualState, char, {
+                Headless = settings.Avatar.Headless,
+                NoAccessories = settings.Avatar.NoAccessories,
+            })
+        else
+            if state._setHeadless then pcall(state._setHeadless, char, settings.Avatar.Headless) end
+            if state._accSetHidden then pcall(state._accSetHidden, char, settings.Avatar.NoAccessories) end
+        end
+    end
+
     local function applyCurrentAvatarState(char, skipKorblox)
         local extra = avatarExtra()
-        if state._setHeadless then pcall(state._setHeadless, char, settings.Avatar.Headless) end
-        if state._accSetHidden then pcall(state._accSetHidden, char, settings.Avatar.NoAccessories) end
+        state._applyAvatarVisualState(char)
         if not skipKorblox and extra and type(extra.SetKorblox) == "function" then
             pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
         end
@@ -6547,6 +6568,7 @@ do
         grid.Name = "CopiedEmotes"
         grid.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
         grid.BorderSizePixel = 0
+        grid.ClipsDescendants = true
         grid.AutomaticSize = Enum.AutomaticSize.Y
         grid.Size = UDim2.new(1, 0, 0, 0)
         grid.LayoutOrder = panel:_nextOrder()
@@ -6568,6 +6590,26 @@ do
         padding.Parent = grid
         label.Visible = false
         grid.Visible = false
+
+        local copyButton = panel:AddButton({
+            Name = "Copy Emotes",
+            Callback = function()
+                local current = avatarExtra()
+                local character = LocalPlayer.Character
+                if not current or type(current.CopyEmotes) ~= "function" then
+                    state._toast("Avatar: emotes unavailable")
+                    return
+                end
+                local callOk, ok, err = pcall(current.CopyEmotes, character)
+                if not callOk then
+                    state._toast("Avatar: " .. tostring(ok))
+                elseif not ok then
+                    state._toast("Avatar: " .. tostring(err or "copy failed"))
+                else
+                    state._toast("Avatar: emotes copied")
+                end
+            end,
+        })
 
         local stopButton = Instance.new("TextButton")
         stopButton.Name = "StopEmote"
@@ -6623,6 +6665,8 @@ do
             end
             label.Visible = #emotes > 0
             grid.Visible = label.Visible
+            local copyInstance = copyButton.Instance or copyButton
+            if copyInstance then copyInstance.Visible = label.Visible end
             stopButton.LayoutOrder = #emotes + 1
             for index, emote in ipairs(emotes) do
                 local button = Instance.new("TextButton")
@@ -7258,6 +7302,7 @@ end
 end)()
 end
  yOff = yOff + 35
+            end
             do
     (function()
     local control
@@ -7361,7 +7406,6 @@ end
                 end, nil, 0.05)
             end
  yOff = yOff + 38
-            end
             if not (state._isCopy and state._siUnsupported) then
             do
     (function()
@@ -8090,6 +8134,9 @@ end
             end })
             if state._avatarCreateEmoteGrid then state._avatarCreateEmoteGrid(panel) end
             local function syncPreview()
+                if state._applyAvatarVisualState then
+                    state._applyAvatarVisualState(LocalPlayer.Character)
+                end
                 preview:SetState({
                     Headless = settings.Avatar.Headless,
                     NoAccessories = settings.Avatar.NoAccessories,
@@ -8101,7 +8148,6 @@ end
                 Default = settings.Avatar.Headless,
                 Callback = function(value)
                     settings.Avatar.Headless = value
-                    if LocalPlayer.Character then state._setHeadless(LocalPlayer.Character, value) end
                     syncPreview()
                     _novaPreviewChanged()
                 end,
@@ -8111,7 +8157,6 @@ end
                 Default = settings.Avatar.NoAccessories,
                 Callback = function(value)
                     settings.Avatar.NoAccessories = value
-                    if LocalPlayer.Character then state._accSetHidden(LocalPlayer.Character, value) end
                     syncPreview()
                     _novaPreviewChanged()
                 end,
@@ -11318,11 +11363,11 @@ _loadConfig = function(name)
             if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
             if LocalPlayer.Character then
                 pcall(function()
-                    state._setHeadless(LocalPlayer.Character, settings.Avatar.Headless)
-                    if settings.Avatar.NoAccessories then
-                        state._accSetHidden(LocalPlayer.Character, true)
+                    if state._applyAvatarVisualState then
+                        state._applyAvatarVisualState(LocalPlayer.Character)
                     else
-                        state._accSetHidden(LocalPlayer.Character, false)
+                        state._setHeadless(LocalPlayer.Character, settings.Avatar.Headless)
+                        state._accSetHidden(LocalPlayer.Character, settings.Avatar.NoAccessories)
                     end
                 end)
             end
@@ -12632,8 +12677,12 @@ do
         if not okApply then return false, tostring(applyOk) end
         if not applyOk then return false, tostring(applyError or "apply failed") end
         state._setAvatarTarget(nickname or userId, userId)
-        state._setHeadless(char, settings.Avatar.Headless)
-        state._accSetHidden(char, settings.Avatar.NoAccessories)
+        if state._applyAvatarVisualState then
+            state._applyAvatarVisualState(char)
+        else
+            state._setHeadless(char, settings.Avatar.Headless)
+            state._accSetHidden(char, settings.Avatar.NoAccessories)
+        end
         local extra = state.NovaUI and state.NovaUI.Extra
         if extra and type(extra.SetKorblox) == "function" then
             pcall(extra.SetKorblox, char, settings.Avatar.Korblox)
@@ -17022,7 +17071,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not camAT then return end
     local _camP = camAT.CFrame.Position
     if (aimAT - _camP).Magnitude > 1 then
-        local alphaAT = math.clamp(1 - math.clamp(settings.Camlock.Smooth or 0, 0, 1), 0.05, 1)
+        local smoothnessAT = math.clamp(settings.Camlock.Smooth or 0, 0, 1)
+        local alphaAT = 1 - smoothnessAT
+        if smoothnessAT <= 0 then
+            alphaAT = 1
+        elseif smoothnessAT >= 1 then
+            alphaAT = 0.05
+        end
+        alphaAT = math.clamp(alphaAT, 0.05, 1)
         camAT.CFrame = camAT.CFrame:Lerp(CFrame.new(_camP, aimAT), alphaAT)
     end
 end)))
@@ -17507,8 +17563,12 @@ table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(char
             end)
         end
     end)
-    state._setHeadless(char, settings.Avatar.Headless)
-    state._accSetHidden(char, settings.Avatar.NoAccessories)
+    if state._applyAvatarVisualState then
+        state._applyAvatarVisualState(char)
+    else
+        state._setHeadless(char, settings.Avatar.Headless)
+        state._accSetHidden(char, settings.Avatar.NoAccessories)
+    end
     _camDisable()
 end))
 

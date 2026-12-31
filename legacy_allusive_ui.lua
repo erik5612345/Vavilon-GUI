@@ -1862,6 +1862,12 @@ state._setHeadless = function(char, enabled)
         end
     end
 end
+
+state._applyAvatarVisualState = function(char)
+    if not char then return end
+    state._setHeadless(char, settings.Avatar.Headless)
+    state._accSetHidden(char, settings.Avatar.NoAccessories)
+end
 -- v539: copies - camlock must not lock downed bodies by default; the
 -- universal knock check (works even when the copy renames the K.O flag)
 -- is ON here. A loaded config can still change it deliberately.
@@ -2302,7 +2308,8 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
     local HitPosition = _camGetHitPosition(_Camlock.Target)
     if not HitPosition then return end
-    local Smoothing = 1 - math.clamp(settings.Camlock.Smooth or 0, 0, 1)
+    local Smoothness = math.clamp(settings.Camlock.Smooth or 0, 0, 1)
+    local Smoothing = 1 - Smoothness
     if settings.Camlock.PullStrengthEnabled then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
         if RootPart then
@@ -2323,6 +2330,13 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         local ed = ec.d[settings.Camlock.EasingDirection]
         if not ed then ed = Enum.EasingDirection[settings.Camlock.EasingDirection] ec.d[settings.Camlock.EasingDirection] = ed end
         EasedSmoothing = math.clamp(services.TweenService:GetValue(Smoothing, es, ed), 0.05, 1)
+        if not settings.Camlock.PullStrengthEnabled then
+            if Smoothness <= 0 then
+                EasedSmoothing = 1
+            elseif Smoothness >= 1 then
+                EasedSmoothing = 0.05
+            end
+        end
     end
     camera.CFrame = camera.CFrame:Lerp(services._cframeNew(camera.CFrame.Position, HitPosition), EasedSmoothing)
 end)
@@ -9130,10 +9144,6 @@ local function _buildPageContent(page, tabName)
                 settings.Silent.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 35
-            _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 38
             -- v386: no Spread module exists in Hood Customs - the hook never
             -- found one, so the slider is Da Hood only
             if state.GameProfile ~= "HoodCustoms" then
@@ -9145,6 +9155,10 @@ local function _buildPageContent(page, tabName)
                 _makeDropdown(panel, yOff, "Aim Part", _apOpts, table.find(_apOpts, settings.Silent.AimPart) or 1, function(i, v) settings.Silent.AimPart = v end) yOff = yOff + 42
             end
             end
+            _makeToggle(panel, yOff, "Auto Prediction (ping)", "silent_autopred", settings.Silent.AutoPrediction, function(v) settings.Silent.AutoPrediction = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 35
+            _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 38
             if not (state._isCopy and state._siUnsupported) then
             _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end, true) yOff = yOff + 35
             if settings.Silent.PriorityOnly then
@@ -9292,18 +9306,17 @@ local function _buildPageContent(page, tabName)
             _makeText(panel, yOff, "━━━ Avatar ━━━", 24) yOff = yOff + 27
             _makeToggle(panel, yOff, "Headless", "avatar_headless", settings.Avatar.Headless, function(v)
                 settings.Avatar.Headless = v
-                if LocalPlayer.Character then
-                    state._setHeadless(LocalPlayer.Character, v)
-                end
+                if LocalPlayer.Character then state._applyAvatarVisualState(LocalPlayer.Character) end
             end) yOff = yOff + 37
             _makeToggle(panel, yOff, "Hide Accessories", "avatar_noacc", settings.Avatar.NoAccessories, function(v)
                 settings.Avatar.NoAccessories = v
                 -- v152: reversible hide (transparency), Eject can fully restore it
-                if LocalPlayer.Character then
-                    state._accSetHidden(LocalPlayer.Character, v)
-                end
+                if LocalPlayer.Character then state._applyAvatarVisualState(LocalPlayer.Character) end
             end) yOff = yOff + 37
-            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v) settings.Avatar.Korblox = v end) yOff = yOff + 37
+            _makeToggle(panel, yOff, "Korblox (Right Leg)", "avatar_korblox", settings.Avatar.Korblox, function(v)
+                settings.Avatar.Korblox = v
+                if LocalPlayer.Character then state._applyAvatarVisualState(LocalPlayer.Character) end
+            end) yOff = yOff + 37
             -- v394: the gun-skin loader hooks Da Hood skin modules that
             -- do not exist in Hood Customs - the whole skins column is
             -- Da Hood only; HC gets just the Avatar toggles above
@@ -14381,6 +14394,7 @@ end))
                     end
                 end
             end
+            state._applyAvatarVisualState(char)
         end
     end)
     task.spawn(function()
@@ -17313,7 +17327,14 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not camAT then return end
     local _camP = camAT.CFrame.Position
     if (aimAT - _camP).Magnitude > 1 then
-        local alphaAT = math.clamp(1 - math.clamp(settings.Camlock.Smooth or 0, 0, 1), 0.05, 1)
+        local smoothnessAT = math.clamp(settings.Camlock.Smooth or 0, 0, 1)
+        local alphaAT = 1 - smoothnessAT
+        if smoothnessAT <= 0 then
+            alphaAT = 1
+        elseif smoothnessAT >= 1 then
+            alphaAT = 0.05
+        end
+        alphaAT = math.clamp(alphaAT, 0.05, 1)
         camAT.CFrame = camAT.CFrame:Lerp(CFrame.new(_camP, aimAT), alphaAT)
     end
 end)))
