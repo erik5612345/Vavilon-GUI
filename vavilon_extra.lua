@@ -72,7 +72,10 @@ end
 
 local function visibleModel(): any
     local clone = state.clone
-    if clone and clone.Parent then return clone end
+    if clone then
+        local ok, parent = pcall(function() return clone.Parent end)
+        if ok and parent then return clone end
+    end
     return LocalPlayer.Character
 end
 
@@ -540,15 +543,40 @@ end
 
 local refresh -- объявлено заранее: нужен в RenderStep внутри bind
 
+local function setCloneParent(clone: any, camera: any): boolean
+    if state.clone ~= clone or not camera then return false end
+    local ok, parent = pcall(function()
+        clone.Parent = camera
+        return clone.Parent
+    end)
+    return ok and parent == camera
+end
+
+local function recoverClone(clone: any)
+    local current = state.clone == clone
+    if current then state.clone = nil end
+    pcall(function() clone:Destroy() end)
+    if current and not state.recovering and (state.target or state.korblox) then
+        state.recovering = true
+        task.spawn(refresh)
+        task.delay(2, function() state.recovering = false end)
+    end
+end
+
 local function bind(source: any)
     unbind()
     local clone = state.clone
     if not clone then return end
     local sourceHumanoid = getHumanoid(source)
     local sourceRoot = source:FindFirstChild("HumanoidRootPart")
-    local cloneHumanoid = getHumanoid(clone)
-    local cloneRoot = clone:FindFirstChild("HumanoidRootPart")
-    if not sourceHumanoid or not sourceRoot or not cloneHumanoid or not cloneRoot then return end
+    local cloneOk, cloneHumanoid, cloneRoot = pcall(function()
+        return getHumanoid(clone), clone:FindFirstChild("HumanoidRootPart")
+    end)
+    if not cloneOk or not cloneHumanoid or not cloneRoot then
+        recoverClone(clone)
+        return
+    end
+    if not sourceHumanoid or not sourceRoot then return end
 
     local sourceJoints: any = {}
     local cloneJoints: any = {}
@@ -646,8 +674,11 @@ local function bind(source: any)
         end
     end))
 
-    clone.Parent = workspace.CurrentCamera
-    cloneRoot.Anchored = true
+    if workspace.CurrentCamera and not setCloneParent(clone, workspace.CurrentCamera) then
+        recoverClone(clone)
+        return
+    end
+    pcall(function() cloneRoot.Anchored = true end)
     pcall(collectClone)
     queueRebuild()
 
@@ -690,13 +721,8 @@ local function bind(source: any)
             enforceHidden(source)
             local camera = workspace.CurrentCamera
             if camera and clone.Parent ~= camera then
-                local ok = pcall(function() clone.Parent = camera end)
-                if not ok or not clone.Parent then
-                    if not state.recovering and state.clone == clone and (state.target or state.korblox) then
-                        state.recovering = true
-                        task.spawn(refresh)
-                        task.delay(2, function() state.recovering = false end)
-                    end
+                if not setCloneParent(clone, camera) then
+                    recoverClone(clone)
                     return
                 end
             end
@@ -724,10 +750,9 @@ local function removeShell()
     unbind()
     stopEmoteTrack()
     showSource()
-    if state.clone then
-        state.clone:Destroy()
-        state.clone = nil
-    end
+    local clone = state.clone
+    state.clone = nil
+    if clone then pcall(function() clone:Destroy() end) end
     state.animationSet = nil
 end
 
@@ -746,7 +771,7 @@ local function createClone(description: any, korblox: boolean): (any, string?)
     local cloneHumanoid = getHumanoid(clone)
     local cloneRoot = clone:FindFirstChild("HumanoidRootPart")
     if not cloneHumanoid or not cloneRoot then
-        clone:Destroy()
+        pcall(function() clone:Destroy() end)
         return nil, "клон собран не полностью"
     end
     for _, object in ipairs(clone:GetDescendants()) do
@@ -814,14 +839,17 @@ function refresh(callback: any)
         local animationSet = if target then loadAnimationSet(description) else nil
         local clone, err = createClone(description, korblox)
         if stale() then
-            if clone then clone:Destroy() end
+            if clone then pcall(function() clone:Destroy() end) end
             return done(false, "запрос устарел")
         end
         if not clone then return done(false, err) end
 
         unbind()
-        if state.clone then state.clone:Destroy() end
+        local previousClone = state.clone
         state.clone = clone
+        if previousClone and previousClone ~= clone then
+            pcall(function() previousClone:Destroy() end)
+        end
         state.animationSet = animationSet
         state.appliedTarget, state.appliedKorblox = target, korblox
 
@@ -893,10 +921,9 @@ local function onCharacterRemoving()
     unbind()
     stopEmoteTrack()
     showSource()
-    if state.clone then
-        state.clone:Destroy()
-        state.clone = nil
-    end
+    local clone = state.clone
+    state.clone = nil
+    if clone then pcall(function() clone:Destroy() end) end
 end
 
 local function onCharacterAdded(character: any)
