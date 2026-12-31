@@ -2236,25 +2236,42 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     return Closest
 end
 
-local _Camlock = { Target = nil, Active = false, Connection = nil }
+local _Camlock = { Target = nil, Active = false, Connection = nil, AutoTarget = false }
 _Camlock.PauseForSilent = function()
     return _Camlock.SilentOn and _Camlock.SilentOn() == true
 end
 
 local _camUpdate = CTN_NO_VIRTUALIZE(function()
     state._camlockActive = _Camlock.Active
-    local silentPaused = _Camlock.PauseForSilent()
     if not settings.Camlock.Enabled then
         _Camlock.Active = false
         _Camlock.Target = nil
+        _Camlock.AutoTarget = false
         return
     end
-    if silentPaused then return end
+    local autoCamActive = false
+    if settings.AutoTarget.Enabled then
+        local autoCamTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
+        if autoCamTarget and autoCamTarget.Parent and autoCamTarget.Character and (_Camlock.Active or settings.Camlock.Mode == "Always") then
+            _Camlock.Target = autoCamTarget
+            _Camlock.Active = true
+            _Camlock.AutoTarget = true
+            autoCamActive = true
+        end
+    end
+    if not autoCamActive and _Camlock.AutoTarget then
+        _Camlock.Active = false
+        _Camlock.Target = nil
+        _Camlock.AutoTarget = false
+    end
+    local silentPaused = _Camlock.PauseForSilent()
+    if silentPaused and not autoCamActive then return end
     if settings.Camlock.Mode == "Always" and not _Camlock.Active then
         local autoTarget = _camGetBestTarget()
         if autoTarget then
             _Camlock.Target = autoTarget
             _Camlock.Active = true
+            _Camlock.AutoTarget = false
         end
     end
     if not _Camlock.Active then return end
@@ -2285,7 +2302,7 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
     local HitPosition = _camGetHitPosition(_Camlock.Target)
     if not HitPosition then return end
-    local Smoothing = settings.Camlock.Smooth
+    local Smoothing = 1 - math.clamp(settings.Camlock.Smooth or 0, 0, 1)
     if settings.Camlock.PullStrengthEnabled then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
         if RootPart then
@@ -2296,9 +2313,6 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
             end
         end
     end
-    if settings.Sticky and settings.Sticky.Enabled then
-        Smoothing = 1
-    end
     local EasedSmoothing
     do
         -- v575: Enum.EasingStyle[..] does a key search per frame; memoize it
@@ -2308,7 +2322,7 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         if not es then es = Enum.EasingStyle[settings.Camlock.EasingStyle] ec.s[settings.Camlock.EasingStyle] = es end
         local ed = ec.d[settings.Camlock.EasingDirection]
         if not ed then ed = Enum.EasingDirection[settings.Camlock.EasingDirection] ec.d[settings.Camlock.EasingDirection] = ed end
-        EasedSmoothing = services.TweenService:GetValue(Smoothing, es, ed)
+        EasedSmoothing = math.clamp(services.TweenService:GetValue(Smoothing, es, ed), 0.05, 1)
     end
     camera.CFrame = camera.CFrame:Lerp(services._cframeNew(camera.CFrame.Position, HitPosition), EasedSmoothing)
 end)
@@ -2339,9 +2353,14 @@ end
 local function _camEnable()
     if not settings.Camlock.Enabled then return end
     local target = _camGetBestTarget()
+    if settings.AutoTarget.Enabled then
+        local autoTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
+        if autoTarget and autoTarget.Parent and autoTarget.Character then target = autoTarget end
+    end
     if target then
         _Camlock.Target = target
         _Camlock.Active = true
+        _Camlock.AutoTarget = false
         _Camlock.bind()
     end
 end
@@ -2349,6 +2368,7 @@ end
 local function _camDisable()
     _Camlock.Active = false
     _Camlock.Target = nil
+    _Camlock.AutoTarget = false
 end
 
 _Camlock.bind()
@@ -9176,7 +9196,7 @@ local function _buildPageContent(page, tabName)
                     if m == "Always" then _camDisable() end
                 else
                     settings.Camlock.Enabled = v
-                    if not v then _camDisable() end
+                    if not v then _camDisable() elseif v then pcall(_camEnable) end
                 end
             end, true) yOff = yOff + 35
             if settings.Camlock.Enabled then
@@ -17265,12 +17285,12 @@ end))
 -- silent is Unsupported, Auto Target locks the camera on its current target
 -- (Head first) while it attacks - manual camlock still wins when armed.
 table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
-    if not state._isCopy or not state._siUnsupported then return end
+    if settings.Camlock.Enabled then return end
     if not settings.AutoTarget.Enabled then state._atCamPlr = nil return end
     -- v551: the lock survives the user's death and the target's respawn -
     -- _strafeTarget is volatile, _atCamPlr holds until AT disarms or the
     -- player leaves. Manual camlock on a DIFFERENT player still wins.
-    local tgtAT = _strafeTarget or state._atCamPlr
+    local tgtAT = state._atActivePlr or state._atCamPlr or _strafeTarget
     if not tgtAT then return end
     if not tgtAT.Parent then state._atCamPlr = nil return end
     local cAT = tgtAT.Character
@@ -17293,7 +17313,8 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not camAT then return end
     local _camP = camAT.CFrame.Position
     if (aimAT - _camP).Magnitude > 1 then
-        camAT.CFrame = CFrame.new(_camP, aimAT)
+        local alphaAT = math.clamp(1 - math.clamp(settings.Camlock.Smooth or 0, 0, 1), 0.05, 1)
+        camAT.CFrame = camAT.CFrame:Lerp(CFrame.new(_camP, aimAT), alphaAT)
     end
 end)))
 -- v301: CTN-wrapped so a C stack overflow here feeds the storm breaker
