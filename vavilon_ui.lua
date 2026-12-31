@@ -52,6 +52,8 @@ local state: any = {
     previewViewport = nil,
     emote = nil,
     emoteData = nil,
+    headless = false,
+    noAccessories = false,
     recovering = false,
 }
 
@@ -59,6 +61,7 @@ local idCache: any = {}
 local descriptionCache: any = {} -- [userId] = HumanoidDescription (не изменять, только Clone)
 local animationCache: any = {}
 local hidden: any = {} -- объект source -> исходная Transparency
+local visualOriginal: any = setmetatable({}, { __mode = "k" })
 local originalAnimations: any = setmetatable({}, { __mode = "k" })
 local bindings: any = {}
 local lifeConnections: any = {}
@@ -369,6 +372,60 @@ local function isToolObject(object: any): boolean
     return object:IsA("Tool") or object:FindFirstAncestorOfClass("Tool") ~= nil
 end
 
+local function visualObjectHidden(object: any): boolean
+    if isToolObject(object) then return false end
+    local current = object
+    while current do
+        if state.noAccessories and current:IsA("Accessory") then return true end
+        if state.headless and (current.Name == "Head" or current.Name == "Face") then return true end
+        current = current.Parent
+    end
+    return false
+end
+
+local function visualBase(object: any)
+    local original = visualOriginal[object]
+    if not original then
+        local transparency = object.Transparency
+        local ltm = object.LocalTransparencyModifier
+        if hidden[object] ~= nil then
+            transparency = hidden[object]
+            ltm = 0
+        end
+        original = {
+            transparency = transparency,
+            ltm = ltm,
+        }
+        visualOriginal[object] = original
+    end
+    return original
+end
+
+local function setVisualObjectHidden(object: any, hide: boolean)
+    if isToolObject(object) then return end
+    local original = visualBase(object)
+    pcall(function()
+        if hide then
+            object.Transparency = 1
+            object.LocalTransparencyModifier = 1
+        else
+            object.Transparency = original.transparency
+            object.LocalTransparencyModifier = original.ltm
+        end
+    end)
+end
+
+local function applyVisualStateToModel(model: any)
+    if not model then return end
+    pcall(function()
+        for _, object in ipairs(model:GetDescendants()) do
+            if object:IsA("BasePart") or object:IsA("Decal") then
+                setVisualObjectHidden(object, visualObjectHidden(object))
+            end
+        end
+    end)
+end
+
 local function renderPreview(viewport: any, character: any): boolean
     if not viewport or not character or not character.Parent then return false end
     local validCharacter, valid = pcall(function()
@@ -418,6 +475,7 @@ local function renderPreview(viewport: any, character: any): boolean
         world.Parent = viewport
         copy:PivotTo(CFrame.new())
         copy.Parent = world
+        applyVisualStateToModel(copy)
 
         local boxCFrame, boxSize = copy:GetBoundingBox()
         local camera = Instance.new("Camera")
@@ -439,9 +497,17 @@ end
 
 local function restoreHiddenObject(object: any, transparency: any)
     hidden[object] = nil
+    local original = visualOriginal[object]
     pcall(function()
-        if transparency ~= nil then object.Transparency = transparency end
-        object.LocalTransparencyModifier = 0
+        local base = transparency
+        if original then
+            base = original.transparency
+        elseif base == nil then
+            base = object.Transparency
+        end
+        local hide = visualObjectHidden(object)
+        object.Transparency = hide and 1 or base
+        object.LocalTransparencyModifier = hide and 1 or (original and original.ltm or 0)
     end)
 end
 
@@ -465,7 +531,10 @@ local function track(object: any)
         return
     end
     if object:IsA("BasePart") or object:IsA("Decal") then
-        if hidden[object] == nil then hidden[object] = object.Transparency end
+        local original = visualBase(object)
+        if hidden[object] == nil then
+            hidden[object] = original.transparency
+        end
         object.Transparency = 1
         object.LocalTransparencyModifier = 1
     end
@@ -506,6 +575,7 @@ local function showSource()
         restoreHiddenObject(object, transparency)
     end
     table.clear(hidden)
+    applyVisualStateToModel(LocalPlayer.Character)
 end
 
 ---------------------------------------------------------------------------
@@ -681,6 +751,7 @@ local function bind(source: any)
     end
     pcall(function() cloneRoot.Anchored = true end)
     pcall(collectClone)
+    applyVisualStateToModel(clone)
     queueRebuild()
 
     local offset = 0
@@ -734,7 +805,10 @@ local function bind(source: any)
             for _, object in ipairs(cloneVisuals) do
                 if isToolObject(object) then
                     object.LocalTransparencyModifier = 0
+                elseif visualObjectHidden(object) then
+                    setVisualObjectHidden(object, true)
                 else
+                    if visualOriginal[object] then setVisualObjectHidden(object, false) end
                     object.LocalTransparencyModifier = if firstPerson then 1 else 0
                 end
             end
@@ -882,10 +956,45 @@ function Extra.SetKorblox(_character: any, enabled: boolean, callback: any): boo
     return true
 end
 
+function Extra.SetVisualState(_character: any, options: any): boolean
+    if type(options) ~= "table" then return false end
+    if options.Headless ~= nil then state.headless = options.Headless == true end
+    if options.NoAccessories ~= nil then state.noAccessories = options.NoAccessories == true end
+    applyVisualStateToModel(state.clone)
+    local character = _character or LocalPlayer.Character
+    if not state.clone and character then
+        applyVisualStateToModel(character)
+    end
+    Extra.UpdatePreview()
+    return true
+end
+
 function Extra.ResetAppearance(_character: any, callback: any): boolean
     state.target = nil
     refresh(callback)
     return true
+end
+
+local function copyEmotesToCharacter(character: any): (boolean, string?)
+    if not state.emoteData then return false, "no copied emotes" end
+    local humanoid = getHumanoid(character)
+    if not humanoid then return false, "no Humanoid" end
+    local description = humanoid:FindFirstChildOfClass("HumanoidDescription")
+    if not description then
+        description = Instance.new("HumanoidDescription")
+        description.Parent = humanoid
+    end
+    local data = state.emoteData
+    local ok, err = pcall(function()
+        description:SetEmotes(data.emotes)
+        description:SetEquippedEmotes(data.equipped)
+    end)
+    if not ok then return false, tostring(err) end
+    return true
+end
+
+function Extra.CopyEmotes(_character: any): (boolean, string?)
+    return copyEmotesToCharacter(_character or LocalPlayer.Character)
 end
 
 function Extra.BindPreview(viewport: any): boolean
@@ -963,6 +1072,7 @@ end
 function Extra.Unload()
     state.generation += 1
     state.target, state.korblox = nil, false
+    state.headless, state.noAccessories = false, false
     state.previewViewport = nil
     for _, connection in ipairs(lifeConnections) do
         connection:Disconnect()
@@ -8577,9 +8687,9 @@ return function(section, options)
 	local row, label = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8 })
 	local niche = Core.new("Frame", {
 		Name = "Niche",
-		AnchorPoint = Vector2.new(0, 0.5),
+		AnchorPoint = Vector2.new(1, 0.5),
 		BackgroundTransparency = 1,
-		Position = UDim2.new(1, -WIDTH, 0.5, -HEIGHT / 2),
+		Position = UDim2.fromScale(1, 0.5),
 		Size = UDim2.fromOffset(WIDTH, HEIGHT),
 		ZIndex = 10,
 		Parent = row,
@@ -10979,6 +11089,12 @@ local function buildExtraAvatarPreview(section, options, container, viewport)
     end
 
     pcall(Extra.BindPreview, viewport)
+    if type(Extra.SetVisualState) == "function" then
+        pcall(Extra.SetVisualState, nil, {
+            Headless = options.Headless == true,
+            NoAccessories = options.NoAccessories == true,
+        })
+    end
     preview:SetCharacter(options.GetCharacter and options.GetCharacter() or Players.LocalPlayer.Character)
     return preview
 end
