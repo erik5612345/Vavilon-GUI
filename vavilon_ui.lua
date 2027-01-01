@@ -8727,6 +8727,27 @@ return function(section, options)
 		ZIndex = 10,
 		Parent = row,
 	})
+	local nicheOffset
+	local function alignNiche()
+		local rowRight = row.AbsolutePosition.X + row.AbsoluteSize.X
+		local listRight = section.List.AbsolutePosition.X + section.List.AbsoluteSize.X
+		local offset = listRight - rowRight
+		if offset == nicheOffset then return end
+		nicheOffset = offset
+		niche.Position = UDim2.new(1, offset, 0.5, 0)
+	end
+	alignNiche()
+	local nicheConnections = {
+		row:GetPropertyChangedSignal("AbsolutePosition"):Connect(alignNiche),
+		row:GetPropertyChangedSignal("AbsoluteSize"):Connect(alignNiche),
+		section.List:GetPropertyChangedSignal("AbsolutePosition"):Connect(alignNiche),
+		section.List:GetPropertyChangedSignal("AbsoluteSize"):Connect(alignNiche),
+	}
+	if section.Tab and section.Tab._registerDemoCleanup then
+		section.Tab:_registerDemoCleanup(function()
+			for _, connection in ipairs(nicheConnections) do connection:Disconnect() end
+		end)
+	end
 	Look.fill(theme, niche, "Pit", 1)
 	local border = Look.outline(theme, niche, { Token = "Edge" })
 
