@@ -3723,7 +3723,7 @@ do
     if _okItems and type(_items) == "table" then
         for _, _it in ipairs(_items) do
             local _num = tostring(_it):match("MouseButton(%d+)")
-            if _num and tonumber(_num) >= 1 then
+            if _num and tonumber(_num) >= 3 then
                 _mouseBtnMap["MouseButton" .. _num] = _it
             end
         end
@@ -3731,8 +3731,6 @@ do
 end
 local _mouseBtnNameOf = function(uin)
     if not uin or not uin.Name then return nil end
-    if uin.Name == "MouseButton4" or uin.Name == "XButton1" then return "MB4" end
-    if uin.Name == "MouseButton5" or uin.Name == "XButton2" then return "MB5" end
     if _mouseBtnMap[uin.Name] then return uin.Name end
     return nil
 end
@@ -9238,7 +9236,7 @@ end
                         break
                     end
                 end
-                state._tgtSel = selectedPlayerId and { [selectedPlayerId] = true } or {}
+                state._tgtSel = state._tgtSel or {}
                 panel._selectedPlayerId = selectedPlayerId
                 for _, child in ipairs(tgtHolder:GetChildren()) do child:Destroy() end
                 local filter = string.lower(tgtSearch.Text or "")
@@ -9263,7 +9261,7 @@ end
                                 panel._selectedPlayerId = nil
                             end
                         else
-                            state._tgtSel = { [player.UserId] = true }
+                            state._tgtSel[player.UserId] = true
                             panel._selectedPlayerId = player.UserId
                         end
                         tgtRebuild()
@@ -9315,7 +9313,7 @@ end
                         end
                         row.TagButton.TextColor3 = statusColor
                     end
-                    if selectedPlayerId == player.UserId then row:SetSelected(true) end
+                    if state._tgtSel[player.UserId] then row:SetSelected(true) end
                     tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 36 + 12)
                 end
             end
@@ -17369,10 +17367,8 @@ local function _legacyInputBegan(input, gpe)
     end
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
-    local _binding = state.NovaUI and state.NovaUI.Binding
-    local _capturing = _binding and type(_binding.isCapturing) == "function" and state._novaWindow and _binding.isCapturing(state._novaWindow)
     local _keybindMenuOpen = state._novaWindow and state._novaWindow._keybindMenuOpen
-    if _keybindCapture or _capturing or _keybindMenuOpen then return end
+    if _keybindCapture or _keybindMenuOpen then return end
     -- v441: mouse buttons dispatch binds exactly like keys
     -- v442: resolved through the safe enum map
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
@@ -17501,29 +17497,6 @@ local function _legacyInputEnded(input)
     end
 end
 table.insert(state.Connections, services.UIS.InputEnded:Connect(_legacyInputEnded))
-
-do
-    local binding = state.NovaUI and state.NovaUI.Binding
-    if binding and binding.subscribe then
-        local unsubscribe = binding.subscribe(function(bind, phase, input)
-            if not bind or (bind.kind ~= "Wheel" and bind.kind ~= "VK") then return end
-            if bind.kind == "VK" and input then return end
-            local synthetic = {
-                UserInputType = Enum.UserInputType.Keyboard,
-                KeyCode = { Name = bind.label },
-                Position = input and input.Position or Vector3.new(0, 0, 0),
-            }
-            if phase == "pressed" then
-                _legacyInputBegan(synthetic, false)
-            elseif phase == "released" then
-                _legacyInputEnded(synthetic)
-            end
-        end)
-        table.insert(state.Connections, {
-            Disconnect = function() unsubscribe() end,
-        })
-    end
-end
 
 -- v444: animation sniffer - EVERY animation played on the local character by
 -- ANY script (cysense, juju, the game itself) is logged ONCE with its id. The
