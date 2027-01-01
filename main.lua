@@ -7781,7 +7781,7 @@ end
             do
     (function()
     local callback = function(v) settings.Camlock.MaxDistance = v end
-    return (panel):AddSlider("Max Distance", 0, 1000, settings.Camlock.MaxDistance or 250, function(value)
+    return (panel):AddSlider("Max Distance", 0, 100000, settings.Camlock.MaxDistance or 250, function(value)
         state.Values["cam_max_dist"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
