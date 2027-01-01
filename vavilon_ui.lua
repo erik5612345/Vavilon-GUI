@@ -450,11 +450,83 @@ local function applyVisualStateToModel(model: any)
     end)
 end
 
+local function descriptionPreviewModel(character: any, visualState: any): any
+    if not character then return nil end
+    visualState = visualState or {}
+    local okDescription, description = pcall(function()
+        if character:IsA("HumanoidDescription") then return character:Clone() end
+        local humanoid = getHumanoid(character)
+        if humanoid and humanoid.GetAppliedDescription then return humanoid:GetAppliedDescription() end
+        return nil
+    end)
+    if not okDescription or not description then return nil end
+    description = description:Clone()
+    if visualState.Korblox then description.RightLeg = KORBLOX_RIGHT_LEG end
+    local okModel, model = pcall(function()
+        return Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
+    end)
+    if okModel and model then return model end
+    if Players.CreateHumanoidModelFromDescriptionAsync then
+        local okAsync, asyncModel = pcall(function()
+            return Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+        end)
+        if okAsync and asyncModel then return asyncModel end
+    end
+    return nil
+end
+
+local function sanitizePreviewModel(model: any)
+    if not model then return end
+    local remove = {}
+    for _, object in ipairs(model:GetDescendants()) do
+        if object:IsA("Script") or object:IsA("LocalScript") or object:IsA("ModuleScript")
+            or object:IsA("LuaSourceContainer") or object:IsA("Animator") or object:IsA("Animation") then
+            table.insert(remove, object)
+        elseif object:IsA("Motor6D") then
+            pcall(function() object.Transform = CFrame.new() end)
+            pcall(function() object.Enabled = true end)
+        elseif object:IsA("BasePart") then
+            pcall(function()
+                object.Anchored = true
+                object.CanCollide = false
+                object.CanQuery = false
+                object.CanTouch = false
+                object.Massless = true
+                object.AssemblyLinearVelocity = Vector3.zero
+                object.AngularVelocity = Vector3.zero
+                object.RotVelocity = Vector3.zero
+            end)
+        end
+    end
+    for _, object in ipairs(remove) do pcall(function() object:Destroy() end) end
+    local root = model:FindFirstChild("HumanoidRootPart", true)
+    if root then
+        pcall(function()
+            root.Anchored = true
+            root.CFrame = CFrame.new(root.Position.X, root.Position.Y, root.Position.Z)
+        end)
+    end
+    local humanoid = getHumanoid(model)
+    if humanoid then
+        pcall(function() humanoid.RequiresNeck = false end)
+        pcall(function() humanoid.EvaluateStateMachine = false end)
+        pcall(function() humanoid.PlatformStand = false end)
+        pcall(function() humanoid.Sit = false end)
+        pcall(function() humanoid.Jump = false end)
+        pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Landed) end)
+        pcall(function() humanoid:BuildRigFromAttachments() end)
+        for _, object in ipairs(model:GetDescendants()) do
+            if object:IsA("Motor6D") then pcall(function() object.Enabled = true end) end
+        end
+    end
+end
+
 local function renderPreview(viewport: any, character: any, visualState: any): boolean
     if not viewport or not character then return false end
     visualState = visualState or {
         Headless = state.headless == true,
         NoAccessories = state.noAccessories == true,
+        Korblox = state.korblox == true,
     }
     local validCharacter, valid = pcall(function()
         local humanoid = getHumanoid(character)
@@ -469,65 +541,31 @@ local function renderPreview(viewport: any, character: any, visualState: any): b
     end)
     if not validCharacter or not valid then return false end
 
-    local copy
+    local copy = descriptionPreviewModel(character, visualState)
+    if not copy then
+        warn("[Vavilon Preview] unable to build a clean R15 model")
+        return false
+    end
     local ok, err = pcall(function()
-        local archivable = {}
-        local function makeArchivable(object)
-            local ok, value = pcall(function() return object.Archivable end)
-            if not ok then return end
-            archivable[object] = value
-            pcall(function() object.Archivable = true end)
-        end
-        makeArchivable(character)
-        for _, object in ipairs(character:GetDescendants()) do makeArchivable(object) end
-        local cloneOk, cloned = pcall(function() return character:Clone() end)
-        for object, value in pairs(archivable) do
-            local target, originalValue = object, value
-            pcall(function() target.Archivable = originalValue end)
-        end
-        if not cloneOk then error(cloned, 0) end
-        copy = cloned
-        local remove = {}
-        for _, object in ipairs(copy:GetDescendants()) do
-            if object:IsA("Tool") then
-                if not object:FindFirstAncestorOfClass("Tool") then
-                    table.insert(remove, object)
-                end
-            elseif object:IsA("LuaSourceContainer") then
-                table.insert(remove, object)
-            elseif object:IsA("BasePart") or object:IsA("Decal") then
-                local head, accessory = visualObjectKinds(object)
-                local hide = (head and visualState.Headless == true)
-                    or (accessory and visualState.NoAccessories == true)
-                local originalTransparency = object.Transparency
-                local originalModifier = object.LocalTransparencyModifier or 0
-                if object:IsA("BasePart") then
-                    object.Anchored = true
-                    object.CanCollide = false
-                    object.CanQuery = false
-                    object.CanTouch = false
-                    object.Massless = true
-                end
-                if hide then
-                    object.Transparency = 1
-                    object.LocalTransparencyModifier = 1
-                elseif originalModifier == 1 then
-                    object.Transparency = 0
-                    object.LocalTransparencyModifier = 0
-                else
-                    object.Transparency = originalTransparency
-                    object.LocalTransparencyModifier = originalModifier
-                end
-            end
-        end
-        for _, object in ipairs(remove) do
-            pcall(function() object:Destroy() end)
-        end
         local root = copy:FindFirstChild("HumanoidRootPart", true)
         local humanoid = getHumanoid(copy)
         if not root then error("нет HumanoidRootPart", 0) end
         if copy:IsA("Model") then
             pcall(function() copy.PrimaryPart = root end)
+        end
+        sanitizePreviewModel(copy)
+        for _, object in ipairs(copy:GetDescendants()) do
+            if object:IsA("BasePart") or object:IsA("Decal") then
+                local head, accessory = visualObjectKinds(object)
+                local hide = (head and visualState.Headless == true)
+                    or (accessory and visualState.NoAccessories == true)
+                if hide then
+                    pcall(function()
+                        object.Transparency = 1
+                        object.LocalTransparencyModifier = 1
+                    end)
+                end
+            end
         end
         if humanoid then
             humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -1170,6 +1208,8 @@ end
 table.insert(lifeConnections, LocalPlayer.CharacterRemoving:Connect(onCharacterRemoving))
 table.insert(lifeConnections, LocalPlayer.CharacterAdded:Connect(onCharacterAdded))
 table.insert(lifeConnections, LocalPlayer.CharacterAppearanceLoaded:Connect(onAppearanceLoaded))
+Extra._descriptionPreviewModel = descriptionPreviewModel
+Extra._sanitizePreviewModel = sanitizePreviewModel
 env.__VavilonExtra = Extra
 
 return Extra
@@ -12618,23 +12658,19 @@ function Section.AddAvatarPreview(self, options)
 		end
 		return Instance.new("HumanoidDescription")
 	end
-	local function cleanModel(source)
-		if not source then return nil end
-		if not source:IsA("HumanoidDescription") then
-			local oldArchivable = source.Archivable
-			pcall(function() source.Archivable = true end)
-			local clonedOk, cloned = pcall(function() return source:Clone() end)
-			pcall(function() source.Archivable = oldArchivable end)
-			if clonedOk and cloned then return cloned end
-		end
-		local ok, model = pcall(function()
-			return Players:CreateHumanoidModelFromDescription(descriptionFrom(source), Enum.HumanoidRigType.R15)
-		end)
-		if ok and model then return model end
-		return nil
-	end
+	    local function cleanModel(source)
+        if not source then return nil end
+        local descriptionModel = Extra and type(Extra._descriptionPreviewModel) == "function"
+            and Extra._descriptionPreviewModel(source, state) or nil
+        if descriptionModel then return descriptionModel end
+        local ok, model = pcall(function()
+            return Players:CreateHumanoidModelFromDescription(descriptionFrom(source), Enum.HumanoidRigType.R15)
+        end)
+        if ok and model then return model end
+        return nil
+    end
 
-	local function prepareClone(source)
+local function prepareClone(source)
 		clearClone()
 		sourceModel = source
 		if not source then
@@ -12648,6 +12684,9 @@ function Section.AddAvatarPreview(self, options)
 		end
 		clone = model
 		clone.Name = "VavilonR15Preview"
+        if Extra and type(Extra._sanitizePreviewModel) == "function" then
+            pcall(Extra._sanitizePreviewModel, clone)
+        end
 		for _, object in ipairs(clone:GetDescendants()) do
 			if object:IsA("Script") or object:IsA("LocalScript") or object:IsA("ModuleScript") then
 				pcall(function() object:Destroy() end)
