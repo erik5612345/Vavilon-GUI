@@ -450,8 +450,12 @@ local function applyVisualStateToModel(model: any)
     end)
 end
 
-local function renderPreview(viewport: any, character: any): boolean
-    if not viewport or not character or not character.Parent then return false end
+local function renderPreview(viewport: any, character: any, visualState: any): boolean
+    if not viewport or not character then return false end
+    visualState = visualState or {
+        Headless = state.headless == true,
+        NoAccessories = state.noAccessories == true,
+    }
     local validCharacter, valid = pcall(function()
         local humanoid = getHumanoid(character)
         local root = character:FindFirstChild("HumanoidRootPart", true)
@@ -467,25 +471,64 @@ local function renderPreview(viewport: any, character: any): boolean
 
     local copy
     local ok, err = pcall(function()
-        character.Archivable = true
-        for _, object in ipairs(character:GetDescendants()) do
-            object.Archivable = true
+        local archivable = {}
+        local function makeArchivable(object)
+            local ok, value = pcall(function() return object.Archivable end)
+            if not ok then return end
+            archivable[object] = value
+            pcall(function() object.Archivable = true end)
         end
-        copy = character:Clone()
+        makeArchivable(character)
+        for _, object in ipairs(character:GetDescendants()) do makeArchivable(object) end
+        local cloneOk, cloned = pcall(function() return character:Clone() end)
+        for object, value in pairs(archivable) do
+            local target, originalValue = object, value
+            pcall(function() target.Archivable = originalValue end)
+        end
+        if not cloneOk then error(cloned, 0) end
+        copy = cloned
+        local remove = {}
         for _, object in ipairs(copy:GetDescendants()) do
-            if object:IsA("LuaSourceContainer") then
-                object:Destroy()
-            elseif object:IsA("BasePart") or object:IsA("Decal") then
-                if isToolObject(object) or object.LocalTransparencyModifier == 1 then
-                    object.Transparency = 0
+            if object:IsA("Tool") then
+                if not object:FindFirstAncestorOfClass("Tool") then
+                    table.insert(remove, object)
                 end
-                object.LocalTransparencyModifier = 0
+            elseif object:IsA("LuaSourceContainer") then
+                table.insert(remove, object)
+            elseif object:IsA("BasePart") or object:IsA("Decal") then
+                local head, accessory = visualObjectKinds(object)
+                local hide = (head and visualState.Headless == true)
+                    or (accessory and visualState.NoAccessories == true)
+                local originalTransparency = object.Transparency
+                local originalModifier = object.LocalTransparencyModifier or 0
+                if object:IsA("BasePart") then
+                    object.Anchored = true
+                    object.CanCollide = false
+                    object.CanQuery = false
+                    object.CanTouch = false
+                    object.Massless = true
+                end
+                if hide then
+                    object.Transparency = 1
+                    object.LocalTransparencyModifier = 1
+                elseif originalModifier == 1 then
+                    object.Transparency = 0
+                    object.LocalTransparencyModifier = 0
+                else
+                    object.Transparency = originalTransparency
+                    object.LocalTransparencyModifier = originalModifier
+                end
             end
+        end
+        for _, object in ipairs(remove) do
+            pcall(function() object:Destroy() end)
         end
         local root = copy:FindFirstChild("HumanoidRootPart", true)
         local humanoid = getHumanoid(copy)
         if not root then error("нет HumanoidRootPart", 0) end
-        root.Anchored = true
+        if copy:IsA("Model") then
+            pcall(function() copy.PrimaryPart = root end)
+        end
         if humanoid then
             humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
         end
@@ -496,17 +539,24 @@ local function renderPreview(viewport: any, character: any): boolean
             end
         end
         local world = Instance.new("WorldModel")
+        world.Name = "VavilonAvatarPreview"
         world.Parent = viewport
-        copy:PivotTo(CFrame.new())
+        pcall(function() viewport.WorldModel = world end)
         copy.Parent = world
-        applyVisualStateToModel(copy)
+        pcall(function() copy:PivotTo(CFrame.new()) end)
 
         local boxCFrame, boxSize = copy:GetBoundingBox()
+        if boxSize.X <= 0 or boxSize.Y <= 0 or boxSize.Z <= 0 then
+            boxCFrame = CFrame.new(0, 2, 0)
+            boxSize = Vector3.new(2, 4, 1)
+        end
         local camera = Instance.new("Camera")
         camera.FieldOfView = 30
-        local distance = (math.max(boxSize.Y, boxSize.X) * 0.6) / math.tan(math.rad(15)) + boxSize.Z
+        local distance = math.max((math.max(boxSize.Y, boxSize.X) * 0.6) / math.tan(math.rad(15)) + boxSize.Z, 3)
         local center = boxCFrame.Position
-        camera.CFrame = CFrame.lookAt(center + root.CFrame.LookVector * distance, center)
+        local look = root.CFrame.LookVector
+        if look.Magnitude < 0.1 then look = Vector3.new(0, 0, -1) end
+        camera.CFrame = CFrame.lookAt(center + look * distance, center)
         camera.Parent = viewport
         viewport.CurrentCamera = camera
     end)
@@ -1035,12 +1085,10 @@ function Extra.BindPreview(viewport: any): boolean
     return Extra.UpdatePreview()
 end
 
-function Extra.UpdatePreview(character: any, viewport: any): boolean
+function Extra.UpdatePreview(character: any, viewport: any, visualState: any): boolean
     if viewport then state.previewViewport = viewport end
-    if character == nil or character == state.clone or character == state.source then
-        character = visibleModel()
-    end
-    return renderPreview(viewport or state.previewViewport, character)
+    if character == nil then character = visibleModel() end
+    return renderPreview(viewport or state.previewViewport, character, visualState)
 end
 
 ---------------------------------------------------------------------------
@@ -3143,6 +3191,65 @@ local function import(name)
 		loaded[name] = modules[name]()
 	end
 	return loaded[name]
+end
+
+local unregisterControlHandle
+
+local function registerControlHandle(tab, control)
+	if type(tab) ~= "table" or type(control) ~= "table" then return end
+	local registry = tab._controlRegistry
+	if not registry then
+		registry = {}
+		tab._controlRegistry = registry
+	end
+	for _, existing in ipairs(registry) do
+		if existing == control then return end
+	end
+	table.insert(registry, control)
+	local instance = control.Instance
+	if instance and instance.Destroying and not control._registryDestroyBound then
+		control._registryDestroyBound = true
+		instance.Destroying:Connect(function() unregisterControlHandle(tab, control) end)
+	end
+end
+
+unregisterControlHandle = function(tab, control)
+	local registry = type(tab) == "table" and tab._controlRegistry or nil
+	if not registry then return end
+	for index = #registry, 1, -1 do
+		if registry[index] == control then table.remove(registry, index) end
+	end
+end
+
+local function ensureControlHandle(tab, control)
+	if type(control) ~= "table" then return control end
+	if type(control.Get) ~= "function" then
+		function control:Get() return control.Value end
+	end
+	if type(control.Set) ~= "function" then
+		function control:Set(value, silent)
+			if self ~= control then
+				silent = value
+				value = self
+			end
+			control.Value = value
+			if not silent and control.Callback then control.Callback(value) end
+		end
+	end
+	if type(control.GetValue) ~= "function" then
+		function control:GetValue() return control:Get() end
+	end
+	if type(control.SetValue) ~= "function" then
+		function control:SetValue(value, silent)
+			if self ~= control then
+				silent = value
+				value = self
+			end
+			control:Set(value, silent)
+		end
+	end
+	registerControlHandle(tab, control)
+	return control
 end
 
 modules["GothicTabs"] = function()
@@ -5388,23 +5495,43 @@ function Row.control(section, row, options, methods)
 	local shade
 
 	function control:Get()
-		return methods.get()
+		control.Value = methods.get()
+		return control.Value
 	end
 
 	function control:Set(value, silent)
+		if self ~= control then
+			silent = value
+			value = self
+		end
 		methods.set(value)
+		control.Value = methods.get()
 		if not silent then
 			control:_fire()
 		end
 	end
 
+	function control:GetValue()
+		return control:Get()
+	end
+
+	function control:SetValue(value, silent)
+		if self ~= control then
+			silent = value
+			value = self
+		end
+		control:Set(value, silent)
+	end
+
 	function control:_fire()
+		control.Value = methods.get()
 		if options.Callback then
-			task.spawn(options.Callback, methods.get())
+			task.spawn(options.Callback, control.Value)
 		end
 	end
 
 	function control:SetDisabled(disabled)
+		if self ~= control then disabled = self end
 		if disabled and not shade then
 			shade = Core.new("TextButton", {
 				Name = "Shade",
@@ -5421,6 +5548,8 @@ function Row.control(section, row, options, methods)
 		end
 	end
 
+	control.Value = methods.get()
+	registerControlHandle(section.Tab, control)
 	if options.Disabled then
 		control:SetDisabled(true)
 	end
@@ -8339,13 +8468,15 @@ local function vkLabel(code)
 	return string.format("VK 0x%02X", code)
 end
 
-local function makeBind(kind, code, label)
-	return { kind = kind, code = code, label = label }
+local function makeBind(kind, code, label, name)
+	if kind == "VK" and code == 0x05 then name = name or "XButton1" end
+	if kind == "VK" and code == 0x06 then name = name or "XButton2" end
+	return { kind = kind, code = code, label = label, name = name }
 end
 
 local function copyBind(bind)
 	if not bind then return nil end
-	return makeBind(bind.kind, bind.code, bind.label)
+	return makeBind(bind.kind, bind.code, bind.label, bind.name)
 end
 
 local function normalize(value)
@@ -8353,10 +8484,14 @@ local function normalize(value)
 	if type(value) == "table" then
 		if value.kind == "Key" then
 			local key = normalize(value.code)
-			if key and key.kind == "Key" then return makeBind("Key", key.code, value.label or key.label) end
+			if key and (key.kind == "Key" or key.kind == "VK") then
+				return makeBind(key.kind, key.code, value.label or key.label, value.name or key.name)
+			end
 		elseif value.kind == "Mouse" then
 			local mouse = normalize(value.code)
-			if mouse and mouse.kind == "Mouse" then return makeBind("Mouse", mouse.code, value.label or mouse.label) end
+			if mouse and (mouse.kind == "Mouse" or mouse.kind == "VK") then
+				return makeBind(mouse.kind, mouse.code, value.label or mouse.label, value.name or mouse.name)
+			end
 		elseif value.kind == "Wheel" then
 			local direction = value.label or value.code
 			if direction == "WheelDown" or value.code == "WheelDown" then return makeBind("Wheel", "WheelDown", "WheelDown") end
@@ -8366,7 +8501,7 @@ local function normalize(value)
 		elseif value.kind == "VK" then
 			local code = tonumber(value.code)
 			if code and code >= 0 and code <= 255 and code == math.floor(code) then
-				return makeBind("VK", code, value.label or vkLabel(code))
+				return makeBind("VK", code, value.label or vkLabel(code), value.name)
 			end
 		end
 		return nil
@@ -8431,7 +8566,7 @@ function Binding.legacy(bind)
 	if not normalized then return nil end
 	if normalized.kind == "Key" then return normalized.code end
 	if normalized.kind == "Mouse" then return enumName(normalized.code) end
-	return normalized.label
+	return normalized.name or normalized.label
 end
 function Binding.equals(left, right)
 	local a, b = normalize(left), normalize(right)
@@ -8583,7 +8718,7 @@ local function handleCapture(window, input, processed)
 		and os.clock() - capture.started < 0.2 and elementContains(capture.state, input.Position) then return end
 	if input.UserInputType == Enum.UserInputType.Keyboard then
 		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Unknown then
-			finishCapture(window, nil, "escape")
+			finishCapture(window, nil, "cancel")
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.Backspace then finishCapture(window, nil, "backspace") return end
@@ -8989,16 +9124,29 @@ return function(section, options)
 	control.Frame = row
 
 	function control:GetValue() return Binding.copy(value) end
-	function control:SetValue(new, silent) self:Set(new, silent) end
+	function control:SetValue(new, silent)
+		if self ~= control then
+			silent = new
+			new = self
+		end
+		control:Set(new, silent)
+	end
 	function control:GetKey() return Binding.legacy(value) end
-	function control:SetKey(new, silent) self:Set(new, silent) end
+	function control:SetKey(new, silent)
+		if self ~= control then
+			silent = new
+			new = self
+		end
+		control:Set(new, silent)
+	end
 	function control:GetBind() return Binding.copy(value) end
 	function control:Set(new, silent) setValue(new, silent) end
 	function control:GetMode() return mode end
 	function control:SetMode(next)
+		if self ~= control then next = self end
 		if next ~= "Toggle" and next ~= "Hold" and next ~= "Always" then return end
 		mode = next
-		self.Mode = next
+		control.Mode = next
 		if next == "Always" then setActive(not disabled) else setActive(false) end
 		if options.OnModeChanged then pcall(options.OnModeChanged, next) end
 	end
@@ -9015,20 +9163,22 @@ return function(section, options)
 
 	local baseSetDisabled = control.SetDisabled
 	function control:SetDisabled(flag)
+		if self ~= control then flag = self end
 		disabled = flag == true
 		if disabled then
-			self:StopListening()
+			control:StopListening()
 			setActive(false)
 		elseif mode == "Always" then
 			setActive(true)
 		end
-		baseSetDisabled(self, disabled)
+		baseSetDisabled(control, disabled)
 	end
 
 	local function openMenu()
 		if popupClose then popupClose() end
 		popupClose = KeybindMenu.open(window, row, {
 			mode = mode,
+			modes = options.Modes or { "Toggle", "Hold", "Always" },
 			onMode = function(next) control:SetMode(next) end,
 			onAssign = function(bind) setValue(bind, false) end,
 			onClose = function() popupClose = nil end,
@@ -10827,23 +10977,34 @@ function Controls:_layout()
         width = self.tab and self.tab._width or (CARD_W * 2 + GAP * 3)
     end
     local columns = width >= 520 and 2 or 1
-    local cardWidth
-    if columns == 2 then
-        cardWidth = math.floor((width - GAP * 3) / 2)
-    else
-        cardWidth = width - GAP * 2
-    end
+    local cardWidth = columns == 2 and math.floor((width - GAP * 3) / 2) or width - GAP * 2
+    local fullCardWidth = width - GAP * 2
     cardWidth = math.max(1, cardWidth)
+    fullCardWidth = math.max(1, fullCardWidth)
     local left = GAP
     local heights = {}
     for index = 1, columns do
         heights[index] = GAP
     end
     for _, section in ipairs(self.sections) do
-        local column = columns == 2 and heights[2] < heights[1] and 2 or 1
-        section.frame.Position = UDim2.fromOffset(left + (column - 1) * (cardWidth + GAP), heights[column])
-        section.frame.Size = UDim2.fromOffset(cardWidth, section.height)
-        heights[column] += section.height + GAP
+        local full = columns == 1 or section.fullWidth == true
+        local sectionWidth = full and fullCardWidth or cardWidth
+        local column = 1
+        local y
+        if full then
+            y = math.max(heights[1], heights[2] or 0)
+        else
+            column = columns == 2 and heights[2] < heights[1] and 2 or 1
+            y = heights[column]
+        end
+        section.frame.Position = UDim2.fromOffset(left + (column - 1) * (cardWidth + GAP), y)
+        section.frame.Size = UDim2.fromOffset(sectionWidth, section.height)
+        if full then
+            heights[1] = y + section.height + GAP
+            if columns == 2 then heights[2] = heights[1] end
+        else
+            heights[column] = y + section.height + GAP
+        end
     end
     local canvasHeight = math.max(heights[1], heights[2] or 0)
     self.root.CanvasSize = UDim2.fromOffset(0, canvasHeight)
@@ -10895,10 +11056,12 @@ function Controls:Destroy()
     end
 end
 
-function Controls:Section(title)
+function Controls:Section(title, options)
     if type(title) == "table" then
-        title = title.Name
+        options = title
+        title = options.Name
     end
+    options = options or {}
     local z = self.z + 1
     local card = controlsFrame(self.root, 0, 0, CARD_W, 32, BG, z)
     card.Name = tostring(title or "Section")
@@ -10944,6 +11107,7 @@ function Controls:Section(title)
         page = self,
         frame = card,
         height = 36,
+        fullWidth = options.fullWidth == true,
         z = z + 1,
         Tab = self.tab,
         Window = self.tab and self.tab.Window,
@@ -11098,6 +11262,7 @@ function ControlsSection:Toggle(name, default, callback, options)
         handle:Set(nextValue, silent)
     end
     function handle:SetDisabled(disabled)
+        if self ~= handle then disabled = self end
         disabled = disabled == true
         hit.Active = not disabled
         hit.AutoButtonColor = not disabled
@@ -11123,6 +11288,7 @@ function ControlsSection:Toggle(name, default, callback, options)
         end
     end
     paint()
+    registerControlHandle(self.Tab, handle)
     page:_watch(hit.Activated, function()
         handle:Set(not value)
     end)
@@ -11280,6 +11446,7 @@ function ControlsSection:Slider(name, min, max, default, step, callback, options
         handle:Set(nextValue, silent)
     end
     function handle:SetDisabled(disabled)
+        if self ~= handle then disabled = self end
         disabled = disabled == true
         track.Active = not disabled
         readout.Active = not disabled
@@ -11287,6 +11454,7 @@ function ControlsSection:Slider(name, min, max, default, step, callback, options
         readout.TextTransparency = disabled and 0.5 or 0
     end
     handle.Set(default, true)
+    registerControlHandle(self.Tab, handle)
     self.page:_watch(readout.Focused, function()
         typing = true
         readout.Text = options.Format and formatted(value) or tostring(value)
@@ -11378,10 +11546,49 @@ local function controlsButton(page, parent, name, callback, style, z, size)
     return button
 end
 
+local function makeButtonHandle(button, tab, callback)
+    local handle = { Instance = button, Button = button, Value = nil }
+    function handle:Get() return nil end
+    function handle:Set() end
+    function handle:GetValue() return nil end
+    function handle:SetValue() end
+    function handle:SetText(value)
+        button.Text = tostring(value or "")
+    end
+    function handle:SetDisabled(disabled)
+        if self ~= handle then disabled = self end
+        disabled = disabled == true
+        button.Active = not disabled
+        button.BackgroundTransparency = disabled and 0.5 or 0
+    end
+    function handle:_fire()
+        if callback then callback(button) end
+    end
+    ensureControlHandle(tab, handle)
+    local fields = { Instance = true, Button = true, Value = true }
+    return setmetatable(handle, {
+        __index = function(_, key)
+            local value = button[key]
+            if type(value) == "function" then
+                return function(...) return value(button, ...) end
+            end
+            return value
+        end,
+        __newindex = function(_, key, value)
+            if fields[key] or rawget(handle, key) ~= nil then
+                rawset(handle, key, value)
+            else
+                button[key] = value
+            end
+        end,
+    })
+end
+
 function ControlsSection:Button(name, callback, options)
     options = options or {}
     local row = self:_row(options.height or 24)
-    return controlsButton(self.page, row, name, callback, options.style or options.Style, self.z + 1, UDim2.new(1, 0, 1, -2))
+    local button = controlsButton(self.page, row, name, callback, options.style or options.Style, self.z + 1, UDim2.new(1, 0, 1, -2))
+    return makeButtonHandle(button, self.Tab, callback)
 end
 
 function ControlsSection:AddToggle(label, initialValue, callback, description, modes, initialMode, onMode)
@@ -11436,29 +11643,11 @@ end
 function ControlsSection:AddButton(text, style, callback, parent)
     if type(text) == "table" then
         local options = text
-        local button = self:Button(options.Name, function()
+        local control = self:Button(options.Name, function()
             if options.Callback then
                 options.Callback()
             end
         end, { style = options.Style or options.style or (options.Primary and "Primary" or "Secondary") })
-        local control = { Instance = button.Parent, Button = button }
-        function control:SetText(value)
-            button.Text = tostring(value or "")
-        end
-        function control:SetDisabled(disabled)
-            button.Active = not disabled
-            button.BackgroundTransparency = disabled and 0.5 or 0
-        end
-        function control:Get()
-            return nil
-        end
-        function control:Set()
-        end
-        function control:_fire()
-            if options.Callback then
-                options.Callback()
-            end
-        end
         if options.Disabled then
             control:SetDisabled(true)
         end
@@ -11506,6 +11695,17 @@ function ControlsSection:AddDropdown(label, items, selectedIndex, callback)
         end,
     })
     wrapper.Instance = control.Instance
+    ensureControlHandle(self.Tab, wrapper)
+    function wrapper:Get()
+        return self.SelectedValue
+    end
+    function wrapper:Set(value, silent)
+        if self ~= wrapper then
+            silent = value
+            value = self
+        end
+        wrapper:SetValue(value, silent)
+    end
     function wrapper:GetValue()
         return self.SelectedValue
     end
@@ -11550,6 +11750,17 @@ function ControlsSection:AddColorPicker(label, initialColor, callback)
         end,
     })
     wrapper.Instance = control.Instance
+    ensureControlHandle(self.Tab, wrapper)
+    function wrapper:Get()
+        return self.Value
+    end
+    function wrapper:Set(value, silent)
+        if self ~= wrapper then
+            silent = value
+            value = self
+        end
+        wrapper:SetValue(value, silent)
+    end
     function wrapper:GetValue()
         return self.Value
     end
@@ -11901,9 +12112,9 @@ local function addTabMethods(tab, name, subtitle)
 		self._sections += 1
 		return self:_getControls():Section(options.Name or "Section")
 	end
-	function tab:AddCard(title, _column)
+	function tab:AddCard(title, column)
 		self._sections += 1
-		return self:_getControls():Section(title)
+		return self:_getControls():Section(title, { fullWidth = column == "full" })
 	end
 	function tab:ClearCards()
 		for _, cleanup in ipairs(self._demoCleanups) do pcall(cleanup) end
@@ -11927,6 +12138,7 @@ local function addTabMethods(tab, name, subtitle)
 		end
 		self._columns.Visible = false
 		self._sections = 0
+		self._controlRegistry = {}
 		self._flames = {}
 	end
 	return tab
@@ -12132,11 +12344,20 @@ function Section.AddToggle(self, label, initialValue, callback, description, mod
 		end,
 	})
 	wrapper.Instance = control.Instance
+	function wrapper:Get() return self.Value end
+	function wrapper:Set(value, silent)
+		if self ~= wrapper then
+			silent = value
+			value = self
+		end
+		wrapper:SetValue(value, silent)
+	end
 	function wrapper:GetValue() return self.Value end
 	function wrapper:SetValue(value, silent)
 		self.Value = value == true
 		control:Set(self.Value, silent)
 	end
+	ensureControlHandle(self.Tab, wrapper)
 	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
 	if modes and #modes > 0 then
 		local modeButton = Core.new("TextButton", {
@@ -12201,11 +12422,20 @@ function Section.AddSlider(self, label, minimum, maximum, initialValue, callback
 		end,
 	})
 	wrapper.Instance = control.Instance
+	function wrapper:Get() return self.Value end
+	function wrapper:Set(value, silent)
+		if self ~= wrapper then
+			silent = value
+			value = self
+		end
+		wrapper:SetValue(value, silent)
+	end
 	function wrapper:GetValue() return self.Value end
 	function wrapper:SetValue(value, silent)
 		self.Value = value
 		control:Set(self.Value, silent)
 	end
+	ensureControlHandle(self.Tab, wrapper)
 	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
 	return wrapper
 end
@@ -12231,6 +12461,14 @@ function Section.AddDropdown(self, label, items, selectedIndex, callback)
 		end,
 	})
 	wrapper.Instance = control.Instance
+	function wrapper:Get() return self.SelectedValue end
+	function wrapper:Set(value, silent)
+		if self ~= wrapper then
+			silent = value
+			value = self
+		end
+		wrapper:SetValue(value, silent)
+	end
 	function wrapper:GetValue() return self.SelectedValue end
 	function wrapper:SetValue(value, silent)
 		for index, item in ipairs(items) do
@@ -12250,6 +12488,7 @@ function Section.AddDropdown(self, label, items, selectedIndex, callback)
 		control:Set(items[index], silent)
 	end
 	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
+	ensureControlHandle(self.Tab, wrapper)
 	return wrapper
 end
 
@@ -12375,16 +12614,16 @@ end
 function Section.AddKeybind(self, label, initialBind, callback, modes, initialMode, onMode)
 	if type(label) == "table" then return baseAddKeybind(self, label) end
 	if type(initialBind) == "function" then callback = initialBind initialBind = nil end
-	local legacyString = type(initialBind) == "string"
 	return baseAddKeybind(self, {
 		Name = label,
 		Default = initialBind,
 		Simple = true,
 		Mode = initialMode or (modes and modes[1]) or "Toggle",
+		Modes = modes,
 		OnModeChanged = onMode,
 		Callback = function(value)
 			if not callback then return end
-			if legacyString and typeof(value) == "EnumItem" then
+			if typeof(value) == "EnumItem" then
 				local ok, name = pcall(function() return value.Name end)
 				if ok then value = name end
 			end
@@ -12405,12 +12644,25 @@ function Section.AddColorPicker(self, label, initialColor, callback)
 		end,
 	})
 	wrapper.Instance = control.Instance
+	function wrapper:Get() return self.Value end
+	function wrapper:Set(value, silent)
+		if self ~= wrapper then
+			silent = value
+			value = self
+		end
+		wrapper:SetValue(value, silent)
+	end
 	function wrapper:GetValue() return self.Value end
+	function wrapper:SetValue(value, silent)
+		self.Value = value
+		control:Set(value, silent)
+	end
 	function wrapper:SetColor(value, silent)
 		self.Value = value
 		control:Set(value, silent)
 	end
 	function wrapper:SetDisabled(disabled) control:SetDisabled(disabled) end
+	ensureControlHandle(self.Tab, wrapper)
 	return wrapper
 end
 
@@ -12594,10 +12846,7 @@ local function buildExtraAvatarPreview(section, options, container, viewport)
         if destroyed then return false end
         local target = currentModel
         if target == Players.LocalPlayer.Character then target = nil end
-        local detached = target and not target.Parent
-        if detached then pcall(function() target.Parent = viewport end) end
-        local callOk, result = pcall(Extra.UpdatePreview, target, viewport)
-        if detached and target then pcall(function() target.Parent = nil end) end
+        local callOk, result = pcall(Extra.UpdatePreview, target, viewport, state)
         local ok = callOk and result == true
         preview.WorldModel = viewport:FindFirstChildOfClass("WorldModel")
         preview.Camera = viewport.CurrentCamera
@@ -12773,12 +13022,6 @@ local function buildExtraAvatarPreview(section, options, container, viewport)
     end
 
     pcall(Extra.BindPreview, viewport)
-    if type(Extra.SetVisualState) == "function" then
-        pcall(Extra.SetVisualState, nil, {
-            Headless = options.Headless == true,
-            NoAccessories = options.NoAccessories == true,
-        })
-    end
     preview:SetCharacter(options.GetCharacter and options.GetCharacter() or Players.LocalPlayer.Character)
     return preview
 end
