@@ -5761,19 +5761,15 @@ do
     if _okItems and type(_items) == "table" then
         for _, _it in ipairs(_items) do
             local _num = tostring(_it):match("MouseButton(%d+)")
-            if _num and tonumber(_num) >= 1 then
+            if _num and tonumber(_num) >= 3 then
                 _mouseBtnMap["MouseButton" .. _num] = _it
             end
         end
     end
 end
 local _mouseBtnNameOf = function(uin)
-    if not uin then return nil end
-    local _ok, _name = pcall(function() return uin.Name end)
-    if not _ok or type(_name) ~= "string" then return nil end
-    if _name == "MouseButton4" or _name == "XButton1" then return "MB4" end
-    if _name == "MouseButton5" or _name == "XButton2" then return "MB5" end
-    if _mouseBtnMap[_name] then return _name end
+    if not uin or not uin.Name then return nil end
+    if _mouseBtnMap[uin.Name] then return uin.Name end
     return nil
 end
 local function _canonicalBindName(name)
@@ -5945,8 +5941,6 @@ local function _makeKeybind(parent, y, text, def, cb)
     table.insert(state.Elements, { type = "keybind", label = label, btn = btn })
 
     local binding = false
-    local currentBind = def
-    local captureStartedAt = 0
     local function _stopBinding()
         binding = false
         _keybindCapture = false
@@ -5955,30 +5949,25 @@ local function _makeKeybind(parent, y, text, def, cb)
     end
     btn.MouseButton1Click:Connect(function()
         binding = true
-        captureStartedAt = os.clock()
         _keybindCapture = true
         btn.BackgroundColor3 = themes[state.Current].Accent
         btn.BackgroundTransparency = 0.2
         btn.Text = "..."
     end)
-    local function _captureInput(input, gpe)
+    services.UIS.InputBegan:Connect(function(input, gpe)
         if not binding then return end
-        if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == Enum.KeyCode.Escape then
+        local _isKey = input.UserInputType == Enum.UserInputType.Keyboard
+        local _isMouse = state._mouseBtnNameOf(input.UserInputType) ~= nil
+        if not _isKey and not _isMouse then return end
+        if _isKey and input.KeyCode == Enum.KeyCode.Escape then
             _stopBinding()
-            btn.Text = state._bindLabel(currentBind) or "None"
-            return
+            btn.Text = state._bindLabel(def) or "None"
+        elseif not gpe then
+            btn.Text = _isKey and input.KeyCode.Name or input.UserInputType.Name
+            _stopBinding()
+            if cb then cb(btn.Text) end
         end
-        if gpe then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 and os.clock() - captureStartedAt < 0.2 then return end
-        local captured = state._bindFromInput(input)
-        if not captured then return end
-        currentBind = captured
-        btn.Text = state._bindLabel(captured) or captured
-        _stopBinding()
-        if cb then cb(captured) end
-    end
-    services.UIS.InputBegan:Connect(_captureInput)
-    services.UIS.InputChanged:Connect(_captureInput)
+    end)
     state._rowFx(row, text, state.Tips[text])
     return row
 end
@@ -17863,14 +17852,9 @@ state._legacyInputBegan = function(input, gpe)
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
     if _keybindCapture then return end
-    local _vkCode = state._inputVKCode(input)
-    if _vkCode then
-        if state._legacyVKDown[_vkCode] then return end
-        state._legacyVKDown[_vkCode] = true
-    end
     local _mouseBtnName = state._mouseBtnNameOf(input.UserInputType)
-    if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName or input.UserInputType == Enum.UserInputType.MouseWheel then
-        local key = state._canonicalBindName(_mouseBtnName or (input.KeyCode and input.KeyCode.Name))
+    if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
+        local key = _mouseBtnName or (input.KeyCode and input.KeyCode.Name)
         -- v302: Ctrl+F opens the settings search while the menu is open
         if _main.Visible and key == "F" and (services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) or services.UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
             pcall(function() if state._openSearch then state._openSearch() end end)
@@ -17991,17 +17975,9 @@ state._legacyInputBegan = function(input, gpe)
             end
         end
     end
-    if input.UserInputType == Enum.UserInputType.MouseWheel and state._legacyInputEnded then
-        state._legacyInputEnded(input)
-    end
 end
 
 state._legacyInputEnded = function(input)
-    local _vkCode = state._inputVKCode(input)
-    if _vkCode then
-        if not state._legacyVKDown[_vkCode] then return end
-        state._legacyVKDown[_vkCode] = false
-    end
     if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and state._inputMatchesBind(input, settings.Silent.Bind) then
         settings.Silent.Active = false
         if _updateFovCircle then _updateFovCircle() end
@@ -18014,39 +17990,7 @@ state._legacyInputEnded = function(input)
     end
 end
 table.insert(state.Connections, services.UIS.InputBegan:Connect(state._legacyInputBegan))
-table.insert(state.Connections, services.UIS.InputChanged:Connect(state._legacyInputBegan))
 table.insert(state.Connections, services.UIS.InputEnded:Connect(state._legacyInputEnded))
-
-do
-    local _vkGetter
-    local _vkInitialized = {}
-    local _vkKeys = {
-        { code = 0x05, name = "XButton1" },
-        { code = 0x06, name = "XButton2" },
-    }
-    table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
-        if not _vkGetter then
-            local ok, getter = pcall(function() return iskeypressed end)
-            if not ok or type(getter) ~= "function" then return end
-            _vkGetter = getter
-        end
-        for _, item in ipairs(_vkKeys) do
-            local ok, down = pcall(_vkGetter, item.code)
-            down = ok and down == true
-            if _vkInitialized[item.code] == nil then
-                _vkInitialized[item.code] = true
-                state._legacyVKDown[item.code] = down
-            elseif down ~= state._legacyVKDown[item.code] then
-                local synthetic = {
-                    UserInputType = Enum.UserInputType.Keyboard,
-                    KeyCode = { Name = item.name },
-                    Position = Vector3.new(0, 0, 0),
-                }
-                if down then state._legacyInputBegan(synthetic, false) else state._legacyInputEnded(synthetic) end
-            end
-        end
-    end))
-end
 
 -- v444: animation sniffer - EVERY animation played on the local character by
 -- ANY script (cysense, juju, the game itself) is logged ONCE with its id. The

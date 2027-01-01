@@ -17381,8 +17381,7 @@ local function _legacyInputBegan(input, gpe)
     end
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
-    local _keybindMenuOpen = state._novaWindow and state._novaWindow._keybindMenuOpen
-    if _keybindCapture or _keybindMenuOpen then return end
+    if _keybindCapture then return end
     -- v441: mouse buttons dispatch binds exactly like keys
     -- v442: resolved through the safe enum map
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
