@@ -1807,7 +1807,7 @@ local function _defaultSettings()
         FOVRadius = 150, ShowCircle = false, ClosestPointMode = "Default", ClosestPointScale = 0,
         Smooth = 0, PullStrengthEnabled = false, PullStrengthBase = 0, PullStrengthMove = 0,
         PredictionEnabled = false, PredictionX = 0, PredictionY = 0, PredictionZ = 0,
-        MaxDistance = 0,
+        MaxDistance = 250,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, ShowCircle = false, Delay = 0.25, MaxDistance = 500, Bind = "V" },
@@ -2196,6 +2196,7 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     local pClosest = nil
     local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = _mouseViewportPosition()
+    local maxDistance = tonumber(settings.Camlock.MaxDistance) or 250
     -- v575: my root was re-resolved twice per candidate; it is loop-invariant
     local _myChar = LocalPlayer.Character
     local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart") or nil
@@ -2217,16 +2218,15 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                     if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
                     if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
                     if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
-                    if not skip and settings.Camlock.MaxDistance > 0 and _myRoot then
-                        if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
-                    end
+                    local worldDistance = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude or math.huge
+                    if not skip and worldDistance > maxDistance then skip = true end
                     if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
                     if not skip then
                         local Magnitude
                         if OnScreen then
                             Magnitude = (services._vector2New(Position.X, Position.Y) - MousePosition).Magnitude
                         else
-                            Magnitude = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
+                            Magnitude = worldDistance + 100000
                         end
                         local useP = (_tagOf(plr) == "priority")
                         local lim = useP and pDistance or Distance
@@ -4372,7 +4372,7 @@ state.Tips = {
     ["Rapid Fire"] = "Removes the fire-rate cap on guns.",
     ["Fire Rate Floor (s)"] = "Minimum delay between shots. Lower = faster.",
     ["Camlock FOV Radius"] = "Camera lock activation radius in studs.",
-    ["Max Distance"] = "Targets farther than this are ignored. 0 = unlimited.",
+    ["Max Distance"] = "Targets farther than this are ignored. 0 = no targets.",
     ["Smoothness"] = "Camera easing. 0 = instant snap, higher = smoother follow.",
     ["Prediction"] = "Enables camlock prediction offsets.",
     ["Prediction Value"] = "Prediction strength of the camlock.",
@@ -9361,7 +9361,7 @@ local function _buildPageContent(page, tabName)
                 settings.Camlock.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance, 0, 100000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance or 250, 0, 1000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Smoothness", "cam_smooth", settings.Camlock.Smooth, 0, 1, 0.001, function(v) settings.Camlock.Smooth = v end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Prediction Value", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v)
@@ -12122,9 +12122,9 @@ end
 _getConfigPath = function(name)
     if name and name ~= "" then
         local safe = name:lower():gsub("[^%w%-_]", "")
-        if safe ~= "" then return "Vavilon.cfg/" .. safe .. ".cfg", safe end
+        if safe ~= "" then return "Vavilon.cfg/" .. safe .. ".json", safe end
     end
-    return "Vavilon.cfg/default.cfg", nil
+    return "Vavilon.cfg/default.json", nil
 end
 
 _listSavedConfigs = function()
@@ -12148,7 +12148,7 @@ _listSavedConfigs = function()
                 local nm = text:lower():match("vavilon%_config%_([^/\\]+)%.json$")
                 if nm then add(nm) end
             else
-                local nm = text:match("([^/\\]+)%.cfg$")
+                local nm = text:match("([^/\\]+)%.json$") or text:match("([^/\\]+)%.cfg$")
                 if nm then add(nm) end
             end
         end
@@ -12163,9 +12163,14 @@ end
 
 _deleteConfig = function(name)
     local path, safe = _getConfigPath(name)
-    pcall(function()
-        if delfile and isfile and isfile(path) then delfile(path) end
-    end)
+    local legacyJson = safe and ("vavilon_config_" .. safe .. ".json") or "vavilon_config.json"
+    local legacyCfg = safe and ("Vavilon.cfg/" .. safe .. ".cfg") or "Vavilon.cfg/default.cfg"
+    local function deleteIfExists(file)
+        if delfile and isfile and isfile(file) then pcall(delfile, file) end
+    end
+    deleteIfExists(path)
+    deleteIfExists(legacyCfg)
+    deleteIfExists(legacyJson)
     if _hint and _hint.Parent then
         _hint.Text = "Deleted: " .. (safe or "default")
         task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
@@ -12247,8 +12252,11 @@ _saveConfig = function(name)
             writefile(_cfgPath, services.HttpService:JSONEncode(jsonSafe(data)))
             -- v488: a legacy root json with the same name stayed behind after
             -- the save - the list then showed the config twice; save replaces it
-            if _safeCfg and delfile and isfile and isfile("vavilon_config_" .. _safeCfg .. ".json") then
-                pcall(delfile, "vavilon_config_" .. _safeCfg .. ".json")
+            local _legacyJson = _safeCfg and ("vavilon_config_" .. _safeCfg .. ".json") or "vavilon_config.json"
+            local _legacyCfg = _safeCfg and ("Vavilon.cfg/" .. _safeCfg .. ".cfg") or "Vavilon.cfg/default.cfg"
+            if delfile and isfile then
+                if isfile(_legacyJson) then pcall(delfile, _legacyJson) end
+                if isfile(_legacyCfg) then pcall(delfile, _legacyCfg) end
             end
         end
     end)
@@ -12265,8 +12273,11 @@ _loadConfig = function(name)
         if not isfile or not readfile then return end
         if not isfile(_cfgPath) then
             local _safe = select(2, _getConfigPath(name))
-            local _legacy = _safe and ("vavilon_config_" .. _safe .. ".json") or "vavilon_config.json"
-            if isfile(_legacy) then _cfgPath = _legacy else return end
+            local _legacyCfg = _safe and ("Vavilon.cfg/" .. _safe .. ".cfg") or "Vavilon.cfg/default.cfg"
+            local _legacyJson = _safe and ("vavilon_config_" .. _safe .. ".json") or "vavilon_config.json"
+            if isfile(_legacyCfg) then _cfgPath = _legacyCfg
+            elseif isfile(_legacyJson) then _cfgPath = _legacyJson
+            else return end
         end
         local data = services.HttpService:JSONDecode(readfile(_cfgPath))
         if type(data) ~= "table" then return end
@@ -12274,9 +12285,17 @@ _loadConfig = function(name)
             if type(c) ~= "table" then return def end
             return Color3.fromRGB(c.R or 0, c.G or 0, c.B or 0)
         end
-        local function loadBind(target, key, value)
+        local function loadBind(target, key, value, asKeyCode)
             local normalized = state._bindLabel(value)
-            if normalized then target[key] = normalized end
+            if not normalized then return end
+            if asKeyCode then
+                local ok, keyCode = pcall(function() return Enum.KeyCode[normalized] end)
+                if ok and typeof(keyCode) == "EnumItem" and keyCode.Name == normalized then
+                    target[key] = keyCode
+                    return
+                end
+            end
+            target[key] = normalized
         end
         local menuBind = nil
         if data.MenuKey ~= nil then menuBind = state._bindLabel(data.MenuKey) end
@@ -12334,7 +12353,7 @@ _loadConfig = function(name)
         if type(data.Camlock) == "table" then
             local c = data.Camlock
             if c.Enabled ~= nil then settings.Camlock.Enabled = c.Enabled end
-            if c.ToggleKey ~= nil then loadBind(settings.Camlock, "ToggleKey", c.ToggleKey) end
+            if c.ToggleKey ~= nil then loadBind(settings.Camlock, "ToggleKey", c.ToggleKey, true) end
             if type(c.Mode) == "string" then settings.Camlock.Mode = c.Mode end
             if c.AutoToggle ~= nil then settings.Camlock.AutoToggle = c.AutoToggle end
             if type(c.HitPart) == "string" then settings.Camlock.HitPart = c.HitPart end
@@ -12351,7 +12370,7 @@ _loadConfig = function(name)
             if type(c.PredictionX) == "number" then settings.Camlock.PredictionX = c.PredictionX end
             if type(c.PredictionY) == "number" then settings.Camlock.PredictionY = c.PredictionY end
             if type(c.PredictionZ) == "number" then settings.Camlock.PredictionZ = c.PredictionZ end
-            if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance end
+            if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance else settings.Camlock.MaxDistance = 250 end
             if type(c.Conditions) == "table" then
                 for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
                 -- v539: copies - old configs without the Knocked flag keep
