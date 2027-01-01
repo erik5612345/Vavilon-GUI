@@ -10627,15 +10627,9 @@ function ControlsSection:Toggle(name, default, callback, options)
         })
         controlsNew("UIStroke", modeButton, { Color = LINE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
         page:_watch(modeButton.Activated, function()
-            local window = self.Window
-            if not window then return end
-            local KeybindMenu = import("KeybindMenu")
-            KeybindMenu.open(window, modeButton, {
-                modes = modes,
-                mode = handle.Mode,
-                assign = false,
-                onMode = function(nextMode) handle:SetMode(nextMode) end,
-            })
+            local index = table.find(modes, handle.Mode) or 1
+            index = index % #modes + 1
+            handle:SetMode(modes[index])
         end)
     end
     if options.disabled then
@@ -11700,17 +11694,14 @@ function Section.AddToggle(self, label, initialValue, callback, description, mod
 		corner.CornerRadius = UDim.new(0, 0)
 		corner.Parent = modeButton
 		modeButton.Activated:Connect(function()
-			local KeybindMenu = import("KeybindMenu")
-			KeybindMenu.open(self.Window, modeButton, {
-				modes = modes,
-				mode = wrapper.Mode,
-				assign = false,
-				onMode = function(nextMode)
-					wrapper.Mode = nextMode
-					modeButton.Text = nextMode
-					if onMode then onMode(nextMode) end
-				end,
-			})
+			local index = 1
+			for i, item in ipairs(modes) do
+				if item == wrapper.Mode then index = i break end
+			end
+			index = index % #modes + 1
+			wrapper.Mode = modes[index]
+			modeButton.Text = wrapper.Mode
+			if onMode then onMode(wrapper.Mode) end
 		end)
 	end
 	return wrapper
