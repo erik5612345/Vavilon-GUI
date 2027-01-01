@@ -3173,7 +3173,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local _mouseNow = _mouseViewportPosition()
     local automatic = state._atAimOn
         or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
-    local _cacheValid = automatic and state._aimCacheAutomatic == automatic
+    local _cacheValid = state._aimCacheAutomatic == automatic
         and (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
         and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 1
     if _cacheValid and _aimPartCache and state._aimCachePos then
