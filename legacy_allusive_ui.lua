@@ -26,6 +26,14 @@ if type(getfenv) == "function" then
     local __okCtn, __envCtn = pcall(getfenv)
     if __okCtn and type(__envCtn) == "table" then __ctnEnv = __envCtn end
 end
+local function _vavilonGunEnv()
+    if type(getgenv) == "function" then
+        local ok, env = pcall(getgenv)
+        if ok and type(env) == "table" then return env end
+    end
+    if type(shared) == "table" then return shared end
+    return nil
+end
 do
     -- v198: C stack overflow storm breaker. On a "real" injector the hook
     -- pass-throughs can saturate the C stack; while it is saturated every
@@ -142,8 +150,9 @@ do
         -- v299: restore the game's true getAim before re-hooking - a dead wrapper
         -- left chained here was the second layer-stacking path in one session
         pcall(function()
-            local _gmod = type(getgenv) == "function" and getgenv().VAVILON_GUN_MOD or nil
-            local _gorig = type(getgenv) == "function" and getgenv().VAVILON_GUN_ORIG or nil
+            local _gunEnv = _vavilonGunEnv()
+            local _gmod = _gunEnv and _gunEnv.VAVILON_GUN_MOD or nil
+            local _gorig = _gunEnv and _gunEnv.VAVILON_GUN_ORIG or nil
             if _gmod and _gorig and _gmod.getAim ~= _gorig then _gmod.getAim = _gorig end
         end)
         if type(getgenv) == "function" then getgenv().VAVILON_HOOKS = {} end
@@ -1800,7 +1809,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1, AutoShoot = false },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, PredictionEnabled = true, PredictionX = 1, PredictionY = 1, PredictionZ = 1, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1, AutoShoot = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -2183,8 +2192,12 @@ local function _camGetHitPosition(Target)
     if not HitPosition then return nil end
     if settings.Camlock.PredictionEnabled and not (settings.Sticky and settings.Sticky.Enabled) then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
-        if RootPart then
-            HitPosition = HitPosition + RootPart.Velocity * services._vector3New(settings.Camlock.PredictionX, settings.Camlock.PredictionY, settings.Camlock.PredictionZ)
+        local velocity = RootPart and (RootPart.Velocity or RootPart.AssemblyLinearVelocity)
+        if velocity then
+            local predictionX = tonumber(settings.Camlock.PredictionX) or 0
+            local predictionY = tonumber(settings.Camlock.PredictionY) or 0
+            local predictionZ = tonumber(settings.Camlock.PredictionZ) or 0
+            HitPosition = HitPosition + velocity * services._vector3New(predictionX, predictionY, predictionZ)
         end
     end
     return HitPosition
@@ -2839,11 +2852,13 @@ local _pingTable = {
     { 60, 70, 0.1229 }, { 50, 60, 0.1225 }, { 0, 50, 0.1256 },
 }
 local function _silentPrediction()
-    if not settings.Silent.AutoPrediction then return settings.Silent.Prediction end
+    if settings.Silent.PredictionEnabled == false then return 0 end
+    local manual = tonumber(settings.Silent.Prediction) or 0
+    if not settings.Silent.AutoPrediction then return manual end
     local ok, ping = services._pcall(function()
         return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
     end)
-    if not ok or type(ping) ~= "number" then return settings.Silent.Prediction end
+    if not ok or type(ping) ~= "number" then return manual end
     for _, e in services._ipairs(_pingTable) do
         if ping >= e[1] and ping < e[2] then return e[3] end
     end
@@ -2851,6 +2866,7 @@ local function _silentPrediction()
 end
 
 state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
+    pred = tonumber(pred) or 0
     local lead = pred
     if not settings.Silent.AutoPrediction then
         if settings.Silent.FastLead then
@@ -2862,7 +2878,10 @@ state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
     if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
     local yDamp = 0
     if vertical and math.abs(vel.Y) >= 5 then yDamp = -1 end
-    local leadVel = services._vector3New(vel.X, vel.Y * yDamp, vel.Z)
+    local predictionX = tonumber(settings.Silent.PredictionX) or 1
+    local predictionY = tonumber(settings.Silent.PredictionY) or 1
+    local predictionZ = tonumber(settings.Silent.PredictionZ) or 1
+    local leadVel = services._vector3New(vel.X * predictionX, vel.Y * yDamp * predictionY, vel.Z * predictionZ)
     local offset = leadVel * lead
     if offset.Magnitude > 5 then offset = offset.Unit * 5 end
     return offset
@@ -3067,12 +3086,13 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
     -- chained (the old instance never restored it), so every new inject wrapped
     -- the previous wrapper and the C stack overflowed. The registry keeps the
     -- TRUE original per module - a re-inject always wraps the original, never a layer.
-    if type(getgenv) == "function" then
-        if rawequal(getgenv().VAVILON_GUN_MOD, _gh) and type(getgenv().VAVILON_GUN_ORIG) == "function" then
-            _old = getgenv().VAVILON_GUN_ORIG
+    local _gunEnv = _vavilonGunEnv()
+    if _gunEnv then
+        if rawequal(_gunEnv.VAVILON_GUN_MOD, _gh) and type(_gunEnv.VAVILON_GUN_ORIG) == "function" then
+            _old = _gunEnv.VAVILON_GUN_ORIG
         else
-            getgenv().VAVILON_GUN_MOD = _gh
-            getgenv().VAVILON_GUN_ORIG = _old
+            _gunEnv.VAVILON_GUN_MOD = _gh
+            _gunEnv.VAVILON_GUN_ORIG = _old
         end
     end
     _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist, ...)
@@ -9297,6 +9317,12 @@ local function _buildPageContent(page, tabName)
             _makeToggle(panel, yOff, "Auto Lead (adapts to target speed)", "silent_fastlead", settings.Silent.FastLead, function(v) settings.Silent.FastLead = v end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Void Targeting (adaptive - hidden targets)", "silent_void", settings.Silent.VoidTarget, function(v) settings.Silent.VoidTarget = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Silent Prediction", "silent_pred", settings.Silent.Prediction, 0, 0.3, 0.001, function(v) settings.Silent.Prediction = v end) yOff = yOff + 38
+            if state.GameProfile ~= "HoodCustoms" then
+            _makeToggle(panel, yOff, "Prediction", "silent_pred_enabled", settings.Silent.PredictionEnabled ~= false, function(v) settings.Silent.PredictionEnabled = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Prediction X", "silent_pred_x", settings.Silent.PredictionX or 1, 0, 3, 0.05, function(v) settings.Silent.PredictionX = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Prediction Y", "silent_pred_y", settings.Silent.PredictionY or 1, 0, 3, 0.05, function(v) settings.Silent.PredictionY = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Prediction Z", "silent_pred_z", settings.Silent.PredictionZ or 1, 0, 3, 0.05, function(v) settings.Silent.PredictionZ = v end) yOff = yOff + 35
+            end
             if not (state._isCopy and state._siUnsupported) then
             _makeToggle(panel, yOff, "Only Priority Targets", "silent_prionly", settings.Silent.PriorityOnly, function(v) settings.Silent.PriorityOnly = v end, true) yOff = yOff + 35
             if settings.Silent.PriorityOnly then
@@ -12199,7 +12225,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, AutoShoot = settings.Silent.AutoShoot, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, AutoShoot = settings.Silent.AutoShoot, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, PredictionEnabled = settings.Silent.PredictionEnabled ~= false, PredictionX = settings.Silent.PredictionX or 1, PredictionY = settings.Silent.PredictionY or 1, PredictionZ = settings.Silent.PredictionZ or 1, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -12345,6 +12371,10 @@ _loadConfig = function(name)
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if data.Silent.Bind ~= nil then loadBind(settings.Silent, "Bind", data.Silent.Bind) end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
+            if data.Silent.PredictionEnabled ~= nil then settings.Silent.PredictionEnabled = data.Silent.PredictionEnabled == true end
+            if type(data.Silent.PredictionX) == "number" then settings.Silent.PredictionX = data.Silent.PredictionX end
+            if type(data.Silent.PredictionY) == "number" then settings.Silent.PredictionY = data.Silent.PredictionY end
+            if type(data.Silent.PredictionZ) == "number" then settings.Silent.PredictionZ = data.Silent.PredictionZ end
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
             if data.Silent.FastLead ~= nil then settings.Silent.FastLead = data.Silent.FastLead and true or false end
             if data.Silent.VoidTarget ~= nil then settings.Silent.VoidTarget = data.Silent.VoidTarget and true or false end
@@ -18172,8 +18202,9 @@ if type(getgenv) == "function" then
         -- v299: prefer the TRUE original from the registry (a re-executed instance
         -- captured _old while a dead layer was still chained)
         pcall(function()
-            local _gorig = type(getgenv) == "function" and getgenv().VAVILON_GUN_ORIG or nil
-            local _gmod = type(getgenv) == "function" and getgenv().VAVILON_GUN_MOD or nil
+            local _gunEnv = _vavilonGunEnv()
+            local _gorig = _gunEnv and _gunEnv.VAVILON_GUN_ORIG or nil
+            local _gmod = _gunEnv and _gunEnv.VAVILON_GUN_MOD or nil
             if _gmod and _gorig and rawequal(_gmod, _gh) then _gh.getAim = _gorig
             elseif _gh and _old then _gh.getAim = _old end
         end)
