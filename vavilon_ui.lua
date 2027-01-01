@@ -12614,6 +12614,7 @@ end
 function Section.AddKeybind(self, label, initialBind, callback, modes, initialMode, onMode)
 	if type(label) == "table" then return baseAddKeybind(self, label) end
 	if type(initialBind) == "function" then callback = initialBind initialBind = nil end
+	local legacyString = type(initialBind) == "string"
 	return baseAddKeybind(self, {
 		Name = label,
 		Default = initialBind,
@@ -12623,7 +12624,7 @@ function Section.AddKeybind(self, label, initialBind, callback, modes, initialMo
 		OnModeChanged = onMode,
 		Callback = function(value)
 			if not callback then return end
-			if typeof(value) == "EnumItem" then
+			if legacyString and typeof(value) == "EnumItem" then
 				local ok, name = pcall(function() return value.Name end)
 				if ok then value = name end
 			end

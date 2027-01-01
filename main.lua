@@ -7050,10 +7050,9 @@ local function _buildPageContent(page, tabName)
         if tabName == "avatar" then rightTitle = "LIVE AVATAR" end
         panelR = page:AddCard(rightTitle, 1)
     end
-    local triggerPanel, rapidPanel
+    local triggerPanel
     if tabName == "Combat" then
         triggerPanel = page:AddCard("TRIGGER BOT", 0)
-        rapidPanel = page:AddCard("RAPID FIRE", 0)
     end
     local leftPanel = panel
     local leftYOff = 0
@@ -7799,45 +7798,6 @@ end)()
 end
  yOff = yOff + 38
             end
-
-            do
-    (function()
-    local control
-    local callback = function(v)
-                settings.RapidFire.Enabled = v
-                if _rfRearm then _rfRearm(v) end
-            end
-    local onMode = nil
-    control = (rapidPanel):AddToggle("Rapid Fire", settings.RapidFire.Enabled, function(nextValue)
-        state.Values["rapid_enabled"] = control.Value
-        _playClick()
-        if callback then callback(control.Value, control.Mode) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end, nil, nil, nil, function(value)
-        if onMode then onMode(value) end
-        _novaPreviewChanged()
-        if true then _novaRequestRefresh() end
-    end)
-    return control
-end)()
-end
- yOff = yOff + 35
-            do
-    (function()
-    local callback = function(v)
-                settings.RapidFire.Floor = v
-            end
-    return (rapidPanel):AddSlider("Fire Rate Floor (s)", 0, 0.2, settings.RapidFire.Floor, function(value)
-        state.Values["rapid_floor"] = value
-        if callback then callback(value) end
-        _novaPreviewChanged()
-    end, nil, 0.01)
-end)()
-end
- yOff = yOff + 38
-
-
 
         elseif tabName == "Rage" then
             local function rageChanged()
@@ -11156,6 +11116,18 @@ _saveConfig = function(name)
     local _cfgPath, _safeCfg = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
+        local function jsonSafe(value)
+            if typeof(value) == "EnumItem" then
+                local ok, name = pcall(function() return value.Name end)
+                if ok then return name end
+            end
+            if type(value) == "table" then
+                local result = {}
+                for key, item in pairs(value) do result[key] = jsonSafe(item) end
+                return result
+            end
+            return value
+        end
         local targetTags = {}
         local priorityTags = {}
         local autoTargetTags = {}
@@ -11223,7 +11195,7 @@ _saveConfig = function(name)
         }
         if writefile then
             if makefolder and isfolder and not isfolder("Vavilon.cfg") then pcall(makefolder, "Vavilon.cfg") end
-            writefile(_cfgPath, services.HttpService:JSONEncode(data))
+            writefile(_cfgPath, services.HttpService:JSONEncode(jsonSafe(data)))
             -- v488: a legacy root json with the same name stayed behind after
             -- the save - the list then showed the config twice; save replaces it
             if _safeCfg and delfile and isfile and isfile("vavilon_config_" .. _safeCfg .. ".json") then
@@ -11253,8 +11225,33 @@ _loadConfig = function(name)
             if type(c) ~= "table" then return def end
             return Color3.fromRGB(c.R or 0, c.G or 0, c.B or 0)
         end
-        if type(data.MenuKey) == "string" then
-            settings.MenuKey = data.MenuKey
+        local function loadBind(target, key, value)
+            local normalized
+            if typeof(value) == "EnumItem" then
+                normalized = value.Name
+            elseif type(value) == "string" then
+                normalized = value
+            elseif type(value) == "number" then
+                if value == 0x05 then normalized = "MB4" elseif value == 0x06 then normalized = "MB5" end
+            elseif type(value) == "table" then
+                if value.kind == "VK" and tonumber(value.code) == 0x05 then
+                    normalized = "MB4"
+                elseif value.kind == "VK" and tonumber(value.code) == 0x06 then
+                    normalized = "MB5"
+                else
+                    normalized = value.label or value.name
+                    if type(normalized) ~= "string" and type(value.code) == "string" then normalized = value.code end
+                    if type(normalized) ~= "string" and typeof(value.code) == "EnumItem" then normalized = value.code.Name end
+                end
+            end
+            if type(normalized) == "string" and normalized ~= "" then
+                normalized = normalized:match("^Enum%.KeyCode%.(.+)$") or normalized:match("^KeyCode%.(.+)$")
+                    or normalized:match("^Enum%.UserInputType%.(.+)$") or normalized:match("^UserInputType%.(.+)$") or normalized
+                target[key] = normalized
+            end
+        end
+        if data.MenuKey ~= nil then
+            loadBind(settings, "MenuKey", data.MenuKey)
             if state._novaWindow then
                 state._novaWindow:SetToggleKey(_camGetKeyCode(settings.MenuKey))
             end
@@ -11302,7 +11299,7 @@ _loadConfig = function(name)
             if state._isCopy and data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
-            if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
+            if data.Silent.Bind ~= nil then loadBind(settings.Silent, "Bind", data.Silent.Bind) end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
             if data.Silent.PredictionEnabled ~= nil then settings.Silent.PredictionEnabled = data.Silent.PredictionEnabled == true end
             if type(data.Silent.PredictionX) == "number" then settings.Silent.PredictionX = data.Silent.PredictionX end
@@ -11315,7 +11312,7 @@ _loadConfig = function(name)
         if type(data.Camlock) == "table" then
             local c = data.Camlock
             if c.Enabled ~= nil then settings.Camlock.Enabled = c.Enabled end
-            if type(c.ToggleKey) == "string" then settings.Camlock.ToggleKey = c.ToggleKey end
+            if c.ToggleKey ~= nil then loadBind(settings.Camlock, "ToggleKey", c.ToggleKey) end
             if type(c.Mode) == "string" then settings.Camlock.Mode = c.Mode end
             if c.Active ~= nil then
                 settings.Camlock.Active = c.Active == true and settings.Camlock.Enabled == true
@@ -11424,7 +11421,7 @@ _loadConfig = function(name)
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
-            if type(data.ESP.Bind) == "string" then settings.ESP.Bind = data.ESP.Bind end
+            if data.ESP.Bind ~= nil then loadBind(settings.ESP, "Bind", data.ESP.Bind) end
             if data.ESP.ForceFrames ~= nil then settings.ESP.ForceFrames = data.ESP.ForceFrames and true or false end
             -- v458: damage indicator settings persist
             if data.ESP.DmgNumbers ~= nil then settings.ESP.DmgNumbers = data.ESP.DmgNumbers and true or false end
@@ -11445,22 +11442,22 @@ _loadConfig = function(name)
         if type(data.Speed) == "table" then
             if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
-            if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
+            if data.Speed.Bind ~= nil then loadBind(settings.Speed, "Bind", data.Speed.Bind) end
         end
         if type(data.Jump) == "table" then
             if data.Jump.Enabled ~= nil then settings.Jump.Enabled = data.Jump.Enabled settings.Jump.Active = data.Jump.Enabled end
             if type(data.Jump.Value) == "number" then settings.Jump.Value = data.Jump.Value end
-            if type(data.Jump.Bind) == "string" then settings.Jump.Bind = data.Jump.Bind end
+            if data.Jump.Bind ~= nil then loadBind(settings.Jump, "Bind", data.Jump.Bind) end
         end
         if type(data.Spider) == "table" then
             if data.Spider.Enabled ~= nil then settings.Spider.Enabled = data.Spider.Enabled settings.Spider.Active = data.Spider.Enabled end
             if type(data.Spider.Value) == "number" then settings.Spider.Value = data.Spider.Value end
-            if type(data.Spider.Bind) == "string" then settings.Spider.Bind = data.Spider.Bind end
+            if data.Spider.Bind ~= nil then loadBind(settings.Spider, "Bind", data.Spider.Bind) end
         end
         if type(data.Fly) == "table" then
             if data.Fly.Enabled ~= nil then settings.Fly.Enabled = data.Fly.Enabled settings.Fly.Active = false end
             if type(data.Fly.Speed) == "number" then settings.Fly.Speed = math.clamp(data.Fly.Speed, 10, 300) end
-            if type(data.Fly.Bind) == "string" then settings.Fly.Bind = data.Fly.Bind end
+            if data.Fly.Bind ~= nil then loadBind(settings.Fly, "Bind", data.Fly.Bind) end
         end
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
@@ -11526,10 +11523,10 @@ _loadConfig = function(name)
                 settings.Misc.TabsLayout = data.Misc.TabsLayout
                 pcall(function() if state._applyTabLayout then state._applyTabLayout(settings.Misc.TabsLayout) end end)
             end
-            if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
+            if data.Misc.ClickTPBind ~= nil then loadBind(settings.Misc, "ClickTPBind", data.Misc.ClickTPBind) end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
-            if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
+            if data.Misc.NoClipBind ~= nil then loadBind(settings.Misc, "NoClipBind", data.Misc.NoClipBind) end
         end
         -- v561: the Theme name was saved since v379 but never applied back
         if type(data.Theme) == "string" then
@@ -11537,7 +11534,7 @@ _loadConfig = function(name)
             if themes[data.Theme] then pcall(_applyTheme, data.Theme) end
         end
         if type(data.Strafe) == "table" then
-            if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
+            if data.Strafe.Bind ~= nil then loadBind(settings.Strafe, "Bind", data.Strafe.Bind) end
             if type(data.Strafe.Radius) == "number" then settings.Strafe.Radius = data.Strafe.Radius end
             if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
             if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
@@ -11567,7 +11564,7 @@ _loadConfig = function(name)
             if type(data.TriggerBot.ShowCircle) == "boolean" then settings.TriggerBot.ShowCircle = data.TriggerBot.ShowCircle end
             if type(data.TriggerBot.MaxDistance) == "number" then settings.TriggerBot.MaxDistance = data.TriggerBot.MaxDistance end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
-            if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
+            if data.TriggerBot.Bind ~= nil then loadBind(settings.TriggerBot, "Bind", data.TriggerBot.Bind) end
             -- v456: mode and hold/toggle state persist too
             if type(data.TriggerBot.Mode) == "string" then settings.TriggerBot.Mode = data.TriggerBot.Mode end
             if type(data.TriggerBot.Active) == "boolean" then settings.TriggerBot.Active = data.TriggerBot.Active end
@@ -17491,12 +17488,19 @@ local function _legacyInputBegan(input, gpe)
             end
         end
         local _camToggleKey = settings.Camlock.ToggleKey
-        if _inputMatchesBind(input, _camToggleKey)
-            and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
-            if settings.Camlock.Mode == "Hold" then
+        if _inputMatchesBind(input, _camToggleKey) then
+            if not settings.Camlock.Enabled then
+                settings.Camlock.Enabled = true
+                state.Values = state.Values or {}
+                state.Values["cam_enabled"] = true
+                if state._novaRequestRefresh then task.defer(state._novaRequestRefresh) end
+            end
+            if settings.Camlock.Mode == "Always" or settings.Camlock.Mode == "Hold" then
                 _camEnable()
+            elseif _Camlock.Active then
+                _camDisable()
             else
-                if _Camlock.Active then _camDisable() else _camEnable() end
+                _camEnable()
             end
         end
     end
