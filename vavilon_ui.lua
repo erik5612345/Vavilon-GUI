@@ -13781,13 +13781,12 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 			avatarStroke.Transparency = selected and 0 or 0.35
 		end
 	end
-	selectButton.Activated:Connect(function()
-		row:SetSelected(true)
-	end)
-	nameButton.Activated:Connect(function()
+	local function activateSelection()
 		row:SetSelected(true)
 		if onSelect then onSelect() end
-	end)
+	end
+	selectButton.Activated:Connect(activateSelection)
+	nameButton.Activated:Connect(activateSelection)
 	local statusPopupClose
 	tagButton.Activated:Connect(function()
 		if #row.Items == 0 then return end
@@ -13874,9 +13873,7 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 		avatarStroke.Parent = avatar
 		nameButton.Position = UDim2.fromOffset(36, 0)
 		nameButton.Size = UDim2.new(0.65, -36, 1, 0)
-		avatar.Activated:Connect(function()
-			row:SetSelected(true)
-		end)
+		avatar.Activated:Connect(activateSelection)
 		task.spawn(function()
 			local ok, url = pcall(function()
 				return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)

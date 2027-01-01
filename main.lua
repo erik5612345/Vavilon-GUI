@@ -9268,9 +9268,11 @@ end
             panel:AddLabel("Moderators are detected automatically. Reaper eyes turn red while staff is present.", 12)
             local function clearTargetState(player)
                 local userId = player.UserId
-                if state._tgtSel then state._tgtSel[userId] = nil end
                 if state._atTagAt then state._atTagAt[userId] = nil end
                 if state._atRetaliate then state._atRetaliate[userId] = nil end
+                if state._atLastFinished == player then state._atLastFinished = nil end
+                if state._atDead then state._atDead[userId] = nil end
+                if state._atDowned then state._atDowned[userId] = nil end
             end
             local function tgtTagName(v)
                 if state._isWhitelisted(v) then return "Whitelist" end
@@ -9293,6 +9295,15 @@ end
             tgtRebuild = function()
                 if not tgtHolder.Parent then return end
                 local selectedPlayerId = panel._selectedPlayerId
+                if not (selectedPlayerId and state._tgtSel and state._tgtSel[selectedPlayerId]) then
+                    selectedPlayerId = nil
+                    for userId in pairs(state._tgtSel or {}) do
+                        selectedPlayerId = userId
+                        break
+                    end
+                end
+                state._tgtSel = selectedPlayerId and { [selectedPlayerId] = true } or {}
+                panel._selectedPlayerId = selectedPlayerId
                 for _, child in ipairs(tgtHolder:GetChildren()) do child:Destroy() end
                 local filter = string.lower(tgtSearch.Text or "")
                 local players = {}
@@ -9312,17 +9323,12 @@ end
                         state._tgtSel = state._tgtSel or {}
                         if state._tgtSel[player.UserId] then
                             state._tgtSel[player.UserId] = nil
-                            if state._isPriority(player) then
-                                state._setPlayerPriority(player, false)
-                            elseif state._isAutoTarget(player) then
-                                state._setPlayerAutoTarget(player, false)
+                            if panel._selectedPlayerId == player.UserId then
+                                panel._selectedPlayerId = nil
                             end
-                            clearTargetState(player)
                         else
-                            state._tgtSel[player.UserId] = true
-                            if not state._isPriority(player) and not state._isAutoTarget(player) then state._setPlayerTag(player, "Priority") end
-                            if state._atTagAt then state._atTagAt[player.UserId] = nil end
-                            if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
+                            state._tgtSel = { [player.UserId] = true }
+                            panel._selectedPlayerId = player.UserId
                         end
                         tgtRebuild()
                     end, function(_, mode)
@@ -9348,13 +9354,9 @@ end
                             state._setPlayerTag(player, "None")
                         end
                         clearTargetState(player)
-                        state._tgtSel = state._tgtSel or {}
                         if state._isAutoTarget(player) then
-                            state._tgtSel[player.UserId] = true
                             state._atTagAt = state._atTagAt or {}
                             state._atTagAt[player.UserId] = os.clock()
-                        elseif state._isPriority(player) then
-                            state._tgtSel[player.UserId] = true
                         end
                         tgtRebuild()
                     end, player, tgtHolder)
@@ -9445,6 +9447,10 @@ end
                     state._atRetaliate = nil
                     state._atHoldFor = nil
                     state._atHoldUntil = nil
+                    state._atLastFinished = nil
+                    state._atDead = nil
+                    state._atDowned = nil
+                    state._atSwitchPending = nil
                 end
                 tgtRebuild()
             end)
@@ -16296,6 +16302,10 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
     if state._atRetaliate then state._atRetaliate[uidL] = nil end
     if state._atActivePlr == plr then state._atActivePlr = nil end
+    if state._atCamPlr == plr then state._atCamPlr = nil end
+    if state._atLastFinished == plr then state._atLastFinished = nil end
+    if state._atDead then state._atDead[uidL] = nil end
+    if state._atDowned then state._atDowned[uidL] = nil end
     if _strafeTarget == plr then _strafeTarget = nil end
     if state._tgtSel then state._tgtSel[uidL] = nil end
     if state._atHoldFor then state._atHoldFor[uidL] = nil end
@@ -16412,25 +16422,50 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         if state._isAutoTarget(plr) then return true end
         return _atIsRetaliation(plr)
     end
+    if not settings.AutoTarget.Enabled then
+        state._atLastFinished = nil
+        state._atDead = nil
+        state._atDowned = nil
+    end
+    state._atDead = state._atDead or {}
+    state._atDowned = state._atDowned or {}
     local activeTarget, activePriority, activeTagAt, activeDist
     local selfChar = LocalPlayer.Character
     local selfRoot = selfChar and selfChar:FindFirstChild("HumanoidRootPart")
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and _atIsTarget(plr) and plr.Character then
+        if plr ~= LocalPlayer and _atIsTarget(plr) then
             local c = plr.Character
-            local tr = c:FindFirstChild("HumanoidRootPart")
-            local h = c:FindFirstChildOfClass("Humanoid")
-            local be = c:FindFirstChild("BodyEffects")
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            local be = c and c:FindFirstChild("BodyEffects")
             local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
-            local downed = (ko and ko.Value) or (h and h.Health <= 0) or _camIsKnocked(c)
-            local priority = _atIsRetaliation(plr) and 3 or (downed and 2 or 1)
-            local tagAt = (state._atTagAt and state._atTagAt[plr.UserId]) or 0
-            local dist = (tr and selfRoot) and (tr.Position - selfRoot.Position).Magnitude or 0
-            if not activeTarget
-                or priority > activePriority
-                or (priority == activePriority and tagAt > activeTagAt)
-                or (priority == activePriority and tagAt == activeTagAt and dist < activeDist) then
-                activeTarget, activePriority, activeTagAt, activeDist = plr, priority, tagAt, dist
+            local dead = not c or (h and h.Health <= 0) or false
+            local downed = dead or (ko and ko.Value) or (c and _camIsKnocked(c)) or false
+            if (dead and not state._atDead[plr.UserId])
+                or (state._atDowned[plr.UserId] and not downed) then
+                state._atLastFinished = plr
+            end
+            state._atDead[plr.UserId] = dead or nil
+            state._atDowned[plr.UserId] = downed or nil
+            if c and not dead then
+                local tr = c:FindFirstChild("HumanoidRootPart")
+                local priority
+                if _atIsRetaliation(plr) then
+                    priority = 3
+                elseif downed then
+                    priority = 2
+                elseif plr == state._atLastFinished then
+                    priority = 0
+                else
+                    priority = 1
+                end
+                local tagAt = (state._atTagAt and state._atTagAt[plr.UserId]) or 0
+                local dist = (tr and selfRoot) and (tr.Position - selfRoot.Position).Magnitude or 0
+                if not activeTarget
+                    or priority > activePriority
+                    or (priority == activePriority and tagAt > activeTagAt)
+                    or (priority == activePriority and tagAt == activeTagAt and dist < activeDist) then
+                    activeTarget, activePriority, activeTagAt, activeDist = plr, priority, tagAt, dist
+                end
             end
         end
     end
