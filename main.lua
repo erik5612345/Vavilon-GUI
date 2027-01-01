@@ -3673,7 +3673,7 @@ do
     if _okItems and type(_items) == "table" then
         for _, _it in ipairs(_items) do
             local _num = tostring(_it):match("MouseButton(%d+)")
-            if _num and tonumber(_num) >= 3 then
+            if _num and tonumber(_num) >= 1 then
                 _mouseBtnMap["MouseButton" .. _num] = _it
             end
         end
@@ -3681,6 +3681,8 @@ do
 end
 local _mouseBtnNameOf = function(uin)
     if not uin or not uin.Name then return nil end
+    if uin.Name == "MouseButton4" then return "MB4" end
+    if uin.Name == "MouseButton5" then return "MB5" end
     if _mouseBtnMap[uin.Name] then return uin.Name end
     return nil
 end
@@ -17384,7 +17386,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         _rfZeroList(cached)
     end
 end)))
-table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
+local function _legacyInputBegan(input, gpe)
     if gpe then return end
     do
         -- v205: pause input handling while a C stack overflow storm is active
@@ -17393,8 +17395,10 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
     end
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
-    if _keybindCapture then return end
-    -- v441: side mouse buttons (Mouse3/4/5) dispatch binds exactly like keys
+    local _binding = state.NovaUI and state.NovaUI.Binding
+    local _capturing = _binding and type(_binding.isCapturing) == "function" and state._novaWindow and _binding.isCapturing(state._novaWindow)
+    if _keybindCapture or _capturing then return end
+    -- v441: mouse buttons dispatch binds exactly like keys
     -- v442: resolved through the safe enum map
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
@@ -17495,10 +17499,11 @@ table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, 
             end
         end
     end
-end))
+end
+table.insert(state.Connections, services.UIS.InputBegan:Connect(_legacyInputBegan))
 
-table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
-    -- v441: Hold binds release on side mouse buttons too
+local function _legacyInputEnded(input)
+    -- v441: Hold binds release on mouse buttons too
     -- v442: resolved through the safe enum map
     local _mouseEnd = _mouseBtnNameOf(input.UserInputType)
     local _endKey = _mouseEnd or input.KeyCode.Name
@@ -17513,11 +17518,35 @@ table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
     if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
         if _mouseEnd then
             if _mouseEnd == settings.Camlock.ToggleKey then _camDisable() end
-        elseif input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
+        elseif _endKey == settings.Camlock.ToggleKey or input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
             _camDisable()
         end
     end
-end))
+end
+table.insert(state.Connections, services.UIS.InputEnded:Connect(_legacyInputEnded))
+
+do
+    local binding = state.NovaUI and state.NovaUI.Binding
+    if binding and binding.subscribe then
+        local unsubscribe = binding.subscribe(function(bind, phase, input)
+            if not bind or (bind.kind ~= "Wheel" and bind.kind ~= "VK") then return end
+            if bind.kind == "VK" and input and _mouseBtnNameOf(input.UserInputType) then return end
+            local synthetic = {
+                UserInputType = Enum.UserInputType.Keyboard,
+                KeyCode = { Name = bind.label },
+                Position = input and input.Position or Vector3.new(0, 0, 0),
+            }
+            if phase == "pressed" then
+                _legacyInputBegan(synthetic, false)
+            elseif phase == "released" then
+                _legacyInputEnded(synthetic)
+            end
+        end)
+        table.insert(state.Connections, {
+            Disconnect = function() unsubscribe() end,
+        })
+    end
+end
 
 -- v444: animation sniffer - EVERY animation played on the local character by
 -- ANY script (cysense, juju, the game itself) is logged ONCE with its id. The

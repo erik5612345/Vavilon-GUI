@@ -6451,6 +6451,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
 local Core = import("Core")
+local Binding = import("Binding")
 local Character = import("Character")
 local Icons = import("Icons")
 local Look = import("Look")
@@ -7458,6 +7459,7 @@ end
 function Window:_cancelInteractions()
 	if type(self) ~= "table" then return end
 	closePopup(self)
+	Binding.cancelCapture(self)
 	if type(self._endDrag) == "function" then
 		self._endDrag()
 	end
@@ -7471,6 +7473,7 @@ function Window:_onKey(handler)
 end
 
 function Window:_handleInput(input, processed)
+	if Binding.isCapturing(self) or self._keybindMenuOpen then return end
 	if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 	local focused
 	pcall(function() focused = UserInputService:GetFocusedTextBox() end)
@@ -7495,6 +7498,7 @@ function Window:Destroy(keepGui)
 		return
 	end
 	self:_cancelInteractions()
+	Binding.destroyWindow(self)
 	self._destroyed = true
 	self._visibilityToken = self._visibilityToken + 1
 	stopThrowTweens(self)
@@ -8277,117 +8281,819 @@ return function(section, options)
 end
 end
 
-modules["Keybind"] = function()
--- Keybind { Name, Default = Enum.KeyCode.X, AllowNone = true, Callback(KeyCode?), Pressed(KeyCode) }
--- Click the key, then press the new one. Escape cancels, Backspace clears.
--- Callback runs when the binding changes, Pressed runs every time the bound key goes down.
-
+modules["Binding"] = function()
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Binding = {}
+local globalWindow = {}
+local states = {}
+local listeners = {}
+local captures = {}
+local connections = {}
+local lastWheel = {}
+local wheelGuard = {}
+local mouseButtons = {}
+local vkStates = {
+	[0x05] = { down = false, initialized = false },
+	[0x06] = { down = false, initialized = false },
+}
+local mouseVKDown = { [0x05] = false, [0x06] = false }
+
+local function enumName(item)
+	local ok, name = pcall(function() return item.Name end)
+	if ok and type(name) == "string" then return name end
+	return tostring(item)
+end
+
+local function enumIs(value, enumType)
+	if typeof(value) ~= "EnumItem" then return false end
+	local ok, result = pcall(function() return value.EnumType == enumType end)
+	return ok and result == true
+end
+
+local function mouseButton(number)
+	local cached = mouseButtons[number]
+	if cached then return cached end
+	local ok, item = pcall(function() return Enum.UserInputType["MouseButton" .. number] end)
+	if ok and item then
+		mouseButtons[number] = item
+		return item
+	end
+	return nil
+end
+
+do
+	local ok, items = pcall(function() return Enum.UserInputType:GetEnumItems() end)
+	if ok and type(items) == "table" then
+		for _, item in ipairs(items) do
+			local name = enumName(item):match("MouseButton(%d+)$")
+			local number = tonumber(name)
+			if number then mouseButtons[number] = item end
+		end
+	end
+	for index = 1, 5 do mouseButton(index) end
+end
+
+local function vkLabel(code)
+	if code == 0x05 then return "MB4" end
+	if code == 0x06 then return "MB5" end
+	return string.format("VK 0x%02X", code)
+end
+
+local function makeBind(kind, code, label)
+	return { kind = kind, code = code, label = label }
+end
+
+local function copyBind(bind)
+	if not bind then return nil end
+	return makeBind(bind.kind, bind.code, bind.label)
+end
+
+local function normalize(value)
+	if value == nil then return nil end
+	if type(value) == "table" then
+		if value.kind == "Key" then
+			local key = normalize(value.code)
+			if key and key.kind == "Key" then return makeBind("Key", key.code, value.label or key.label) end
+		elseif value.kind == "Mouse" then
+			local mouse = normalize(value.code)
+			if mouse and mouse.kind == "Mouse" then return makeBind("Mouse", mouse.code, value.label or mouse.label) end
+		elseif value.kind == "Wheel" then
+			local direction = value.label or value.code
+			if direction == "WheelDown" or value.code == "WheelDown" then return makeBind("Wheel", "WheelDown", "WheelDown") end
+			if direction == "WheelUp" or value.code == "WheelUp" or value.code == Enum.UserInputType.MouseWheel then
+				return makeBind("Wheel", "WheelUp", "WheelUp")
+			end
+		elseif value.kind == "VK" then
+			local code = tonumber(value.code)
+			if code and code >= 0 and code <= 255 and code == math.floor(code) then
+				return makeBind("VK", code, value.label or vkLabel(code))
+			end
+		end
+		return nil
+	end
+	if enumIs(value, Enum.KeyCode) then return makeBind("Key", value, value.Name) end
+	if enumIs(value, Enum.UserInputType) then
+		if value == Enum.UserInputType.MouseWheel then return nil end
+		for number = 1, 5 do
+			if value == mouseButton(number) then
+				if number <= 3 then return makeBind("Mouse", value, "MB" .. number) end
+				return makeBind("VK", number + 1, "MB" .. number)
+			end
+		end
+		return nil
+	end
+	if type(value) == "number" then
+		if value >= 0 and value <= 255 and value == math.floor(value) then
+			return makeBind("VK", value, vkLabel(value))
+		end
+		return nil
+	end
+	if type(value) ~= "string" then return nil end
+	local name = value
+	if name == "" or name == "None" then return nil end
+	if name == "WheelUp" or name == "WheelDown" then return makeBind("Wheel", name, name) end
+	local side = name:match("^XButton([12])$")
+	if side then
+		local number = tonumber(side) + 3
+		return makeBind("VK", number + 1, "MB" .. number)
+	end
+	local number = tonumber(name:match("^MB([1-5])$") or name:match("^MouseButton([1-5])$"))
+	if number then
+		if number <= 3 then
+			local code = mouseButton(number)
+			if code then return makeBind("Mouse", code, "MB" .. number) end
+		else
+			return makeBind("VK", number + 1, "MB" .. number)
+		end
+	end
+	local shortName = name:match("^Enum%.KeyCode%.(.+)$") or name:match("^KeyCode%.(.+)$") or name
+	local ok, key = pcall(function() return Enum.KeyCode[shortName] end)
+	if ok and key then return makeBind("Key", key, key.Name) end
+	return nil
+end
+
+function Binding.normalize(value) return normalize(value) end
+function Binding.copy(bind) return copyBind(normalize(bind)) end
+function Binding.label(bind)
+	local normalized = normalize(bind)
+	return normalized and normalized.label or "None"
+end
+function Binding.legacy(bind)
+	local normalized = normalize(bind)
+	if not normalized then return nil end
+	if normalized.kind == "Key" then return normalized.code end
+	if normalized.kind == "Mouse" then return enumName(normalized.code) end
+	return normalized.label
+end
+function Binding.equals(left, right)
+	local a, b = normalize(left), normalize(right)
+	if not a or not b then return a == b end
+	return a.kind == b.kind and a.code == b.code
+end
+function Binding.inputBind(input)
+	if not input then return nil end
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Unknown then return nil end
+		return normalize(input.KeyCode)
+	end
+	for number = 1, 5 do
+		if input.UserInputType == mouseButton(number) then
+			if number <= 3 then return makeBind("Mouse", input.UserInputType, "MB" .. number) end
+			return makeBind("VK", number + 1, "MB" .. number)
+		end
+	end
+	return nil
+end
+function Binding.wheelBind(input)
+	if not input or input.UserInputType ~= Enum.UserInputType.MouseWheel or not input.Position then return nil end
+	if input.Position.Z > 0 then return makeBind("Wheel", "WheelUp", "WheelUp") end
+	if input.Position.Z < 0 then return makeBind("Wheel", "WheelDown", "WheelDown") end
+	return nil
+end
+function Binding.matches(bind, input)
+	local normalized = normalize(bind)
+	if not normalized then return false end
+	if normalized.kind == "Wheel" then return Binding.equals(normalized, Binding.wheelBind(input)) end
+	return Binding.equals(normalized, Binding.inputBind(input))
+end
+
+local function focusedTextBox()
+	local ok, focused = pcall(function() return UserInputService:GetFocusedTextBox() end)
+	return ok and focused ~= nil
+end
+
+local function stateBind(state)
+	local ok, value = pcall(state.get)
+	if not ok then return nil end
+	return normalize(value)
+end
+
+local function stateEnabled(state)
+	if not state.enabled then return true end
+	local ok, enabled = pcall(state.enabled)
+	return ok and enabled ~= false
+end
+
+local function elementContains(state, position)
+	if not state.element or not position then return false end
+	local ok, result = pcall(function()
+		local element = state.element
+		if not element.Parent or not element.Visible then return false end
+		local origin = element.AbsolutePosition
+		local size = element.AbsoluteSize
+		return position.X >= origin.X and position.X <= origin.X + size.X
+			and position.Y >= origin.Y and position.Y <= origin.Y + size.Y
+	end)
+	return ok and result == true
+end
+
+local function forEachState(window, callback)
+	local snapshot = {}
+	for _, state in ipairs(states) do
+		if not window or state.window == window then table.insert(snapshot, state) end
+	end
+	for _, state in ipairs(snapshot) do callback(state) end
+end
+
+local function notify(bind, phase, input)
+	local snapshot = {}
+	for index, listener in ipairs(listeners) do snapshot[index] = listener end
+	for _, listener in ipairs(snapshot) do pcall(listener, copyBind(bind), phase, input) end
+end
+
+local ensureConnections
+
+local function finishCapture(window, bind, reason)
+	local capture = captures[window]
+	if not capture then return end
+	captures[window] = nil
+	local state = capture.state
+	if reason == "cancel" then
+		if state.captureCancel then pcall(state.captureCancel) end
+	elseif state.captureAccept then
+		pcall(state.captureAccept, bind, reason)
+	end
+	if state.captureEnd then pcall(state.captureEnd) end
+end
+
+local routeVK
+local readVK
+
+local function routePress(window, input, emit)
+	if window._keybindMenuOpen or focusedTextBox() then return end
+	local bind = Binding.inputBind(input)
+	if not bind then return end
+	if bind.kind == "VK" then
+		mouseVKDown[bind.code] = true
+		routeVK(bind.code, true, input)
+		return
+	end
+	if emit then notify(bind, "pressed", input) end
+	forEachState(window, function(state)
+		if not stateEnabled(state) or not Binding.equals(stateBind(state), bind) then return end
+		if bind.kind ~= "Key" and elementContains(state, input.Position) then return end
+		if state.press then pcall(state.press, bind) end
+	end)
+end
+
+local function routeWheel(window, input, emit)
+	if window._keybindMenuOpen then return end
+	local bind = Binding.wheelBind(input)
+	if not bind then return end
+	local now = os.clock()
+	if wheelGuard[window] and now < wheelGuard[window] then return end
+	local previous = lastWheel[window]
+	if previous and previous.code == bind.code and now - previous.time < 0.03 then return end
+	lastWheel[window] = { code = bind.code, time = now }
+	if focusedTextBox() then return end
+	if emit then notify(bind, "pressed", input) end
+	forEachState(window, function(state)
+		if not stateEnabled(state) or not Binding.equals(stateBind(state), bind) then return end
+		if elementContains(state, input.Position) then return end
+		if state.press then pcall(state.press, bind) end
+		if state.release then pcall(state.release, bind) end
+	end)
+	if emit then notify(bind, "released", input) end
+end
+
+local function handleCapture(window, input, processed)
+	local capture = captures[window]
+	if not capture or processed or focusedTextBox() or window._keybindMenuOpen then return end
+	if Binding.wheelBind(input) then
+		finishCapture(window, Binding.wheelBind(input), "input")
+		wheelGuard[window] = os.clock() + 0.08
+		return
+	end
+	local isMouse = input.UserInputType ~= Enum.UserInputType.Keyboard
+	if isMouse and input.UserInputType == Enum.UserInputType.MouseButton2 and elementContains(capture.state, input.Position) then return end
+	if isMouse and input.UserInputType == Enum.UserInputType.MouseButton1
+		and os.clock() - capture.started < 0.2 and elementContains(capture.state, input.Position) then return end
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		if input.KeyCode == Enum.KeyCode.Escape then finishCapture(window, nil, "escape") return end
+		if input.KeyCode == Enum.KeyCode.Backspace then finishCapture(window, nil, "backspace") return end
+	end
+	local bind = Binding.inputBind(input)
+	if bind then
+		if bind.kind == "VK" then
+			mouseVKDown[bind.code] = true
+			local vk = vkStates[bind.code]
+			if vk then vk.down, vk.initialized = true, true end
+		end
+		finishCapture(window, bind, "input")
+	end
+end
+
+routeVK = function(code, down, input)
+	local vk = vkStates[code]
+	if not vk then return end
+	if not vk.initialized then
+		vk.down, vk.initialized = false, true
+		if not down then return end
+	end
+	if down == vk.down then return end
+	vk.down = down
+	local bind = makeBind("VK", code, vkLabel(code))
+	local suspended = focusedTextBox() or next(captures) ~= nil
+	for _, state in ipairs(states) do
+		if state.window._keybindMenuOpen then suspended = true end
+	end
+	if not suspended or not down then notify(bind, down and "pressed" or "released", input) end
+	forEachState(nil, function(state)
+		local window = state.window
+		local capture = captures[window]
+		if capture then
+			if down and capture.state == state then finishCapture(window, bind, "vk") end
+			return
+		end
+		if not Binding.equals(stateBind(state), bind) then return end
+		if down then
+			if window._keybindMenuOpen then return end
+			if not suspended and stateEnabled(state) and state.press
+				and not (input and input.Position and elementContains(state, input.Position)) then
+				pcall(state.press, bind)
+			end
+		elseif state.release then
+			pcall(state.release, bind)
+		end
+	end)
+end
+
+readVK = function(code)
+	local ok, getter = pcall(function() return iskeypressed end)
+	if (not ok or type(getter) ~= "function") and type(getgenv) == "function" then
+		local envOk, env = pcall(getgenv)
+		if envOk and type(env) == "table" then getter = env.iskeypressed end
+	end
+	if type(getter) ~= "function" then return false end
+	local pressedOk, pressed = pcall(getter, code)
+	return pressedOk and pressed == true
+end
+
+local function pollVK()
+	for code in pairs(vkStates) do
+		routeVK(code, readVK(code) or mouseVKDown[code] == true, nil)
+	end
+end
+
+local function disconnect()
+	for _, connection in pairs(connections) do pcall(function() connection:Disconnect() end) end
+	connections = {}
+	lastWheel, wheelGuard = {}, {}
+	mouseVKDown = { [0x05] = false, [0x06] = false }
+	for _, state in pairs(vkStates) do state.down, state.initialized = false, false end
+end
+
+local function inputWindows()
+	local windows = {}
+	for _, state in ipairs(states) do if state.window then windows[state.window] = true end end
+	if #listeners > 0 or #states == 0 then windows[globalWindow] = true end
+	return windows
+end
+
+local function globalInputSuspended()
+	if next(captures) ~= nil then return true end
+	for _, state in ipairs(states) do
+		if state.window._keybindMenuOpen then return true end
+	end
+	return false
+end
+
+ensureConnections = function()
+	if connections.began then return end
+	connections.began = UserInputService.InputBegan:Connect(function(input, processed)
+		local windows = inputWindows()
+		local suspended = globalInputSuspended()
+		for window in pairs(windows) do
+			if window ~= globalWindow or not suspended then
+				if captures[window] then
+					handleCapture(window, input, processed)
+				elseif not processed then
+					local emit = window == globalWindow
+					if Binding.wheelBind(input) then routeWheel(window, input, emit) else routePress(window, input, emit) end
+				end
+			end
+		end
+	end)
+	connections.ended = UserInputService.InputEnded:Connect(function(input)
+		local bind = Binding.inputBind(input)
+		if not bind then return end
+		if bind.kind == "VK" then
+			mouseVKDown[bind.code] = false
+			routeVK(bind.code, readVK(bind.code) == true, input)
+			return
+		end
+		notify(bind, "released", input)
+		forEachState(nil, function(state)
+			if Binding.equals(stateBind(state), bind) and state.release then pcall(state.release, bind) end
+		end)
+	end)
+	connections.changed = UserInputService.InputChanged:Connect(function(input, processed)
+		if not Binding.wheelBind(input) then return end
+		local windows = inputWindows()
+		local suspended = globalInputSuspended()
+		for window in pairs(windows) do
+			if window ~= globalWindow or not suspended then
+				if captures[window] then handleCapture(window, input, processed)
+				elseif not processed then routeWheel(window, input, window == globalWindow) end
+			end
+		end
+	end)
+	connections.step = RunService.RenderStepped:Connect(pollVK)
+end
+
+local function unregister(state)
+	local capture = captures[state.window]
+	if capture and capture.state == state then finishCapture(state.window, nil, "cancel") end
+	for index = #states, 1, -1 do if states[index] == state then table.remove(states, index) end end
+	if #states == 0 and #listeners == 0 and not next(captures) then disconnect() end
+end
+
+function Binding.subscribe(callback)
+	assert(type(callback) == "function")
+	ensureConnections()
+	table.insert(listeners, callback)
+	local subscribed = true
+	return function()
+		if not subscribed then return end
+		subscribed = false
+		for index = #listeners, 1, -1 do
+			if listeners[index] == callback then table.remove(listeners, index) end
+		end
+		if #states == 0 and #listeners == 0 and not next(captures) then disconnect() end
+	end
+end
+
+function Binding.register(window, state)
+	assert(type(window) == "table" and type(state) == "table")
+	ensureConnections()
+	table.insert(states, state)
+	local registered = true
+	return function()
+		if not registered then return end
+		registered = false
+		unregister(state)
+	end
+end
+
+function Binding.startCapture(window, state)
+	ensureConnections()
+	if captures[window] then finishCapture(window, nil, "cancel") end
+	captures[window] = { state = state, started = os.clock() }
+	if state.captureStart then pcall(state.captureStart) end
+end
+
+function Binding.cancelCapture(window)
+	finishCapture(window, nil, "cancel")
+end
+
+function Binding.isCapturing(window, state)
+	local capture = captures[window]
+	return capture ~= nil and (not state or capture.state == state)
+end
+
+function Binding.destroyWindow(window)
+	finishCapture(window, nil, "cancel")
+	for index = #states, 1, -1 do if states[index].window == window then table.remove(states, index) end end
+	if #states == 0 and #listeners == 0 and not next(captures) then disconnect() end
+end
+
+return Binding
+end
+
+modules["KeybindMenu"] = function()
+local Core = import("Core")
+
+return {
+	open = function(window, anchor, options)
+		options = options or {}
+		if not window or type(window._openPopup) ~= "function" then return function() end end
+		local theme = window.Theme
+		local closed = false
+		local close
+		local function closedByCatcher()
+			if closed then return end
+			closed = true
+			window._keybindMenuOpen = false
+			if options.onClose then options.onClose() end
+		end
+		local popup
+		popup, close = window:_openPopup(anchor, 156, 174, closedByCatcher)
+		window._keybindMenuOpen = true
+		local content = Core.new("Frame", {
+			Name = "KeybindMenu",
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 0),
+			Parent = popup,
+		})
+		Core.list(content, 2)
+		Core.padding(content, 6, 6, 6, 6)
+		local function finish(callback)
+			if closed then return end
+			closed = true
+			window._keybindMenuOpen = false
+			close()
+			if options.onClose then options.onClose() end
+			if callback then callback() end
+		end
+		local function item(label, callback)
+			local button = Core.new("TextButton", {
+				Name = "Item",
+				Text = label,
+				Font = Enum.Font.Code,
+				TextSize = 12,
+				TextColor3 = theme:Color("Text"),
+				BackgroundColor3 = theme:Color("Hover"),
+				BackgroundTransparency = 0.15,
+				Size = UDim2.new(1, 0, 0, 24),
+				Parent = content,
+			})
+			button.Activated:Connect(function() finish(callback) end)
+		end
+		local function modeItem(name)
+			item((options.mode == name and "• " or "") .. name, function()
+				if options.onMode then options.onMode(name) end
+			end)
+		end
+		modeItem("Toggle")
+		modeItem("Hold")
+		modeItem("Always")
+		item("MB4 (X1)", function() if options.onAssign then options.onAssign("MB4") end end)
+		item("MB5 (X2)", function() if options.onAssign then options.onAssign("MB5") end end)
+		item("None", function() if options.onAssign then options.onAssign(nil) end end)
+		return function() finish() end
+	end,
+}
+end
+
+modules["Keybind"] = function()
 local Core = import("Core")
 local Look = import("Look")
 local Row = import("Row")
+local Binding = import("Binding")
+local KeybindMenu = import("KeybindMenu")
 
 local WIDTH = 124
-local DEPTH = 2 -- the side of the key cap
+local DEPTH = 2
 
 return function(section, options)
+	options = options or {}
 	local window = section.Window
 	local theme = window.Theme
-	local value = options.Default
+	local value = Binding.normalize(options.Default)
+	local mode = options.Mode or options.DefaultMode or "Toggle"
+	if mode ~= "Toggle" and mode ~= "Hold" and mode ~= "Always" then mode = "Toggle" end
+	local active = mode == "Always"
 	local listening = false
-	local stopListening
+	local disabled = options.Disabled == true
+	local control
+	local popupClose
+	local unregister
+	local listeners = {}
+	local row, text, border, press, cap
 
-	local row = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 30 })
-	local key = Core.new("Frame", {
-		Name = "Key",
-		AnchorPoint = Vector2.new(1, 0.5),
-		BackgroundTransparency = 1,
-		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(WIDTH, 28),
-		Parent = row,
-	})
-	Look.fill(theme, key, "Edge", 1)
-	Look.outline(theme, key, { Token = "Pit" })
-	local cap = Core.new("Frame", {
-		Name = "Cap",
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 1, -DEPTH),
-		ZIndex = 6,
-		Parent = key,
-	})
-	Look.fill(theme, cap, "Hover", 1)
-	local border = Look.outline(theme, cap, { Token = "Edge", Top = "EdgeLit" })
-	local text = Look.text(theme, "Label", {
-		Name = "Name",
-		Position = UDim2.fromOffset(6, 0),
-		Size = UDim2.new(1, -12, 1, -1),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Parent = cap,
-	})
-	local press = window.Motion:Value(0, 28, function(depth)
-		cap.Position = UDim2.fromOffset(0, Core.round(depth))
-	end, 0.1)
+	if options.Simple then
+		row = Core.new("TextButton", {
+			Name = "Keybind",
+			Text = "",
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextScaled = false,
+			TextSize = 12,
+			Font = Enum.Font.Code,
+			TextColor3 = theme:Color("Text"),
+			BackgroundColor3 = Color3.fromRGB(14, 16, 22),
+			Size = UDim2.new(1, 0, 0, 30),
+			LayoutOrder = section:_nextOrder(),
+			Parent = section.List,
+		})
+		text = row
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 0)
+		corner.Parent = row
+		Core.padding(row, 6, 2)
+	else
+		local label
+		row, label = Row.new(section, { Name = options.Name, Reserve = WIDTH + 8, Height = 30 })
+		local key = Core.new("Frame", {
+			Name = "Key",
+			AnchorPoint = Vector2.new(1, 0.5),
+			BackgroundTransparency = 1,
+			Position = UDim2.fromScale(1, 0.5),
+			Size = UDim2.fromOffset(WIDTH, 28),
+			Parent = row,
+		})
+		Look.fill(theme, key, "Edge", 1)
+		Look.outline(theme, key, { Token = "Pit" })
+		cap = Core.new("Frame", {
+			Name = "Cap",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 1, -DEPTH),
+			ZIndex = 6,
+			Parent = key,
+		})
+		Look.fill(theme, cap, "Hover", 1)
+		border = Look.outline(theme, cap, { Token = "Edge", Top = "EdgeLit" })
+		text = Look.text(theme, "Label", {
+			Name = "Name",
+			Position = UDim2.fromOffset(6, 0),
+			Size = UDim2.new(1, -12, 1, -1),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Parent = cap,
+		})
+		press = window.Motion:Value(0, 28, function(depth)
+			cap.Position = UDim2.fromOffset(0, Core.round(depth))
+		end, 0.1)
+	end
 
 	local function render()
-		text.Text = listening and "Press a key" or (value and value.Name or "None")
-		theme:Shift(text, { TextColor3 = listening and "Accent" or (value and "Text" or "TextDim") })
-		border:Shift(listening and "Accent" or "EdgeLit")
-		press:To(listening and DEPTH - 1 or 0)
-	end
-	render()
-
-	local control = Row.control(section, row, options, {
-		get = function()
-			return value
-		end,
-		set = function(new)
-			value = new
-			render()
-		end,
-	})
-
-	local function listen()
-		listening = true
-		render()
-		local release = window:_captureKeyboard(function()
-			stopListening()
-		end)
-		local connection = UserInputService.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.Keyboard then
-				local pressed = input.KeyCode
-				stopListening()
-				if pressed == Enum.KeyCode.Backspace and options.AllowNone ~= false then
-					control:Set(nil)
-				elseif pressed ~= Enum.KeyCode.Escape and pressed ~= Enum.KeyCode.Backspace
-					and pressed ~= Enum.KeyCode.Unknown then
-					control:Set(pressed)
-				end
-			elseif Core.isPress(input) then
-				stopListening()
-			end
-		end)
-		stopListening = function()
-			stopListening = nil
-			listening = false
-			connection:Disconnect()
-			release()
-			render()
+		local caption = listening and "Press a key" or (value and value.label or "None")
+		if options.Simple then
+			row.Text = caption
+			theme:Shift(row, { TextColor3 = listening and "Accent" or (value and "Text" or "TextDim") })
+		else
+			text.Text = caption
+			theme:Shift(text, { TextColor3 = listening and "Accent" or (value and "Text" or "TextDim") })
+			border:Shift(listening and "Accent" or "EdgeLit")
+			press:To(listening and DEPTH - 1 or 0)
 		end
 	end
 
+	local function notifyChange()
+		if options.Callback then pcall(options.Callback, Binding.legacy(value)) end
+		if options.OnChanged then pcall(options.OnChanged, Binding.copy(value)) end
+		if control and type(control.OnChanged) == "function" then pcall(control.OnChanged, Binding.copy(value)) end
+		for _, listener in ipairs(listeners) do pcall(listener, Binding.copy(value)) end
+	end
+
+	local function setValue(new, silent)
+		local normalized = Binding.normalize(new)
+		if Binding.equals(value, normalized) then
+			render()
+			return
+		end
+		value = normalized
+		if control then
+			control.Value = Binding.legacy(value)
+			control.Bind = Binding.copy(value)
+		end
+		render()
+		if not silent then notifyChange() end
+	end
+
+	local function setActive(next)
+		next = next == true
+		if active == next then return end
+		active = next
+		if control then control.Active = active end
+		if options.OnStateChanged then pcall(options.OnStateChanged, active, Binding.copy(value)) end
+		if control and type(control.OnStateChanged) == "function" then
+			pcall(control.OnStateChanged, active, Binding.copy(value))
+		end
+	end
+
+	render()
+	control = Row.control(section, row, { Disabled = options.Disabled }, {
+		get = function() return Binding.legacy(value) end,
+		set = function(new) setValue(new, false) end,
+	})
+	control.Value = Binding.legacy(value)
+	control.Bind = Binding.copy(value)
+	control.DefaultValue = options.Default
+	control.DefaultKey = options.Default
+	control.DefaultBind = Binding.copy(value)
+	control.Mode = mode
+	control.Active = active
+	control.Listening = false
+	control.Button = row
+	control.Frame = row
+
+	function control:GetValue() return Binding.copy(value) end
+	function control:SetValue(new, silent) self:Set(new, silent) end
+	function control:GetKey() return Binding.legacy(value) end
+	function control:SetKey(new, silent) self:Set(new, silent) end
+	function control:GetBind() return Binding.copy(value) end
+	function control:Set(new, silent) setValue(new, silent) end
+	function control:GetMode() return mode end
+	function control:SetMode(next)
+		if next ~= "Toggle" and next ~= "Hold" and next ~= "Always" then return end
+		mode = next
+		self.Mode = next
+		if next == "Always" then setActive(not disabled) else setActive(false) end
+		if options.OnModeChanged then pcall(options.OnModeChanged, next) end
+	end
+	function control:IsActive() return active end
+	function control:AddChangedListener(listener)
+		if type(listener) ~= "function" then return function() end end
+		table.insert(listeners, listener)
+		return function()
+			for index = #listeners, 1, -1 do
+				if listeners[index] == listener then table.remove(listeners, index) end
+			end
+		end
+	end
+
+	local baseSetDisabled = control.SetDisabled
+	function control:SetDisabled(flag)
+		disabled = flag == true
+		if disabled then
+			self:StopListening()
+			setActive(false)
+		elseif mode == "Always" then
+			setActive(true)
+		end
+		baseSetDisabled(self, disabled)
+	end
+
+	local function openMenu()
+		if popupClose then popupClose() end
+		popupClose = KeybindMenu.open(window, row, {
+			mode = mode,
+			onMode = function(next) control:SetMode(next) end,
+			onAssign = function(bind) setValue(bind, false) end,
+			onClose = function() popupClose = nil end,
+		})
+	end
+
+	local captureState = {
+		window = window,
+		get = function() return value end,
+		element = row,
+		enabled = function() return not disabled end,
+		press = function(bind)
+			if disabled then return end
+			if press then press:Nudge(DEPTH) end
+			if mode == "Toggle" then
+				setActive(not active)
+			elseif mode == "Hold" then
+				setActive(true)
+			else
+				setActive(true)
+			end
+			if options.Pressed then pcall(options.Pressed, Binding.legacy(bind)) end
+			if type(control.Pressed) == "function" then pcall(control.Pressed, Binding.copy(bind)) end
+		end,
+		release = function(bind)
+			if mode == "Hold" then setActive(false) end
+			if options.Released then pcall(options.Released, Binding.legacy(bind)) end
+			if type(control.Released) == "function" then pcall(control.Released, Binding.copy(bind)) end
+		end,
+		captureStart = function()
+			listening = true
+			control.Listening = true
+			render()
+		end,
+		captureAccept = function(bind, reason)
+			if bind == nil and reason == "backspace" and options.AllowNone == false then
+				control:StopListening()
+				return
+			end
+			setValue(bind, false)
+			control:StopListening()
+		end,
+		captureCancel = function() control:StopListening() end,
+	}
+
+	function control:StartListening()
+		if disabled then return end
+		if listening then
+			self:StopListening()
+			return
+		end
+		Binding.startCapture(window, captureState)
+	end
+	function control:StopListening()
+		if Binding.isCapturing(window, captureState) then Binding.cancelCapture(window) end
+		listening = false
+		control.Listening = false
+		render()
+	end
+
+	unregister = Binding.register(window, captureState)
 	row.Activated:Connect(function()
-		if not listening then
-			listen()
+		if not listening then control:StartListening() end
+	end)
+	row.InputBegan:Connect(function(input)
+		if disabled then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			if listening then control:StopListening() end
+			openMenu()
 		end
 	end)
 
-	if options.Pressed then
-		window:_onKey(function(pressed)
-			if pressed == value then
-				press:Nudge(DEPTH) -- the cap dips together with the real key
-				task.spawn(options.Pressed, pressed)
+	if section.Tab and section.Tab._registerDemoCleanup then
+		section.Tab:_registerDemoCleanup(function()
+			if Binding.isCapturing(window, captureState) then Binding.cancelCapture(window) end
+			if popupClose then
+				popupClose()
+				popupClose = nil
 			end
+			if unregister then
+				unregister()
+				unregister = nil
+			end
+			if press then press:Stop() end
 		end)
 	end
 	return control
@@ -9943,6 +10649,7 @@ end
 modules["NovaAdapter"] = function()
 local ReaperUI = import("ReaperUI")
 local Window = import("Window")
+local Binding = import("Binding")
 local Section = import("Section")
 local Core = import("Core")
 local Look = import("Look")
@@ -9958,7 +10665,7 @@ local Raven = import("Raven")
 local Valley = import("Valley")
 local GothicTabs = import("GothicTabs")
 
-local Adapter = { ReaperUI = ReaperUI }
+local Adapter = { ReaperUI = ReaperUI, Binding = Binding }
 Adapter.Extra = Extra
 Adapter.PixelIcons = ExtraIcons
 Adapter.Accents = {
@@ -10412,11 +11119,6 @@ local baseAddLabel = Section.AddLabel
 local baseAddKeybind = Section.AddKeybind
 local baseAddColorPicker = Section.AddColorPicker
 
-local function keyName(key)
-	if not key then return "None" end
-	return key.Name or tostring(key)
-end
-
 function Section.AddToggle(self, label, initialValue, callback, description, modes, initialMode, onMode)
 	if type(label) == "table" then return baseAddToggle(self, label) end
 	local theme = self.Window.Theme
@@ -10677,69 +11379,25 @@ function Section.AddTextBox(self, label, initialText, callback)
 	return box
 end
 
-function Section.AddKeybind(self, label, initialBind, callback)
+function Section.AddKeybind(self, label, initialBind, callback, modes, initialMode, onMode)
 	if type(label) == "table" then return baseAddKeybind(self, label) end
 	if type(initialBind) == "function" then callback = initialBind initialBind = nil end
-	local theme = self.Window.Theme
-	local wrapper = { Value = initialBind, DefaultValue = initialBind, DefaultKey = initialBind, Listening = false }
-	local button = Core.new("TextButton", {
-		Name = "Keybind",
-		Text = keyName(initialBind),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextScaled = false,
-		TextSize = 12,
-		Font = Enum.Font.Code,
-		TextColor3 = theme:Color("Text"),
-		BackgroundColor3 = Color3.fromRGB(14, 16, 22),
-		Size = UDim2.new(1, 0, 0, 30),
-		LayoutOrder = self:_nextOrder(),
-		Parent = self.List,
-	})
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 0)
-	corner.Parent = button
-	Core.padding(button, 6, 2)
-	wrapper.Button = button
-	wrapper.Frame = button
-	function wrapper:StartListening()
-		if self.Listening then self:StopListening() return end
-		self.Listening = true
-		button.Text = "Press a key"
-		self._connection = UserInputService.InputBegan:Connect(function(input)
-			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-			local key = input.KeyCode
-			self:StopListening()
-			if key == Enum.KeyCode.Escape then return end
-			if key == Enum.KeyCode.Backspace then
-				self.Value = nil
-				button.Text = "None"
-				if callback then callback(nil) end
-			else
-				self.Value = key
-				button.Text = keyName(key)
-				if callback then callback(key) end
+	local legacyString = type(initialBind) == "string"
+	return baseAddKeybind(self, {
+		Name = label,
+		Default = initialBind,
+		Simple = true,
+		Mode = initialMode or (modes and modes[1]) or "Toggle",
+		OnModeChanged = onMode,
+		Callback = function(value)
+			if not callback then return end
+			if legacyString and typeof(value) == "EnumItem" then
+				local ok, name = pcall(function() return value.Name end)
+				if ok then value = name end
 			end
-		end)
-	end
-	function wrapper:StopListening()
-		self.Listening = false
-		if self._connection then
-			self._connection:Disconnect()
-			self._connection = nil
-		end
-		button.Text = keyName(self.Value)
-	end
-	function wrapper:GetValue() return self.Value end
-	function wrapper:GetKey() return self.Value end
-	function wrapper:SetValue(value, silent)
-		self.Value = value
-		button.Text = keyName(value)
-		if not silent and callback then callback(value) end
-	end
-	function wrapper:SetKey(value, silent) self:SetValue(value, silent) end
-	button.Activated:Connect(function() wrapper:StartListening() end)
-	wrapper.Instance = button
-	return wrapper
+			callback(value)
+		end,
+	})
 end
 
 function Section.AddColorPicker(self, label, initialColor, callback)
