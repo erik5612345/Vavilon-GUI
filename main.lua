@@ -3171,7 +3171,10 @@ local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
     local _mouseNow = _mouseViewportPosition()
-    local _cacheValid = (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
+    local automatic = state._atAimOn
+        or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
+    local _cacheValid = automatic and state._aimCacheAutomatic == automatic
+        and (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
         and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 1
     if _cacheValid and _aimPartCache and state._aimCachePos then
         local _okMove, _move = pcall(function() return (_aimPartCache.Position - state._aimCachePos).Magnitude end)
@@ -3182,28 +3185,80 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     end
     local pos, tgtPart = nil, nil
     services._pcall(function()
-        local target = _getTarget()
+        local target
+        if automatic then
+            target = _getTarget()
+        else
+            local best, bestPlr = nil, nil
+            local bestDist = math.huge
+            local fov = tonumber(settings.Silent.FOV) or 1000
+            local maxDist = tonumber(settings.Silent.MaxDist) or 500
+            if maxDist <= 0 then maxDist = 500 end
+            local myChar = LocalPlayer.Character
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            local origin = myRoot and myRoot.Position or camera.CFrame.Position
+            for _, player in services._ipairs(services._players:GetPlayers()) do
+                local character = player.Character
+                if player ~= LocalPlayer and character and not state._isWhitelisted(player)
+                    and (not settings.Silent.PriorityOnly or state._isPriority(player)) then
+                    local humanoid = character:FindFirstChildOfClass("Humanoid")
+                    if humanoid and (not settings.Silent.Live or (humanoid.Health > 0 and not _checkKnock(character))) then
+                        local part = _aimPartOf(character)
+                        if part and part.Parent and (part.Position - origin).Magnitude <= maxDist then
+                            local screen, onScreen = camera:WorldToViewportPoint(part.Position)
+                            if screen and onScreen and screen.Z > 0 then
+                                local dist = (Vector2.new(screen.X, screen.Y) - _mouseNow).Magnitude
+                                if dist <= fov and dist < bestDist then
+                                    if not settings.Silent.Wall or _silentWallClear(part) then
+                                        bestDist = dist
+                                        best = part
+                                        bestPlr = player
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            target = best
+            state._lastSilentPlr = bestPlr
+        end
         if not target or not target.Parent then return end
         tgtPart = target
-        local pred = _silentPrediction()
+        local pred = tonumber(_silentPrediction()) or 0
         local tchar = target.Parent
         local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
-        if troot ~= _trackRoot then _silentTrackReset(troot) end
+        local humanoid = tchar and tchar:FindFirstChildOfClass("Humanoid")
+        local humState = humanoid and humanoid:GetState()
+        local airborne = humanoid and (
+            humanoid.PlatformStand
+            or humState == Enum.HumanoidStateType.Jumping
+            or humState == Enum.HumanoidStateType.Freefall
+            or humState == Enum.HumanoidStateType.FallingDown
+            or humState == Enum.HumanoidStateType.Physics
+        )
+        local airPart = airborne and tchar and tchar:FindFirstChild("AirPart") or nil
+        local trackPart = airPart and airPart:IsA("BasePart") and airPart or troot
+        if trackPart ~= _trackRoot then _silentTrackReset(trackPart) end
         _silentTrack()
         local vel = _trackVel
+        local currentVel = trackPart.Velocity or trackPart.AssemblyLinearVelocity
+        if currentVel then vel = currentVel end
         if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
+        if vel.Magnitude > 600 then vel = vel.Unit * 600 end
         local basePos = target.Position
         if settings.Resolver.Enabled then
             _silentTrack()
             local rootDelta, resolveOk = state._resolveRootDelta(troot)
             if resolveOk and rootDelta then basePos = basePos + rootDelta end
         end
-        if math.abs(vel.X) + math.abs(vel.Z) > 24 then
+        if vel.Magnitude > 24 then
             services._pcall(function()
                 local bpl = services._players:GetPlayerFromCharacter(target.Parent)
                 if bpl then
                     local btp = services._mathClamp(bpl:GetNetworkPing(), 0, 0.35)
-                    basePos = basePos - services._vector3New(vel.X, 0, vel.Z) * btp
+                    local pingVel = airborne and vel or services._vector3New(vel.X, 0, vel.Z)
+                    basePos = basePos - pingVel * btp
                 end
             end)
         end
@@ -3214,9 +3269,11 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     _aimPartCache = tgtPart
     state._aimCacheMouse = _mouseNow
     state._aimCachePos = tgtPart and tgtPart.Position or nil
+    state._aimCacheAutomatic = automatic
     _aimCacheTime = now
     return pos, tgtPart
 end)
+
 local function _silentAimPos()
     return _silentAimData()
 end
@@ -3356,11 +3413,12 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
         end
         -- v156: pass through untouched after eject - a stale hook layer broke all shooting
         if state._killed or __ctnEnv.CTN_DEAD() then return _old(origin, maxDist, ...) end
-        local silentPart, silentAllowed
+        local silentPart, silentAllowed, silentAimPos, silentLimit
         if _silentOn() and typeof(_origin) == "Vector3" then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos, aimPart = _silentAimPos()
                 silentPart = aimPart
+                silentAimPos = aimPos
                 if not aimPart or not aimPart.Parent or not aimPart:IsA("BasePart") or typeof(aimPos) ~= "Vector3" then return nil end
                 local player = _charPlayer(aimPart)
                 if not player or player == LocalPlayer or state._isWhitelisted(player) then return nil end
@@ -3374,8 +3432,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                 if tool and not automatic and not state._isGunTool(tool) then return nil end
                 local ammo = tool and state._gunAmmoOf and state._gunAmmoOf(tool)
                 if type(ammo) == "number" and ammo <= 0 then return nil end
-                local offset = aimPos - _origin
-                local distance = offset.Magnitude
+                local targetDistance = (aimPart.Position - _origin).Magnitude
                 local limit = tonumber(settings.Silent.MaxDist) or 500
                 if limit <= 0 then limit = 500 end
                 if type(_maxDist) == "number" and _maxDist > 0 then limit = math.min(limit, _maxDist) end
@@ -3383,23 +3440,32 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                     local toolRange = state._triggerToolRange(tool)
                     if toolRange > 0 then limit = math.min(limit, toolRange) end
                 end
-                if distance <= 0.0001 or distance ~= distance or distance > limit + 0.5 then return nil end
-                if not automatic and not settings.Silent.VoidTarget then
+                silentLimit = limit
+                if targetDistance <= 0.0001 or targetDistance ~= targetDistance or targetDistance > limit + 0.5 then return nil end
+                if not automatic then
                     local screen, onScreen = camera:WorldToViewportPoint(aimPart.Position)
                     local fov = tonumber(settings.Silent.FOV) or 1000
                     if not screen or not onScreen or screen.Z <= 0 or fov <= 0 then return nil end
                     local mouse = _mouseViewportPosition()
-                    if (Vector2.new(screen.X, screen.Y) - mouse).Magnitude > fov * 1.25 then return nil end
+                    if (Vector2.new(screen.X, screen.Y) - mouse).Magnitude > fov then return nil end
                 end
                 if not state._silentGunWallClear(_origin, aimPart) then return nil end
+                local predictedOffset = aimPos - _origin
+                local predictedDistance = predictedOffset.Magnitude
+                if predictedDistance ~= predictedDistance then return nil end
+                if predictedDistance > limit then
+                    if predictedDistance <= 0.0001 then return nil end
+                    aimPos = _origin + predictedOffset.Unit * limit
+                    silentAimPos = aimPos
+                end
                 silentAllowed = true
                 return _aimDirection(_origin, aimPos, limit)
             end)
             if okAim and typeof(sdir) == "Vector3" and typeof(sdist) == "number"
                 and sdir.X == sdir.X and sdir.Y == sdir.Y and sdir.Z == sdir.Z
                 and sdist == sdist and sdist > 0 then return sdir, sdist end
-            if settings.Hitbox.Enabled and silentAllowed and silentPart and silentPart.Parent then
-                local okFallback, fallbackDir, fallbackDist = pcall(_aimDirection, _origin, silentPart.Position, _maxDist)
+            if settings.Hitbox.Enabled and silentAllowed and silentPart and silentPart.Parent and typeof(silentAimPos) == "Vector3" then
+                local okFallback, fallbackDir, fallbackDist = pcall(_aimDirection, _origin, silentAimPos, silentLimit or _maxDist)
                 if okFallback and typeof(fallbackDir) == "Vector3" and typeof(fallbackDist) == "number"
                     and fallbackDir.X == fallbackDir.X and fallbackDir.Y == fallbackDir.Y and fallbackDir.Z == fallbackDir.Z
                     and fallbackDist == fallbackDist and fallbackDist > 0 then
@@ -3413,7 +3479,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
             and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
             local aimPos = _origin + fdir * fdist
             local fallbackPart = silentAllowed and silentPart or nil
-            local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart, _origin)
+            local clamped = silentAimPos and aimPos or __ctnEnv.HB_CLAMP(aimPos, fallbackPart, _origin)
             if clamped ~= aimPos then
                 local off = clamped - _origin
                 local mag = off.Magnitude
