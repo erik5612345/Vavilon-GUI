@@ -272,6 +272,8 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local mouse = LocalPlayer:GetMouse()
 local camera = workspace.CurrentCamera
 local function _mouseViewportPosition()
+    local ok, position = pcall(function() return services.UIS:GetMouseLocation() end)
+    if ok and position then return Vector2.new(position.X, position.Y) end
     local gi = services.GuiService:GetGuiInset()
     return Vector2.new(mouse.X - gi.X, mouse.Y - gi.Y)
 end
@@ -2771,7 +2773,6 @@ local function _getTarget(fov, forceScan)
     local _origin = _myRoot and _myRoot.Position or camera.CFrame.Position
     local _maxDist = settings.Silent.MaxDist or 500
     if _maxDist <= 0 then _maxDist = 500 end
-    -- v150: Auto Target forces silent aim onto its target, cursor position is irrelevant
     if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget then
         local schar = _strafeTarget and _strafeTarget.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
@@ -2786,113 +2787,58 @@ local function _getTarget(fov, forceScan)
     end
     local best, bestPlr = nil, nil
     local bestDist = fov or settings.Silent.FOV
-    local pBest, pBestPlr = nil, nil
-    local pBestDist = fov or settings.Silent.FOV
-    local vBest, vBestPlr = nil, nil
-    local vBestDist = fov or settings.Silent.FOV
-    local pVBest, pVBestPlr = nil, nil
-    local pVBestDist = fov or settings.Silent.FOV
     local priOnly = settings.Silent.PriorityOnly
-    local players = services._players:GetPlayers()
-    local hasPri = false
-    if priOnly then
-        for _, v in services._ipairs(players) do
-            if v ~= LocalPlayer and _tagOf(v) == "priority" then hasPri = true break end
-        end
-    end
-    -- v488: HC-style target stickiness - the full player loop re-picked the
-    -- nearest target every 25ms, so two players close to the crosshair made
-    -- silent flicker between them and shots landed on nobody. The previous
-    -- target is kept while it stays valid (alive, on screen, inside a 1.2x
-    -- FOV hysteresis band, wall-clear); a priority player always wins it back.
     do
         local _lp = state._lastSilentPlr
-        if _lp and _lp.Parent and _tagOf(_lp) ~= "whitelist" and (not priOnly or _tagOf(_lp) == "priority") then
-            local _lc = _lp.Character
-            local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
-            if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
-                local _lpart = _aimPartOf(_lc)
-                if _lpart and (_lpart.Position - _origin).Magnitude <= _maxDist then
-                    local _lpos, _lon = camera:WorldToViewportPoint(_lpart.Position)
-                    if _lon and _lpos.Z > 0 then
-                        local _ld = (services._vector2New(_lpos.X, _lpos.Y) - mpos).Magnitude
-                        local _stickyRadius = (fov or settings.Silent.FOV) * (_tagOf(_lp) == "priority" and 1 or 1.2)
-                    if _ld <= _stickyRadius
-                            and ((not settings.Silent.Wall or _silentWallClear(_lpart)) or (settings.Silent.VoidTarget and _voidLike(_lpart))) then
-                            -- v489: a non-priority sticky target yields the
-                            -- moment a priority player is on screen inside the
-                            -- FOV - the sticky kept shooting a "none" standing
-                            -- next to the priority one
-                            if _tagOf(_lp) == "priority" then return _lpart end
-                            do
-                                local _priNow = false
-                                for _, _pv in services._ipairs(players) do
-                                    if _pv ~= LocalPlayer and _tagOf(_pv) == "priority" then
-                                        local _pc2 = _pv.Character
-                                        local _pp2 = _pc2 and _aimPartOf(_pc2)
-                                        if _pp2 and (_pp2.Position - _origin).Magnitude <= _maxDist then
-                                            local _ppos, _pon = camera:WorldToViewportPoint(_pp2.Position)
-                                            if _pon and _ppos.Z > 0 and (services._vector2New(_ppos.X, _ppos.Y) - mpos).Magnitude <= (fov or settings.Silent.FOV) then
-                                                _priNow = true
-                                                break
-                                            end
-                                        end
-                                    end
-                                end
-                                if not _priNow then return _lpart end
+        if _lp and _lp.Parent and _tagOf(_lp) ~= "whitelist" then
+            if not priOnly or _tagOf(_lp) == "priority" then
+                local _lc = _lp.Character
+                local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
+                if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
+                    local _lpart = _aimPartOf(_lc)
+                    if _lpart and (_lpart.Position - _origin).Magnitude <= _maxDist then
+                        local _lpos, _lon = camera:WorldToViewportPoint(_lpart.Position)
+                        if _lon and _lpos.Z > 0 then
+                            local _ld = (services._vector2New(_lpos.X, _lpos.Y) - mpos).Magnitude
+                            if _ld <= bestDist and (not settings.Silent.Wall or _silentWallClear(_lpart)) then
+                                bestDist = _ld
+                                best = _lpart
+                                bestPlr = _lp
                             end
                         end
                     end
                 end
             end
         end
-        state._lastSilentPlr = nil
     end
-    local closestPartMode = (settings.Silent.AimPart == "Closest Part")
-    for _, v in services._ipairs(players) do
-        local tag = _tagOf(v)
-        if tag ~= "whitelist" and (not hasPri or tag == "priority") and v ~= LocalPlayer and v.Character then
+    for _, v in services._ipairs(services._players:GetPlayers()) do
+        local allowed = v ~= LocalPlayer and v.Character and _tagOf(v) ~= "whitelist"
+        if priOnly then allowed = allowed and _tagOf(v) == "priority" end
+        if allowed then
             local hum = v.Character:FindFirstChildOfClass("Humanoid")
             if hum and (not settings.Silent.Live or (hum.Health > 0 and not _checkKnock(v.Character))) then
-                local useP = (tag == "priority")
-                local lim = useP and pBestDist or bestDist
-                local nearEnough = true
-                if closestPartMode then
-                    local hrp = v.Character:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        local rpos, ron = camera:WorldToViewportPoint(hrp.Position)
-                        if not ron or rpos.Z <= 0 or (services._vector2New(rpos.X, rpos.Y) - mpos).Magnitude > (lim + 160) then
-                            nearEnough = false
-                        end
-                    end
-                end
-                if nearEnough then
-                    local part = _aimPartOf(v.Character)
-                    if part and (part.Position - _origin).Magnitude <= _maxDist then
-                        local pos, on = camera:WorldToViewportPoint(part.Position)
-                        local vec = services._vector2New(pos.X, pos.Y)
-                        local dist = (vec - mpos).Magnitude
-                        local isVoid = settings.Silent.VoidTarget and _voidLike(part)
-                        if on and pos.Z > 0 then
-                            if dist < lim then
-                                local good = not settings.Silent.Wall or _silentWallClear(part)
-                                if good then
-                                    if useP then pBestDist = dist pBest = part pBestPlr = v else bestDist = dist best = part bestPlr = v end
-                                end
+                local part = _aimPartOf(v.Character)
+                if part and (part.Position - _origin).Magnitude <= _maxDist then
+                    local pos, on = camera:WorldToViewportPoint(part.Position)
+                    if pos then
+                        local dist = (services._vector2New(pos.X, pos.Y) - mpos).Magnitude
+                        local visible = on and pos.Z > 0
+                        local voidTarget = settings.Silent.VoidTarget and _voidLike(part)
+                        if (visible or voidTarget) and dist <= bestDist then
+                            local clear = visible and (not settings.Silent.Wall or _silentWallClear(part))
+                            if clear or (voidTarget and not visible) then
+                                bestDist = dist
+                                best = part
+                                bestPlr = v
                             end
-                        elseif isVoid and pos.Z > 0 and dist <= (fov or settings.Silent.FOV) and dist < (useP and pVBestDist or vBestDist) then
-                            if useP then pVBestDist = dist pVBest = part pVBestPlr = v else vBestDist = dist vBest = part vBestPlr = v end
                         end
                     end
                 end
             end
         end
     end
-    if pBest then state._lastSilentPlr = pBestPlr return pBest end
-    if best then state._lastSilentPlr = bestPlr return best end
-    if pVBest then state._lastSilentPlr = pVBestPlr return pVBest end
-    state._lastSilentPlr = vBestPlr
-    return vBest
+    state._lastSilentPlr = bestPlr
+    return best
 end
 
 local function _strafePick(selRadius)
@@ -2971,7 +2917,7 @@ state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
             lead = pred * math.min(1 + (vel.Magnitude - 90) / 150, 1.6)
         end
     end
-    if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
+    if vel.Magnitude < 0.5 then return services._vector3New() end
     local predictionX = tonumber(settings.Silent.PredictionX) or 1
     local predictionY = tonumber(settings.Silent.PredictionY) or 1
     local predictionZ = tonumber(settings.Silent.PredictionZ) or 1
@@ -3005,7 +2951,9 @@ end)
 local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
+    local _mouseNow = _mouseViewportPosition()
     local _cacheValid = (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
+        and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 1
     if _cacheValid and _aimPartCache and state._aimCachePos then
         local _okMove, _move = pcall(function() return (_aimPartCache.Position - state._aimCachePos).Magnitude end)
         if not _okMove or _move >= 1 then _cacheValid = false end
@@ -3019,44 +2967,33 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
         if not target or not target.Parent then return end
         tgtPart = target
         local pred = _silentPrediction()
-        if pred ~= 0 then
-            local tchar = target.Parent
-            local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
-            if troot ~= _trackRoot then _silentTrackReset(troot) end
-            _silentTrack()
-            local vel = _trackVel
-            if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
-            pos = state._silentPredictionPos(target, vel, pred)
-            -- v511: the server sees a MOVER one ping behind the render - pull
-            -- the horizontal aim back by the target's own ping (the same
-            -- backtrack the resolver applies), otherwise fast strafers take
-            -- the shot beside them
-            if math.abs(vel.X) + math.abs(vel.Z) > 24 then
-                services._pcall(function()
-                    local bpl = services._players:GetPlayerFromCharacter(target.Parent)
-                    if bpl then
-                        local btp = services._mathClamp(bpl:GetNetworkPing(), 0, 0.35)
-                        pos = pos - services._vector3New(vel.X, 0, vel.Z) * btp
-                    end
-                end)
-            end
-        else
-            pos = target.Position
-        end
+        local tchar = target.Parent
+        local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
+        if troot ~= _trackRoot then _silentTrackReset(troot) end
+        _silentTrack()
+        local vel = _trackVel
+        if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
+        local basePos = target.Position
         if settings.Resolver.Enabled then
-            local tchar = target.Parent
-            local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
-            if troot ~= _trackRoot then _silentTrackReset(troot) end
             _silentTrack()
-            local vel = _trackVel
-            if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
-            local resolvedPos = state._silentResolverPos(target, troot, vel, pred, pos)
-            if resolvedPos then pos = resolvedPos end
+            local rootDelta, resolveOk = state._resolveRootDelta(troot)
+            if resolveOk and rootDelta then basePos = basePos + rootDelta end
         end
+        if math.abs(vel.X) + math.abs(vel.Z) > 24 then
+            services._pcall(function()
+                local bpl = services._players:GetPlayerFromCharacter(target.Parent)
+                if bpl then
+                    local btp = services._mathClamp(bpl:GetNetworkPing(), 0, 0.35)
+                    basePos = basePos - services._vector3New(vel.X, 0, vel.Z) * btp
+                end
+            end)
+        end
+        pos = basePos + state._silentLeadOffset(vel, pred, true)
     end)
     if pos and (pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z) then pos = nil tgtPart = nil end
     _aimCache = pos
     _aimPartCache = tgtPart
+    state._aimCacheMouse = _mouseNow
     state._aimCachePos = tgtPart and tgtPart.Position or nil
     _aimCacheTime = now
     return pos, tgtPart
@@ -3218,7 +3155,6 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                 if tool and not automatic and not state._isGunTool(tool) then return nil end
                 local ammo = tool and state._gunAmmoOf and state._gunAmmoOf(tool)
                 if type(ammo) == "number" and ammo <= 0 then return nil end
-                aimPos = __ctnEnv.HB_CLAMP(aimPos, aimPart, _origin)
                 local offset = aimPos - _origin
                 local distance = offset.Magnitude
                 local limit = tonumber(settings.Silent.MaxDist) or 500
@@ -3359,14 +3295,12 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
                     local npos, npart = _silentAimPos()
-                    npos = __ctnEnv.HB_CLAMP(npos, npart)
                     if npos then args[2] = npos end
                 elseif state.GameProfile == "HoodCustoms" and args[1] == "GetMousePos" then
                     -- v305: Hood Customs path - its client reports the aim point
                     -- through a separate GetMousePos packet; Da Hood never sends
                     -- this command, so the Da Hood branch above is untouched
                     local npos, npart = _silentAimPos()
-                    npos = __ctnEnv.HB_CLAMP(npos, npart)
                     if npos then args[2] = npos end
                 end
             end
@@ -3379,11 +3313,13 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                     local _, currentPart = _silentAimPos()
                     shotPart = currentPart
                 end
-                if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
-                    local shotOrigin = typeof(args[2].ORIGIN) == "Vector3" and args[2].ORIGIN or nil
-                    args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM, shotPart, shotOrigin)
-                elseif typeof(args[2]) == "Vector3" then
-                    args[2] = __ctnEnv.HB_CLAMP(args[2], shotPart)
+                if not (_silentOn() and shotPart) then
+                    if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
+                        local shotOrigin = typeof(args[2].ORIGIN) == "Vector3" and args[2].ORIGIN or nil
+                        args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM, shotPart, shotOrigin)
+                    elseif typeof(args[2]) == "Vector3" then
+                        args[2] = __ctnEnv.HB_CLAMP(args[2], shotPart)
+                    end
                 end
             end
             return _namecall(self, _unpack(args, 1, _n))
@@ -12474,11 +12410,18 @@ _loadConfig = function(name)
             end
         end
         if type(data.Avatar) == "table" then
-            if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless == true end
-            if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox == true end
-            if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories == true end
+            local avatarConfig = data.Avatar
+            local noAccessories = avatarConfig.NoAccessories
+            if noAccessories == nil then noAccessories = avatarConfig.HideAccessories end
+            if noAccessories == nil then noAccessories = avatarConfig["Hide Accessories"] end
+            if avatarConfig.Headless ~= nil then settings.Avatar.Headless = avatarConfig.Headless == true end
+            if avatarConfig.Korblox ~= nil then settings.Avatar.Korblox = avatarConfig.Korblox == true end
+            if noAccessories ~= nil then settings.Avatar.NoAccessories = noAccessories == true end
             if LocalPlayer.Character then
                 pcall(function() state._applyAvatarVisualState(LocalPlayer.Character) end)
+                if state._applyKorblox then
+                    pcall(state._applyKorblox, LocalPlayer.Character, settings.Avatar.Korblox == true)
+                end
             end
         end
         if type(data.AntiStomp) == "table" then
@@ -16847,85 +16790,180 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     _clearAutoTargetPlayer(plr)
     if state._tgtSel then state._tgtSel[uidL] = nil end
 end))
--- v277: retaliation - whoever shoots me while Auto Target is armed becomes a
--- temporary target (15s TTL) and is finished by the normal AT engine
-table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+do
+local function _retalPlayerOf(object)
+    if not object then return nil end
+    local okPlayer, isPlayer = pcall(function() return object:IsA("Player") end)
+    if okPlayer and isPlayer then return object end
+    local okCharacter, player = pcall(function() return services.Players:GetPlayerFromCharacter(object) end)
+    if okCharacter and player then return player end
+    local model = object.FindFirstAncestorOfClass and object:FindFirstAncestorOfClass("Model")
+    if model then
+        local okModel, modelPlayer = pcall(function() return services.Players:GetPlayerFromCharacter(model) end)
+        if okModel and modelPlayer then return modelPlayer end
+    end
+    return nil
+end
+
+local function _retalAttributePlayer(object)
+    if not object or not object.GetAttribute then return nil end
+    for _, key in ipairs({ "Shooter", "Owner", "Player" }) do
+        local ok, value = pcall(function() return object:GetAttribute(key) end)
+        if ok and value ~= nil then
+            if typeof(value) == "Instance" then
+                local player = _retalPlayerOf(value)
+                if player then return player end
+            else
+                local userId = type(value) == "number" and value or tonumber(value)
+                if userId then
+                    local okUser, player = pcall(function() return services.Players:GetPlayerByUserId(userId) end)
+                    if okUser and player then return player end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function _retalRecord(player)
     if not settings.AutoTarget.Enabled or settings.AutoTarget.Retaliate == false then return end
+    if not player or player == LocalPlayer or not player.Parent then return end
+    state._retalDamageSource = { player = player, at = os.clock() }
+end
+
+local function _retalEventPlayer(args)
+    local command = type(args[1]) == "string" and args[1]:lower() or ""
+    if not (command:find("damage") or command:find("hit") or command:find("attack") or command:find("shoot")) then return nil end
+    local selfSeen = false
+    local found, foundCount = nil, 0
+    for _, arg in ipairs(args) do
+        local player
+        if typeof(arg) == "Instance" then
+            player = _retalPlayerOf(arg)
+        elseif type(arg) == "number" then
+            if arg == LocalPlayer.UserId then selfSeen = true end
+            local okUser, candidate = pcall(function() return services.Players:GetPlayerByUserId(arg) end)
+            if okUser and candidate then player = candidate end
+        end
+        if player == LocalPlayer then
+            selfSeen = true
+        elseif player and player.Parent then
+            if not found then
+                found = player
+                foundCount = 1
+            elseif found ~= player then
+                foundCount += 1
+            end
+        end
+    end
+    if selfSeen and foundCount == 1 then return found end
+    return nil
+end
+
+local function _retalClearCache()
+    state._retalDamageSource = nil
+    state._retalHp = nil
+    state._retalDead = nil
+end
+
+do
+    local function watchRemote(remote)
+        if not remote or not remote:IsA("RemoteEvent") then return end
+        pcall(function()
+            local connection = remote.OnClientEvent:Connect(function(...)
+                local player = _retalEventPlayer({ ... })
+                if player then _retalRecord(player) end
+            end)
+            table.insert(state.Connections, connection)
+        end)
+    end
+    for _, object in ipairs(services.ReplicatedStorage:GetDescendants()) do watchRemote(object) end
+    table.insert(state.Connections, services.ReplicatedStorage.DescendantAdded:Connect(watchRemote))
+end
+
+table.insert(state.Connections, workspace.DescendantAdded:Connect(function(object)
+    if not object:IsA("BasePart") then return end
+    local objectName = object.Name:lower()
+    if not (objectName:find("bullet") or objectName:find("projectile")) then return end
+    pcall(function()
+        local connection = object.Touched:Connect(function(hit)
+            local character = LocalPlayer.Character
+            if not character or not hit or not hit:IsDescendantOf(character) then return end
+            local player = _retalPlayerOf(object) or _retalAttributePlayer(object)
+            if player then _retalRecord(player) end
+        end)
+        table.insert(state.Connections, connection)
+    end)
+end))
+
+table.insert(state.Connections, LocalPlayer.CharacterRemoving:Connect(_retalClearCache))
+table.insert(state.Connections, LocalPlayer.CharacterAdded:Connect(function(character)
+    _retalClearCache()
+    task.spawn(function()
+        local humanoid = character:WaitForChild("Humanoid", 5)
+        if not humanoid then return end
+        local connection = humanoid.Died:Connect(function()
+            task.delay(2, function()
+                if LocalPlayer.Character == character then _retalClearCache() end
+            end)
+        end)
+        table.insert(state.Connections, connection)
+    end)
+end))
+table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function(player)
+    local source = state._retalDamageSource
+    if source and source.player == player then state._retalDamageSource = nil end
+end))
+
+local function _retalVerifiedShooter()
+    local source = state._retalDamageSource
+    if not source or os.clock() - source.at > 1.5 then return nil end
+    local player = source.player
+    if not player or not player.Parent or player == LocalPlayer or _tagOf(player) == "whitelist" then return nil end
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not character or not humanoid or humanoid.Health <= 0 then return nil end
+    return player
+end
+
+table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIRTUALIZE(function()
+    if not settings.AutoTarget.Enabled or settings.AutoTarget.Retaliate == false then
+        _retalClearCache()
+        return
+    end
     local nowR = os.clock()
     if nowR < (state._retalNext or 0) then return end
     state._retalNext = nowR + 0.05
     local charR = LocalPlayer.Character
     local humR = charR and charR:FindFirstChildOfClass("Humanoid")
     local rootR = charR and charR:FindFirstChild("HumanoidRootPart")
-    if not (humR and rootR) then return end
-    -- v423: track DEATH too - the old gate (health > 0 before the HP compare)
-    -- skipped a one-shot kill entirely: the killing shot drops 100 -> K.O in
-    -- the same tick, so a vantaed player NEVER marked his killer
+    if not (humR and rootR) then
+        _retalClearCache()
+        return
+    end
     local beR = charR:FindFirstChild("BodyEffects")
     local koR = beR and beR:FindFirstChild("K.O")
     local deadR = (koR and koR.Value) or humR.Health <= 0
     local prevHp = state._retalHp
     state._retalHp = humR.Health
-    local _dropped = prevHp ~= nil and humR.Health < prevHp - 0.5
-    local _lethal = deadR and not state._retalDead
+    local dropped = prevHp ~= nil and humR.Health < prevHp - 0.5
+    local lethal = deadR and not state._retalDead
     state._retalDead = deadR
-    if not _dropped and not _lethal then return end
-    -- v280: retaliate ONLY while Auto Target is actually targeting someone -
-    -- at least one USER-tagged target must exist; a LETHAL hit bypasses the
-    -- gate (a killer is always answered, even with nothing tagged)
-    local _hasTagged = false
-    for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and _tagOf(plr) == "autotarget" then
-            _hasTagged = true
-            break
-        end
-    end
-    if not _hasTagged and not _lethal then return end
-    local best, bestD
-    for _, plr in ipairs(services.Players:GetPlayers()) do
-        local _tg = _tagOf(plr)
-        if plr ~= LocalPlayer and _tg ~= "whitelist" and _tg ~= "autotarget" then
-            local c = plr.Character
-            local tr = c and c:FindFirstChild("HumanoidRootPart")
-            local h = c and c:FindFirstChildOfClass("Humanoid")
-            local be = c and c:FindFirstChild("BodyEffects")
-            local ko = be and be:FindFirstChild("K.O")
-            if tr and h and h.Health > 0 and not (ko and ko.Value) and c:FindFirstChildOfClass("Tool") then
-                local okD, d = pcall(function() return (tr.Position - rootR.Position).Magnitude end)
-                if okD and d <= 150 and d < (bestD or math.huge) then
-                    -- v428: the candidate must actually be AIMING at us - a
-                    -- bystander who just stands nearby with a tool equipped is
-                    -- never marked (the old "nearest armed player" pick made
-                    -- AT attack untagged players who never shot us)
-                    local _aiming = d <= 20
-                    if not _aiming then
-                        local okF, dotF = pcall(function()
-                            return tr.CFrame.LookVector:Dot((rootR.Position - tr.Position).Unit)
-                        end)
-                        _aiming = okF and dotF ~= nil and dotF > 0.2
-                    end
-                    if _aiming then
-                        best = plr
-                        bestD = d
-                    end
-                end
-            end
-        end
-    end
-    if best then
-        state._atRetaliate = state._atRetaliate or {}
-        -- v423: a lethal shot buys a 60s mark - it must outlive the death
-        -- screen and the respawn, so AT engages the killer right after we
-        -- are back; non-lethal damage keeps the old 15s window
-        state._atRetaliate[best.UserId] = os.clock() + (_lethal and 60 or 15)
-        state._atActivePlr = best
-        _strafeTarget = best
-        state._atCamPlr = best
-        state._atHoldFor = nil
-        state._atHoldUntil = nil
-        pcall(function() if state._toast then state._toast("Retaliating: " .. best.Name .. (_lethal and " (after respawn)" or ""), themes[state.Current].Accent) end end)
-    end
+    if not dropped and not lethal then return end
+    local best = _retalVerifiedShooter()
+    if not best or _tagOf(best) == "whitelist" then return end
+    state._atRetaliate = state._atRetaliate or {}
+    state._atRetaliate[best.UserId] = nowR + (lethal and 60 or 15)
+    state._atActivePlr = best
+    _strafeTarget = best
+    state._atCamPlr = best
+    state._atHoldFor = nil
+    state._atHoldUntil = nil
+    state._retalDamageSource = nil
+    pcall(function() if state._toast then state._toast("Retaliating: " .. best.Name, themes[state.Current].Accent) end end)
 end)))
+end
+
 table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     if not (settings.AutoTarget.Enabled or settings.SpamStomp.Enabled) then return end
     -- v211: during a C stack overflow storm this tick is the biggest metamethod
@@ -16953,7 +16991,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
     local function _atIsTarget(plr)
         if _tagOf(plr) == "whitelist" then return false end
         if _tagOf(plr) == "autotarget" then return true end
-        return _atIsRetaliation(plr)
+        return settings.AutoTarget.Enabled and _atIsRetaliation(plr)
     end
     if not settings.AutoTarget.Enabled then
         state._atLastFinished = nil
