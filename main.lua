@@ -1908,7 +1908,7 @@ local function _defaultSettings()
         FOVRadius = 150, ShowCircle = false, ClosestPointMode = "Default", ClosestPointScale = 0,
         Smooth = 0, PullStrengthEnabled = false, PullStrengthBase = 0, PullStrengthMove = 0,
         PredictionEnabled = false, PredictionX = 0, PredictionY = 0, PredictionZ = 0,
-        MaxDistance = 250,
+        MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, ShowCircle = false, Delay = 0.25, MaxDistance = 500, Bind = "V" },
@@ -2085,9 +2085,7 @@ local _camAllHitPartOptions = {
 }
 
 local function _camGetKeyCode(keyName)
-    if not keyName then return Enum.KeyCode.C end
     if typeof(keyName) == "EnumItem" then return keyName end
-    if type(keyName) ~= "string" then return Enum.KeyCode.C end
     local keyMap = {
         A = Enum.KeyCode.A, B = Enum.KeyCode.B, C = Enum.KeyCode.C, D = Enum.KeyCode.D,
         E = Enum.KeyCode.E, F = Enum.KeyCode.F, G = Enum.KeyCode.G, H = Enum.KeyCode.H,
@@ -2288,26 +2286,18 @@ local function _camGetHitPosition(Target)
     if not HitPosition then return nil end
     if settings.Camlock.PredictionEnabled and not (settings.Sticky and settings.Sticky.Enabled) then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
-        local velocity = RootPart and (RootPart.Velocity or RootPart.AssemblyLinearVelocity)
-        if velocity then
-            local predictionX = tonumber(settings.Camlock.PredictionX) or 0
-            local predictionY = tonumber(settings.Camlock.PredictionY) or 0
-            local predictionZ = tonumber(settings.Camlock.PredictionZ) or 0
-            HitPosition = HitPosition + velocity * services._vector3New(predictionX, predictionY, predictionZ)
+        if RootPart then
+            HitPosition = HitPosition + RootPart.Velocity * services._vector3New(settings.Camlock.PredictionX, settings.Camlock.PredictionY, settings.Camlock.PredictionZ)
         end
     end
     return HitPosition
 end
 
 local function _camGetBestTarget(excludePlayer, aliveOnly)
-    local currentCamera = workspace.CurrentCamera
-    if not currentCamera then return nil end
-    local fovRadius = tonumber(settings.Camlock.FOVRadius) or 0
-    local maxDistance = tonumber(settings.Camlock.MaxDistance) or 250
     local Closest = nil
-    local Distance = math.huge
+    local Distance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local pClosest = nil
-    local pDistance = math.huge
+    local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = _mouseViewportPosition()
     -- v575: my root was re-resolved twice per candidate; it is loop-invariant
     local _myChar = LocalPlayer.Character
@@ -2322,27 +2312,30 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                 if not hum or hum.Health <= 0 or _camIsKnocked(Character, allowAirborne) then HumanoidRootPart = nil end
             end
             if HumanoidRootPart then
-                local Position, OnScreen = currentCamera:WorldToViewportPoint(HumanoidRootPart.Position)
-                local skip = not OnScreen or not Position or Position.Z <= 0
-                if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then skip = true end
-                if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
-                if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
-                if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
-                local worldDistance = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude or math.huge
-                if not skip and worldDistance > maxDistance then skip = true end
-                if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
-                local screenDistance = 0
-                if not skip then
-                    screenDistance = (services._vector2New(Position.X, Position.Y) - MousePosition).Magnitude
-                    if fovRadius > 0 and screenDistance > fovRadius then skip = true end
-                end
-                if not skip then
-                    local score = screenDistance * 1000 + worldDistance
-                    local useP = state._isPriority(plr)
-                    if useP then
-                        if score < pDistance then pClosest = plr pDistance = score end
-                    elseif score < Distance then
-                        Closest = plr Distance = score
+                local Position, OnScreen = camera:WorldToViewportPoint(HumanoidRootPart.Position)
+                do
+                    local skip = false
+                    if not Position or Position.Z <= 0 then skip = true end
+                    if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then skip = true end
+                    if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
+                    if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
+                    if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
+                    if not skip and settings.Camlock.MaxDistance > 0 and _myRoot then
+                        if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
+                    end
+                    if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
+                    if not skip then
+                        local Magnitude
+                        if OnScreen then
+                            Magnitude = (services._vector2New(Position.X, Position.Y) - MousePosition).Magnitude
+                        else
+                            Magnitude = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
+                        end
+                        local useP = (state._isPriority(plr))
+                        local lim = useP and pDistance or Distance
+                        if Magnitude < lim then
+                            if useP then pClosest = plr pDistance = Magnitude else Closest = plr Distance = Magnitude end
+                        end
                     end
                 end
             end
@@ -2353,35 +2346,22 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
 end
 
 local _Camlock = { Target = nil, Active = false, Connection = nil, AutoTarget = false }
-
-local function _camTargetValid(target)
-    return target and target.Parent and target.Character
-        and target.Character:FindFirstChild("HumanoidRootPart") ~= nil
-end
-
-local function _camResetTarget()
-    _Camlock.Active = false
-    _Camlock.Target = nil
-    _Camlock.AutoTarget = false
-    if settings.Camlock then settings.Camlock.Active = false end
-    state._camlockActive = false
-end
-
 _Camlock.PauseForSilent = function()
     return _Camlock.SilentOn and _Camlock.SilentOn() == true
 end
 
-local _camUpdate = CTN_NO_VIRTUALIZE(function(deltaTime)
-    local dt = math.clamp(tonumber(deltaTime) or (1 / 60), 0.001, 0.25)
+local _camUpdate = CTN_NO_VIRTUALIZE(function()
     state._camlockActive = _Camlock.Active
     if not settings.Camlock.Enabled then
-        _camResetTarget()
+        _Camlock.Active = false
+        _Camlock.Target = nil
+        _Camlock.AutoTarget = false
         return
     end
     local autoCamActive = false
     if settings.AutoTarget.Enabled then
         local autoCamTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
-        if _camTargetValid(autoCamTarget) and (_Camlock.Active or settings.Camlock.Mode == "Always") then
+        if autoCamTarget and autoCamTarget.Parent and autoCamTarget.Character and (_Camlock.Active or settings.Camlock.Mode == "Always") then
             _Camlock.Target = autoCamTarget
             _Camlock.Active = true
             _Camlock.AutoTarget = true
@@ -2389,7 +2369,9 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function(deltaTime)
         end
     end
     if not autoCamActive and _Camlock.AutoTarget then
-        _camResetTarget()
+        _Camlock.Active = false
+        _Camlock.Target = nil
+        _Camlock.AutoTarget = false
     end
     local silentPaused = _Camlock.PauseForSilent()
     if silentPaused and not autoCamActive then return end
@@ -2401,22 +2383,23 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function(deltaTime)
             _Camlock.AutoTarget = false
         end
     end
-    settings.Camlock.Active = _Camlock.Active
-    state._camlockActive = _Camlock.Active
     if not _Camlock.Active then return end
-    if not _camTargetValid(_Camlock.Target) then _camResetTarget() return end
+    if not _Camlock.Target or not _Camlock.Target.Character then _Camlock.Active = false return end
     local Character = _Camlock.Target.Character
+    if not Character:FindFirstChild("HumanoidRootPart") then _Camlock.Active = false return end
     do
         local tHum = Character:FindFirstChildOfClass("Humanoid")
         local tDead = (not tHum) or tHum.Health <= 0
         local tKnocked = _camIsKnocked(Character)
-        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) then
+        local tHidden = settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character)
+        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) or tHidden then
             local nextTarget = _camGetBestTarget(_Camlock.Target, true)
             if nextTarget and nextTarget.Character and nextTarget.Character:FindFirstChild("HumanoidRootPart") then
                 _Camlock.Target = nextTarget
                 Character = nextTarget.Character
             else
-                _camResetTarget()
+                _Camlock.Active = false
+                _Camlock.Target = nil
                 return
             end
         end
@@ -2425,55 +2408,40 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function(deltaTime)
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
     if settings.Camlock.Conditions.Carried and _camIsGrabbed(_Camlock.Target) then return end
+    if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
     local HitPosition = _camGetHitPosition(_Camlock.Target)
     if not HitPosition then return end
-    local Smoothness = math.clamp(tonumber(settings.Camlock.Smooth) or 0, 0, 1)
-    local currentCamera = workspace.CurrentCamera
-    if not currentCamera then return end
-    local goalCFrame = currentCamera.CFrame
-    if (HitPosition - currentCamera.CFrame.Position).Magnitude > 0.001 then
-        goalCFrame = CFrame.lookAt(currentCamera.CFrame.Position, HitPosition)
-    end
-    if Smoothness <= 0 then
-        currentCamera.CFrame = goalCFrame
-        return
-    end
-    local alpha
+    local Smoothness = math.clamp(settings.Camlock.Smooth or 0, 0, 1)
+    local Smoothing = 1 - Smoothness
     if settings.Camlock.PullStrengthEnabled then
-        local Smoothing = 1 - Smoothness
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
         if RootPart then
-            local velocity = RootPart.Velocity or RootPart.AssemblyLinearVelocity
-            if velocity and velocity.Magnitude > 15 then
-                Smoothing = tonumber(settings.Camlock.PullStrengthMove) or Smoothing
+            if RootPart.Velocity.Magnitude > 15 then
+                Smoothing = settings.Camlock.PullStrengthMove
             else
-                Smoothing = tonumber(settings.Camlock.PullStrengthBase) or Smoothing
+                Smoothing = settings.Camlock.PullStrengthBase
             end
         end
-        Smoothing = math.clamp(Smoothing, 0, 1)
+    end
+    local EasedSmoothing
+    do
+        -- v575: Enum.EasingStyle[..] does a key search per frame; memoize it
         local ec = state._camEase
         if not ec then ec = { s = {}, d = {} } state._camEase = ec end
-        local esName = settings.Camlock.EasingStyle or "Quad"
-        local edName = settings.Camlock.EasingDirection or "Out"
-        local es = ec.s[esName]
-        if not es then
-            local okEs, resolvedEs = pcall(function() return Enum.EasingStyle[esName] end)
-            es = (okEs and resolvedEs) or Enum.EasingStyle.Quad
-            ec.s[esName] = es
+        local es = ec.s[settings.Camlock.EasingStyle]
+        if not es then es = Enum.EasingStyle[settings.Camlock.EasingStyle] ec.s[settings.Camlock.EasingStyle] = es end
+        local ed = ec.d[settings.Camlock.EasingDirection]
+        if not ed then ed = Enum.EasingDirection[settings.Camlock.EasingDirection] ec.d[settings.Camlock.EasingDirection] = ed end
+        EasedSmoothing = math.clamp(services.TweenService:GetValue(Smoothing, es, ed), 0.05, 1)
+        if not settings.Camlock.PullStrengthEnabled then
+            if Smoothness <= 0 then
+                EasedSmoothing = 1
+            elseif Smoothness >= 1 then
+                EasedSmoothing = 0.05
+            end
         end
-        local ed = ec.d[edName]
-        if not ed then
-            local okEd, resolvedEd = pcall(function() return Enum.EasingDirection[edName] end)
-            ed = (okEd and resolvedEd) or Enum.EasingDirection.Out
-            ec.d[edName] = ed
-        end
-        alpha = math.clamp(services.TweenService:GetValue(Smoothing, es, ed), 0.05, 1)
-    else
-        local t = Smoothness
-        alpha = 1 - math.pow(0.02 + t * 0.96, dt * 60)
     end
-    alpha = math.clamp(alpha, 0.0001, 1)
-    currentCamera.CFrame = currentCamera.CFrame:Lerp(goalCFrame, alpha)
+    camera.CFrame = camera.CFrame:Lerp(services._cframeNew(camera.CFrame.Position, HitPosition), EasedSmoothing)
 end)
 
 _Camlock.StepName = "VavilonCamlock_" .. tostring(state)
@@ -2500,40 +2468,24 @@ _Camlock.unbind = function()
 end
 
 local function _camEnable()
-    if not settings.Camlock.Enabled then _camResetTarget() return end
-    if _Camlock.Active and _camTargetValid(_Camlock.Target) then
-        settings.Camlock.Active = true
-        state._camlockActive = true
-        _Camlock.bind()
-        return
-    end
+    if not settings.Camlock.Enabled then return end
     local target = _camGetBestTarget()
     if settings.AutoTarget.Enabled then
         local autoTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
-        if _camTargetValid(autoTarget) then target = autoTarget end
+        if autoTarget and autoTarget.Parent and autoTarget.Character then target = autoTarget end
     end
-    if not _camTargetValid(target) then _camResetTarget() return end
-    _Camlock.Target = target
-    _Camlock.Active = true
-    _Camlock.AutoTarget = false
-    settings.Camlock.Active = true
-    state._camlockActive = true
-    _Camlock.bind()
+    if target then
+        _Camlock.Target = target
+        _Camlock.Active = true
+        _Camlock.AutoTarget = false
+        _Camlock.bind()
+    end
 end
 
 local function _camDisable()
-    _camResetTarget()
-end
-
-local function _camSetMode(mode)
-    if mode ~= "Toggle" and mode ~= "Hold" and mode ~= "Always" then return end
-    settings.Camlock.Mode = mode
-    if mode == "Always" and settings.Camlock.Enabled then
-        settings.Camlock.Active = true
-        pcall(_camEnable)
-    else
-        _camDisable()
-    end
+    _Camlock.Active = false
+    _Camlock.Target = nil
+    _Camlock.AutoTarget = false
 end
 
 _Camlock.bind()
@@ -3731,48 +3683,6 @@ local _mouseBtnNameOf = function(uin)
     if not uin or not uin.Name then return nil end
     if _mouseBtnMap[uin.Name] then return uin.Name end
     return nil
-end
-
-local function _canonicalBindName(name)
-    if type(name) ~= "string" then return name end
-    name = name:match("^Enum%.KeyCode%.(.+)$") or name:match("^KeyCode%.(.+)$")
-        or name:match("^Enum%.UserInputType%.(.+)$") or name:match("^UserInputType%.(.+)$") or name
-    if name == "XButton1" or name == "MB4" or name == "MouseButton4" then return "XButton1" end
-    if name == "XButton2" or name == "MB5" or name == "MouseButton5" then return "XButton2" end
-    local mouseNumber = name:match("^MouseButton([1-3])$") or name:match("^MB([1-3])$")
-    if mouseNumber then return "MouseButton" .. tonumber(mouseNumber) end
-    return name
-end
-
-local function _inputMatchesBind(input, bind)
-    if not input or bind == nil then return false end
-    local inputName = _mouseBtnNameOf(input.UserInputType) or (input.KeyCode and input.KeyCode.Name)
-    if typeof(bind) == "EnumItem" then
-        return _canonicalBindName(inputName) == _canonicalBindName(bind.Name)
-    end
-    if type(bind) == "table" then
-        if bind.kind == "Key" then
-            if type(bind.code) == "string" then
-                return _canonicalBindName(inputName) == _canonicalBindName(bind.code)
-            end
-            return input.KeyCode == bind.code
-        end
-        if bind.kind == "Mouse" then
-            if type(bind.code) == "string" then
-                return _canonicalBindName(inputName) == _canonicalBindName(bind.code)
-            end
-            return input.UserInputType == bind.code
-        end
-        if bind.kind == "VK" or bind.kind == "Wheel" then
-            local label = bind.label
-            if not label and bind.kind == "VK" and bind.code == 0x05 then label = "MB4" end
-            if not label and bind.kind == "VK" and bind.code == 0x06 then label = "MB5" end
-            if not label then return false end
-            return _canonicalBindName(inputName) == _canonicalBindName(label)
-        end
-        return false
-    end
-    return _canonicalBindName(inputName) == _canonicalBindName(bind)
 end
 state._toast = function(text, accent)
     if state._gameSelectOpen then return end
@@ -6662,7 +6572,7 @@ do
         grid.AutomaticSize = Enum.AutomaticSize.Y
         grid.Size = UDim2.new(1, 0, 0, 0)
         grid.LayoutOrder = panel:_nextOrder()
-        grid.Parent = panel:_autoRow()
+        grid.Parent = panel.List
         local stroke = Instance.new("UIStroke")
         stroke.Color = Color3.fromRGB(31, 33, 43)
         stroke.Thickness = 1
@@ -6954,7 +6864,131 @@ local function _buildPageContent(page, tabName)
         end)
         if not sceneOk then VAVILON_LOG("[Vavilon] scene build:", sceneErr) end
     end
-    if requestedTabName == "Orbit" then
+    if requestedTabName == "Camlock" then
+        local panel = page:AddCard("CAMLOCK", 0)
+        local prediction = page:AddCard("CAMLOCK PREDICTION", 1)
+        local function changed()
+            if _updateFovCircle then _updateFovCircle() end
+            _novaPreviewChanged()
+        end
+        local camToggle = panel:AddToggle("Camlock", settings.Camlock.Enabled, function(value)
+            settings.Camlock.Enabled = value
+            state.Values["cam_enabled"] = value
+            _playClick()
+            if not value then _camDisable() elseif value then pcall(_camEnable) end
+            changed()
+            if _novaRequestRefresh then _novaRequestRefresh() end
+        end, nil, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(mode)
+            settings.Camlock.Mode = mode
+            settings.Camlock.Active = false
+            if mode == "Always" then _camDisable() end
+            changed()
+        end)
+        if settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
+            local bind = panel:AddKeybind("Camlock Keybind", settings.Camlock.ToggleKey, function(key)
+                settings.Camlock.ToggleKey = key
+                _playClick()
+                changed()
+            end)
+            local startListening = bind.StartListening
+            local stopListening = bind.StopListening
+            bind.StartListening = function(self)
+                _keybindCapture = true
+                startListening(self)
+            end
+            bind.StopListening = function(self)
+                _keybindCapture = false
+                stopListening(self)
+            end
+        end
+        panel:AddSlider("Camlock FOV Radius", 0, 1000, settings.Camlock.FOVRadius, function(value)
+            settings.Camlock.FOVRadius = value
+            state.Values["cam_fov"] = value
+            changed()
+        end, nil, 1)
+        panel:AddToggle("Show FOV Circle", settings.Camlock.ShowCircle, function(value)
+            settings.Camlock.ShowCircle = value
+            _playClick()
+            changed()
+        end)
+        panel:AddSlider("Max Distance", 0, 100000, settings.Camlock.MaxDistance, function(value)
+            settings.Camlock.MaxDistance = value
+            state.Values["cam_max_dist"] = value
+            changed()
+        end, nil, 1)
+        panel:AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
+            settings.Camlock.Smooth = value
+            state.Values["cam_smooth"] = value
+            changed()
+        end, nil, 0.001)
+        panel:AddToggle("Wall Check", settings.Camlock.Conditions.Visible, function(value)
+            settings.Camlock.Conditions.Visible = value
+            _playClick()
+            changed()
+        end)
+        panel:AddToggle("Knock Check", settings.Camlock.Conditions.Knocked, function(value)
+            settings.Camlock.Conditions.Knocked = value
+            _playClick()
+            changed()
+        end)
+        panel:AddToggle("Sticky Aim", settings.Sticky.Enabled, function(value)
+            settings.Sticky.Enabled = value
+            _playClick()
+            changed()
+        end)
+        prediction:AddToggle("Prediction", settings.Camlock.PredictionEnabled, function(value)
+            settings.Camlock.PredictionEnabled = value
+            _playClick()
+            changed()
+        end)
+        local function predictionSlider(label, key)
+            prediction:AddSlider(label, -1, 1, settings.Camlock[key] or 0, function(value)
+                settings.Camlock[key] = value
+                changed()
+            end, nil, 0.001)
+        end
+        predictionSlider("Prediction X", "PredictionX")
+        predictionSlider("Prediction Y", "PredictionY")
+        predictionSlider("Prediction Z", "PredictionZ")
+        return panel
+    elseif requestedTabName == "Hitbox" then
+        local panel = page:AddCard("HITBOX EXPANDER", "full")
+        local function changed()
+            _novaPreviewChanged()
+        end
+        panel:AddToggle("Hitbox Expander", settings.Hitbox.Enabled, function(value)
+            settings.Hitbox.Enabled = value
+            state.Values["hitbox_enabled"] = value
+            _playClick()
+            changed()
+        end)
+        local function sizeSlider(label, key, stateKey)
+            panel:AddSlider(label, 1, 30, settings.Hitbox[key] or settings.Hitbox.HeadSize, function(value)
+                settings.Hitbox[key] = math.clamp(value, 1, 30)
+                settings.Hitbox.HeadSize = ((settings.Hitbox.Width or 5) + (settings.Hitbox.Height or 5) + (settings.Hitbox.Depth or 5)) / 3
+                state.Values[stateKey] = value
+                changed()
+            end, nil, 0.1)
+        end
+        sizeSlider("Size X", "Width", "hitbox_width")
+        sizeSlider("Size Y", "Height", "hitbox_height")
+        sizeSlider("Size Z", "Depth", "hitbox_depth")
+        panel:AddSlider("Transparency", 0, 1, settings.Hitbox.Transparency, function(value)
+            settings.Hitbox.Transparency = value
+            state.Values["hitbox_trans"] = value
+            changed()
+        end, nil, 0.01)
+        panel:AddColorPicker("Hitbox Color", settings.Hitbox.Color, function(color)
+            settings.Hitbox.Color = color
+            _playClick()
+            changed()
+        end)
+        panel:AddTextBox("Only these players (empty = all)", settings.Hitbox.Targets or "", function(text)
+            settings.Hitbox.Targets = text
+            changed()
+        end)
+        return panel
+    elseif requestedTabName == "Orbit" then
         local panel = page:AddCard("ORBIT & MISC", "full")
         panel:AddToggle("Orbit", settings.Strafe.Enabled, function(value)
             settings.Strafe.Enabled = value
@@ -7029,7 +7063,7 @@ local function _buildPageContent(page, tabName)
         end
         return panel
     end
-    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer" or tabName == "avatar")
+    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer" or tabName == "avatar")
     local panelTitle = "Options"
     if tabName == "Combat" then
         panelTitle = "CAMLOCK"
@@ -7038,6 +7072,7 @@ local function _buildPageContent(page, tabName)
     end
     local panel = page:AddCard(panelTitle, twoCol and 0 or "full")
     local panelR = nil
+    local panelOrbit, panelResolver
     if twoCol and tabName ~= "Rage" then
         local rightTitle = tabName == "Combat" and "CAMLOCK PREDICTION" or "Extra"
         if tabName == "Silent Aim" then rightTitle = "PREDICTION" end
@@ -7045,9 +7080,10 @@ local function _buildPageContent(page, tabName)
         if tabName == "avatar" then rightTitle = "LIVE AVATAR" end
         panelR = page:AddCard(rightTitle, 1)
     end
-    local triggerPanel
+    local triggerPanel, rapidPanel
     if tabName == "Combat" then
         triggerPanel = page:AddCard("TRIGGER BOT", 0)
+        rapidPanel = page:AddCard("RAPID FIRE", 0)
     end
     local leftPanel = panel
     local leftYOff = 0
@@ -7056,6 +7092,11 @@ local function _buildPageContent(page, tabName)
     state._novaHitboxPreview = nil
     state._novaAvatarPreview = nil
     state._novaWeaponPreview = nil
+    if tabName == "Rage" then
+        panelOrbit = page:AddCard("ORBIT & MISC", 0)
+        panelResolver = page:AddCard("RESOLVER", 0)
+    end
+
         if tabName == "Silent Aim" then
             do
     (function()
@@ -7095,7 +7136,7 @@ end
     local callback = function(v, m)
                 if m then
                     settings.Silent.Mode = m
-                    settings.Silent.Active = m == "Always" and settings.Silent.Enabled == true
+                    settings.Silent.Active = false
                     if _updateFovCircle then _updateFovCircle() end
                 else
                     settings.Silent.Enabled = v
@@ -7128,12 +7169,6 @@ end
         _playClick()
         if callback then callback(key) end
         _novaPreviewChanged()
-    end, { "Always", "Toggle", "Hold" }, settings.Silent.Mode, function(mode)
-        settings.Silent.Mode = mode
-        settings.Silent.Active = mode == "Always" and settings.Silent.Enabled == true
-        if _updateFovCircle then _updateFovCircle() end
-        _novaPreviewChanged()
-        if _novaRequestRefresh then _novaRequestRefresh() end
     end)
     local startListening = control.StartListening
     local stopListening = control.StopListening
@@ -7466,14 +7501,11 @@ end
     local control
     local callback = function(v, m)
                 if m then
-                    _camSetMode(m)
+                    settings.Camlock.Mode = m
+                    if m == "Always" then _camDisable() end
                 else
                     settings.Camlock.Enabled = v
-                    if not v then
-                        _camDisable()
-                    else
-                        pcall(_camEnable)
-                    end
+                    if not v then _camDisable() end
                 end
             end
     local onMode = nil
@@ -7501,10 +7533,6 @@ end
         _playClick()
         if callback then callback(key) end
         _novaPreviewChanged()
-    end, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(mode)
-        _camSetMode(mode)
-        _novaPreviewChanged()
-        if _novaRequestRefresh then _novaRequestRefresh() end
     end)
     local startListening = control.StartListening
     local stopListening = control.StopListening
@@ -7558,7 +7586,7 @@ end
             do
     (function()
     local callback = function(v) settings.Camlock.MaxDistance = v end
-    return (panel):AddSlider("Max Distance", 0, 1000, settings.Camlock.MaxDistance or 250, function(value)
+    return (panel):AddSlider("Max Distance", 0, 100000, settings.Camlock.MaxDistance, function(value)
         state.Values["cam_max_dist"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
@@ -7569,11 +7597,11 @@ end
             do
     (function()
     local callback = function(v) settings.Camlock.Smooth = v end
-    return (panel):AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth or 0, function(value)
+    return (panel):AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
         state.Values["cam_smooth"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
-    end, nil, 0.01)
+    end, nil, 0.001)
 end)()
 end
  yOff = yOff + 35
@@ -7661,16 +7689,16 @@ end
  yOff = yOff + 35
             do
     (function()
-    local function predictionSlider(label, key)
-        return (panelR):AddSlider(label, -1, 1, settings.Camlock[key] or 0, function(value)
-            settings.Camlock[key] = value
-            if _updateFovCircle then _updateFovCircle() end
-            _novaPreviewChanged()
-        end, nil, 0.001)
-    end
-    predictionSlider("Prediction X", "PredictionX")
-    predictionSlider("Prediction Y", "PredictionY")
-    predictionSlider("Prediction Z", "PredictionZ")
+    local callback = function(v)
+                settings.Camlock.PredictionX = v
+                settings.Camlock.PredictionY = v
+                settings.Camlock.PredictionZ = v
+            end
+    return (panelR):AddSlider("Prediction Value", 0.001, 0.1, settings.Camlock.PredictionX, function(value)
+        state.Values["cam_pred_x"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.001)
 end)()
 end
             -- v456: same check-circle + Always/Toggle/Hold control as Silent Aim and Camlock
@@ -7680,7 +7708,7 @@ end
     local callback = function(v, m)
                 if m then
                     settings.TriggerBot.Mode = m
-                    settings.TriggerBot.Active = m == "Always" and settings.TriggerBot.Enabled == true
+                    settings.TriggerBot.Active = false
                 else
                     settings.TriggerBot.Enabled = v
                 end
@@ -7710,11 +7738,6 @@ end
         _playClick()
         if callback then callback(key) end
         _novaPreviewChanged()
-    end, { "Always", "Toggle", "Hold" }, settings.TriggerBot.Mode, function(mode)
-        settings.TriggerBot.Mode = mode
-        settings.TriggerBot.Active = mode == "Always" and settings.TriggerBot.Enabled == true
-        _novaPreviewChanged()
-        if _novaRequestRefresh then _novaRequestRefresh() end
     end)
     local startListening = control.StartListening
     local stopListening = control.StopListening
@@ -7789,6 +7812,45 @@ end
  yOff = yOff + 38
             end
 
+            do
+    (function()
+    local control
+    local callback = function(v)
+                settings.RapidFire.Enabled = v
+                if _rfRearm then _rfRearm(v) end
+            end
+    local onMode = nil
+    control = (rapidPanel):AddToggle("Rapid Fire", settings.RapidFire.Enabled, function(nextValue)
+        state.Values["rapid_enabled"] = control.Value
+        _playClick()
+        if callback then callback(control.Value, control.Mode) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end, nil, nil, nil, function(value)
+        if onMode then onMode(value) end
+        _novaPreviewChanged()
+        if true then _novaRequestRefresh() end
+    end)
+    return control
+end)()
+end
+ yOff = yOff + 35
+            do
+    (function()
+    local callback = function(v)
+                settings.RapidFire.Floor = v
+            end
+    return (rapidPanel):AddSlider("Fire Rate Floor (s)", 0, 0.2, settings.RapidFire.Floor, function(value)
+        state.Values["rapid_floor"] = value
+        if callback then callback(value) end
+        _novaPreviewChanged()
+    end, nil, 0.01)
+end)()
+end
+ yOff = yOff + 38
+
+
+
         elseif tabName == "Rage" then
             local function rageChanged()
                 _novaPreviewChanged()
@@ -7839,6 +7901,64 @@ end
                 settings.Hitbox.Targets = text
                 _novaPreviewChanged()
             end)
+
+            rageToggle(panelOrbit, "Orbit", settings.Strafe.Enabled, "strafe_enabled", function(value)
+                settings.Strafe.Enabled = value
+                if not value then _strafeTarget = nil end
+            end)
+            if settings.Strafe.Enabled then
+                local bind = panelOrbit:AddKeybind("Orbit Select Bind", settings.Strafe.Bind, function(key)
+                    _playClick()
+                    settings.Strafe.Bind = key
+                    _novaPreviewChanged()
+                end)
+                local startListening = bind.StartListening
+                local stopListening = bind.StopListening
+                bind.StartListening = function(self)
+                    _keybindCapture = true
+                    startListening(self)
+                end
+                bind.StopListening = function(self)
+                    _keybindCapture = false
+                    stopListening(self)
+                end
+                rageSlider(panelOrbit, "Orbit Select Distance", 50, 5000, settings.Strafe.SelectRadius, "strafe_select", 1, function(value)
+                    settings.Strafe.SelectRadius = value
+                end)
+                rageSlider(panelOrbit, "Orbit Radius", 5, 100, settings.Strafe.Radius, "strafe_radius", 1, function(value)
+                    settings.Strafe.Radius = value
+                end)
+                rageSlider(panelOrbit, "Orbit Speed", 1, 500, settings.Strafe.Speed, "strafe_speed", 1, function(value)
+                    settings.Strafe.Speed = value
+                end)
+                rageSlider(panelOrbit, "Orbit Height", 0, 200, settings.Strafe.Height, "strafe_height", 1, function(value)
+                    settings.Strafe.Height = value
+                end)
+            end
+            if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.armor) then
+                rageToggle(panelOrbit, "Auto Armor", settings.AutoArmor.Enabled, "autoarmor_enabled", function(value)
+                    settings.AutoArmor.Enabled = value
+                end)
+                if settings.AutoArmor.Enabled then
+                    panelOrbit:AddLabel("Buys armor when it drops to 20%", 13)
+                end
+            end
+            rageToggle(panelOrbit, "Return After Death", settings.Misc.ReturnDeath, "returndeath", function(value)
+                settings.Misc.ReturnDeath = value
+            end)
+            panelOrbit:AddFixedLabel("Bannable", 13, Color3.fromRGB(201, 74, 90))
+
+            rageToggle(panelResolver, "Resolver", settings.Resolver.Enabled, "resolver_enabled", function(value)
+                settings.Resolver.Enabled = value
+            end)
+            if settings.Resolver.Enabled then
+                rageSlider(panelResolver, "Forgiveness", 0, 20, settings.Resolver.Forgiveness, "resolver_forg", 0.1, function(value)
+                    settings.Resolver.Forgiveness = value
+                end)
+                rageSlider(panelResolver, "Refresh Time (s)", 0.1, 10, settings.Resolver.Refresh, "resolver_refr", 0.1, function(value)
+                    settings.Resolver.Refresh = value
+                end)
+            end
 
         elseif tabName == "Skin Changer" then
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
@@ -9200,11 +9320,9 @@ end
             panel:AddLabel("Moderators are detected automatically. Reaper eyes turn red while staff is present.", 12)
             local function clearTargetState(player)
                 local userId = player.UserId
+                if state._tgtSel then state._tgtSel[userId] = nil end
                 if state._atTagAt then state._atTagAt[userId] = nil end
                 if state._atRetaliate then state._atRetaliate[userId] = nil end
-                if state._atLastFinished == player then state._atLastFinished = nil end
-                if state._atDead then state._atDead[userId] = nil end
-                if state._atDowned then state._atDowned[userId] = nil end
             end
             local function tgtTagName(v)
                 if state._isWhitelisted(v) then return "Whitelist" end
@@ -9227,15 +9345,6 @@ end
             tgtRebuild = function()
                 if not tgtHolder.Parent then return end
                 local selectedPlayerId = panel._selectedPlayerId
-                if not (selectedPlayerId and state._tgtSel and state._tgtSel[selectedPlayerId]) then
-                    selectedPlayerId = nil
-                    for userId in pairs(state._tgtSel or {}) do
-                        selectedPlayerId = userId
-                        break
-                    end
-                end
-                state._tgtSel = state._tgtSel or {}
-                panel._selectedPlayerId = selectedPlayerId
                 for _, child in ipairs(tgtHolder:GetChildren()) do child:Destroy() end
                 local filter = string.lower(tgtSearch.Text or "")
                 local players = {}
@@ -9255,12 +9364,17 @@ end
                         state._tgtSel = state._tgtSel or {}
                         if state._tgtSel[player.UserId] then
                             state._tgtSel[player.UserId] = nil
-                            if panel._selectedPlayerId == player.UserId then
-                                panel._selectedPlayerId = nil
+                            if state._isPriority(player) then
+                                state._setPlayerPriority(player, false)
+                            elseif state._isAutoTarget(player) then
+                                state._setPlayerAutoTarget(player, false)
                             end
+                            clearTargetState(player)
                         else
                             state._tgtSel[player.UserId] = true
-                            panel._selectedPlayerId = player.UserId
+                            if not state._isPriority(player) and not state._isAutoTarget(player) then state._setPlayerTag(player, "Priority") end
+                            if state._atTagAt then state._atTagAt[player.UserId] = nil end
+                            if state._atRetaliate then state._atRetaliate[player.UserId] = nil end
                         end
                         tgtRebuild()
                     end, function(_, mode)
@@ -9286,9 +9400,13 @@ end
                             state._setPlayerTag(player, "None")
                         end
                         clearTargetState(player)
+                        state._tgtSel = state._tgtSel or {}
                         if state._isAutoTarget(player) then
+                            state._tgtSel[player.UserId] = true
                             state._atTagAt = state._atTagAt or {}
                             state._atTagAt[player.UserId] = os.clock()
+                        elseif state._isPriority(player) then
+                            state._tgtSel[player.UserId] = true
                         end
                         tgtRebuild()
                     end, player, tgtHolder)
@@ -9311,7 +9429,7 @@ end
                         end
                         row.TagButton.TextColor3 = statusColor
                     end
-                    if state._tgtSel[player.UserId] then row:SetSelected(true) end
+                    if selectedPlayerId == player.UserId then row:SetSelected(true) end
                     tgtHolder.CanvasSize = UDim2.fromOffset(0, math.max(1, #players) * 36 + 12)
                 end
             end
@@ -9379,10 +9497,6 @@ end
                     state._atRetaliate = nil
                     state._atHoldFor = nil
                     state._atHoldUntil = nil
-                    state._atLastFinished = nil
-                    state._atDead = nil
-                    state._atDowned = nil
-                    state._atSwitchPending = nil
                 end
                 tgtRebuild()
             end)
@@ -10527,6 +10641,7 @@ end
                         state.LastConfig = name
                         configBox:Set(name, true)
                         _loadConfig(name)
+                        refreshConfigSelection()
                     end
                 end,
             })
@@ -10597,8 +10712,10 @@ end
             panel:AddButton({
                 Name = "Reset Default Config",
                 Callback = function()
-                    configBox:Set("", true)
                     _resetToDefaults()
+                    state.LastConfig = ""
+                    configBox:Set("", true)
+                    refreshConfigSelection()
                 end,
             })
             panel:AddLabel("Use Load Config to apply a saved config.", 13)
@@ -11003,9 +11120,9 @@ end
 _getConfigPath = function(name)
     if name and name ~= "" then
         local safe = name:lower():gsub("[^%w%-_]", "")
-        if safe ~= "" then return "Vavilon.cfg/" .. safe .. ".json", safe end
+        if safe ~= "" then return "Vavilon.cfg/" .. safe .. ".cfg", safe end
     end
-    return "Vavilon.cfg/default.json", nil
+    return "Vavilon.cfg/default.cfg", nil
 end
 
 _listSavedConfigs = function()
@@ -11029,7 +11146,7 @@ _listSavedConfigs = function()
                 local nm = text:lower():match("vavilon%_config%_([^/\\]+)%.json$")
                 if nm then add(nm) end
             else
-                local nm = text:match("([^/\\]+)%.json$") or text:match("([^/\\]+)%.cfg$")
+                local nm = text:match("([^/\\]+)%.cfg$")
                 if nm then add(nm) end
             end
         end
@@ -11044,14 +11161,9 @@ end
 
 _deleteConfig = function(name)
     local path, safe = _getConfigPath(name)
-    local legacyJson = safe and ("vavilon_config_" .. safe .. ".json") or "vavilon_config.json"
-    local legacyCfg = safe and ("Vavilon.cfg/" .. safe .. ".cfg") or "Vavilon.cfg/default.cfg"
-    local function deleteIfExists(file)
-        if delfile and isfile and isfile(file) then pcall(delfile, file) end
-    end
-    deleteIfExists(path)
-    deleteIfExists(legacyCfg)
-    deleteIfExists(legacyJson)
+    pcall(function()
+        if delfile and isfile and isfile(path) then delfile(path) end
+    end)
     if state._toast then state._toast("Deleted: " .. (safe or "default"), themes[state.Current].Accent) end
 end
 
@@ -11059,18 +11171,6 @@ _saveConfig = function(name)
     local _cfgPath, _safeCfg = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
-        local function jsonSafe(value)
-            if typeof(value) == "EnumItem" then
-                local ok, name = pcall(function() return value.Name end)
-                if ok then return name end
-            end
-            if type(value) == "table" then
-                local result = {}
-                for key, item in pairs(value) do result[key] = jsonSafe(item) end
-                return result
-            end
-            return value
-        end
         local targetTags = {}
         local priorityTags = {}
         local autoTargetTags = {}
@@ -11088,7 +11188,7 @@ _saveConfig = function(name)
             UIScale = settings.UIScale,
             Silent = { Enabled = settings.Silent.Enabled, AutoShoot = settings.Silent.AutoShoot, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, HorizontalSpread = settings.Silent.HorizontalSpread, VerticalSpread = settings.Silent.VerticalSpread, HitChance = settings.Silent.HitChance, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, PredictionEnabled = settings.Silent.PredictionEnabled ~= false, PredictionX = settings.Silent.PredictionX or 1, PredictionY = settings.Silent.PredictionY or 1, PredictionZ = settings.Silent.PredictionZ or 1, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, Hookless = settings.Silent.Hookless },
             Camlock = {
-                Enabled = settings.Camlock.Enabled, Active = settings.Camlock.Active == true, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
+                Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
                 FOVRadius = settings.Camlock.FOVRadius, ClosestPointMode = settings.Camlock.ClosestPointMode, ClosestPointScale = settings.Camlock.ClosestPointScale,
                 Smooth = settings.Camlock.Smooth, PullStrengthEnabled = settings.Camlock.PullStrengthEnabled,
@@ -11138,14 +11238,11 @@ _saveConfig = function(name)
         }
         if writefile then
             if makefolder and isfolder and not isfolder("Vavilon.cfg") then pcall(makefolder, "Vavilon.cfg") end
-            writefile(_cfgPath, services.HttpService:JSONEncode(jsonSafe(data)))
+            writefile(_cfgPath, services.HttpService:JSONEncode(data))
             -- v488: a legacy root json with the same name stayed behind after
             -- the save - the list then showed the config twice; save replaces it
-            local _legacyJson = _safeCfg and ("vavilon_config_" .. _safeCfg .. ".json") or "vavilon_config.json"
-            local _legacyCfg = _safeCfg and ("Vavilon.cfg/" .. _safeCfg .. ".cfg") or "Vavilon.cfg/default.cfg"
-            if delfile and isfile then
-                if isfile(_legacyJson) then pcall(delfile, _legacyJson) end
-                if isfile(_legacyCfg) then pcall(delfile, _legacyCfg) end
+            if _safeCfg and delfile and isfile and isfile("vavilon_config_" .. _safeCfg .. ".json") then
+                pcall(delfile, "vavilon_config_" .. _safeCfg .. ".json")
             end
         end
     end)
@@ -11162,11 +11259,8 @@ _loadConfig = function(name)
         if not isfile or not readfile then return end
         if not isfile(_cfgPath) then
             local _safe = select(2, _getConfigPath(name))
-            local _legacyCfg = _safe and ("Vavilon.cfg/" .. _safe .. ".cfg") or "Vavilon.cfg/default.cfg"
-            local _legacyJson = _safe and ("vavilon_config_" .. _safe .. ".json") or "vavilon_config.json"
-            if isfile(_legacyCfg) then _cfgPath = _legacyCfg
-            elseif isfile(_legacyJson) then _cfgPath = _legacyJson
-            else return end
+            local _legacy = _safe and ("vavilon_config_" .. _safe .. ".json") or "vavilon_config.json"
+            if isfile(_legacy) then _cfgPath = _legacy else return end
         end
         local data = services.HttpService:JSONDecode(readfile(_cfgPath))
         if type(data) ~= "table" then return end
@@ -11174,38 +11268,8 @@ _loadConfig = function(name)
             if type(c) ~= "table" then return def end
             return Color3.fromRGB(c.R or 0, c.G or 0, c.B or 0)
         end
-        local function loadBind(target, key, value, asKeyCode)
-            local normalized
-            if typeof(value) == "EnumItem" then
-                normalized = value.Name
-            elseif type(value) == "string" then
-                normalized = value
-            elseif type(value) == "number" then
-                if value == 0x05 then normalized = "MB4" elseif value == 0x06 then normalized = "MB5" end
-            elseif type(value) == "table" then
-                if value.kind == "VK" and tonumber(value.code) == 0x05 then
-                    normalized = "MB4"
-                elseif value.kind == "VK" and tonumber(value.code) == 0x06 then
-                    normalized = "MB5"
-                else
-                    normalized = value.label or value.name
-                    if type(normalized) ~= "string" and type(value.code) == "string" then normalized = value.code end
-                    if type(normalized) ~= "string" and typeof(value.code) == "EnumItem" then normalized = value.code.Name end
-                end
-            end
-            if type(normalized) == "string" and normalized ~= "" then
-                normalized = normalized:match("^Enum%.KeyCode%.(.+)$") or normalized:match("^KeyCode%.(.+)$")
-                    or normalized:match("^Enum%.UserInputType%.(.+)$") or normalized:match("^UserInputType%.(.+)$") or normalized
-                local loaded = normalized
-                if asKeyCode then
-                    local ok, keyCode = pcall(function() return Enum.KeyCode[normalized] end)
-                    if ok and typeof(keyCode) == "EnumItem" and keyCode.Name == normalized then loaded = keyCode end
-                end
-                target[key] = loaded
-            end
-        end
-        if data.MenuKey ~= nil then
-            loadBind(settings, "MenuKey", data.MenuKey)
+        if type(data.MenuKey) == "string" then
+            settings.MenuKey = data.MenuKey
             if state._novaWindow then
                 state._novaWindow:SetToggleKey(_camGetKeyCode(settings.MenuKey))
             end
@@ -11253,7 +11317,7 @@ _loadConfig = function(name)
             if state._isCopy and data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
-            if data.Silent.Bind ~= nil then loadBind(settings.Silent, "Bind", data.Silent.Bind) end
+            if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
             if data.Silent.PredictionEnabled ~= nil then settings.Silent.PredictionEnabled = data.Silent.PredictionEnabled == true end
             if type(data.Silent.PredictionX) == "number" then settings.Silent.PredictionX = data.Silent.PredictionX end
@@ -11266,13 +11330,8 @@ _loadConfig = function(name)
         if type(data.Camlock) == "table" then
             local c = data.Camlock
             if c.Enabled ~= nil then settings.Camlock.Enabled = c.Enabled end
-            if c.ToggleKey ~= nil then loadBind(settings.Camlock, "ToggleKey", c.ToggleKey, true) end
+            if type(c.ToggleKey) == "string" then settings.Camlock.ToggleKey = c.ToggleKey end
             if type(c.Mode) == "string" then settings.Camlock.Mode = c.Mode end
-            if c.Active ~= nil then
-                settings.Camlock.Active = c.Active == true and settings.Camlock.Enabled == true
-            else
-                settings.Camlock.Active = settings.Camlock.Enabled == true and settings.Camlock.Mode == "Always" or false
-            end
             if c.AutoToggle ~= nil then settings.Camlock.AutoToggle = c.AutoToggle end
             if type(c.HitPart) == "string" then settings.Camlock.HitPart = c.HitPart end
             if type(c.EasingStyle) == "string" then settings.Camlock.EasingStyle = c.EasingStyle end
@@ -11288,7 +11347,7 @@ _loadConfig = function(name)
             if type(c.PredictionX) == "number" then settings.Camlock.PredictionX = c.PredictionX end
             if type(c.PredictionY) == "number" then settings.Camlock.PredictionY = c.PredictionY end
             if type(c.PredictionZ) == "number" then settings.Camlock.PredictionZ = c.PredictionZ end
-            if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance else settings.Camlock.MaxDistance = 250 end
+            if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance end
             if type(c.Conditions) == "table" then
                 for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
                 -- v539: copies - old configs without the Knocked flag keep
@@ -11375,7 +11434,7 @@ _loadConfig = function(name)
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
-            if data.ESP.Bind ~= nil then loadBind(settings.ESP, "Bind", data.ESP.Bind) end
+            if type(data.ESP.Bind) == "string" then settings.ESP.Bind = data.ESP.Bind end
             if data.ESP.ForceFrames ~= nil then settings.ESP.ForceFrames = data.ESP.ForceFrames and true or false end
             -- v458: damage indicator settings persist
             if data.ESP.DmgNumbers ~= nil then settings.ESP.DmgNumbers = data.ESP.DmgNumbers and true or false end
@@ -11396,22 +11455,22 @@ _loadConfig = function(name)
         if type(data.Speed) == "table" then
             if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
-            if data.Speed.Bind ~= nil then loadBind(settings.Speed, "Bind", data.Speed.Bind) end
+            if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
         end
         if type(data.Jump) == "table" then
             if data.Jump.Enabled ~= nil then settings.Jump.Enabled = data.Jump.Enabled settings.Jump.Active = data.Jump.Enabled end
             if type(data.Jump.Value) == "number" then settings.Jump.Value = data.Jump.Value end
-            if data.Jump.Bind ~= nil then loadBind(settings.Jump, "Bind", data.Jump.Bind) end
+            if type(data.Jump.Bind) == "string" then settings.Jump.Bind = data.Jump.Bind end
         end
         if type(data.Spider) == "table" then
             if data.Spider.Enabled ~= nil then settings.Spider.Enabled = data.Spider.Enabled settings.Spider.Active = data.Spider.Enabled end
             if type(data.Spider.Value) == "number" then settings.Spider.Value = data.Spider.Value end
-            if data.Spider.Bind ~= nil then loadBind(settings.Spider, "Bind", data.Spider.Bind) end
+            if type(data.Spider.Bind) == "string" then settings.Spider.Bind = data.Spider.Bind end
         end
         if type(data.Fly) == "table" then
             if data.Fly.Enabled ~= nil then settings.Fly.Enabled = data.Fly.Enabled settings.Fly.Active = false end
             if type(data.Fly.Speed) == "number" then settings.Fly.Speed = math.clamp(data.Fly.Speed, 10, 300) end
-            if data.Fly.Bind ~= nil then loadBind(settings.Fly, "Bind", data.Fly.Bind) end
+            if type(data.Fly.Bind) == "string" then settings.Fly.Bind = data.Fly.Bind end
         end
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
@@ -11477,10 +11536,10 @@ _loadConfig = function(name)
                 settings.Misc.TabsLayout = data.Misc.TabsLayout
                 pcall(function() if state._applyTabLayout then state._applyTabLayout(settings.Misc.TabsLayout) end end)
             end
-            if data.Misc.ClickTPBind ~= nil then loadBind(settings.Misc, "ClickTPBind", data.Misc.ClickTPBind) end
+            if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
-            if data.Misc.NoClipBind ~= nil then loadBind(settings.Misc, "NoClipBind", data.Misc.NoClipBind) end
+            if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
         end
         -- v561: the Theme name was saved since v379 but never applied back
         if type(data.Theme) == "string" then
@@ -11488,7 +11547,7 @@ _loadConfig = function(name)
             if themes[data.Theme] then pcall(_applyTheme, data.Theme) end
         end
         if type(data.Strafe) == "table" then
-            if data.Strafe.Bind ~= nil then loadBind(settings.Strafe, "Bind", data.Strafe.Bind) end
+            if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
             if type(data.Strafe.Radius) == "number" then settings.Strafe.Radius = data.Strafe.Radius end
             if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
             if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
@@ -11518,7 +11577,7 @@ _loadConfig = function(name)
             if type(data.TriggerBot.ShowCircle) == "boolean" then settings.TriggerBot.ShowCircle = data.TriggerBot.ShowCircle end
             if type(data.TriggerBot.MaxDistance) == "number" then settings.TriggerBot.MaxDistance = data.TriggerBot.MaxDistance end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
-            if data.TriggerBot.Bind ~= nil then loadBind(settings.TriggerBot, "Bind", data.TriggerBot.Bind) end
+            if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
             -- v456: mode and hold/toggle state persist too
             if type(data.TriggerBot.Mode) == "string" then settings.TriggerBot.Mode = data.TriggerBot.Mode end
             if type(data.TriggerBot.Active) == "boolean" then settings.TriggerBot.Active = data.TriggerBot.Active end
@@ -11552,18 +11611,6 @@ _loadConfig = function(name)
                 if data.SkinChanger.Enabled ~= nil then _scL.Enabled = data.SkinChanger.Enabled == true end
             end)
         end
-        if _Camlock then
-            local camlockActive = settings.Camlock.Active == true
-            if not settings.Camlock.Enabled or (not camlockActive and settings.Camlock.Mode ~= "Always") then
-                _camDisable()
-            elseif _Camlock.Active and _camTargetValid(_Camlock.Target) then
-                settings.Camlock.Active = true
-                state._camlockActive = true
-                _Camlock.bind()
-            else
-                pcall(_camEnable)
-            end
-        end
         if state._novaWindow then
             local accentColor = themes[state.Current].Accent
             if type(data.Accent) == "table" then
@@ -11591,7 +11638,7 @@ _loadConfig = function(name)
         end
     end)
     if state._novaWindowRefresh then
-        pcall(state._novaWindowRefresh, true)
+        pcall(state._novaWindowRefresh)
     end
     if _cfgOk then
         VAVILON_LOG("[Vavilon] config loaded: " .. tostring(name and name ~= "" and name or "default"))
@@ -11653,7 +11700,6 @@ _resetToDefaults = function()
     pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
     state._novaAccentOverride = nil
     _applyTheme("Dark Purple")
-    if _Camlock then _camDisable() end
     pcall(function() if setfpscap then setfpscap(settings.FPS.Cap) end end)
     if _updateFovCircle then _updateFovCircle() end
     if state._novaRefreshRegistry then
@@ -12858,7 +12904,7 @@ do
     local function buildTab(name)
         local tab = state._novaTabs[name]
         if not tab or building then return end
-        if _demoTabNames[name] and state._novaBuilt[name] and not tab._controlsDestroyed then return end
+        if _demoTabNames[name] and state._novaBuilt[name] then return end
         building = true
         tab:ClearCards()
         local ok, err = pcall(function()
@@ -12870,7 +12916,6 @@ do
         end)
         building = false
         state._novaBuilt[name] = ok
-        tab._controlsDestroyed = nil
         if not ok then VAVILON_LOG("[Vavilon] Nova page build:", err) end
     end
     state._novaBuildTab = buildTab
@@ -12899,23 +12944,19 @@ do
         end)
     end
     state._novaRefreshRegistry = function()
-        for name, tab in pairs(state._novaTabs) do
-            state._novaBuilt[name] = false
-            tab._controlsDestroyed = true
-        end
         if state.CurrentTab then buildTab(state.CurrentTab) end
     end
-    state._novaWindowRefresh = function(skipRebuild)
+    state._novaWindowRefresh = function()
         local t = themes[state.Current]
         window:SetTheme(_makeNovaTheme(t, state._novaAccentOverride or t.Accent))
         if settings.UIScale then window.UIScale.Scale = settings.UIScale end
-        if not skipRebuild and state.CurrentTab then buildTab(state.CurrentTab) end
+        if state.CurrentTab then buildTab(state.CurrentTab) end
     end
     state._applyTabLayout = function() end
     window:_registerTabCallback(function(currentTab)
         if not currentTab then return end
         state.CurrentTab = currentTab.Name
-        if not state._novaBuilt[currentTab.Name] or currentTab._controlsDestroyed then buildTab(currentTab.Name) end
+        if not state._novaBuilt[currentTab.Name] then buildTab(currentTab.Name) end
     end)
 
     for _, tabName in ipairs(_demoTabList) do
@@ -16257,10 +16298,6 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
     if state._atRetaliate then state._atRetaliate[uidL] = nil end
     if state._atActivePlr == plr then state._atActivePlr = nil end
-    if state._atCamPlr == plr then state._atCamPlr = nil end
-    if state._atLastFinished == plr then state._atLastFinished = nil end
-    if state._atDead then state._atDead[uidL] = nil end
-    if state._atDowned then state._atDowned[uidL] = nil end
     if _strafeTarget == plr then _strafeTarget = nil end
     if state._tgtSel then state._tgtSel[uidL] = nil end
     if state._atHoldFor then state._atHoldFor[uidL] = nil end
@@ -16377,50 +16414,25 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         if state._isAutoTarget(plr) then return true end
         return _atIsRetaliation(plr)
     end
-    if not settings.AutoTarget.Enabled then
-        state._atLastFinished = nil
-        state._atDead = nil
-        state._atDowned = nil
-    end
-    state._atDead = state._atDead or {}
-    state._atDowned = state._atDowned or {}
     local activeTarget, activePriority, activeTagAt, activeDist
     local selfChar = LocalPlayer.Character
     local selfRoot = selfChar and selfChar:FindFirstChild("HumanoidRootPart")
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and _atIsTarget(plr) then
+        if plr ~= LocalPlayer and _atIsTarget(plr) and plr.Character then
             local c = plr.Character
-            local h = c and c:FindFirstChildOfClass("Humanoid")
-            local be = c and c:FindFirstChild("BodyEffects")
+            local tr = c:FindFirstChild("HumanoidRootPart")
+            local h = c:FindFirstChildOfClass("Humanoid")
+            local be = c:FindFirstChild("BodyEffects")
             local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
-            local dead = not c or (h and h.Health <= 0) or false
-            local downed = dead or (ko and ko.Value) or (c and _camIsKnocked(c)) or false
-            if (dead and not state._atDead[plr.UserId])
-                or (state._atDowned[plr.UserId] and not downed) then
-                state._atLastFinished = plr
-            end
-            state._atDead[plr.UserId] = dead or nil
-            state._atDowned[plr.UserId] = downed or nil
-            if c and not dead then
-                local tr = c:FindFirstChild("HumanoidRootPart")
-                local priority
-                if _atIsRetaliation(plr) then
-                    priority = 3
-                elseif downed then
-                    priority = 2
-                elseif plr == state._atLastFinished then
-                    priority = 0
-                else
-                    priority = 1
-                end
-                local tagAt = (state._atTagAt and state._atTagAt[plr.UserId]) or 0
-                local dist = (tr and selfRoot) and (tr.Position - selfRoot.Position).Magnitude or 0
-                if not activeTarget
-                    or priority > activePriority
-                    or (priority == activePriority and tagAt > activeTagAt)
-                    or (priority == activePriority and tagAt == activeTagAt and dist < activeDist) then
-                    activeTarget, activePriority, activeTagAt, activeDist = plr, priority, tagAt, dist
-                end
+            local downed = (ko and ko.Value) or (h and h.Health <= 0) or _camIsKnocked(c)
+            local priority = _atIsRetaliation(plr) and 3 or (downed and 2 or 1)
+            local tagAt = (state._atTagAt and state._atTagAt[plr.UserId]) or 0
+            local dist = (tr and selfRoot) and (tr.Position - selfRoot.Position).Magnitude or 0
+            if not activeTarget
+                or priority > activePriority
+                or (priority == activePriority and tagAt > activeTagAt)
+                or (priority == activePriority and tagAt == activeTagAt and dist < activeDist) then
+                activeTarget, activePriority, activeTagAt, activeDist = plr, priority, tagAt, dist
             end
         end
     end
@@ -17372,7 +17384,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         _rfZeroList(cached)
     end
 end)))
-local function _legacyInputBegan(input, gpe)
+table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     do
         -- v205: pause input handling while a C stack overflow storm is active
@@ -17382,12 +17394,13 @@ local function _legacyInputBegan(input, gpe)
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
     if _keybindCapture then return end
-    -- v441: mouse buttons dispatch binds exactly like keys
+    -- v441: side mouse buttons (Mouse3/4/5) dispatch binds exactly like keys
     -- v442: resolved through the safe enum map
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
-        if _inputMatchesBind(input, settings.MenuKey) then return end
-        if _inputMatchesBind(input, settings.Silent.Bind) and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
+        local key = _mouseBtnName or input.KeyCode.Name
+        if key == settings.MenuKey then return end
+        if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
             if settings.Silent.Mode == "Hold" then
                 settings.Silent.Active = true
             else
@@ -17396,7 +17409,7 @@ local function _legacyInputBegan(input, gpe)
             if _updateFovCircle then _updateFovCircle() end
         end
         -- v201: hotkey presses mirror their state as toasts
-        if _inputMatchesBind(input, settings.Speed.Bind) and settings.Speed.Enabled then
+        if key == settings.Speed.Bind and settings.Speed.Enabled then
             settings.Speed.Active = not settings.Speed.Active
             if not settings.Speed.Active and LocalPlayer.Character then
                 local h = LocalPlayer.Character:FindFirstChild("Humanoid")
@@ -17404,7 +17417,7 @@ local function _legacyInputBegan(input, gpe)
             end
             pcall(function() if state._toast then state._toast("Speed:  " .. (settings.Speed.Active and "ON" or "OFF"), settings.Speed.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
-        if _inputMatchesBind(input, settings.Jump.Bind) and settings.Jump.Enabled then
+        if key == settings.Jump.Bind and settings.Jump.Enabled then
             settings.Jump.Active = not settings.Jump.Active
             if not settings.Jump.Active and LocalPlayer.Character then
                 local h = LocalPlayer.Character:FindFirstChild("Humanoid")
@@ -17412,15 +17425,15 @@ local function _legacyInputBegan(input, gpe)
             end
             pcall(function() if state._toast then state._toast("Jump:  " .. (settings.Jump.Active and "ON" or "OFF"), settings.Jump.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
-        if _inputMatchesBind(input, settings.Spider.Bind) and settings.Spider.Enabled then
+        if key == settings.Spider.Bind and settings.Spider.Enabled then
             settings.Spider.Active = not settings.Spider.Active
             pcall(function() if state._toast then state._toast("Spider:  " .. (settings.Spider.Active and "ON" or "OFF"), settings.Spider.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
-        if settings.Fly and _inputMatchesBind(input, settings.Fly.Bind) and settings.Fly.Enabled then
+        if settings.Fly and key == settings.Fly.Bind and settings.Fly.Enabled then
             settings.Fly.Active = not settings.Fly.Active
             pcall(function() if state._toast then state._toast("Fly:  " .. (settings.Fly.Active and "ON" or "OFF"), settings.Fly.Active and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
-        if _inputMatchesBind(input, settings.Misc.ClickTPBind) and settings.Misc.ClickTP then
+        if key == settings.Misc.ClickTPBind and settings.Misc.ClickTP then
             local c = LocalPlayer.Character
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
             if hrp then
@@ -17442,12 +17455,12 @@ local function _legacyInputBegan(input, gpe)
                 end)
             end
         end
-        if _inputMatchesBind(input, settings.Misc.NoClipBind) and settings.Misc.NoClip then
+        if key == settings.Misc.NoClipBind and settings.Misc.NoClip then
             settings.Misc.NoClipActive = not settings.Misc.NoClipActive
             -- v201: toast on noclip toggle
             pcall(function() if state._toast then state._toast("NoClip:  " .. (settings.Misc.NoClipActive and "ON" or "OFF"), settings.Misc.NoClipActive and themes[state.Current].Accent or Color3.fromRGB(110, 120, 140)) end end)
         end
-        if _inputMatchesBind(input, settings.TriggerBot.Bind) and settings.TriggerBot.Enabled and settings.TriggerBot.Mode ~= "Always" then
+        if key == settings.TriggerBot.Bind and settings.TriggerBot.Enabled and settings.TriggerBot.Mode ~= "Always" then
             -- v456: the bind arms the trigger like Silent Aim - it no longer
             -- switches the checkbox on and off
             if settings.TriggerBot.Mode == "Hold" then
@@ -17456,7 +17469,7 @@ local function _legacyInputBegan(input, gpe)
                 settings.TriggerBot.Active = not settings.TriggerBot.Active
             end
         end
-        if _inputMatchesBind(input, settings.Strafe.Bind) then
+        if key == settings.Strafe.Bind then
             if settings.Strafe.Enabled then
                 if _strafeTarget then
                     _strafeTarget = nil
@@ -17468,48 +17481,43 @@ local function _legacyInputBegan(input, gpe)
                 end
             end
         end
-        if _inputMatchesBind(input, settings.ESP.Bind) then
+        if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
                 settings.ESP.Active = not settings.ESP.Active
                 if state._espSyncRender then state._espSyncRender() end
             end
         end
-        local _camToggleKey = settings.Camlock.ToggleKey
-        if _inputMatchesBind(input, _camToggleKey) then
-            if not settings.Camlock.Enabled then
-                settings.Camlock.Enabled = true
-                state.Values = state.Values or {}
-                state.Values["cam_enabled"] = true
-                if state._novaRequestRefresh then task.defer(state._novaRequestRefresh) end
-            end
-            if settings.Camlock.Mode == "Always" or settings.Camlock.Mode == "Hold" then
+        if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
+            if settings.Camlock.Mode == "Hold" then
                 _camEnable()
-            elseif _Camlock.Active then
-                _camDisable()
             else
-                _camEnable()
+                if _Camlock.Active then _camDisable() else _camEnable() end
             end
         end
     end
-end
-table.insert(state.Connections, services.UIS.InputBegan:Connect(_legacyInputBegan))
+end))
 
-local function _legacyInputEnded(input)
-    -- v441: Hold binds release on mouse buttons too
+table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+    -- v441: Hold binds release on side mouse buttons too
     -- v442: resolved through the safe enum map
-    if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _inputMatchesBind(input, settings.Silent.Bind) then
+    local _mouseEnd = _mouseBtnNameOf(input.UserInputType)
+    local _endKey = _mouseEnd or input.KeyCode.Name
+    if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _endKey == settings.Silent.Bind then
         settings.Silent.Active = false
         if _updateFovCircle then _updateFovCircle() end
     end
     -- v456: trigger bot Hold releases like Silent Aim
-    if settings.TriggerBot.Enabled and settings.TriggerBot.Mode == "Hold" and _inputMatchesBind(input, settings.TriggerBot.Bind) then
+    if settings.TriggerBot.Enabled and settings.TriggerBot.Mode == "Hold" and _endKey == settings.TriggerBot.Bind then
         settings.TriggerBot.Active = false
     end
     if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
-        if _inputMatchesBind(input, settings.Camlock.ToggleKey) then _camDisable() end
+        if _mouseEnd then
+            if _mouseEnd == settings.Camlock.ToggleKey then _camDisable() end
+        elseif input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
+            _camDisable()
+        end
     end
-end
-table.insert(state.Connections, services.UIS.InputEnded:Connect(_legacyInputEnded))
+end))
 
 -- v444: animation sniffer - EVERY animation played on the local character by
 -- ANY script (cysense, juju, the game itself) is logged ONCE with its id. The

@@ -1807,7 +1807,7 @@ local function _defaultSettings()
         FOVRadius = 150, ShowCircle = false, ClosestPointMode = "Default", ClosestPointScale = 0,
         Smooth = 0, PullStrengthEnabled = false, PullStrengthBase = 0, PullStrengthMove = 0,
         PredictionEnabled = false, PredictionX = 0, PredictionY = 0, PredictionZ = 0,
-        MaxDistance = 250,
+        MaxDistance = 0,
         Conditions = { ForceField = false, Visible = false, Carried = false, Knocked = false, SelfKnocked = false },
     },
     TriggerBot = { Enabled = false, Mode = "Always", Active = false, FOV = 60, ShowCircle = false, Delay = 0.25, MaxDistance = 500, Bind = "V" },
@@ -2196,7 +2196,6 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     local pClosest = nil
     local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
     local MousePosition = _mouseViewportPosition()
-    local maxDistance = tonumber(settings.Camlock.MaxDistance) or 250
     -- v575: my root was re-resolved twice per candidate; it is loop-invariant
     local _myChar = LocalPlayer.Character
     local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart") or nil
@@ -2218,15 +2217,16 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                     if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
                     if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
                     if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
-                    local worldDistance = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude or math.huge
-                    if not skip and worldDistance > maxDistance then skip = true end
+                    if not skip and settings.Camlock.MaxDistance > 0 and _myRoot then
+                        if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
+                    end
                     if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
                     if not skip then
                         local Magnitude
                         if OnScreen then
                             Magnitude = (services._vector2New(Position.X, Position.Y) - MousePosition).Magnitude
                         else
-                            Magnitude = worldDistance + 100000
+                            Magnitude = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
                         end
                         local useP = (_tagOf(plr) == "priority")
                         local lim = useP and pDistance or Distance
@@ -4372,7 +4372,7 @@ state.Tips = {
     ["Rapid Fire"] = "Removes the fire-rate cap on guns.",
     ["Fire Rate Floor (s)"] = "Minimum delay between shots. Lower = faster.",
     ["Camlock FOV Radius"] = "Camera lock activation radius in studs.",
-    ["Max Distance"] = "Targets farther than this are ignored. 0 = no targets.",
+    ["Max Distance"] = "Targets farther than this are ignored. 0 = unlimited.",
     ["Smoothness"] = "Camera easing. 0 = instant snap, higher = smoother follow.",
     ["Prediction"] = "Enables camlock prediction offsets.",
     ["Prediction Value"] = "Prediction strength of the camlock.",
@@ -5754,7 +5754,6 @@ local _keybindCapture = false
 -- indexing threw "MouseButton4 is not a valid member of Enum.UserInputType"
 -- and killed the whole bind handler on the first click. Enum items are
 -- enumerated once; only members that actually exist are ever touched.
-do
 local _mouseBtnMap = {}
 do
     local _okItems, _items = pcall(function() return Enum.UserInputType:GetEnumItems() end)
@@ -5771,134 +5770,6 @@ local _mouseBtnNameOf = function(uin)
     if not uin or not uin.Name then return nil end
     if _mouseBtnMap[uin.Name] then return uin.Name end
     return nil
-end
-local function _canonicalBindName(name)
-    if type(name) ~= "string" then return name end
-    name = name:match("^Enum%.KeyCode%.(.+)$") or name:match("^KeyCode%.(.+)$")
-        or name:match("^Enum%.UserInputType%.(.+)$") or name:match("^UserInputType%.(.+)$") or name
-    if name == "XButton1" or name == "MB4" or name == "MouseButton4" or name == "VK 0x05" then return "XButton1" end
-    if name == "XButton2" or name == "MB5" or name == "MouseButton5" or name == "VK 0x06" then return "XButton2" end
-    local mouseNumber = name:match("^MouseButton([1-5])$") or name:match("^MB([1-5])$")
-    if mouseNumber then
-        local number = tonumber(mouseNumber)
-        if number <= 3 then return "MouseButton" .. number end
-        return "MB" .. number
-    end
-    return name
-end
-local function _bindLabel(bind)
-    if bind == nil then return "None" end
-    local name
-    if typeof(bind) == "EnumItem" then
-        local ok, value = pcall(function() return bind.Name end)
-        if ok then name = value end
-    elseif type(bind) == "string" then
-        name = bind
-    elseif type(bind) == "number" then
-        if bind == 0x05 then return "MB4" end
-        if bind == 0x06 then return "MB5" end
-        return string.format("VK 0x%02X", bind)
-    elseif type(bind) == "table" then
-        if bind.kind == "VK" then
-            local code = tonumber(bind.code)
-            if code == 0x05 then return "MB4" end
-            if code == 0x06 then return "MB5" end
-        end
-        if type(bind.label) == "string" then
-            name = bind.label
-        elseif type(bind.name) == "string" then
-            name = bind.name
-        elseif typeof(bind.code) == "EnumItem" then
-            local ok, value = pcall(function() return bind.code.Name end)
-            if ok then name = value end
-        elseif type(bind.code) == "string" then
-            name = bind.code
-        elseif type(bind.code) == "number" then
-            name = tostring(bind.code)
-        end
-    end
-    if type(name) ~= "string" or name == "" then return nil end
-    name = name:match("^Enum%.KeyCode%.(.+)$") or name:match("^KeyCode%.(.+)$")
-        or name:match("^Enum%.UserInputType%.(.+)$") or name:match("^UserInputType%.(.+)$") or name
-    if name == "XButton1" or name == "MouseButton4" or name == "MB4" or name == "VK 0x05" then return "MB4" end
-    if name == "XButton2" or name == "MouseButton5" or name == "MB5" or name == "VK 0x06" then return "MB5" end
-    local mouseNumber = name:match("^MouseButton([1-5])$") or name:match("^MB([1-5])$")
-    if mouseNumber then return "MB" .. tonumber(mouseNumber) end
-    return name
-end
-local function _bindFromInput(input)
-    if not input or not input.UserInputType then return nil end
-    if input.UserInputType == Enum.UserInputType.Keyboard then
-        if not input.KeyCode or input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Unknown then return nil end
-        return input.KeyCode.Name
-    end
-    local mouseName = _mouseBtnNameOf(input.UserInputType)
-    if mouseName == "MB4" then return "XButton1" end
-    if mouseName == "MB5" then return "XButton2" end
-    if mouseName then return input.UserInputType.Name end
-    if input.UserInputType == Enum.UserInputType.MouseWheel and input.Position then
-        if input.Position.Z > 0 then return "WheelUp" end
-        if input.Position.Z < 0 then return "WheelDown" end
-    end
-    return nil
-end
-local function _inputMatchesBind(input, bind)
-    if not input or bind == nil then return false end
-    local inputName
-    if input.UserInputType == Enum.UserInputType.MouseWheel and input.Position then
-        if input.Position.Z > 0 then inputName = "WheelUp" elseif input.Position.Z < 0 then inputName = "WheelDown" else return false end
-    else
-        inputName = _mouseBtnNameOf(input.UserInputType) or (input.KeyCode and input.KeyCode.Name)
-    end
-    if not inputName then return false end
-    if typeof(bind) == "EnumItem" then
-        return _canonicalBindName(inputName) == _canonicalBindName(bind.Name)
-    end
-    if type(bind) == "table" then
-        if bind.kind == "Key" then
-            if type(bind.code) == "string" then
-                return _canonicalBindName(inputName) == _canonicalBindName(bind.code)
-            end
-            return input.KeyCode == bind.code or input.UserInputType == bind.code
-        elseif bind.kind == "Mouse" then
-            if type(bind.code) == "string" then
-                return _canonicalBindName(inputName) == _canonicalBindName(bind.code)
-            end
-            return input.UserInputType == bind.code
-        elseif bind.kind == "VK" or bind.kind == "Wheel" then
-            local label = bind.label or bind.name or (type(bind.code) == "string" and bind.code)
-            if not label and bind.kind == "VK" and tonumber(bind.code) == 0x05 then label = "MB4" end
-            if not label and bind.kind == "VK" and tonumber(bind.code) == 0x06 then label = "MB5" end
-            if not label then return false end
-            return _canonicalBindName(inputName) == _canonicalBindName(label)
-        end
-        return false
-    end
-    if type(bind) == "number" then
-        if bind == 0x05 then return _canonicalBindName(inputName) == "XButton1" end
-        if bind == 0x06 then return _canonicalBindName(inputName) == "XButton2" end
-        return false
-    end
-    return _canonicalBindName(inputName) == _canonicalBindName(bind)
-end
-local function _inputVKCode(input)
-    if not input then return nil end
-    local keyName = input.KeyCode and input.KeyCode.Name
-    if keyName == "XButton1" then return 0x05 end
-    if keyName == "XButton2" then return 0x06 end
-    local mouseName = _mouseBtnNameOf(input.UserInputType)
-    if mouseName == "MB4" then return 0x05 end
-    if mouseName == "MB5" then return 0x06 end
-    return nil
-end
-local _legacyVKDown = { [0x05] = false, [0x06] = false }
-    state._mouseBtnNameOf = _mouseBtnNameOf
-    state._canonicalBindName = _canonicalBindName
-    state._bindLabel = _bindLabel
-    state._bindFromInput = _bindFromInput
-    state._inputMatchesBind = _inputMatchesBind
-    state._inputVKCode = _inputVKCode
-    state._legacyVKDown = _legacyVKDown
 end
 
 local function _makeKeybind(parent, y, text, def, cb)
@@ -5924,7 +5795,7 @@ local function _makeKeybind(parent, y, text, def, cb)
     btn.Position = UDim2.new(1, -100, 0.5, -15)
     btn.BackgroundColor3 = _inputColor()
     btn.BackgroundTransparency = 0.4
-    btn.Text = state._bindLabel(def) or "None"
+    btn.Text = def
     btn.TextColor3 = themes[state.Current].Text
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
@@ -5956,12 +5827,14 @@ local function _makeKeybind(parent, y, text, def, cb)
     end)
     services.UIS.InputBegan:Connect(function(input, gpe)
         if not binding then return end
+        -- v441: side mouse buttons are bindable too (Mouse3/4/5)
+        -- v442: resolved through the safe enum map - no direct MouseButton4/5
         local _isKey = input.UserInputType == Enum.UserInputType.Keyboard
-        local _isMouse = state._mouseBtnNameOf(input.UserInputType) ~= nil
+        local _isMouse = _mouseBtnNameOf(input.UserInputType) ~= nil
         if not _isKey and not _isMouse then return end
         if _isKey and input.KeyCode == Enum.KeyCode.Escape then
             _stopBinding()
-            btn.Text = state._bindLabel(def) or "None"
+            btn.Text = def
         elseif not gpe then
             btn.Text = _isKey and input.KeyCode.Name or input.UserInputType.Name
             _stopBinding()
@@ -9350,7 +9223,7 @@ local function _buildPageContent(page, tabName)
                 settings.Camlock.ShowCircle = v
                 if _updateFovCircle then _updateFovCircle() end
             end) yOff = yOff + 35
-            _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance or 250, 0, 1000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 35
+            _makeSlider(panel, yOff, "Max Distance", "cam_max_dist", settings.Camlock.MaxDistance, 0, 100000, 1, function(v) settings.Camlock.MaxDistance = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Smoothness", "cam_smooth", settings.Camlock.Smooth, 0, 1, 0.001, function(v) settings.Camlock.Smooth = v end) yOff = yOff + 35
             _makeToggle(panel, yOff, "Prediction", "cam_pred_enabled", settings.Camlock.PredictionEnabled, function(v) settings.Camlock.PredictionEnabled = v end) yOff = yOff + 35
             _makeSlider(panel, yOff, "Prediction Value", "cam_pred_x", settings.Camlock.PredictionX, 0.001, 0.1, 0.001, function(v)
@@ -10008,7 +9881,7 @@ local function _buildPageContent(page, tabName)
                         _playClick()
                         -- v209: track the picked player so the Spectate dock
                         -- button actually has someone to watch
-                        state._tgtSel = state._tgtSel or {}
+                        state._tgtSel = { [v.UserId] = true }
                         if state.PlayerTags[v.UserId] == "autotarget" then
                             state.PlayerTags[v.UserId] = nil
                             if state._atTagAt then state._atTagAt[v.UserId] = nil end
@@ -10019,7 +9892,6 @@ local function _buildPageContent(page, tabName)
                             if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
                         else
                             state.PlayerTags[v.UserId] = "autotarget"
-                            state._tgtSel[v.UserId] = true
                             -- v301: remember WHEN it was tagged - newest selection attacks first
                             state._atTagAt = state._atTagAt or {}
                             state._atTagAt[v.UserId] = os.clock()
@@ -10038,8 +9910,7 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "autotarget"
                                 state._atTagAt = state._atTagAt or {}
                                 state._atTagAt[v.UserId] = os.clock()
-                                state._tgtSel = state._tgtSel or {}
-                                state._tgtSel[v.UserId] = true
+                                state._tgtSel = { [v.UserId] = true }
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
@@ -10155,10 +10026,6 @@ local function _buildPageContent(page, tabName)
                         state._atRetaliate = nil
                         state._atHoldFor = nil
                         state._atHoldUntil = nil
-                        state._atLastFinished = nil
-                        state._atDead = nil
-                        state._atDowned = nil
-                        state._atSwitchPending = nil
                     end
                     tgtRebuild()
                 end)
@@ -12111,9 +11978,9 @@ end
 _getConfigPath = function(name)
     if name and name ~= "" then
         local safe = name:lower():gsub("[^%w%-_]", "")
-        if safe ~= "" then return "Vavilon.cfg/" .. safe .. ".json", safe end
+        if safe ~= "" then return "Vavilon.cfg/" .. safe .. ".cfg", safe end
     end
-    return "Vavilon.cfg/default.json", nil
+    return "Vavilon.cfg/default.cfg", nil
 end
 
 _listSavedConfigs = function()
@@ -12137,7 +12004,7 @@ _listSavedConfigs = function()
                 local nm = text:lower():match("vavilon%_config%_([^/\\]+)%.json$")
                 if nm then add(nm) end
             else
-                local nm = text:match("([^/\\]+)%.json$") or text:match("([^/\\]+)%.cfg$")
+                local nm = text:match("([^/\\]+)%.cfg$")
                 if nm then add(nm) end
             end
         end
@@ -12152,14 +12019,9 @@ end
 
 _deleteConfig = function(name)
     local path, safe = _getConfigPath(name)
-    local legacyJson = safe and ("vavilon_config_" .. safe .. ".json") or "vavilon_config.json"
-    local legacyCfg = safe and ("Vavilon.cfg/" .. safe .. ".cfg") or "Vavilon.cfg/default.cfg"
-    local function deleteIfExists(file)
-        if delfile and isfile and isfile(file) then pcall(delfile, file) end
-    end
-    deleteIfExists(path)
-    deleteIfExists(legacyCfg)
-    deleteIfExists(legacyJson)
+    pcall(function()
+        if delfile and isfile and isfile(path) then delfile(path) end
+    end)
     if _hint and _hint.Parent then
         _hint.Text = "Deleted: " .. (safe or "default")
         task.delay(2, function() if _hint and _hint.Parent then _hint.Text = settings.MenuKey .. " to toggle" end end)
@@ -12170,18 +12032,6 @@ _saveConfig = function(name)
     local _cfgPath, _safeCfg = _getConfigPath(name)
     local _cfgOk, _cfgErr = pcall(function()
         local function col(c) return { R = math.round(c.R * 255), G = math.round(c.G * 255), B = math.round(c.B * 255) } end
-        local function jsonSafe(value)
-            if typeof(value) == "EnumItem" then
-                local ok, name = pcall(function() return value.Name end)
-                if ok then return name end
-            end
-            if type(value) == "table" then
-                local result = {}
-                for key, item in pairs(value) do result[key] = jsonSafe(item) end
-                return result
-            end
-            return value
-        end
         local targetTags = {}
         for uid, tg in pairs(state.PlayerTags) do targetTags[tostring(uid)] = tg end
         local data = {
@@ -12238,14 +12088,11 @@ _saveConfig = function(name)
         }
         if writefile then
             if makefolder and isfolder and not isfolder("Vavilon.cfg") then pcall(makefolder, "Vavilon.cfg") end
-            writefile(_cfgPath, services.HttpService:JSONEncode(jsonSafe(data)))
+            writefile(_cfgPath, services.HttpService:JSONEncode(data))
             -- v488: a legacy root json with the same name stayed behind after
             -- the save - the list then showed the config twice; save replaces it
-            local _legacyJson = _safeCfg and ("vavilon_config_" .. _safeCfg .. ".json") or "vavilon_config.json"
-            local _legacyCfg = _safeCfg and ("Vavilon.cfg/" .. _safeCfg .. ".cfg") or "Vavilon.cfg/default.cfg"
-            if delfile and isfile then
-                if isfile(_legacyJson) then pcall(delfile, _legacyJson) end
-                if isfile(_legacyCfg) then pcall(delfile, _legacyCfg) end
+            if _safeCfg and delfile and isfile and isfile("vavilon_config_" .. _safeCfg .. ".json") then
+                pcall(delfile, "vavilon_config_" .. _safeCfg .. ".json")
             end
         end
     end)
@@ -12262,11 +12109,8 @@ _loadConfig = function(name)
         if not isfile or not readfile then return end
         if not isfile(_cfgPath) then
             local _safe = select(2, _getConfigPath(name))
-            local _legacyCfg = _safe and ("Vavilon.cfg/" .. _safe .. ".cfg") or "Vavilon.cfg/default.cfg"
-            local _legacyJson = _safe and ("vavilon_config_" .. _safe .. ".json") or "vavilon_config.json"
-            if isfile(_legacyCfg) then _cfgPath = _legacyCfg
-            elseif isfile(_legacyJson) then _cfgPath = _legacyJson
-            else return end
+            local _legacy = _safe and ("vavilon_config_" .. _safe .. ".json") or "vavilon_config.json"
+            if isfile(_legacy) then _cfgPath = _legacy else return end
         end
         local data = services.HttpService:JSONDecode(readfile(_cfgPath))
         if type(data) ~= "table" then return end
@@ -12274,23 +12118,9 @@ _loadConfig = function(name)
             if type(c) ~= "table" then return def end
             return Color3.fromRGB(c.R or 0, c.G or 0, c.B or 0)
         end
-        local function loadBind(target, key, value, asKeyCode)
-            local normalized = state._bindLabel(value)
-            if not normalized then return end
-            if asKeyCode then
-                local ok, keyCode = pcall(function() return Enum.KeyCode[normalized] end)
-                if ok and typeof(keyCode) == "EnumItem" and keyCode.Name == normalized then
-                    target[key] = keyCode
-                    return
-                end
-            end
-            target[key] = normalized
-        end
-        local menuBind = nil
-        if data.MenuKey ~= nil then menuBind = state._bindLabel(data.MenuKey) end
-        if menuBind then
-            settings.MenuKey = menuBind
-            if _hint and _hint.Parent then _hint.Text = menuBind .. " to toggle" end
+        if type(data.MenuKey) == "string" then
+            settings.MenuKey = data.MenuKey
+            if _hint and _hint.Parent then _hint.Text = data.MenuKey .. " to toggle" end
         end
         if type(data.UIScale) == "number" then
             settings.UIScale = math.clamp(data.UIScale, 0.8, 2)
@@ -12332,7 +12162,7 @@ _loadConfig = function(name)
             if state._isCopy and data.Silent.Hookless ~= nil then settings.Silent.Hookless = data.Silent.Hookless == true end
             -- v157: Active is now saved/loaded; old configs without it keep the legacy derive
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
-            if data.Silent.Bind ~= nil then loadBind(settings.Silent, "Bind", data.Silent.Bind) end
+            if type(data.Silent.Bind) == "string" then settings.Silent.Bind = data.Silent.Bind end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
             if data.Silent.FastLead ~= nil then settings.Silent.FastLead = data.Silent.FastLead and true or false end
@@ -12342,7 +12172,7 @@ _loadConfig = function(name)
         if type(data.Camlock) == "table" then
             local c = data.Camlock
             if c.Enabled ~= nil then settings.Camlock.Enabled = c.Enabled end
-            if c.ToggleKey ~= nil then loadBind(settings.Camlock, "ToggleKey", c.ToggleKey, true) end
+            if type(c.ToggleKey) == "string" then settings.Camlock.ToggleKey = c.ToggleKey end
             if type(c.Mode) == "string" then settings.Camlock.Mode = c.Mode end
             if c.AutoToggle ~= nil then settings.Camlock.AutoToggle = c.AutoToggle end
             if type(c.HitPart) == "string" then settings.Camlock.HitPart = c.HitPart end
@@ -12359,7 +12189,7 @@ _loadConfig = function(name)
             if type(c.PredictionX) == "number" then settings.Camlock.PredictionX = c.PredictionX end
             if type(c.PredictionY) == "number" then settings.Camlock.PredictionY = c.PredictionY end
             if type(c.PredictionZ) == "number" then settings.Camlock.PredictionZ = c.PredictionZ end
-            if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance else settings.Camlock.MaxDistance = 250 end
+            if type(c.MaxDistance) == "number" then settings.Camlock.MaxDistance = c.MaxDistance end
             if type(c.Conditions) == "table" then
                 for k, v in pairs(c.Conditions) do settings.Camlock.Conditions[k] = v end
                 -- v539: copies - old configs without the Knocked flag keep
@@ -12421,7 +12251,7 @@ _loadConfig = function(name)
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
-            if data.ESP.Bind ~= nil then loadBind(settings.ESP, "Bind", data.ESP.Bind) end
+            if type(data.ESP.Bind) == "string" then settings.ESP.Bind = data.ESP.Bind end
             if data.ESP.ForceFrames ~= nil then settings.ESP.ForceFrames = data.ESP.ForceFrames and true or false end
             -- v458: damage indicator settings persist
             if data.ESP.DmgNumbers ~= nil then settings.ESP.DmgNumbers = data.ESP.DmgNumbers and true or false end
@@ -12442,22 +12272,22 @@ _loadConfig = function(name)
         if type(data.Speed) == "table" then
             if data.Speed.Enabled ~= nil then settings.Speed.Enabled = data.Speed.Enabled settings.Speed.Active = data.Speed.Enabled end
             if type(data.Speed.Value) == "number" then settings.Speed.Value = data.Speed.Value end
-            if data.Speed.Bind ~= nil then loadBind(settings.Speed, "Bind", data.Speed.Bind) end
+            if type(data.Speed.Bind) == "string" then settings.Speed.Bind = data.Speed.Bind end
         end
         if type(data.Jump) == "table" then
             if data.Jump.Enabled ~= nil then settings.Jump.Enabled = data.Jump.Enabled settings.Jump.Active = data.Jump.Enabled end
             if type(data.Jump.Value) == "number" then settings.Jump.Value = data.Jump.Value end
-            if data.Jump.Bind ~= nil then loadBind(settings.Jump, "Bind", data.Jump.Bind) end
+            if type(data.Jump.Bind) == "string" then settings.Jump.Bind = data.Jump.Bind end
         end
         if type(data.Spider) == "table" then
             if data.Spider.Enabled ~= nil then settings.Spider.Enabled = data.Spider.Enabled settings.Spider.Active = data.Spider.Enabled end
             if type(data.Spider.Value) == "number" then settings.Spider.Value = data.Spider.Value end
-            if data.Spider.Bind ~= nil then loadBind(settings.Spider, "Bind", data.Spider.Bind) end
+            if type(data.Spider.Bind) == "string" then settings.Spider.Bind = data.Spider.Bind end
         end
         if type(data.Fly) == "table" then
             if data.Fly.Enabled ~= nil then settings.Fly.Enabled = data.Fly.Enabled settings.Fly.Active = false end
             if type(data.Fly.Speed) == "number" then settings.Fly.Speed = math.clamp(data.Fly.Speed, 10, 300) end
-            if data.Fly.Bind ~= nil then loadBind(settings.Fly, "Bind", data.Fly.Bind) end
+            if type(data.Fly.Bind) == "string" then settings.Fly.Bind = data.Fly.Bind end
         end
         if type(data.Hitbox) == "table" then
             if data.Hitbox.Enabled ~= nil then settings.Hitbox.Enabled = data.Hitbox.Enabled end
@@ -12520,10 +12350,10 @@ _loadConfig = function(name)
                 settings.Misc.TabsLayout = data.Misc.TabsLayout
                 pcall(function() if state._applyTabLayout then state._applyTabLayout(settings.Misc.TabsLayout) end end)
             end
-            if data.Misc.ClickTPBind ~= nil then loadBind(settings.Misc, "ClickTPBind", data.Misc.ClickTPBind) end
+            if type(data.Misc.ClickTPBind) == "string" then settings.Misc.ClickTPBind = data.Misc.ClickTPBind end
             if data.Misc.NoClip ~= nil then settings.Misc.NoClip = data.Misc.NoClip settings.Misc.NoClipActive = data.Misc.NoClip end
             if data.Misc.ReturnDeath ~= nil then settings.Misc.ReturnDeath = data.Misc.ReturnDeath and true or false end
-            if data.Misc.NoClipBind ~= nil then loadBind(settings.Misc, "NoClipBind", data.Misc.NoClipBind) end
+            if type(data.Misc.NoClipBind) == "string" then settings.Misc.NoClipBind = data.Misc.NoClipBind end
         end
         -- v561: the Theme name was saved since v379 but never applied back
         if type(data.Theme) == "string" then
@@ -12531,7 +12361,7 @@ _loadConfig = function(name)
             if themes[data.Theme] then pcall(_applyTheme, data.Theme) end
         end
         if type(data.Strafe) == "table" then
-            if data.Strafe.Bind ~= nil then loadBind(settings.Strafe, "Bind", data.Strafe.Bind) end
+            if type(data.Strafe.Bind) == "string" then settings.Strafe.Bind = data.Strafe.Bind end
             if type(data.Strafe.Radius) == "number" then settings.Strafe.Radius = data.Strafe.Radius end
             if type(data.Strafe.Height) == "number" then settings.Strafe.Height = data.Strafe.Height end
             if type(data.Strafe.Speed) == "number" then settings.Strafe.Speed = data.Strafe.Speed end
@@ -12561,7 +12391,7 @@ _loadConfig = function(name)
             if type(data.TriggerBot.ShowCircle) == "boolean" then settings.TriggerBot.ShowCircle = data.TriggerBot.ShowCircle end
             if type(data.TriggerBot.MaxDistance) == "number" then settings.TriggerBot.MaxDistance = data.TriggerBot.MaxDistance end
             if type(data.TriggerBot.Delay) == "number" then settings.TriggerBot.Delay = data.TriggerBot.Delay end
-            if data.TriggerBot.Bind ~= nil then loadBind(settings.TriggerBot, "Bind", data.TriggerBot.Bind) end
+            if type(data.TriggerBot.Bind) == "string" then settings.TriggerBot.Bind = data.TriggerBot.Bind end
             -- v456: mode and hold/toggle state persist too
             if type(data.TriggerBot.Mode) == "string" then settings.TriggerBot.Mode = data.TriggerBot.Mode end
             if type(data.TriggerBot.Active) == "boolean" then settings.TriggerBot.Active = data.TriggerBot.Active end
@@ -16723,10 +16553,6 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
     if state._atRetaliate then state._atRetaliate[uidL] = nil end
     if state._atActivePlr == plr then state._atActivePlr = nil end
-    if state._atCamPlr == plr then state._atCamPlr = nil end
-    if state._atLastFinished == plr then state._atLastFinished = nil end
-    if state._atDead then state._atDead[uidL] = nil end
-    if state._atDowned then state._atDowned[uidL] = nil end
     if _strafeTarget == plr then _strafeTarget = nil end
     if state._tgtSel then state._tgtSel[uidL] = nil end
     if state._atHoldFor then state._atHoldFor[uidL] = nil end
@@ -16844,50 +16670,25 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(function()
         if _tagOf(plr) == "autotarget" then return true end
         return _atIsRetaliation(plr)
     end
-    if not settings.AutoTarget.Enabled then
-        state._atLastFinished = nil
-        state._atDead = nil
-        state._atDowned = nil
-    end
-    state._atDead = state._atDead or {}
-    state._atDowned = state._atDowned or {}
     local activeTarget, activePriority, activeTagAt, activeDist
     local selfChar = LocalPlayer.Character
     local selfRoot = selfChar and selfChar:FindFirstChild("HumanoidRootPart")
     for _, plr in ipairs(services.Players:GetPlayers()) do
-        if plr ~= LocalPlayer and _atIsTarget(plr) then
+        if plr ~= LocalPlayer and _atIsTarget(plr) and plr.Character then
             local c = plr.Character
-            local h = c and c:FindFirstChildOfClass("Humanoid")
-            local be = c and c:FindFirstChild("BodyEffects")
+            local tr = c:FindFirstChild("HumanoidRootPart")
+            local h = c:FindFirstChildOfClass("Humanoid")
+            local be = c:FindFirstChild("BodyEffects")
             local ko = be and (be:FindFirstChild("K.O") or be:FindFirstChild("KO"))
-            local dead = not c or (h and h.Health <= 0) or false
-            local downed = dead or (ko and ko.Value) or (c and _camIsKnocked(c)) or false
-            if (dead and not state._atDead[plr.UserId])
-                or (state._atDowned[plr.UserId] and not downed) then
-                state._atLastFinished = plr
-            end
-            state._atDead[plr.UserId] = dead or nil
-            state._atDowned[plr.UserId] = downed or nil
-            if c and not dead then
-                local tr = c:FindFirstChild("HumanoidRootPart")
-                local priority
-                if _atIsRetaliation(plr) then
-                    priority = 3
-                elseif downed then
-                    priority = 2
-                elseif plr == state._atLastFinished then
-                    priority = 0
-                else
-                    priority = 1
-                end
-                local tagAt = (state._atTagAt and state._atTagAt[plr.UserId]) or 0
-                local dist = (tr and selfRoot) and (tr.Position - selfRoot.Position).Magnitude or 0
-                if not activeTarget
-                    or priority > activePriority
-                    or (priority == activePriority and tagAt > activeTagAt)
-                    or (priority == activePriority and tagAt == activeTagAt and dist < activeDist) then
-                    activeTarget, activePriority, activeTagAt, activeDist = plr, priority, tagAt, dist
-                end
+            local downed = (ko and ko.Value) or (h and h.Health <= 0) or _camIsKnocked(c)
+            local priority = _atIsRetaliation(plr) and 3 or (downed and 2 or 1)
+            local tagAt = (state._atTagAt and state._atTagAt[plr.UserId]) or 0
+            local dist = (tr and selfRoot) and (tr.Position - selfRoot.Position).Magnitude or 0
+            if not activeTarget
+                or priority > activePriority
+                or (priority == activePriority and tagAt > activeTagAt)
+                or (priority == activePriority and tagAt == activeTagAt and dist < activeDist) then
+                activeTarget, activePriority, activeTagAt, activeDist = plr, priority, tagAt, dist
             end
         end
     end
@@ -17842,7 +17643,7 @@ table.insert(state.Connections, services.RunService.Heartbeat:Connect(CTN_NO_VIR
         _rfZeroList(cached)
     end
 end)))
-state._legacyInputBegan = function(input, gpe)
+table.insert(state.Connections, services.UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     do
         -- v205: pause input handling while a C stack overflow storm is active
@@ -17852,15 +17653,17 @@ state._legacyInputBegan = function(input, gpe)
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
     if _keybindCapture then return end
-    local _mouseBtnName = state._mouseBtnNameOf(input.UserInputType)
+    -- v441: side mouse buttons (Mouse3/4/5) dispatch binds exactly like keys
+    -- v442: resolved through the safe enum map
+    local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
-        local key = _mouseBtnName or (input.KeyCode and input.KeyCode.Name)
+        local key = _mouseBtnName or input.KeyCode.Name
         -- v302: Ctrl+F opens the settings search while the menu is open
         if _main.Visible and key == "F" and (services.UIS:IsKeyDown(Enum.KeyCode.LeftControl) or services.UIS:IsKeyDown(Enum.KeyCode.RightControl)) then
             pcall(function() if state._openSearch then state._openSearch() end end)
             return
         end
-        if state._inputMatchesBind(input, settings.MenuKey) then
+        if key == settings.MenuKey then
             if _main.Visible then
                 -- v302: closing shrinks the window instead of vanishing it
                 pcall(function()
@@ -17881,7 +17684,7 @@ state._legacyInputBegan = function(input, gpe)
             end
             return
         end
-        if state._inputMatchesBind(input, settings.Silent.Bind) and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
+        if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
             if settings.Silent.Mode == "Hold" then
                 settings.Silent.Active = true
             else
@@ -17890,23 +17693,23 @@ state._legacyInputBegan = function(input, gpe)
             if _updateFovCircle then _updateFovCircle() end
         end
         -- v201: hotkey presses mirror their state as toasts
-        if state._inputMatchesBind(input, settings.Speed.Bind) and settings.Speed.Enabled then
+        if key == settings.Speed.Bind and settings.Speed.Enabled then
             settings.Speed.Active = not settings.Speed.Active
             pcall(function() if state._toast then state._toast("Speed:  " .. (settings.Speed.Active and "ON" or "OFF"), settings.Speed.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
-        if state._inputMatchesBind(input, settings.Jump.Bind) and settings.Jump.Enabled then
+        if key == settings.Jump.Bind and settings.Jump.Enabled then
             settings.Jump.Active = not settings.Jump.Active
             pcall(function() if state._toast then state._toast("Jump:  " .. (settings.Jump.Active and "ON" or "OFF"), settings.Jump.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
-        if state._inputMatchesBind(input, settings.Spider.Bind) and settings.Spider.Enabled then
+        if key == settings.Spider.Bind and settings.Spider.Enabled then
             settings.Spider.Active = not settings.Spider.Active
             pcall(function() if state._toast then state._toast("Spider:  " .. (settings.Spider.Active and "ON" or "OFF"), settings.Spider.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
-        if settings.Fly and state._inputMatchesBind(input, settings.Fly.Bind) and settings.Fly.Enabled then
+        if settings.Fly and key == settings.Fly.Bind and settings.Fly.Enabled then
             settings.Fly.Active = not settings.Fly.Active
             pcall(function() if state._toast then state._toast("Fly:  " .. (settings.Fly.Active and "ON" or "OFF"), settings.Fly.Active and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
-        if state._inputMatchesBind(input, settings.Misc.ClickTPBind) and settings.Misc.ClickTP then
+        if key == settings.Misc.ClickTPBind and settings.Misc.ClickTP then
             local c = LocalPlayer.Character
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
             if hrp then
@@ -17928,12 +17731,12 @@ state._legacyInputBegan = function(input, gpe)
                 end)
             end
         end
-        if state._inputMatchesBind(input, settings.Misc.NoClipBind) and settings.Misc.NoClip then
+        if key == settings.Misc.NoClipBind and settings.Misc.NoClip then
             settings.Misc.NoClipActive = not settings.Misc.NoClipActive
             -- v201: toast on noclip toggle
             pcall(function() if state._toast then state._toast("NoClip:  " .. (settings.Misc.NoClipActive and "ON" or "OFF"), settings.Misc.NoClipActive and themes[state.Current].Accent or Color3.fromRGB(150, 150, 162)) end end)
         end
-        if state._inputMatchesBind(input, settings.TriggerBot.Bind) and settings.TriggerBot.Enabled and settings.TriggerBot.Mode ~= "Always" then
+        if key == settings.TriggerBot.Bind and settings.TriggerBot.Enabled and settings.TriggerBot.Mode ~= "Always" then
             -- v456: the bind arms the trigger like Silent Aim - it no longer
             -- switches the checkbox on and off
             if settings.TriggerBot.Mode == "Hold" then
@@ -17942,7 +17745,7 @@ state._legacyInputBegan = function(input, gpe)
                 settings.TriggerBot.Active = not settings.TriggerBot.Active
             end
         end
-        if state._inputMatchesBind(input, settings.Strafe.Bind) then
+        if key == settings.Strafe.Bind then
             if settings.Strafe.Enabled then
                 if _strafeTarget then
                     _strafeTarget = nil
@@ -17954,43 +17757,43 @@ state._legacyInputBegan = function(input, gpe)
                 end
             end
         end
-        if state._inputMatchesBind(input, settings.ESP.Bind) then
+        if key == settings.ESP.Bind then
             if settings.ESP.Enabled then
                 settings.ESP.Active = not settings.ESP.Active
                 if state._espSyncRender then state._espSyncRender() end
             end
         end
-        if state._inputMatchesBind(input, settings.Camlock.ToggleKey) then
-            if not settings.Camlock.Enabled then
-                settings.Camlock.Enabled = true
-                state.Values = state.Values or {}
-                state.Values["cam_enabled"] = true
-            end
-            if settings.Camlock.Mode == "Always" or settings.Camlock.Mode == "Hold" then
+        if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
+            if settings.Camlock.Mode == "Hold" then
                 _camEnable()
-            elseif _Camlock.Active then
-                _camDisable()
             else
-                _camEnable()
+                if _Camlock.Active then _camDisable() else _camEnable() end
             end
         end
     end
-end
+end))
 
-state._legacyInputEnded = function(input)
-    if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and state._inputMatchesBind(input, settings.Silent.Bind) then
+table.insert(state.Connections, services.UIS.InputEnded:Connect(function(input)
+    -- v441: Hold binds release on side mouse buttons too
+    -- v442: resolved through the safe enum map
+    local _mouseEnd = _mouseBtnNameOf(input.UserInputType)
+    local _endKey = _mouseEnd or input.KeyCode.Name
+    if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _endKey == settings.Silent.Bind then
         settings.Silent.Active = false
         if _updateFovCircle then _updateFovCircle() end
     end
-    if settings.TriggerBot.Enabled and settings.TriggerBot.Mode == "Hold" and state._inputMatchesBind(input, settings.TriggerBot.Bind) then
+    -- v456: trigger bot Hold releases like Silent Aim
+    if settings.TriggerBot.Enabled and settings.TriggerBot.Mode == "Hold" and _endKey == settings.TriggerBot.Bind then
         settings.TriggerBot.Active = false
     end
-    if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" and state._inputMatchesBind(input, settings.Camlock.ToggleKey) then
-        _camDisable()
+    if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
+        if _mouseEnd then
+            if _mouseEnd == settings.Camlock.ToggleKey then _camDisable() end
+        elseif input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
+            _camDisable()
+        end
     end
-end
-table.insert(state.Connections, services.UIS.InputBegan:Connect(state._legacyInputBegan))
-table.insert(state.Connections, services.UIS.InputEnded:Connect(state._legacyInputEnded))
+end))
 
 -- v444: animation sniffer - EVERY animation played on the local character by
 -- ANY script (cysense, juju, the game itself) is logged ONCE with its id. The
