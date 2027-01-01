@@ -2209,15 +2209,17 @@ _camRayParams.FilterType = Enum.RaycastFilterType.Blacklist
 _camRayParams.IgnoreWater = true
 _camRayParams.RespectCanCollide = true
 
-local function _camIsPartVisible(origin, targetPart, ignoreList)
+local function _camIsPartVisible(origin, targetPart, ignoreList, targetPosition)
     if not origin or not targetPart or not targetPart.Parent then return false end
-    local offset = targetPart.Position - origin
+    local destination = targetPosition or targetPart.Position
+    if typeof(destination) ~= "Vector3" then return false end
+    local offset = destination - origin
     if offset.Magnitude <= 0.001 then return true end
     local cache = state._camVisibleCache
     if not cache then cache = setmetatable({}, { __mode = "k" }) state._camVisibleCache = cache end
     local now = services._osClock()
     local cached = cache[targetPart]
-    if cached and cached.at and cached.origin and cached.target and now - cached.at < 0.1 and (cached.origin - origin).Magnitude < 1 and (cached.target - targetPart.Position).Magnitude < 1 then
+    if not targetPosition and cached and cached.at and cached.origin and cached.target and now - cached.at < 0.1 and (cached.origin - origin).Magnitude < 1 and (cached.target - destination).Magnitude < 1 then
         return cached.visible
     end
     local filter = {}
@@ -2232,18 +2234,27 @@ local function _camIsPartVisible(origin, targetPart, ignoreList)
     _camRayParams.FilterDescendantsInstances = filter
     local result = workspace:Raycast(origin, offset, _camRayParams)
     local visible = result == nil
-    cache[targetPart] = { at = now, origin = origin, target = targetPart.Position, visible = visible }
+    if not targetPosition then
+        cache[targetPart] = { at = now, origin = origin, target = destination, visible = visible }
+    end
     return visible
 end
 
-state._camTargetVisible = function(Character)
+state._camTargetVisible = function(Character, targetPosition, targetPart)
     if not Character then return false end
-    local partName = settings.Camlock.HitPart
-    local part = partName and Character:FindFirstChild(partName)
-    if not part or partName == "Closest Point" or partName == "Closest Part" then
-        part = Character:FindFirstChild("HumanoidRootPart")
+    local part = targetPart
+    if not part then
+        local partName = settings.Camlock.HitPart
+        part = partName and Character:FindFirstChild(partName)
+        if not part or partName == "Closest Point" or partName == "Closest Part" then
+            part = Character:FindFirstChild("HumanoidRootPart")
+        end
     end
-    return part and _camIsPartVisible(camera.CFrame.Position, part) or false
+    return part and _camIsPartVisible(camera.CFrame.Position, part, nil, targetPosition) or false
+end
+
+state._camWallCheckEnabled = function()
+    return settings.Silent.Wall == true or settings.Camlock.Conditions.Visible == true
 end
 
 local function _camGetClosestPartToMouse(char)
@@ -2296,11 +2307,15 @@ end
 local function _camGetHitPosition(Target)
     if not Target or not Target.Character then return nil end
     local Character = Target.Character
-    local NearestPart = _camGetClosestPartToMouse(Character)
-    local HitPosition
+    local NearestPart
+    if settings.Camlock.HitPart == "Closest Point" or settings.Camlock.HitPart == "Closest Part" then
+        NearestPart = _camGetClosestPartToMouse(Character)
+    end
+    local HitPosition, HitPart
     if settings.Camlock.HitPart == "Closest Point" then
         if not NearestPart then NearestPart = Character:FindFirstChild("HumanoidRootPart") end
         if not NearestPart then return nil end
+        HitPart = NearestPart
         if settings.Camlock.ClosestPointMode == "Default" then
             HitPosition = _camGetClosestPointOnPart(NearestPart, settings.Camlock.ClosestPointScale)
         else
@@ -2309,13 +2324,15 @@ local function _camGetHitPosition(Target)
     elseif settings.Camlock.HitPart == "Closest Part" then
         if not NearestPart then NearestPart = Character:FindFirstChild("HumanoidRootPart") end
         if not NearestPart then return nil end
+        HitPart = NearestPart
         HitPosition = NearestPart.Position
     else
         local part = Character:FindFirstChild(settings.Camlock.HitPart)
         if not part then part = Character:FindFirstChild("HumanoidRootPart") end
+        HitPart = part
         HitPosition = part and part.Position
     end
-    if not HitPosition then return nil end
+    if not HitPosition or not HitPart then return nil end
     if settings.Camlock.PredictionEnabled and not (settings.Sticky and settings.Sticky.Enabled) then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
         local velocity = RootPart and (RootPart.Velocity or RootPart.AssemblyLinearVelocity)
@@ -2326,7 +2343,14 @@ local function _camGetHitPosition(Target)
             HitPosition = HitPosition + services._vector3New(velocity.X * predictionX, velocity.Y * predictionY, velocity.Z * predictionZ)
         end
     end
-    return HitPosition
+    return HitPosition, HitPart
+end
+
+state._camGetVisibleHitPosition = function(Target)
+    local HitPosition, HitPart = _camGetHitPosition(Target)
+    if not HitPosition or not HitPart then return nil end
+    if state._camWallCheckEnabled() and not state._camTargetVisible(Target.Character, HitPosition, HitPart) then return nil end
+    return HitPosition, HitPart
 end
 
 local function _camGetBestTarget(excludePlayer, aliveOnly)
@@ -2359,7 +2383,10 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                     if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
                     local worldDistance = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude or math.huge
                     if not skip and worldDistance > maxDistance then skip = true end
-                    if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
+                    if not skip and state._camWallCheckEnabled() then
+                        local camAimPosition = state._camGetVisibleHitPosition(plr)
+                        if not camAimPosition then skip = true end
+                    end
                     if not skip then
                         local Magnitude
                         if OnScreen then
@@ -2440,7 +2467,7 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         local tHum = Character:FindFirstChildOfClass("Humanoid")
         local tDead = (not tHum) or tHum.Health <= 0
         local tKnocked = _camIsKnocked(Character)
-        local tHidden = settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character)
+        local tHidden = state._camWallCheckEnabled() and not state._camTargetVisible(Character)
         if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) or tHidden then
             local nextTarget = _camGetBestTarget(_Camlock.Target, true)
             if nextTarget and nextTarget.Character and nextTarget.Character:FindFirstChild("HumanoidRootPart") then
@@ -2457,9 +2484,31 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
     if settings.Camlock.Conditions.Carried and _camIsGrabbed(_Camlock.Target) then return end
-    if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
-    local HitPosition = _camGetHitPosition(_Camlock.Target)
-    if not HitPosition then return end
+    local HitPosition, HitPart = _camGetHitPosition(_Camlock.Target)
+    if not HitPosition or not HitPart then return end
+    if state._camWallCheckEnabled() and not state._camTargetVisible(Character, HitPosition, HitPart) then
+        local nextTarget = _camGetBestTarget(_Camlock.Target, true)
+        if nextTarget and nextTarget.Character and nextTarget.Character:FindFirstChild("HumanoidRootPart") then
+            _Camlock.Target = nextTarget
+            Character = nextTarget.Character
+            HitPosition, HitPart = state._camGetVisibleHitPosition(nextTarget)
+            if not HitPosition or not HitPart then
+                _Camlock.Active = false
+                _Camlock.Target = nil
+                _Camlock.AutoTarget = false
+                if settings.Camlock then settings.Camlock.Active = false end
+                state._camlockActive = false
+                return
+            end
+        else
+            _Camlock.Active = false
+            _Camlock.Target = nil
+            _Camlock.AutoTarget = false
+            if settings.Camlock then settings.Camlock.Active = false end
+            state._camlockActive = false
+            return
+        end
+    end
     local Smoothness = math.clamp(settings.Camlock.Smooth or 0, 0, 1)
     local Smoothing = 1 - Smoothness
     if settings.Camlock.PullStrengthEnabled then
@@ -3365,6 +3414,11 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
             if _mth ~= "FireServer" or state._killed or __ctnEnv.CTN_DEAD() then return _namecall(self, ...) end
             local _n = select("#", ...)
             local args = { ... }
+            if _mth == "FireServer" and args[1] == "Shoot" and not _silentOn()
+                and _Camlock.Active and _Camlock.Target and state._camWallCheckEnabled() then
+                local camWallPos, camWallPart = state._camGetVisibleHitPosition(_Camlock.Target)
+                if not camWallPos or not camWallPart then return end
+            end
             -- v416: first 3 shots always print the silent state - this is the
             -- only way to see whether silent picked a target and where it
             -- pointed, without asking the user to pre-set VAVILON_DEBUG
@@ -13866,6 +13920,7 @@ if state._isCopy then
         if nowHL < state._hooklessNext then return end
         state._hooklessNext = nowHL + 0.016
         local posHL, partHL = nil, nil
+        local camlockHL = false
         if _silentOn() then
             local okHL, pHL
             okHL, pHL, partHL = pcall(_silentAimData)
@@ -13873,12 +13928,15 @@ if state._isCopy then
         elseif _Camlock.Active and _Camlock.Target then
             -- v527: camlock without hooks - feed the server the camlock aim
             -- point with the same packets, the camera path stays untouched
-            local okHL, pHL = pcall(_camGetHitPosition, _Camlock.Target)
-            if okHL and pHL then posHL = pHL end
+            local okHL, pHL, camPartHL = pcall(state._camGetVisibleHitPosition, _Camlock.Target)
+            if okHL and pHL and camPartHL then
+                posHL, partHL = pHL, camPartHL
+                camlockHL = true
+            end
         end
         if posHL then
             local _cmdHL = state._hooklessCmd or "UpdateMousePos"
-            local _clHL = __ctnEnv.HB_CLAMP(posHL, partHL)
+            local _clHL = camlockHL and posHL or __ctnEnv.HB_CLAMP(posHL, partHL)
             pcall(function() state.GameRemote:FireServer(_cmdHL, _clHL) end)
             if (state._hooklessN or 0) < 3 then
                 state._hooklessN = state._hooklessN + 1
@@ -13893,9 +13951,19 @@ if state._isCopy then
         if not state.GameRemote then return end
         for _bi = 0, 2 do
             task.delay(_bi * 0.02, function()
-                local okB, pB, partB = pcall(_silentAimData)
+                local okB, pB, partB
+                local camlockB = false
+                if _silentOn() then
+                    okB, pB, partB = pcall(_silentAimData)
+                elseif _Camlock.Active and _Camlock.Target then
+                    okB, pB, partB = pcall(state._camGetVisibleHitPosition, _Camlock.Target)
+                    camlockB = true
+                else
+                    return
+                end
                 if okB and pB and pB.X == pB.X then
-                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", __ctnEnv.HB_CLAMP(pB, partB)) end)
+                    local aimB = camlockB and pB or __ctnEnv.HB_CLAMP(pB, partB)
+                    pcall(function() state.GameRemote:FireServer(state._hooklessCmd or "UpdateMousePos", aimB) end)
                 end
             end)
         end
