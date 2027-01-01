@@ -1212,7 +1212,7 @@ state._loadHcLayer = function()
                         _hcScanAt = 0
                     end
                 end
-                local c = _lastTarget and _lastTarget.Character
+                local c = _lastTarget and _tagOf(_lastTarget) ~= "whitelist" and _lastTarget.Character
                 local part = c and c.Parent and aimPartOf(c) or nil
                 if part then
                     local okV, sp = pcall(function()
@@ -2260,12 +2260,14 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         _Camlock.Active = false
         _Camlock.Target = nil
         _Camlock.AutoTarget = false
+        if settings.Camlock then settings.Camlock.Active = false end
+        state._camlockActive = false
         return
     end
     local autoCamActive = false
     if settings.AutoTarget.Enabled then
         local autoCamTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
-        if autoCamTarget and autoCamTarget.Parent and autoCamTarget.Character and (_Camlock.Active or settings.Camlock.Mode == "Always") then
+        if autoCamTarget and autoCamTarget.Parent and autoCamTarget.Character and _tagOf(autoCamTarget) ~= "whitelist" and (_Camlock.Active or settings.Camlock.Mode == "Always") then
             _Camlock.Target = autoCamTarget
             _Camlock.Active = true
             _Camlock.AutoTarget = true
@@ -2288,7 +2290,14 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         end
     end
     if not _Camlock.Active then return end
-    if not _Camlock.Target or not _Camlock.Target.Character then _Camlock.Active = false return end
+    if not _Camlock.Target or not _Camlock.Target.Character or _tagOf(_Camlock.Target) == "whitelist" then
+        _Camlock.Active = false
+        _Camlock.Target = nil
+        _Camlock.AutoTarget = false
+        if settings.Camlock then settings.Camlock.Active = false end
+        state._camlockActive = false
+        return
+    end
     local Character = _Camlock.Target.Character
     if not Character:FindFirstChild("HumanoidRootPart") then _Camlock.Active = false return end
     do
@@ -2376,7 +2385,7 @@ local function _camEnable()
     local target = _camGetBestTarget()
     if settings.AutoTarget.Enabled then
         local autoTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
-        if autoTarget and autoTarget.Parent and autoTarget.Character then target = autoTarget end
+        if autoTarget and autoTarget.Parent and autoTarget.Character and _tagOf(autoTarget) ~= "whitelist" then target = autoTarget end
     end
     if target then
         _Camlock.Target = target
@@ -2390,6 +2399,8 @@ local function _camDisable()
     _Camlock.Active = false
     _Camlock.Target = nil
     _Camlock.AutoTarget = false
+    if settings.Camlock then settings.Camlock.Active = false end
+    state._camlockActive = false
 end
 
 _Camlock.bind()
@@ -2655,6 +2666,67 @@ end
 
 local _strafeTarget = nil
 
+local function _clearAutoTargetPlayer(player)
+    if not player then return end
+    local userId = player.UserId
+    if state._atActivePlr == player then state._atActivePlr = nil end
+    if state._atCamPlr == player then state._atCamPlr = nil end
+    if _strafeTarget == player then _strafeTarget = nil end
+    if state._hcAutoTarget == player then state._hcAutoTarget = nil end
+    if state._lastSilentPlr == player then state._lastSilentPlr = nil end
+    state._atAimOn = false
+    if state._triggerPart then
+        local triggerPlayer = _charPlayer(state._triggerPart)
+        if triggerPlayer == player then state._triggerPart = nil end
+    end
+    if state.PlayerTags[userId] == "whitelist" and _Camlock.Target == player then
+        _camDisable()
+    end
+    if state._atTagAt then state._atTagAt[userId] = nil end
+    if state._atRetaliate then state._atRetaliate[userId] = nil end
+    if state._atLastFinished == player then state._atLastFinished = nil end
+    if state._atDead then state._atDead[userId] = nil end
+    if state._atDowned then state._atDowned[userId] = nil end
+    if state._atHoldFor then
+        state._atHoldFor[userId] = nil
+        if next(state._atHoldFor) == nil then state._atHoldUntil = nil end
+    end
+    state._atSwitchPending = nil
+    if state._atStompCount then state._atStompCount[userId] = nil end
+    if state._stompGlueUntil then state._stompGlueUntil[userId] = nil end
+    if state._stompGlueRetry then state._stompGlueRetry[userId] = nil end
+    if state._stompTrySince then state._stompTrySince[userId] = nil end
+    if state._atLastPos then state._atLastPos[userId] = nil end
+end
+
+local function _clearAllAutoTargetState()
+    state._atActivePlr = nil
+    state._atCamPlr = nil
+    _strafeTarget = nil
+    state._hcAutoTarget = nil
+    state._lastSilentPlr = nil
+    state._triggerPart = nil
+    state._triggerScanAt = 0
+    state._atAimOn = false
+    state._atTagAt = {}
+    state._atRetaliate = {}
+    state._atLastFinished = nil
+    state._atDead = {}
+    state._atDowned = {}
+    state._tgtSel = {}
+    state._atHoldFor = nil
+    state._atHoldUntil = nil
+    state._atSwitchPending = nil
+    state._atStompCount = {}
+    state._stompGlueUntil = {}
+    state._stompGlueRetry = {}
+    state._stompTrySince = {}
+    state._atLastPos = {}
+    if _Camlock.Target and state.PlayerTags[_Camlock.Target.UserId] == "whitelist" then
+        _camDisable()
+    end
+end
+
 local function _voidLike(part)
     -- v131: adaptive hidden detection - off-screen, behind camera, or far outside the normal Y band
     local okP, sp = services._pcall(function() return camera:WorldToViewportPoint(part.Position) end)
@@ -2706,7 +2778,7 @@ local function _getTarget(fov, forceScan)
     -- FOV hysteresis band, wall-clear); a priority player always wins it back.
     do
         local _lp = state._lastSilentPlr
-        if _lp and _lp.Parent and (not priOnly or _tagOf(_lp) == "priority") then
+        if _lp and _lp.Parent and _tagOf(_lp) ~= "whitelist" and (not priOnly or _tagOf(_lp) == "priority") then
             local _lc = _lp.Character
             local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
             if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
@@ -3100,7 +3172,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                 silentPart = aimPart
                 if not aimPart or not aimPart.Parent or not aimPart:IsA("BasePart") or typeof(aimPos) ~= "Vector3" then return nil end
                 local player = _charPlayer(aimPart)
-                if not player or player == LocalPlayer or state._isWhitelisted(player) then return nil end
+                if not player or player == LocalPlayer or _tagOf(player) == "whitelist" then return nil end
                 local character = player.Character
                 local humanoid = character and character:FindFirstChildOfClass("Humanoid")
                 if not humanoid then return nil end
@@ -4375,7 +4447,7 @@ state.Tips = {
     ["Silent Prediction"] = "Manual prediction offset applied to every shot.",
     ["Bullet Spread"] = "Random deviation around the locked part. 0 = laser.",
     ["Aim Part"] = "Body part the bullets snap to.",
-    ["Only Priority Targets"] = "Locks only on whitelisted / priority players.",
+    ["Only Priority Targets"] = "Locks only on priority players.",
     ["Trigger Bot"] = "Fires automatically when the crosshair is over a target. Right-click the row for Always / Toggle / Hold.",
     ["Trigger FOV"] = "Activation radius of the trigger bot.",
     ["Trigger Delay"] = "Reaction delay before the shot fires.",
@@ -4395,7 +4467,7 @@ state.Tips = {
     ["Resolver"] = "Corrects desynced (fake-lag) targets before aiming. Works vs desyncers and runners.",
     ["Forgiveness"] = "How far a target may teleport before it counts as desync.",
     ["Refresh Time (s)"] = "How often the position history re-samples. Minimum 0.1.",
-    ["Auto Target"] = "Attacks and stomps whitelisted players automatically.",
+    ["Auto Target"] = "Attacks and stomps Auto Target players; whitelisted players are ignored.",
     ["Auto Armor"] = "Buys armor automatically when it breaks or is missing.",
     ["ESP"] = "Draws boxes, names, health and tracers through walls.",
     ["No Clip"] = "Walk through walls. Use the bind to toggle while moving.",
@@ -6374,9 +6446,10 @@ local function _makePriorityPicker(parent, y)
                 _playClick()
                 if state.PlayerTags[v.UserId] == "priority" then
                     state.PlayerTags[v.UserId] = nil
-                else
+                elseif state.PlayerTags[v.UserId] ~= "whitelist" then
                     state.PlayerTags[v.UserId] = "priority"
                 end
+                _clearAutoTargetPlayer(v)
                 rebuild()
             end)
         end
@@ -9865,7 +9938,7 @@ local function _buildPageContent(page, tabName)
             pcall(function()
                 local pd = page:FindFirstChild("_pageDesc")
                 if pd then
-                    pd.Text = "LMB - toggle Auto Target on a player  |  RMB - set priority / whitelist  |  Spectate button below the list"
+                    pd.Text = "LMB - select players  |  RMB - set tags  |  Spectate button below the list"
                     pd.TextSize = 11
                 end
             end)
@@ -10012,27 +10085,13 @@ local function _buildPageContent(page, tabName)
                     end
                     table.insert(state.Elements, { type = "button", btn = row })
                     row.MouseEnter:Connect(function() _playHover() end)
-                    -- v158: LMB toggles Auto Target DIRECTLY on this player (no apply
-                    -- step, no dock needed for targeting) - second click removes it
                     row.MouseButton1Click:Connect(function()
                         _playClick()
-                        -- v209: track the picked player so the Spectate dock
-                        -- button actually has someone to watch
                         state._tgtSel = state._tgtSel or {}
-                        if state.PlayerTags[v.UserId] == "autotarget" then
-                            state.PlayerTags[v.UserId] = nil
-                            if state._atTagAt then state._atTagAt[v.UserId] = nil end
-                            -- v423: untagging is instant - the dock selection and
-                            -- any retaliation mark die with the tag, so nothing
-                            -- can resurrect this player as a target
-                            if state._tgtSel then state._tgtSel[v.UserId] = nil end
-                            if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
+                        if state._tgtSel[v.UserId] then
+                            state._tgtSel[v.UserId] = nil
                         else
-                            state.PlayerTags[v.UserId] = "autotarget"
                             state._tgtSel[v.UserId] = true
-                            -- v301: remember WHEN it was tagged - newest selection attacks first
-                            state._atTagAt = state._atTagAt or {}
-                            state._atTagAt[v.UserId] = os.clock()
                         end
                         tgtRebuild()
                     end)
@@ -10043,24 +10102,20 @@ local function _buildPageContent(page, tabName)
                             if m == "Whitelist" then
                                 state.PlayerTags[v.UserId] = "whitelist"
                             elseif m == "Priority" then
-                                state.PlayerTags[v.UserId] = "priority"
+                                if state.PlayerTags[v.UserId] ~= "whitelist" then
+                                    state.PlayerTags[v.UserId] = "priority"
+                                end
                             elseif m == "Auto Target" then
-                                state.PlayerTags[v.UserId] = "autotarget"
-                                state._atTagAt = state._atTagAt or {}
-                                state._atTagAt[v.UserId] = os.clock()
-                                state._tgtSel = state._tgtSel or {}
-                                state._tgtSel[v.UserId] = true
+                                if state.PlayerTags[v.UserId] ~= "whitelist" then
+                                    state.PlayerTags[v.UserId] = "autotarget"
+                                end
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
-                            -- v423: whitelist edits apply in REAL TIME - dropping a
-                            -- tag (or switching it) also drops the dock selection,
-                            -- the "newest first" stamp and any retaliation mark, so
-                            -- re-arming Auto Target cannot re-select a removed player
-                            if state.PlayerTags[v.UserId] ~= "autotarget" then
-                                if state._tgtSel then state._tgtSel[v.UserId] = nil end
-                                if state._atTagAt then state._atTagAt[v.UserId] = nil end
-                                if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
+                            _clearAutoTargetPlayer(v)
+                            if state.PlayerTags[v.UserId] == "autotarget" then
+                                state._atTagAt = state._atTagAt or {}
+                                state._atTagAt[v.UserId] = os.clock()
                             end
                             tgtRebuild()
                         end, { "Priority", "Auto Target", "None", "Whitelist" })
@@ -10159,6 +10214,10 @@ local function _buildPageContent(page, tabName)
                         -- v153: OFF = stop everything immediately, no jumping to another player
                         _strafeTarget = nil
                         state._atActivePlr = nil
+                        state._atCamPlr = nil
+                        state._hcAutoTarget = nil
+                        state._triggerPart = nil
+                        state._triggerScanAt = 0
                         state._atStomp = false
                         state._atAimOn = false
                         -- v277: clear retaliation marks, the orbit hold too
@@ -12423,11 +12482,33 @@ _loadConfig = function(name)
             if type(data.CustomAvatar.Name) == "string" then settings.CustomAvatar.Name = data.CustomAvatar.Name end
             if _applyFooterAvatar then _applyFooterAvatar() end
         end
-        if type(data.TargetTags) == "table" then
-            for k, tg in pairs(data.TargetTags) do
-                local uid = tonumber(k)
-                if uid and (tg == "whitelist" or tg == "priority") then state.PlayerTags[uid] = tg end
+        if type(data.TargetTags) == "table" or type(data.PriorityTags) == "table" or type(data.AutoTargetTags) == "table" then
+            state.PlayerTags = {}
+            if type(data.TargetTags) == "table" then
+                for k, tg in pairs(data.TargetTags) do
+                    local uid = tonumber(k)
+                    if uid and (tg == "whitelist" or tg == "priority" or tg == "autotarget") then
+                        state.PlayerTags[uid] = tg
+                    end
+                end
             end
+            if type(data.PriorityTags) == "table" then
+                for k, enabled in pairs(data.PriorityTags) do
+                    local uid = tonumber(k)
+                    if uid and enabled and state.PlayerTags[uid] ~= "whitelist" then
+                        state.PlayerTags[uid] = "priority"
+                    end
+                end
+            end
+            if type(data.AutoTargetTags) == "table" then
+                for k, enabled in pairs(data.AutoTargetTags) do
+                    local uid = tonumber(k)
+                    if uid and enabled and state.PlayerTags[uid] ~= "whitelist" and state.PlayerTags[uid] ~= "priority" then
+                        state.PlayerTags[uid] = "autotarget"
+                    end
+                end
+            end
+            _clearAllAutoTargetState()
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
@@ -12646,6 +12727,8 @@ _resetToDefaults = function()
         if d[k] == nil then settings[k] = nil end
     end
     state.PlayerTags = {}
+    _clearAllAutoTargetState()
+    _camDisable()
     state.LastConfig = ""
     _deleteConfig("")
     local lighting = services.Lighting
@@ -16729,22 +16812,8 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     local uidL = plr and plr.UserId
     if not uidL then return end
     if state.PlayerTags[uidL] == "autotarget" then state.PlayerTags[uidL] = nil end
-    if state._atTagAt then state._atTagAt[uidL] = nil end
-    if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
-    if state._atRetaliate then state._atRetaliate[uidL] = nil end
-    if state._atActivePlr == plr then state._atActivePlr = nil end
-    if state._atCamPlr == plr then state._atCamPlr = nil end
-    if state._atLastFinished == plr then state._atLastFinished = nil end
-    if state._atDead then state._atDead[uidL] = nil end
-    if state._atDowned then state._atDowned[uidL] = nil end
-    if _strafeTarget == plr then _strafeTarget = nil end
+    _clearAutoTargetPlayer(plr)
     if state._tgtSel then state._tgtSel[uidL] = nil end
-    if state._atHoldFor then state._atHoldFor[uidL] = nil end
-    if state._atStompCount then state._atStompCount[uidL] = nil end
-    if state._stompGlueUntil then state._stompGlueUntil[uidL] = nil end
-    if state._stompGlueRetry then state._stompGlueRetry[uidL] = nil end
-    if state._stompTrySince then state._stompTrySince[uidL] = nil end
-    if state._atLastPos then state._atLastPos[uidL] = nil end
 end))
 -- v277: retaliation - whoever shoots me while Auto Target is armed becomes a
 -- temporary target (15s TTL) and is finished by the normal AT engine
