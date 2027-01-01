@@ -6499,9 +6499,7 @@ function Window:_closePopup()
 end
 
 local function closePopup(self)
-	if type(self) == "table" and type(self._closePopup) == "function" then
-		self:_closePopup()
-	end
+	if type(self) == "table" and type(self._closePopup) == "function" then self:_closePopup() end
 end
 
 function Window.new(gui, options)
@@ -8373,9 +8371,17 @@ local function normalize(value)
 		end
 		return nil
 	end
-	if enumIs(value, Enum.KeyCode) then return makeBind("Key", value, value.Name) end
+	if enumIs(value, Enum.KeyCode) then
+		local name = enumName(value)
+		if name == "XButton1" then return makeBind("VK", 0x05, "MB4") end
+		if name == "XButton2" then return makeBind("VK", 0x06, "MB5") end
+		return makeBind("Key", value, name)
+	end
 	if enumIs(value, Enum.UserInputType) then
 		if value == Enum.UserInputType.MouseWheel then return nil end
+		local inputName = enumName(value)
+		if inputName == "MouseButton4" or inputName == "XButton1" then return makeBind("VK", 0x05, "MB4") end
+		if inputName == "MouseButton5" or inputName == "XButton2" then return makeBind("VK", 0x06, "MB5") end
 		for number = 1, 5 do
 			if value == mouseButton(number) then
 				if number <= 3 then return makeBind("Mouse", value, "MB" .. number) end
@@ -8434,6 +8440,11 @@ function Binding.equals(left, right)
 end
 function Binding.inputBind(input)
 	if not input then return nil end
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then
+		local inputName = enumName(input.UserInputType)
+		if inputName == "MouseButton4" or inputName == "XButton1" then return makeBind("VK", 0x05, "MB4") end
+		if inputName == "MouseButton5" or inputName == "XButton2" then return makeBind("VK", 0x06, "MB5") end
+	end
 	if input.UserInputType == Enum.UserInputType.Keyboard then
 		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Unknown then return nil end
 		return normalize(input.KeyCode)
@@ -8571,7 +8582,10 @@ local function handleCapture(window, input, processed)
 	if isMouse and input.UserInputType == Enum.UserInputType.MouseButton1
 		and os.clock() - capture.started < 0.2 and elementContains(capture.state, input.Position) then return end
 	if input.UserInputType == Enum.UserInputType.Keyboard then
-		if input.KeyCode == Enum.KeyCode.Escape then finishCapture(window, nil, "escape") return end
+		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Unknown then
+			finishCapture(window, nil, "escape")
+			return
+		end
 		if input.KeyCode == Enum.KeyCode.Backspace then finishCapture(window, nil, "backspace") return end
 	end
 	local bind = Binding.inputBind(input)
@@ -8778,8 +8792,12 @@ return {
 			window._keybindMenuOpen = false
 			if options.onClose then options.onClose() end
 		end
+		local modes = options.modes or { "Toggle", "Hold", "Always" }
+		local showAssign = options.assign ~= false
+		local itemCount = #modes + (showAssign and 3 or 0)
+		local menuHeight = itemCount * 24 + math.max(0, itemCount - 1) * 2 + 24
 		local popup
-		popup, close = window:_openPopup(anchor, 156, 174, closedByCatcher)
+		popup, close = window:_openPopup(anchor, 156, menuHeight, closedByCatcher)
 		window._keybindMenuOpen = true
 		local content = Core.new("Frame", {
 			Name = "KeybindMenu",
@@ -8817,12 +8835,12 @@ return {
 				if options.onMode then options.onMode(name) end
 			end)
 		end
-		modeItem("Toggle")
-		modeItem("Hold")
-		modeItem("Always")
-		item("MB4 (X1)", function() if options.onAssign then options.onAssign("MB4") end end)
-		item("MB5 (X2)", function() if options.onAssign then options.onAssign("MB5") end end)
-		item("None", function() if options.onAssign then options.onAssign(nil) end end)
+		for _, name in ipairs(modes) do modeItem(name) end
+		if showAssign then
+			item("MB4 (X1)", function() if options.onAssign then options.onAssign("MB4") end end)
+			item("MB5 (X2)", function() if options.onAssign then options.onAssign("MB5") end end)
+			item("None", function() if options.onAssign then options.onAssign(nil) end end)
+		end
 		return function() finish() end
 	end,
 }
@@ -8847,6 +8865,7 @@ return function(section, options)
 	if mode ~= "Toggle" and mode ~= "Hold" and mode ~= "Always" then mode = "Toggle" end
 	local active = mode == "Always"
 	local listening = false
+	local captureEndedAt = -math.huge
 	local disabled = options.Disabled == true
 	local control
 	local popupClose
@@ -8908,7 +8927,7 @@ return function(section, options)
 	end
 
 	local function render()
-		local caption = listening and "Press a key" or (value and value.label or "None")
+		local caption = listening and "..." or (value and value.label or "None")
 		if options.Simple then
 			row.Text = caption
 			theme:Shift(row, { TextColor3 = listening and "Accent" or (value and "Text" or "TextDim") })
@@ -9045,6 +9064,7 @@ return function(section, options)
 			render()
 		end,
 		captureAccept = function(bind, reason)
+			captureEndedAt = os.clock()
 			if bind == nil and reason == "backspace" and options.AllowNone == false then
 				control:StopListening()
 				return
@@ -9052,7 +9072,10 @@ return function(section, options)
 			setValue(bind, false)
 			control:StopListening()
 		end,
-		captureCancel = function() control:StopListening() end,
+		captureCancel = function()
+			captureEndedAt = os.clock()
+			control:StopListening()
+		end,
 	}
 
 	function control:StartListening()
@@ -9072,7 +9095,7 @@ return function(section, options)
 
 	unregister = Binding.register(window, captureState)
 	row.Activated:Connect(function()
-		if not listening then control:StartListening() end
+		if not listening and os.clock() - captureEndedAt > 0.25 then control:StartListening() end
 	end)
 	row.InputBegan:Connect(function(input)
 		if disabled then return end
@@ -10803,17 +10826,23 @@ function Controls:_layout()
     if width <= 0 then
         width = self.tab and self.tab._width or (CARD_W * 2 + GAP * 3)
     end
-    local columns = width >= CARD_W * 2 + GAP * 3 and 2 or 1
-    local card = math.max(1, math.min(CARD_W, width - GAP * 2))
-    local left = math.max(GAP, math.floor((width - columns * card - (columns - 1) * GAP) / 2))
+    local columns = width >= 520 and 2 or 1
+    local cardWidth
+    if columns == 2 then
+        cardWidth = math.floor((width - GAP * 3) / 2)
+    else
+        cardWidth = width - GAP * 2
+    end
+    cardWidth = math.max(1, cardWidth)
+    local left = GAP
     local heights = {}
     for index = 1, columns do
         heights[index] = GAP
     end
     for _, section in ipairs(self.sections) do
         local column = columns == 2 and heights[2] < heights[1] and 2 or 1
-        section.frame.Position = UDim2.fromOffset(left + (column - 1) * (card + GAP), heights[column])
-        section.frame.Size = UDim2.fromOffset(card, section.height)
+        section.frame.Position = UDim2.fromOffset(left + (column - 1) * (cardWidth + GAP), heights[column])
+        section.frame.Size = UDim2.fromOffset(cardWidth, section.height)
         heights[column] += section.height + GAP
     end
     local canvasHeight = math.max(heights[1], heights[2] or 0)
@@ -11114,12 +11143,15 @@ function ControlsSection:Toggle(name, default, callback, options)
         })
         controlsNew("UIStroke", modeButton, { Color = LINE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
         page:_watch(modeButton.Activated, function()
-            index = index % #modes + 1
-            modeButton.Text = modes[index]
-            handle.Mode = modes[index]
-            if options.onMode then
-                options.onMode(modes[index])
-            end
+            local window = self.Window
+            if not window then return end
+            local KeybindMenu = import("KeybindMenu")
+            KeybindMenu.open(window, modeButton, {
+                modes = modes,
+                mode = handle.Mode,
+                assign = false,
+                onMode = function(nextMode) handle:SetMode(nextMode) end,
+            })
         end)
     end
     if options.disabled then
@@ -12123,14 +12155,17 @@ function Section.AddToggle(self, label, initialValue, callback, description, mod
 		corner.CornerRadius = UDim.new(0, 0)
 		corner.Parent = modeButton
 		modeButton.Activated:Connect(function()
-			local index = 1
-			for i, item in ipairs(modes) do
-				if item == wrapper.Mode then index = i break end
-			end
-			index = index % #modes + 1
-			wrapper.Mode = modes[index]
-			modeButton.Text = wrapper.Mode
-			if onMode then onMode(wrapper.Mode) end
+			local KeybindMenu = import("KeybindMenu")
+			KeybindMenu.open(self.Window, modeButton, {
+				modes = modes,
+				mode = wrapper.Mode,
+				assign = false,
+				onMode = function(nextMode)
+					wrapper.Mode = nextMode
+					modeButton.Text = nextMode
+					if onMode then onMode(nextMode) end
+				end,
+			})
 		end)
 	end
 	return wrapper

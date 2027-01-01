@@ -2305,9 +2305,9 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
     local fovRadius = tonumber(settings.Camlock.FOVRadius) or 0
     local maxDistance = tonumber(settings.Camlock.MaxDistance) or 0
     local Closest = nil
-    local Distance = fovRadius > 0 and fovRadius or math.huge
+    local Distance = math.huge
     local pClosest = nil
-    local pDistance = fovRadius > 0 and fovRadius or math.huge
+    local pDistance = math.huge
     local MousePosition = _mouseViewportPosition()
     -- v575: my root was re-resolved twice per candidate; it is loop-invariant
     local _myChar = LocalPlayer.Character
@@ -2323,29 +2323,28 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
             end
             if HumanoidRootPart then
                 local Position, OnScreen = currentCamera:WorldToViewportPoint(HumanoidRootPart.Position)
-                do
-                    local skip = false
-                    if not Position or Position.Z <= 0 then skip = true end
-                    if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then skip = true end
-                    if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
-                    if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
-                    if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
-                    if not skip and maxDistance > 0 and _myRoot then
-                        if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > maxDistance then skip = true end
-                    end
-                    if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
-                    if not skip then
-                        local Magnitude
-                        if OnScreen then
-                            Magnitude = (services._vector2New(Position.X, Position.Y) - MousePosition).Magnitude
-                        else
-                            Magnitude = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude + 100000 or math.huge
-                        end
-                        local useP = (state._isPriority(plr))
-                        local lim = useP and pDistance or Distance
-                        if Magnitude < lim then
-                            if useP then pClosest = plr pDistance = Magnitude else Closest = plr Distance = Magnitude end
-                        end
+                local skip = not OnScreen or not Position or Position.Z <= 0
+                if settings.Camlock.Conditions.ForceField and Character:FindFirstChild("Forcefield") then skip = true end
+                if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
+                if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
+                if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
+                if not skip and maxDistance > 0 and _myRoot then
+                    if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > maxDistance then skip = true end
+                end
+                if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
+                local screenDistance = 0
+                if not skip then
+                    screenDistance = (services._vector2New(Position.X, Position.Y) - MousePosition).Magnitude
+                    if fovRadius > 0 and screenDistance > fovRadius then skip = true end
+                end
+                if not skip then
+                    local worldDistance = _myRoot and (_myRoot.Position - HumanoidRootPart.Position).Magnitude or 0
+                    local score = screenDistance * 1000 + worldDistance
+                    local useP = state._isPriority(plr)
+                    if useP then
+                        if score < pDistance then pClosest = plr pDistance = score end
+                    elseif score < Distance then
+                        Closest = plr Distance = score
                     end
                 end
             end
@@ -2413,8 +2412,7 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function(deltaTime)
         local tHum = Character:FindFirstChildOfClass("Humanoid")
         local tDead = (not tHum) or tHum.Health <= 0
         local tKnocked = _camIsKnocked(Character)
-        local tHidden = settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character)
-        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) or tHidden then
+        if tDead or (tKnocked and settings.Camlock.Conditions.Knocked) then
             local nextTarget = _camGetBestTarget(_Camlock.Target, true)
             if nextTarget and nextTarget.Character and nextTarget.Character:FindFirstChild("HumanoidRootPart") then
                 _Camlock.Target = nextTarget
@@ -2429,7 +2427,6 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function(deltaTime)
     if settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then return end
     if settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then return end
     if settings.Camlock.Conditions.Carried and _camIsGrabbed(_Camlock.Target) then return end
-    if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
     local HitPosition = _camGetHitPosition(_Camlock.Target)
     if not HitPosition then return end
     local Smoothness = math.clamp(tonumber(settings.Camlock.Smooth) or 0, 0, 1)
@@ -3723,10 +3720,46 @@ do
 end
 local _mouseBtnNameOf = function(uin)
     if not uin or not uin.Name then return nil end
-    if uin.Name == "MouseButton4" then return "MB4" end
-    if uin.Name == "MouseButton5" then return "MB5" end
+    if uin.Name == "MouseButton4" or uin.Name == "XButton1" then return "MB4" end
+    if uin.Name == "MouseButton5" or uin.Name == "XButton2" then return "MB5" end
     if _mouseBtnMap[uin.Name] then return uin.Name end
     return nil
+end
+
+local function _canonicalBindName(name)
+    if type(name) ~= "string" then return name end
+    name = name:match("^Enum%.KeyCode%.(.+)$") or name:match("^KeyCode%.(.+)$")
+        or name:match("^Enum%.UserInputType%.(.+)$") or name:match("^UserInputType%.(.+)$") or name
+    if name == "XButton1" then return "MB4" end
+    if name == "XButton2" then return "MB5" end
+    local mouseNumber = name:match("^MouseButton([1-5])$") or name:match("^MB([1-5])$")
+    if mouseNumber then
+        local number = tonumber(mouseNumber)
+        if number <= 3 then return "MouseButton" .. number end
+        return "MB" .. number
+    end
+    return name
+end
+
+local function _inputMatchesBind(input, bind)
+    if not input or bind == nil then return false end
+    local inputName = _mouseBtnNameOf(input.UserInputType) or (input.KeyCode and input.KeyCode.Name)
+    if typeof(bind) == "EnumItem" then
+        return input.KeyCode == bind or input.UserInputType == bind
+    end
+    if type(bind) == "table" then
+        if bind.kind == "Key" then return input.KeyCode == bind.code end
+        if bind.kind == "Mouse" then return input.UserInputType == bind.code end
+        if bind.kind == "VK" or bind.kind == "Wheel" then
+            local label = bind.label
+            if not label and bind.kind == "VK" and bind.code == 0x05 then label = "MB4" end
+            if not label and bind.kind == "VK" and bind.code == 0x06 then label = "MB5" end
+            if not label then return false end
+            return _canonicalBindName(inputName) == _canonicalBindName(label)
+        end
+        return false
+    end
+    return _canonicalBindName(inputName) == _canonicalBindName(bind)
 end
 state._toast = function(text, accent)
     if state._gameSelectOpen then return end
@@ -17442,12 +17475,13 @@ local function _legacyInputBegan(input, gpe)
     if state._gameSelectOpen then return end
     local _binding = state.NovaUI and state.NovaUI.Binding
     local _capturing = _binding and type(_binding.isCapturing) == "function" and state._novaWindow and _binding.isCapturing(state._novaWindow)
-    if _keybindCapture or _capturing then return end
+    local _keybindMenuOpen = state._novaWindow and state._novaWindow._keybindMenuOpen
+    if _keybindCapture or _capturing or _keybindMenuOpen then return end
     -- v441: mouse buttons dispatch binds exactly like keys
     -- v442: resolved through the safe enum map
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
-        local key = _mouseBtnName or (input.KeyCode and input.KeyCode.Name)
+        local key = _canonicalBindName(_mouseBtnName or (input.KeyCode and input.KeyCode.Name))
         if key == settings.MenuKey then return end
         if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
             if settings.Silent.Mode == "Hold" then
@@ -17537,7 +17571,7 @@ local function _legacyInputBegan(input, gpe)
             end
         end
         local _camToggleKey = settings.Camlock.ToggleKey
-        if (key == _camToggleKey or input.KeyCode == _camGetKeyCode(_camToggleKey) or input.UserInputType == _camToggleKey)
+        if _inputMatchesBind(input, _camToggleKey)
             and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
             if settings.Camlock.Mode == "Hold" then
                 _camEnable()
@@ -17553,7 +17587,7 @@ local function _legacyInputEnded(input)
     -- v441: Hold binds release on mouse buttons too
     -- v442: resolved through the safe enum map
     local _mouseEnd = _mouseBtnNameOf(input.UserInputType)
-    local _endKey = _mouseEnd or (input.KeyCode and input.KeyCode.Name)
+    local _endKey = _canonicalBindName(_mouseEnd or (input.KeyCode and input.KeyCode.Name))
     if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _endKey == settings.Silent.Bind then
         settings.Silent.Active = false
         if _updateFovCircle then _updateFovCircle() end
@@ -17563,12 +17597,7 @@ local function _legacyInputEnded(input)
         settings.TriggerBot.Active = false
     end
     if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
-        local _camToggleKey = settings.Camlock.ToggleKey
-        if _mouseEnd then
-            if _mouseEnd == _camToggleKey or input.UserInputType == _camToggleKey then _camDisable() end
-        elseif _endKey == _camToggleKey or (input.KeyCode and input.KeyCode == _camGetKeyCode(_camToggleKey)) then
-            _camDisable()
-        end
+        if _inputMatchesBind(input, settings.Camlock.ToggleKey) then _camDisable() end
     end
 end
 table.insert(state.Connections, services.UIS.InputEnded:Connect(_legacyInputEnded))
@@ -17578,7 +17607,7 @@ do
     if binding and binding.subscribe then
         local unsubscribe = binding.subscribe(function(bind, phase, input)
             if not bind or (bind.kind ~= "Wheel" and bind.kind ~= "VK") then return end
-            if bind.kind == "VK" and input and _mouseBtnNameOf(input.UserInputType) then return end
+            if bind.kind == "VK" and input then return end
             local synthetic = {
                 UserInputType = Enum.UserInputType.Keyboard,
                 KeyCode = { Name = bind.label },
