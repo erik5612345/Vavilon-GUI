@@ -2100,26 +2100,22 @@ local function _avoidWhitelist(origin, direction, maxDist)
     for _, tag in pairs(state.PlayerTags) do
         if tag == "whitelist" then hasWL = true break end
     end
-    if not hasWL then return direction end
+    if not hasWL then return direction, maxDist end
     local dist = maxDist or 500
     if dist < 10 then dist = 10 end
     if dist > 2000 then dist = 2000 end
-    local dir = direction
+    local limit = maxDist or dist
     local ignore = { camera }
     if LocalPlayer.Character then table.insert(ignore, LocalPlayer.Character) end
     _wlParams.FilterDescendantsInstances = ignore
-    for attempt = 1, 10 do
-        local hit = workspace:Raycast(origin, dir * dist, _wlParams)
-        if not hit then return dir end
-        local plr = _charPlayer(hit.Instance)
-        if not plr or not state._isWhitelisted(plr) then return dir end
-        local angle = math.rad(6 + attempt * 4)
-        local side = Vector3.new(0, 1, 0):Cross(dir)
-        if side.Magnitude < 0.001 then side = Vector3.new(1, 0, 0) else side = side.Unit end
-        local axis = (attempt % 2 == 0) and Vector3.new(0, 1, 0) or side
-        dir = CFrame.fromAxisAngle(axis, angle):VectorToWorldSpace(dir)
-    end
-    return dir
+    local hit = workspace:Raycast(origin, direction * dist, _wlParams)
+    if not hit then return direction, maxDist end
+    local plr = _charPlayer(hit.Instance)
+    if not plr or not state._isWhitelisted(plr) then return direction, maxDist end
+    local hitDistance = (hit.Position - origin).Magnitude
+    if hitDistance <= 0.001 or hitDistance ~= hitDistance then return direction, 0.001 end
+    if hitDistance >= limit then return direction, maxDist end
+    return direction, math.min(limit, math.max(hitDistance - 0.5, 0.001))
 end
 local weaponConfigs = {
     ['[Double-Barrel SG]'] = { name = "Double-Barrel SG", mag = 2 },
@@ -3050,9 +3046,6 @@ local _silentTrack = CTN_NO_VIRTUALIZE(function()
         _trackPos = root.Position
         _trackTime = now
     end
-    if settings.Resolver.Enabled then
-        services._pcall(state._resolvePos, root, root.Position)
-    end
 end)
 
 local _pingTable = {
@@ -3118,10 +3111,18 @@ local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
     local _mouseNow = _mouseViewportPosition()
+    local _cacheCameraPos = camera and camera.CFrame.Position or nil
+    local _cacheSelfChar = LocalPlayer.Character
+    local _cacheSelfRoot = _cacheSelfChar and _cacheSelfChar:FindFirstChild("HumanoidRootPart")
+    local _cacheSelfPos = _cacheSelfRoot and _cacheSelfRoot.Position or _cacheCameraPos
     local automatic = state._atAimOn
         or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
     local _cacheValid = state._aimCacheAutomatic == automatic
         and state._aimCacheWall == settings.Silent.Wall
+        and _cacheCameraPos and state._aimCacheCamera
+        and (state._aimCacheCamera - _cacheCameraPos).Magnitude < 0.05
+        and _cacheSelfPos and state._aimCacheSelf
+        and (state._aimCacheSelf - _cacheSelfPos).Magnitude < 0.05
         and (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
         and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 1
     if _cacheValid and _aimPartCache and state._aimCachePos then
@@ -3196,17 +3197,18 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
         if trackPart ~= _trackRoot then _silentTrackReset(trackPart) end
         _silentTrack()
         local vel = _trackVel
-        local currentVel = trackPart.Velocity or trackPart.AssemblyLinearVelocity
-        if currentVel then vel = currentVel end
         if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
         if vel.Magnitude > 600 then vel = vel.Unit * 600 end
         local basePos = target.Position
+        local resolverApplied = false
         if settings.Resolver.Enabled then
-            _silentTrack()
             local rootDelta, resolveOk = state._resolveRootDelta(troot)
-            if resolveOk and rootDelta then basePos = basePos + rootDelta end
+            if resolveOk and rootDelta then
+                basePos = basePos + rootDelta
+                resolverApplied = true
+            end
         end
-        if vel.Magnitude > 24 then
+        if not resolverApplied and pred > 0 and vel.Magnitude > 24 then
             services._pcall(function()
                 local bpl = services._players:GetPlayerFromCharacter(target.Parent)
                 if bpl then
@@ -3225,6 +3227,8 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     state._aimCachePos = tgtPart and tgtPart.Position or nil
     state._aimCacheAutomatic = automatic
     state._aimCacheWall = settings.Silent.Wall
+    state._aimCacheCamera = _cacheCameraPos
+    state._aimCacheSelf = _cacheSelfPos
     _aimCacheTime = now
     return pos, tgtPart
 end)
@@ -3271,7 +3275,7 @@ local function _aimDirection(origin, pos, maxDist)
     local dir = off.Unit
     if dir.X ~= dir.X or dir.Y ~= dir.Y or dir.Z ~= dir.Z then return nil end
     local dist = (maxDist and maxDist > 0) and math.min(mag, maxDist) or mag
-    return _avoidWhitelist(origin, dir, dist), dist
+    return _avoidWhitelist(origin, dir, dist)
 end
 
 __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos, preferredPart, origin)
@@ -3425,7 +3429,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                         local wallOffset = wallHit.Position - _origin
                         local wallDistance = wallOffset.Magnitude
                         if wallDistance > 0.001 and wallDistance == wallDistance then
-                            return wallOffset.Unit, wallDistance
+                            return wallOffset.Unit, math.max(wallDistance - 0.5, 0.001)
                         end
                     end
                     silentBlocked = true
@@ -3447,6 +3451,10 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
             end
         end
         if silentBlocked then
+            if typeof(silentAimPos) == "Vector3" then
+                local blockedOffset = silentAimPos - _origin
+                if blockedOffset.Magnitude > 0.001 then return blockedOffset.Unit, 0.001 end
+            end
             return Vector3.new(0, 1, 0), 0.001
         end
         local _results = state._vavilonGunPack(_old(origin, maxDist, ...))
@@ -3466,7 +3474,8 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
             end
         end
         if fdir and typeof(fdir) == "Vector3" and typeof(_origin) == "Vector3" then
-            fdir = _avoidWhitelist(_origin, fdir, fdist)
+            local safeDir, safeDist = _avoidWhitelist(_origin, fdir, fdist)
+            if safeDir then fdir, fdist = safeDir, safeDist end
         end
         _results[1], _results[2] = fdir, fdist
         return state._vavilonGunUnpack(_results, 1, _results.n)
@@ -3521,7 +3530,7 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
             if _mth ~= "FireServer" or state._killed or __ctnEnv.CTN_DEAD() then return _namecall(self, ...) end
             local _n = select("#", ...)
             local args = { ... }
-            if _mth == "FireServer" and args[1] == "Shoot" and _silentOn() and settings.Silent.Wall then
+            if not (_gh and _old) and _mth == "FireServer" and args[1] == "Shoot" and _silentOn() and settings.Silent.Wall then
                 local wallOrigin = camera and camera.CFrame.Position
                 local wallPos, wallPart = _silentAimPos()
                 if wallPart and (typeof(wallPos) ~= "Vector3"
