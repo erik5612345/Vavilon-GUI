@@ -1232,6 +1232,9 @@ state._loadHcLayer = function()
         local _hcScanAt = 0
         local getHcAimPos; getHcAimPos = CTN_NO_VIRTUALIZE(function()
             local s = hcSettings.Silent
+            local _camPriority = hcSettings.Camlock and hcSettings.Camlock.Enabled
+                and (hcSettings.Camlock.Mode == "Always" or hcSettings.Camlock.Active == true or hcState._camlockActive == true)
+            if _camPriority then return nil end
             if not s or not s.Enabled then
                 local _nowI = os.clock()
                 if _nowI - (hcState._hcInertDbgAt or 0) > 5 then
@@ -2353,6 +2356,9 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
 end
 
 local _Camlock = { Target = nil, Active = false, Connection = nil, AutoTarget = false }
+local function _camlockHasPriority()
+    return settings.Camlock.Enabled and (settings.Camlock.Mode == "Always" or _Camlock.Active == true)
+end
 
 local function _camTargetValid(target)
     return target and target.Parent and target.Character
@@ -2368,6 +2374,7 @@ local function _camResetTarget()
 end
 
 _Camlock.PauseForSilent = function()
+    if _camlockHasPriority() then return false end
     return _Camlock.SilentOn and _Camlock.SilentOn() == true
 end
 
@@ -2599,6 +2606,7 @@ local function _getPart(char)
 end
 
 local function _silentOn()
+    if _camlockHasPriority() then return false end
     -- v157: Auto Target forces silent aim live while it hunts a selected player,
     -- regardless of Hold/Toggle mode or the bind - without this AT fired raw cursor
     -- shots that missed every orbit pass ("AT does nothing" bug)
@@ -3031,10 +3039,12 @@ state._resolveRootDelta = CTN_NO_VIRTUALIZE(function(root)
     return nil, true
 end)
 
-state._silentResolverPos = CTN_NO_VIRTUALIZE(function(target, troot, vel, pred)
+state._silentResolverPos = CTN_NO_VIRTUALIZE(function(target, troot, vel, pred, basePos)
     local rootDelta, ok = state._resolveRootDelta(troot)
     if not ok then return nil end
-    if rootDelta then return target.Position + rootDelta end
+    local base = basePos or target.Position
+    if rootDelta then return base + rootDelta end
+    if basePos ~= nil then return base end
     return target.Position + state._silentLeadOffset(vel, pred, false)
 end)
 
@@ -3084,7 +3094,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             if troot ~= _trackRoot then _silentTrackReset(troot) end
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
-            local resolvedPos = state._silentResolverPos(target, troot, vel, pred)
+            local resolvedPos = state._silentResolverPos(target, troot, vel, pred, pos)
             if resolvedPos then pos = resolvedPos end
         end
     end)
