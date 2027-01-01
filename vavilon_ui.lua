@@ -10626,10 +10626,21 @@ function ControlsSection:Toggle(name, default, callback, options)
             ZIndex = z + 3,
         })
         controlsNew("UIStroke", modeButton, { Color = LINE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
-        page:_watch(modeButton.Activated, function()
-            local index = table.find(modes, handle.Mode) or 1
-            index = index % #modes + 1
-            handle:SetMode(modes[index])
+        page:_watch(modeButton.InputBegan, function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                handle:Set(not value)
+                return
+            end
+            if input.UserInputType ~= Enum.UserInputType.MouseButton2 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local window = self.Window
+            if not window then return end
+            local KeybindMenu = import("KeybindMenu")
+            KeybindMenu.open(window, modeButton, {
+                modes = modes,
+                mode = handle.Mode,
+                assign = false,
+                onMode = function(nextMode) handle:SetMode(nextMode) end,
+            })
         end)
     end
     if options.disabled then
@@ -11640,7 +11651,14 @@ end
 local baseAddColorPicker = Section.AddColorPicker
 
 function Section.AddToggle(self, label, initialValue, callback, description, modes, initialMode, onMode)
-	if type(label) == "table" then return baseAddToggle(self, label) end
+	if type(label) == "table" then
+		local options = label
+		if not (options.Modes or options.modes) then return baseAddToggle(self, options) end
+		local control = self:AddToggle(options.Name, options.Default, options.Callback, options.Description,
+			options.Modes or options.modes, options.Mode or options.mode, options.OnMode or options.onMode)
+		if options.Disabled then control:SetDisabled(true) end
+		return control
+	end
 	local theme = self.Window.Theme
 	local mode = initialMode
 	if modes and #modes > 0 then
@@ -11693,15 +11711,23 @@ function Section.AddToggle(self, label, initialValue, callback, description, mod
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, 0)
 		corner.Parent = modeButton
-		modeButton.Activated:Connect(function()
-			local index = 1
-			for i, item in ipairs(modes) do
-				if item == wrapper.Mode then index = i break end
+		modeButton.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				wrapper:SetValue(not wrapper.Value)
+				return
 			end
-			index = index % #modes + 1
-			wrapper.Mode = modes[index]
-			modeButton.Text = wrapper.Mode
-			if onMode then onMode(wrapper.Mode) end
+			if input.UserInputType ~= Enum.UserInputType.MouseButton2 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+			local KeybindMenu = import("KeybindMenu")
+			KeybindMenu.open(self.Window, modeButton, {
+				modes = modes,
+				mode = wrapper.Mode,
+				assign = false,
+				onMode = function(nextMode)
+					wrapper.Mode = nextMode
+					modeButton.Text = nextMode
+					if onMode then onMode(nextMode) end
+				end,
+			})
 		end)
 	end
 	return wrapper
@@ -13123,10 +13149,12 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	function row:SetSelected(selected)
 		selected = selected == true
 		if selected then
-			local previous = section._selectedPlayerRow
-			if previous and previous ~= row and previous.Frame and previous.Frame.Parent then previous:SetSelected(false) end
-			section._selectedPlayerRow = row
-			section._selectedPlayerId = player and player.UserId or nil
+			if not self.MultiSelect then
+				local previous = section._selectedPlayerRow
+				if previous and previous ~= row and previous.Frame and previous.Frame.Parent then previous:SetSelected(false) end
+				section._selectedPlayerRow = row
+				section._selectedPlayerId = player and player.UserId or nil
+			end
 		elseif section._selectedPlayerRow == row then
 			section._selectedPlayerRow = nil
 			if section._selectedPlayerId == (player and player.UserId or nil) then section._selectedPlayerId = nil end
@@ -13149,12 +13177,13 @@ function Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, 
 	selectButton.Activated:Connect(activateSelection)
 	nameButton.Activated:Connect(activateSelection)
 	local statusPopupClose
-	tagButton.Activated:Connect(function()
-		if #row.Items == 0 then return end
-		if #row.Items <= 2 then
-			row:SetIndex(row.Index % #row.Items + 1)
+	tagButton.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			activateSelection()
 			return
 		end
+		if input.UserInputType ~= Enum.UserInputType.MouseButton2 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		if #row.Items == 0 then return end
 		if statusPopupClose then
 			statusPopupClose()
 			return

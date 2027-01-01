@@ -384,6 +384,7 @@ state._setPlayerTag = function(playerOrId, mode)
         state.PlayerTags[userId] = "whitelist"
         return
     end
+    if state.PlayerTags[userId] == "whitelist" and (mode == "priority" or mode == "autotarget" or mode == "auto target") then return end
     if mode == "priority" then
         state.PlayerTags[userId] = nil
         state.PriorityTags[userId] = true
@@ -402,6 +403,7 @@ end
 state._setPlayerPriority = function(playerOrId, enabled)
     local userId = _tagUserId(playerOrId)
     if userId == nil then return end
+    if enabled and state.PlayerTags[userId] == "whitelist" then return end
     if enabled then
         state.PlayerTags[userId] = nil
         state.PriorityTags[userId] = true
@@ -415,6 +417,7 @@ end
 state._setPlayerAutoTarget = function(playerOrId, enabled)
     local userId = _tagUserId(playerOrId)
     if userId == nil then return end
+    if enabled and state.PlayerTags[userId] == "whitelist" then return end
     if enabled then
         state.PlayerTags[userId] = nil
         state.AutoTargetTags[userId] = true
@@ -1311,7 +1314,7 @@ state._loadHcLayer = function()
                         _hcScanAt = 0
                     end
                 end
-                local c = _lastTarget and _lastTarget.Character
+                local c = _lastTarget and not hcState._isWhitelisted(_lastTarget) and _lastTarget.Character
                 local part = c and c.Parent and aimPartOf(c) or nil
                 if part then
                     local okV, sp = pcall(function()
@@ -2363,6 +2366,7 @@ end
 local function _camTargetValid(target)
     return target and target.Parent and target.Character
         and target.Character:FindFirstChild("HumanoidRootPart") ~= nil
+        and not state._isWhitelisted(target)
 end
 
 local function _camResetTarget()
@@ -2806,6 +2810,67 @@ end
 
 local _strafeTarget = nil
 
+local function _clearAutoTargetPlayer(player)
+    if not player then return end
+    local userId = player.UserId
+    if state._atActivePlr == player then state._atActivePlr = nil end
+    if state._atCamPlr == player then state._atCamPlr = nil end
+    if _strafeTarget == player then _strafeTarget = nil end
+    if state._hcAutoTarget == player then state._hcAutoTarget = nil end
+    if state._lastSilentPlr == player then state._lastSilentPlr = nil end
+    state._atAimOn = false
+    if state._triggerPart then
+        local triggerPlayer = _charPlayer(state._triggerPart)
+        if triggerPlayer == player then state._triggerPart = nil end
+    end
+    if state.PlayerTags[userId] == "whitelist" and _Camlock.Target == player then
+        _camDisable()
+    end
+    if state._atTagAt then state._atTagAt[userId] = nil end
+    if state._atRetaliate then state._atRetaliate[userId] = nil end
+    if state._atLastFinished == player then state._atLastFinished = nil end
+    if state._atDead then state._atDead[userId] = nil end
+    if state._atDowned then state._atDowned[userId] = nil end
+    if state._atHoldFor then
+        state._atHoldFor[userId] = nil
+        if next(state._atHoldFor) == nil then state._atHoldUntil = nil end
+    end
+    state._atSwitchPending = nil
+    if state._atStompCount then state._atStompCount[userId] = nil end
+    if state._stompGlueUntil then state._stompGlueUntil[userId] = nil end
+    if state._stompGlueRetry then state._stompGlueRetry[userId] = nil end
+    if state._stompTrySince then state._stompTrySince[userId] = nil end
+    if state._atLastPos then state._atLastPos[userId] = nil end
+end
+
+local function _clearAllAutoTargetState()
+    state._atActivePlr = nil
+    state._atCamPlr = nil
+    _strafeTarget = nil
+    state._hcAutoTarget = nil
+    state._lastSilentPlr = nil
+    state._triggerPart = nil
+    state._triggerScanAt = 0
+    state._atAimOn = false
+    state._atTagAt = {}
+    state._atRetaliate = {}
+    state._atLastFinished = nil
+    state._atDead = {}
+    state._atDowned = {}
+    state._tgtSel = {}
+    state._atHoldFor = nil
+    state._atHoldUntil = nil
+    state._atSwitchPending = nil
+    state._atStompCount = {}
+    state._stompGlueUntil = {}
+    state._stompGlueRetry = {}
+    state._stompTrySince = {}
+    state._atLastPos = {}
+    if _Camlock.Target and state.PlayerTags[_Camlock.Target.UserId] == "whitelist" then
+        _camDisable()
+    end
+end
+
 local function _voidLike(part)
     -- v131: adaptive hidden detection - off-screen, behind camera, or far outside the normal Y band
     local okP, sp = services._pcall(function() return camera:WorldToViewportPoint(part.Position) end)
@@ -2857,7 +2922,7 @@ local function _getTarget(fov, forceScan)
     -- FOV hysteresis band, wall-clear); a priority player always wins it back.
     do
         local _lp = state._lastSilentPlr
-        if _lp and _lp.Parent and (not priOnly or state._isPriority(_lp)) then
+        if _lp and _lp.Parent and not state._isWhitelisted(_lp) and (not priOnly or state._isPriority(_lp)) then
             local _lc = _lp.Character
             local _lh = _lc and _lc:FindFirstChildOfClass("Humanoid")
             if _lh and (not settings.Silent.Live or (_lh.Health > 0 and not _checkKnock(_lc))) then
@@ -9208,14 +9273,6 @@ end
 
         elseif tabName == "Whitelist" then
             panel:AddLabel("Moderators are detected automatically. Reaper eyes turn red while staff is present.", 12)
-            local function clearTargetState(player)
-                local userId = player.UserId
-                if state._atTagAt then state._atTagAt[userId] = nil end
-                if state._atRetaliate then state._atRetaliate[userId] = nil end
-                if state._atLastFinished == player then state._atLastFinished = nil end
-                if state._atDead then state._atDead[userId] = nil end
-                if state._atDowned then state._atDowned[userId] = nil end
-            end
             local function tgtTagName(v)
                 if state._isWhitelisted(v) then return "Whitelist" end
                 local priority = state._isPriority(v)
@@ -9295,13 +9352,14 @@ end
                         else
                             state._setPlayerTag(player, "None")
                         end
-                        clearTargetState(player)
+                        _clearAutoTargetPlayer(player)
                         if state._isAutoTarget(player) then
                             state._atTagAt = state._atTagAt or {}
                             state._atTagAt[player.UserId] = os.clock()
                         end
                         tgtRebuild()
                     end, player, tgtHolder)
+                    row.MultiSelect = true
                     row.Frame.Position = UDim2.fromOffset(0, (index - 1) * 36)
                     local activeModes = {}
                     if state._isWhitelisted(player) then activeModes.Whitelist = true end
@@ -9384,6 +9442,10 @@ end
                 else
                     _strafeTarget = nil
                     state._atActivePlr = nil
+                    state._atCamPlr = nil
+                    state._hcAutoTarget = nil
+                    state._triggerPart = nil
+                    state._triggerScanAt = 0
                     state._atStomp = false
                     state._atAimOn = false
                     state._atRetaliate = nil
@@ -11380,8 +11442,15 @@ _loadConfig = function(name)
                     if uid and enabled then state.AutoTargetTags[uid] = true end
                 end
             end
+            for uid in pairs(state.PlayerTags) do
+                if state.PlayerTags[uid] == "whitelist" then
+                    state.PriorityTags[uid] = nil
+                    state.AutoTargetTags[uid] = nil
+                end
+            end
             for uid in pairs(state.PriorityTags) do state._syncLegacyPlayerTag(uid) end
             for uid in pairs(state.AutoTargetTags) do state._syncLegacyPlayerTag(uid) end
+            _clearAllAutoTargetState()
         end
         if type(data.ESP) == "table" then
             if data.ESP.Enabled ~= nil then settings.ESP.Enabled = data.ESP.Enabled settings.ESP.Active = data.ESP.Enabled end
@@ -11637,9 +11706,7 @@ _resetToDefaults = function()
     state.PlayerTags = {}
     state.PriorityTags = {}
     state.AutoTargetTags = {}
-    state._tgtSel = {}
-    state._atTagAt = {}
-    state._atRetaliate = {}
+    _clearAllAutoTargetState()
     state.LastConfig = ""
     _deleteConfig("")
     local lighting = services.Lighting
@@ -16263,22 +16330,8 @@ table.insert(state.Connections, services.Players.PlayerRemoving:Connect(function
     local uidL = plr and plr.UserId
     if not uidL then return end
     state._setPlayerAutoTarget(uidL, false)
-    if state._atTagAt then state._atTagAt[uidL] = nil end
-    if state._lastSilentPlr == plr then state._lastSilentPlr = nil end
-    if state._atRetaliate then state._atRetaliate[uidL] = nil end
-    if state._atActivePlr == plr then state._atActivePlr = nil end
-    if state._atCamPlr == plr then state._atCamPlr = nil end
-    if state._atLastFinished == plr then state._atLastFinished = nil end
-    if state._atDead then state._atDead[uidL] = nil end
-    if state._atDowned then state._atDowned[uidL] = nil end
-    if _strafeTarget == plr then _strafeTarget = nil end
+    _clearAutoTargetPlayer(plr)
     if state._tgtSel then state._tgtSel[uidL] = nil end
-    if state._atHoldFor then state._atHoldFor[uidL] = nil end
-    if state._atStompCount then state._atStompCount[uidL] = nil end
-    if state._stompGlueUntil then state._stompGlueUntil[uidL] = nil end
-    if state._stompGlueRetry then state._stompGlueRetry[uidL] = nil end
-    if state._stompTrySince then state._stompTrySince[uidL] = nil end
-    if state._atLastPos then state._atLastPos[uidL] = nil end
 end))
 -- v277: retaliation - whoever shoots me while Auto Target is armed becomes a
 -- temporary target (15s TTL) and is finished by the normal AT engine
@@ -17391,7 +17444,8 @@ local function _legacyInputBegan(input, gpe)
     end
     -- v305: the game-select overlay must be answered first
     if state._gameSelectOpen then return end
-    if _keybindCapture then return end
+    local _keybindMenuOpen = state._novaWindow and state._novaWindow._keybindMenuOpen
+    if _keybindCapture or _keybindMenuOpen then return end
     -- v441: mouse buttons dispatch binds exactly like keys
     -- v442: resolved through the safe enum map
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
