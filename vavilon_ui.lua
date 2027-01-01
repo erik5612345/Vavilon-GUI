@@ -10470,13 +10470,25 @@ function ControlsSection:_autoRow()
     layout.Padding = UDim.new(0, 4)
     layout.Parent = row
     local heights = { [row] = 0 }
-    self.page:_watch(row:GetPropertyChangedSignal("AbsoluteSize"), function()
-        local height = math.ceil(row.AbsoluteSize.Y)
+    local function updateHeight()
+        local height = row.Visible and math.ceil(row.AbsoluteSize.Y) or 0
         if heights[row] == height then return end
-        self.height += height - heights[row]
+        local delta = height - heights[row]
         heights[row] = height
+        self.height += delta
+        local passedRow = false
+        for _, other in ipairs(self.page.rows) do
+            if other == row then
+                passedRow = true
+            elseif passedRow and other.Parent == self.frame then
+                local position = other.Position
+                other.Position = UDim2.new(position.X.Scale, position.X.Offset, position.Y.Scale, position.Y.Offset + delta)
+            end
+        end
         self.page:_layout()
-    end)
+    end
+    self.page:_watch(row:GetPropertyChangedSignal("AbsoluteSize"), updateHeight)
+    self.page:_watch(row:GetPropertyChangedSignal("Visible"), updateHeight)
     return row
 end
 
@@ -10512,22 +10524,23 @@ function ControlsSection:Toggle(name, default, callback, options)
     local z, page = self.z, self.page
     local row = self:_row(22)
     local value = default == true
+    local modes = options.modes
     local hit = controlsNew("TextButton", row, {
         BackgroundTransparency = 1,
         Text = "",
-        Size = UDim2.fromScale(1, 1),
+        Size = UDim2.new(1, modes and -90 or -26, 1, 0),
         ZIndex = z + 1,
     })
-    local modes = options.modes
     local label = controlsText(row, name, 12, ICE, z + 2, {
         Size = UDim2.new(1, modes and -90 or -26, 1, 0),
     })
     local box = controlsNew("Frame", row, {
+        Name = "Switch",
         Position = UDim2.new(1, -18, 0, 2),
         Size = UDim2.fromOffset(18, 18),
         BackgroundColor3 = VOID,
         BorderSizePixel = 0,
-        ZIndex = z + 2,
+        ZIndex = z + 3,
     })
     local border = controlsNew("UIStroke", box, { Color = LINE })
     local wax = controlsFrame(box, 7, 9, 4, 6, DIM, z + 3)
@@ -10538,6 +10551,12 @@ function ControlsSection:Toggle(name, default, callback, options)
         controlsFrame(box, 7, 5, 4, 3, CYAN, z + 4),
         controlsFrame(box, 8, 6, 2, 2, GLINT, z + 5),
     }
+    local switchHit = controlsNew("TextButton", box, {
+        BackgroundTransparency = 1,
+        Text = "",
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = z + 6,
+    })
     local modeButton
     local handle = {
         Instance = row,
@@ -10584,6 +10603,8 @@ function ControlsSection:Toggle(name, default, callback, options)
         disabled = disabled == true
         hit.Active = not disabled
         hit.AutoButtonColor = not disabled
+        switchHit.Active = not disabled
+        switchHit.AutoButtonColor = not disabled
         label.TextTransparency = disabled and 0.5 or 0
         if modeButton then
             modeButton.Active = not disabled
@@ -10608,6 +10629,9 @@ function ControlsSection:Toggle(name, default, callback, options)
     paint()
     registerControlHandle(self.Tab, handle)
     page:_watch(hit.Activated, function()
+        handle:Set(not value)
+    end)
+    page:_watch(switchHit.Activated, function()
         handle:Set(not value)
     end)
     if modes and #modes > 0 then

@@ -2299,7 +2299,7 @@ local function _camGetHitPosition(Target)
             local predictionX = tonumber(settings.Camlock.PredictionX) or 0
             local predictionY = tonumber(settings.Camlock.PredictionY) or 0
             local predictionZ = tonumber(settings.Camlock.PredictionZ) or 0
-            HitPosition = HitPosition + velocity * services._vector3New(predictionX, predictionY, predictionZ)
+            HitPosition = HitPosition + services._vector3New(velocity.X * predictionX, velocity.Y * predictionY, velocity.Z * predictionZ)
         end
     end
     return HitPosition
@@ -3034,7 +3034,7 @@ local function _silentTrackReset(root)
     _trackRoot = root
     _trackPos = root.Position
     _trackTime = services._osClock()
-    _trackVel = root.Velocity
+    _trackVel = root.Velocity or root.AssemblyLinearVelocity or services._vector3New()
     if _trackVel.Magnitude > 600 then _trackVel = _trackVel.Unit * 600 end
     if _trackVel.X ~= _trackVel.X then _trackVel = services._vector3New() end
 end
@@ -3075,6 +3075,7 @@ local function _silentPrediction()
 end
 
 state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
+    pred = tonumber(pred) or 0
     local lead = pred
     if not settings.Silent.AutoPrediction then
         if settings.Silent.FastLead then
@@ -3084,9 +3085,10 @@ state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
         end
     end
     if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
-    local yDamp = 0
-    if vertical and math.abs(vel.Y) >= 5 then yDamp = -1 end
-    local leadVel = services._vector3New(vel.X * (settings.Silent.PredictionX or 1), vel.Y * yDamp * (settings.Silent.PredictionY or 1), vel.Z * (settings.Silent.PredictionZ or 1))
+    local predictionX = tonumber(settings.Silent.PredictionX) or 1
+    local predictionY = tonumber(settings.Silent.PredictionY) or 1
+    local predictionZ = tonumber(settings.Silent.PredictionZ) or 1
+    local leadVel = services._vector3New(vel.X * predictionX, vel.Y * (vertical and predictionY or 0), vel.Z * predictionZ)
     local offset = leadVel * lead
     if offset.Magnitude > 5 then offset = offset.Unit * 5 end
     return offset
@@ -3134,6 +3136,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             local tchar = target.Parent
             local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
             if troot ~= _trackRoot then _silentTrackReset(troot) end
+            _silentTrack()
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
             pos = state._silentPredictionPos(target, vel, pred)
@@ -3157,6 +3160,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             local tchar = target.Parent
             local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
             if troot ~= _trackRoot then _silentTrackReset(troot) end
+            _silentTrack()
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
             local resolvedPos = state._silentResolverPos(target, troot, vel, pred, pos)
@@ -3366,7 +3370,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
         if settings.Hitbox.Enabled and typeof(_origin) == "Vector3"
             and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
             local aimPos = _origin + fdir * fdist
-            local fallbackPart = silentAllowed and _aimPartCache or nil
+            local fallbackPart = silentAllowed and silentPart or nil
             local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart, _origin)
             if clamped ~= aimPos then
                 local off = clamped - _origin
@@ -3483,7 +3487,11 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 args[2] = __ctnEnv.HB_CLAMP(args[2])
             end
             if settings.Hitbox.Enabled and args[1] == "Shoot" then
-                local shotPart = _silentOn() and _aimPartCache or nil
+                local shotPart
+                if _silentOn() then
+                    local _, currentPart = _silentAimPos()
+                    shotPart = currentPart
+                end
                 if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
                     local shotOrigin = typeof(args[2].ORIGIN) == "Vector3" and args[2].ORIGIN or nil
                     args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM, shotPart, shotOrigin)
@@ -4517,6 +4525,9 @@ state._coreGuiSweep = function(tag)
 end
 local function _killAll()
     state._killed = true
+    local _avatarHadCustom = state.activeAvatarTarget ~= nil or state._avatarAppliedNickname ~= nil
+        or state._avatarPreviewModel ~= nil
+        or (state._avatarOriginalAppearance and next(state._avatarOriginalAppearance) ~= nil)
     state._clearAvatarTarget()
     state._gameSelectOpen = false
     _keybindCapture = false
@@ -4683,18 +4694,16 @@ local function _killAll()
 
         -- v166: one-time eject diagnostics for the plasticine hunt
         VAVILON_LOG("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
-        if LocalPlayer.Character then
+        if state._avatarCleanup then
+            pcall(state._avatarCleanup, { restoreAppearance = true, hadTarget = _avatarHadCustom })
+        elseif LocalPlayer.Character then
             local char = LocalPlayer.Character
             state._setHeadless(char, false)
+            state._accSetHidden(char, false)
             local extra = state.NovaUI and state.NovaUI.Extra
             if extra and type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
-            if extra and type(extra.SetKorblox) == "function" then
-                pcall(extra.SetKorblox, char, false)
-            end
+            if extra and type(extra.SetKorblox) == "function" then pcall(extra.SetKorblox, char, false) end
         end
-        -- v152: bring hidden accessories back (v171: the old call read an undefined
-        -- global char - always nil - so hidden accessories silently stayed hidden)
-        if LocalPlayer.Character then state._accSetHidden(LocalPlayer.Character, false) end
         state._diagProbe("eject+b1", true)
         if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
@@ -6643,6 +6652,32 @@ do
         end
     end
 
+    state._avatarRefreshVisuals = function(char)
+        char = char or LocalPlayer.Character
+        if not char then return end
+        state._applyAvatarVisualState(char)
+        local extra = avatarExtra()
+        if extra and type(extra.SetKorblox) == "function" then
+            pcall(extra.SetKorblox, char, settings.Avatar.Korblox == true)
+        elseif state._applyKorblox then
+            pcall(state._applyKorblox, char, settings.Avatar.Korblox == true)
+        end
+        local preview = state._novaAvatarPreview
+        if preview then
+            if type(preview.SetState) == "function" then
+                pcall(preview.SetState, preview, {
+                    Headless = settings.Avatar.Headless == true,
+                    NoAccessories = settings.Avatar.NoAccessories == true,
+                    Korblox = settings.Avatar.Korblox == true,
+                })
+            end
+            if type(preview.Refresh) == "function" then pcall(preview.Refresh, preview) end
+            if preview.VP and type(preview.VP.SetKorblox) == "function" then
+                pcall(function() preview.VP.SetKorblox(settings.Avatar.Korblox == true) end)
+            end
+        end
+    end
+
     state._avatarExtraApply = function(nameOrId, options, callback)
         options = options or {}
         local extra = avatarExtra()
@@ -6728,7 +6763,10 @@ do
     end
 
     state._avatarCreateEmoteGrid = function(panel)
-        local label = panel:AddLabel("Copied Emotes", 11)
+        local emoteRow, emotePanel = panel:_legacyRow("auto")
+        emoteRow.Name = "CopiedEmotesSection"
+        local label = emotePanel:AddLabel("Copied Emotes", 11)
+        label.LayoutOrder = 1
         local grid = Instance.new("Frame")
         grid.Name = "CopiedEmotes"
         grid.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
@@ -6736,8 +6774,8 @@ do
         grid.ClipsDescendants = true
         grid.AutomaticSize = Enum.AutomaticSize.Y
         grid.Size = UDim2.new(1, 0, 0, 0)
-        grid.LayoutOrder = panel:_nextOrder()
-        grid.Parent = panel:_autoRow()
+        grid.LayoutOrder = 3
+        grid.Parent = emoteRow
         local stroke = Instance.new("UIStroke")
         stroke.Color = Color3.fromRGB(31, 33, 43)
         stroke.Thickness = 1
@@ -6755,8 +6793,9 @@ do
         padding.Parent = grid
         label.Visible = false
         grid.Visible = false
+        emoteRow.Visible = false
 
-        local copyButton = panel:AddButton({
+        local copyButton = emotePanel:AddButton({
             Name = "Copy Emotes",
             Callback = function()
                 local current = avatarExtra()
@@ -6828,10 +6867,15 @@ do
                 end
                 for key, value in pairs(extra.CurrentEmotes) do addEmote(key, value) end
             end
-            label.Visible = #emotes > 0
-            grid.Visible = label.Visible
+            local visible = #emotes > 0
+            label.Visible = visible
+            grid.Visible = visible
+            emoteRow.Visible = visible
             local copyInstance = copyButton.Instance or copyButton
-            if copyInstance then copyInstance.Visible = label.Visible end
+            if copyInstance then
+                copyInstance.Visible = visible
+                copyInstance.LayoutOrder = 2
+            end
             stopButton.LayoutOrder = #emotes + 1
             for index, emote in ipairs(emotes) do
                 local button = Instance.new("TextButton")
@@ -11371,17 +11415,16 @@ _loadConfig = function(name)
             end
         end
         if type(data.Avatar) == "table" then
-            if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
-            if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox end
-            if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
-            if LocalPlayer.Character then
+            if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless == true end
+            if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox == true end
+            if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories == true end
+            if state._avatarRefreshVisuals then
+                pcall(state._avatarRefreshVisuals, LocalPlayer.Character)
+            elseif LocalPlayer.Character then
                 pcall(function()
-                    if state._applyAvatarVisualState then
-                        state._applyAvatarVisualState(LocalPlayer.Character)
-                    else
-                        state._setHeadless(LocalPlayer.Character, settings.Avatar.Headless)
-                        state._accSetHidden(LocalPlayer.Character, settings.Avatar.NoAccessories)
-                    end
+                    state._setHeadless(LocalPlayer.Character, settings.Avatar.Headless)
+                    state._accSetHidden(LocalPlayer.Character, settings.Avatar.NoAccessories)
+                    if state._applyKorblox then state._applyKorblox(LocalPlayer.Character, settings.Avatar.Korblox) end
                 end)
             end
         end
@@ -11721,9 +11764,13 @@ _resetToDefaults = function()
     if _vis then
         pcall(_vis.applyWorldVisuals)
     end
-    if LocalPlayer.Character then
+    if state._avatarCleanup then
+        pcall(state._avatarCleanup, { restoreAppearance = true })
+    elseif LocalPlayer.Character then
         pcall(function()
             state._setHeadless(LocalPlayer.Character, false)
+            state._accSetHidden(LocalPlayer.Character, false)
+            if state._applyKorblox then state._applyKorblox(LocalPlayer.Character, false) end
         end)
     end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
@@ -12686,6 +12733,95 @@ do
         pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Landed) end)
         return true
     end
+    state._avatarOriginalAppearance = state._avatarOriginalAppearance or setmetatable({}, { __mode = "k" })
+
+    local function avatarSnapshotCharacter(char)
+        if not char then return nil end
+        local snapshots = state._avatarOriginalAppearance
+        if snapshots[char] then return snapshots[char] end
+        local oldArchivable = char.Archivable
+        pcall(function() char.Archivable = true end)
+        local ok, snapshot = pcall(function() return char:Clone() end)
+        pcall(function() char.Archivable = oldArchivable end)
+        if not ok or not snapshot then return nil end
+        snapshot.Parent = nil
+        for _, object in ipairs(snapshot:GetDescendants()) do
+            if object:IsA("Script") or object:IsA("LocalScript") or object:IsA("ModuleScript") or object:IsA("LuaSourceContainer") then
+                pcall(function() object:Destroy() end)
+            end
+        end
+        snapshots[char] = snapshot
+        return snapshot
+    end
+
+    state._restoreAvatarAppearance = function(char)
+        local snapshots = state._avatarOriginalAppearance
+        local snapshot = char and snapshots[char]
+        if not snapshot then return false end
+        local ok, applied = pcall(_charApplyR15Appearance, char, snapshot)
+        if ok and applied then
+            snapshots[char] = nil
+            pcall(function() snapshot:Destroy() end)
+            return true
+        end
+        return false
+    end
+
+    state._avatarCleanup = function(options)
+        options = options or {}
+        local char = LocalPlayer.Character
+        local snapshots = state._avatarOriginalAppearance
+        local hadSnapshot = char and snapshots[char] ~= nil
+        local hadTarget = options.hadTarget == true or state.activeAvatarTarget ~= nil
+            or state._avatarAppliedNickname ~= nil or state._avatarPreviewModel ~= nil or hadSnapshot
+        state._clearAvatarTarget()
+        settings.Avatar.Headless = false
+        settings.Avatar.Korblox = false
+        settings.Avatar.NoAccessories = false
+        settings.CustomAvatar.Enabled = false
+        settings.CustomAvatar.Image = ""
+        settings.CustomAvatar.Name = ""
+        if state._avatarPreviewModel then
+            pcall(function() state._avatarPreviewModel:Destroy() end)
+            state._avatarPreviewModel = nil
+        end
+        local extra = state.NovaUI and state.NovaUI.Extra
+        if extra then
+            if options.unload and type(extra.Unload) == "function" then
+                pcall(extra.Unload)
+            else
+                if type(extra.StopEmote) == "function" then pcall(extra.StopEmote, char) end
+                if type(extra.ResetAppearance) == "function" then pcall(extra.ResetAppearance, char) end
+                if type(extra.SetKorblox) == "function" then pcall(extra.SetKorblox, char, false) end
+                if type(extra.SetVisualState) == "function" then
+                    pcall(extra.SetVisualState, char, { Headless = false, NoAccessories = false })
+                end
+            end
+        end
+        if extra and type(extra.CurrentEmotes) == "table" then table.clear(extra.CurrentEmotes) end
+        if extra and type(extra.CurrentEmoteSlots) == "table" then table.clear(extra.CurrentEmoteSlots) end
+        if state._avatarRefreshEmotes then pcall(state._avatarRefreshEmotes) end
+        if char then
+            pcall(function() state._setHeadless(char, false) end)
+            pcall(function() state._accSetHidden(char, false) end)
+            if state._applyKorblox then pcall(state._applyKorblox, char, false) end
+            if options.restoreAppearance and hadTarget then pcall(state._restoreAvatarAppearance, char) end
+        end
+        local preview = state._novaAvatarPreview
+        if preview then
+            if type(preview.Reset) == "function" then
+                pcall(preview.Reset, preview)
+            elseif type(preview.SetCharacter) == "function" then
+                pcall(preview.SetCharacter, preview, char)
+            end
+            if type(preview.SetState) == "function" then
+                pcall(preview.SetState, preview, { Headless = false, NoAccessories = false, Korblox = false })
+            end
+        end
+        if state._applyFooterAvatar then pcall(state._applyFooterAvatar) end
+        return hadTarget
+    end
+
     state._avatarApply = function(userId, nickname)
         userId = tonumber(userId)
         if not userId then return false, "invalid user id" end
@@ -12704,6 +12840,7 @@ do
             if not okAppearance or not appearance then return false, "avatar data unavailable" end
             state._avatarAppearanceCache[userId] = appearance
         end
+        avatarSnapshotCharacter(char)
         local okApply, applyOk, applyError = pcall(_charApplyR15Appearance, char, appearance)
         if not okApply then return false, tostring(applyOk) end
         if not applyOk then return false, tostring(applyError or "apply failed") end
@@ -17746,8 +17883,15 @@ if type(getgenv) == "function" then
         -- v139: restore game visuals (executor eject never did - other players stayed glitched)
         do
             local _lch = LocalPlayer.Character
-            state._clearAvatarTarget()
-            if _lch then
+            local _unloadHadCustom = state.activeAvatarTarget ~= nil or state._avatarAppliedNickname ~= nil
+                or state._avatarPreviewModel ~= nil
+                or (state._avatarOriginalAppearance and next(state._avatarOriginalAppearance) ~= nil)
+            if state._avatarCleanup then
+                pcall(state._avatarCleanup, { restoreAppearance = true, hadTarget = _unloadHadCustom })
+            else
+                state._clearAvatarTarget()
+            end
+            if not state._avatarCleanup and _lch then
                 pcall(function()
                     state._setHeadless(_lch, false)
                 end)
