@@ -1956,19 +1956,124 @@ end
 
 settings = _defaultSettings()
 
-state._setHeadless = function(char, enabled)
-    if not char then return end
-    local head = char:FindFirstChild("Head")
-    local face = char:FindFirstChild("Face")
-    if head then
-        head.Transparency = enabled and 1 or 0
-        head.LocalTransparencyModifier = enabled and 1 or 0
-    end
-    if face then
-        face.Transparency = enabled and 1 or 0
-        if face:IsA("BasePart") then
-            face.LocalTransparencyModifier = enabled and 1 or 0
+do
+    local meshCache = setmetatable({}, { __mode = "k" })
+    local capturedChars = setmetatable({}, { __mode = "k" })
+    local meshProperties = { "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture", "Color" }
+
+    local function readMesh(object)
+        local values = {}
+        for _, property in ipairs(meshProperties) do
+            local ok, value = pcall(function() return object[property] end)
+            if ok and value ~= nil then values[property] = value end
         end
+        return values
+    end
+
+    local function captureMesh(object)
+        if not object or meshCache[object] then return end
+        local children = {}
+        for _, child in ipairs(object:GetChildren()) do
+            if child:IsA("SpecialMesh") then
+                table.insert(children, { object = child, values = readMesh(child) })
+            end
+        end
+        meshCache[object] = { values = readMesh(object), children = children }
+    end
+
+    local function eachHeadObject(char, callback)
+        for _, name in ipairs({ "Head", "Face" }) do
+            local object = char:FindFirstChild(name, true)
+            if object then
+                callback(object)
+                for _, descendant in ipairs(object:GetDescendants()) do callback(descendant) end
+            end
+        end
+        for _, accessory in ipairs(char:GetDescendants()) do
+            if accessory:IsA("Accessory") then
+                local handle = accessory:FindFirstChild("Handle", true)
+                if handle then
+                    callback(handle)
+                    for _, descendant in ipairs(handle:GetDescendants()) do callback(descendant) end
+                end
+            end
+        end
+    end
+
+    local function captureHead(char)
+        if not char or capturedChars[char] then return end
+        capturedChars[char] = true
+        eachHeadObject(char, captureMesh)
+    end
+
+    local function restoreMesh(object)
+        local cached = meshCache[object]
+        if not cached then return end
+        for property, value in pairs(cached.values) do
+            pcall(function() object[property] = value end)
+        end
+        for _, child in ipairs(cached.children) do
+            if child.object and child.object.Parent then
+                for property, value in pairs(child.values) do
+                    pcall(function() child.object[property] = value end)
+                end
+            end
+        end
+        meshCache[object] = nil
+    end
+
+    local function restoreHead(char)
+        if not char then return end
+        eachHeadObject(char, restoreMesh)
+        capturedChars[char] = nil
+    end
+
+    state._restoreCharacterVisibility = function(char)
+        if not char then return end
+        local extra = state.NovaUI and state.NovaUI.Extra
+        if extra and type(extra.RestoreCharacterVisibility) == "function" then
+            pcall(extra.RestoreCharacterVisibility, char)
+        end
+        restoreHead(char)
+        for _, object in ipairs(char:GetDescendants()) do
+            if state.AccT then state.AccT[object] = nil end
+            if object:IsA("BasePart") or object:IsA("Decal") then
+                local root = object:IsA("BasePart") and object.Name == "HumanoidRootPart"
+                pcall(function()
+                    object.Transparency = root and 1 or 0
+                    object.LocalTransparencyModifier = 0
+                end)
+            end
+        end
+        for _, accessory in ipairs(char:GetDescendants()) do
+            if accessory:IsA("Accessory") then
+                local handle = accessory:FindFirstChild("Handle", true)
+                if handle then
+                    pcall(function()
+                        handle.Transparency = 0
+                        handle.LocalTransparencyModifier = 0
+                    end)
+                end
+            end
+        end
+    end
+
+    state._setHeadless = function(char, enabled)
+        if not char then return end
+        if enabled then captureHead(char) end
+        local head = char:FindFirstChild("Head")
+        local face = char:FindFirstChild("Face")
+        if head then
+            head.Transparency = enabled and 1 or 0
+            head.LocalTransparencyModifier = enabled and 1 or 0
+        end
+        if face then
+            face.Transparency = enabled and 1 or 0
+            if face:IsA("BasePart") then
+                face.LocalTransparencyModifier = enabled and 1 or 0
+            end
+        end
+        if not enabled then restoreHead(char) end
     end
 end
 -- v539: copies - camlock must not lock downed bodies by default; the
@@ -4462,6 +4567,10 @@ state._coreGuiSweep = function(tag)
 end
 local function _killAll()
     state._killed = true
+    local extraLoop = state.NovaUI and state.NovaUI.Extra
+    if extraLoop and type(extraLoop.StopSourceLoop) == "function" then
+        pcall(extraLoop.StopSourceLoop)
+    end
     local _avatarHadCustom = state.activeAvatarTarget ~= nil or state._avatarAppliedNickname ~= nil
         or state._avatarPreviewModel ~= nil
         or (state._avatarOriginalAppearance and next(state._avatarOriginalAppearance) ~= nil)
@@ -4753,6 +4862,9 @@ local function _killAll()
     end
     local _extra = state.NovaUI and state.NovaUI.Extra
     if _extra and type(_extra.Unload) == "function" then pcall(_extra.Unload) end
+    if LocalPlayer.Character then
+        pcall(state._restoreCharacterVisibility, LocalPlayer.Character)
+    end
     state._novaWindow = nil
     state._kbHud = nil
     state._kbHudController = nil
@@ -11678,6 +11790,10 @@ _loadConfig = function(name)
 end
 
 _resetToDefaults = function()
+    local extraLoop = state.NovaUI and state.NovaUI.Extra
+    if extraLoop and type(extraLoop.StopSourceLoop) == "function" then
+        pcall(extraLoop.StopSourceLoop)
+    end
     local d = _defaultSettings()
     for k, v in pairs(d) do
         if type(v) == "table" then
@@ -11716,6 +11832,9 @@ _resetToDefaults = function()
             state._accSetHidden(LocalPlayer.Character, false)
             if state._applyKorblox then state._applyKorblox(LocalPlayer.Character, false) end
         end)
+    end
+    if LocalPlayer.Character then
+        pcall(state._restoreCharacterVisibility, LocalPlayer.Character)
     end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
     pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
@@ -12713,6 +12832,10 @@ do
 
     state._avatarCleanup = function(options)
         options = options or {}
+        local extraLoop = state.NovaUI and state.NovaUI.Extra
+        if extraLoop and type(extraLoop.StopSourceLoop) == "function" then
+            pcall(extraLoop.StopSourceLoop)
+        end
         local char = LocalPlayer.Character
         local snapshots = state._avatarOriginalAppearance
         local hadSnapshot = char and snapshots[char] ~= nil
@@ -12761,6 +12884,9 @@ do
             if type(preview.SetState) == "function" then
                 pcall(preview.SetState, preview, { Headless = false, NoAccessories = false, Korblox = false })
             end
+        end
+        if LocalPlayer.Character then
+            pcall(state._restoreCharacterVisibility, LocalPlayer.Character)
         end
         if state._applyFooterAvatar then pcall(state._applyFooterAvatar) end
         return hadTarget

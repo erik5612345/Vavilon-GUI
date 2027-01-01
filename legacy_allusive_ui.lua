@@ -1852,19 +1852,124 @@ end
 
 settings = _defaultSettings()
 
-state._setHeadless = function(char, enabled)
-    if not char then return end
-    local head = char:FindFirstChild("Head")
-    local face = char:FindFirstChild("Face")
-    if head then
-        head.Transparency = enabled and 1 or 0
-        head.LocalTransparencyModifier = enabled and 1 or 0
-    end
-    if face then
-        face.Transparency = enabled and 1 or 0
-        if face:IsA("BasePart") then
-            face.LocalTransparencyModifier = enabled and 1 or 0
+do
+    local meshCache = setmetatable({}, { __mode = "k" })
+    local capturedChars = setmetatable({}, { __mode = "k" })
+    local meshProperties = { "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture", "Color" }
+
+    local function readMesh(object)
+        local values = {}
+        for _, property in ipairs(meshProperties) do
+            local ok, value = pcall(function() return object[property] end)
+            if ok and value ~= nil then values[property] = value end
         end
+        return values
+    end
+
+    local function captureMesh(object)
+        if not object or meshCache[object] then return end
+        local children = {}
+        for _, child in ipairs(object:GetChildren()) do
+            if child:IsA("SpecialMesh") then
+                table.insert(children, { object = child, values = readMesh(child) })
+            end
+        end
+        meshCache[object] = { values = readMesh(object), children = children }
+    end
+
+    local function eachHeadObject(char, callback)
+        for _, name in ipairs({ "Head", "Face" }) do
+            local object = char:FindFirstChild(name, true)
+            if object then
+                callback(object)
+                for _, descendant in ipairs(object:GetDescendants()) do callback(descendant) end
+            end
+        end
+        for _, accessory in ipairs(char:GetDescendants()) do
+            if accessory:IsA("Accessory") then
+                local handle = accessory:FindFirstChild("Handle", true)
+                if handle then
+                    callback(handle)
+                    for _, descendant in ipairs(handle:GetDescendants()) do callback(descendant) end
+                end
+            end
+        end
+    end
+
+    local function captureHead(char)
+        if not char or capturedChars[char] then return end
+        capturedChars[char] = true
+        eachHeadObject(char, captureMesh)
+    end
+
+    local function restoreMesh(object)
+        local cached = meshCache[object]
+        if not cached then return end
+        for property, value in pairs(cached.values) do
+            pcall(function() object[property] = value end)
+        end
+        for _, child in ipairs(cached.children) do
+            if child.object and child.object.Parent then
+                for property, value in pairs(child.values) do
+                    pcall(function() child.object[property] = value end)
+                end
+            end
+        end
+        meshCache[object] = nil
+    end
+
+    local function restoreHead(char)
+        if not char then return end
+        eachHeadObject(char, restoreMesh)
+        capturedChars[char] = nil
+    end
+
+    state._restoreCharacterVisibility = function(char)
+        if not char then return end
+        local extra = state.NovaUI and state.NovaUI.Extra
+        if extra and type(extra.RestoreCharacterVisibility) == "function" then
+            pcall(extra.RestoreCharacterVisibility, char)
+        end
+        restoreHead(char)
+        for _, object in ipairs(char:GetDescendants()) do
+            if state.AccT then state.AccT[object] = nil end
+            if object:IsA("BasePart") or object:IsA("Decal") then
+                local root = object:IsA("BasePart") and object.Name == "HumanoidRootPart"
+                pcall(function()
+                    object.Transparency = root and 1 or 0
+                    object.LocalTransparencyModifier = 0
+                end)
+            end
+        end
+        for _, accessory in ipairs(char:GetDescendants()) do
+            if accessory:IsA("Accessory") then
+                local handle = accessory:FindFirstChild("Handle", true)
+                if handle then
+                    pcall(function()
+                        handle.Transparency = 0
+                        handle.LocalTransparencyModifier = 0
+                    end)
+                end
+            end
+        end
+    end
+
+    state._setHeadless = function(char, enabled)
+        if not char then return end
+        if enabled then captureHead(char) end
+        local head = char:FindFirstChild("Head")
+        local face = char:FindFirstChild("Face")
+        if head then
+            head.Transparency = enabled and 1 or 0
+            head.LocalTransparencyModifier = enabled and 1 or 0
+        end
+        if face then
+            face.Transparency = enabled and 1 or 0
+            if face:IsA("BasePart") then
+                face.LocalTransparencyModifier = enabled and 1 or 0
+            end
+        end
+        if not enabled then restoreHead(char) end
     end
 end
 
@@ -7142,6 +7247,10 @@ state._coreGuiSweep = function(tag)
     if _n > 0 then VAVILON_LOG("[Vavilon] Eject: CoreGui sweep removed " .. _n .. " leftover gui(s) (" .. tostring(tag) .. ")") end
 end
 local function _killAll()
+    local extraLoop = state.NovaUI and state.NovaUI.Extra
+    if extraLoop and type(extraLoop.StopSourceLoop) == "function" then
+        pcall(extraLoop.StopSourceLoop)
+    end
     local _okEj, _errEj = pcall(function()
         -- v167: report the TRUE pre-eject feature state first (the old diag line
         -- printed AFTER the resets, so silent/speed/esp always showed false)
@@ -7388,6 +7497,9 @@ local function _killAll()
     pcall(function() if state._unhookSpread then state._unhookSpread() end end)
     VAVILON_LOG("[Vavilon] Eject: metamethod hooks restore attempted (index/namecall/spread)")
     state._killed = true
+    if LocalPlayer.Character then
+        pcall(state._restoreCharacterVisibility, LocalPlayer.Character)
+    end
     VAVILON_LOG("[Vavilon] Ejected - all visuals removed")
 end
 
@@ -12685,6 +12797,10 @@ _loadConfig = function(name)
 end
 
 _resetToDefaults = function()
+    local extraLoop = state.NovaUI and state.NovaUI.Extra
+    if extraLoop and type(extraLoop.StopSourceLoop) == "function" then
+        pcall(extraLoop.StopSourceLoop)
+    end
     local d = _defaultSettings()
     for k, v in pairs(d) do
         if type(v) == "table" then
@@ -12722,6 +12838,9 @@ _resetToDefaults = function()
             state._accSetHidden(LocalPlayer.Character, false)
             state._applyKorblox(LocalPlayer.Character, false)
         end)
+    end
+    if LocalPlayer.Character then
+        pcall(state._restoreCharacterVisibility, LocalPlayer.Character)
     end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
     pcall(function() _applyBackground(settings.Background.Preset, settings.Background.Custom) end)
@@ -18466,6 +18585,10 @@ do
 
     state._avatarCleanup = function(options)
         options = options or {}
+        local extraLoop = state.NovaUI and state.NovaUI.Extra
+        if extraLoop and type(extraLoop.StopSourceLoop) == "function" then
+            pcall(extraLoop.StopSourceLoop)
+        end
         local char = LocalPlayer.Character
         local hadOriginal = char and state._avatarOriginalDescriptions[char] ~= nil
         local hadTarget = options.hadTarget == true or state._avatarAppliedTarget ~= nil
@@ -18483,6 +18606,9 @@ do
             pcall(function() state._accSetHidden(char, false) end)
             pcall(function() state._applyKorblox(char, false) end)
             if options.restoreAppearance and hadTarget then pcall(state._restoreAvatarAppearance, char) end
+        end
+        if LocalPlayer.Character then
+            pcall(state._restoreCharacterVisibility, LocalPlayer.Character)
         end
         if state._applyFooterAvatar then pcall(state._applyFooterAvatar) end
         return hadTarget

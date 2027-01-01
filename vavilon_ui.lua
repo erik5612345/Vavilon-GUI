@@ -388,6 +388,39 @@ local function visualObjectKinds(object: any): (boolean, boolean)
     return head, accessory
 end
 
+local function readVisualMesh(object: any): any
+    local values = {}
+    for _, property in ipairs({ "MeshId", "TextureId", "Scale", "VertexColor", "WrapTexture", "Color" }) do
+        local ok, value = pcall(function() return object[property] end)
+        if ok and value ~= nil then values[property] = value end
+    end
+    return values
+end
+
+local function captureVisualMesh(object: any): any
+    local children = {}
+    for _, child in ipairs(object:GetChildren()) do
+        if child:IsA("SpecialMesh") then
+            table.insert(children, { object = child, values = readVisualMesh(child) })
+        end
+    end
+    return { values = readVisualMesh(object), children = children }
+end
+
+local function restoreVisualMesh(object: any, original: any)
+    if not original or not original.mesh then return end
+    for property, value in pairs(original.mesh.values) do
+        pcall(function() object[property] = value end)
+    end
+    for _, child in ipairs(original.mesh.children) do
+        if child.object and child.object.Parent then
+            for property, value in pairs(child.values) do
+                pcall(function() child.object[property] = value end)
+            end
+        end
+    end
+end
+
 local function visualBase(object: any)
     local original = visualOriginal[object]
     if not original then
@@ -400,6 +433,7 @@ local function visualBase(object: any)
         original = {
             transparency = transparency,
             ltm = ltm,
+            mesh = captureVisualMesh(object),
         }
         visualOriginal[object] = original
     end
@@ -627,6 +661,7 @@ local function restoreHiddenObject(object: any, transparency: any)
         object.Transparency = base
         object.LocalTransparencyModifier = ltm
     end)
+    restoreVisualMesh(object, original)
 end
 
 local function restoreToolTree(tool: any)
@@ -1188,6 +1223,58 @@ local function onAppearanceLoaded(character: any)
     end)
 end
 
+function Extra.StopSourceLoop(): boolean
+    unbind()
+    return true
+end
+
+function Extra.RestoreCharacterVisibility(_character: any): boolean
+    state.generation += 1
+    state.target = nil
+    state.appliedTarget = nil
+    state.korblox = false
+    state.appliedKorblox = false
+    state.headless = false
+    state.noAccessories = false
+    unbind()
+    stopEmoteTrack()
+    local clone = state.clone
+    state.clone = nil
+    if clone then pcall(function() clone:Destroy() end) end
+    state.animationSet = nil
+    for object, transparency in pairs(hidden) do
+        restoreHiddenObject(object, transparency)
+    end
+    table.clear(hidden)
+    local character = _character or LocalPlayer.Character
+    if character then
+        for _, object in ipairs(character:GetDescendants()) do
+            restoreVisualMesh(object, visualOriginal[object])
+            if object:IsA("BasePart") or object:IsA("Decal") then
+                local root = object:IsA("BasePart") and object.Name == "HumanoidRootPart"
+                pcall(function()
+                    object.Transparency = root and 1 or 0
+                    object.LocalTransparencyModifier = 0
+                end)
+            end
+        end
+        for _, accessory in ipairs(character:GetDescendants()) do
+            if accessory:IsA("Accessory") then
+                local handle = accessory:FindFirstChild("Handle", true)
+                if handle then
+                    pcall(function()
+                        handle.Transparency = 0
+                        handle.LocalTransparencyModifier = 0
+                    end)
+                end
+            end
+        end
+    end
+    table.clear(visualOriginal)
+    table.clear(visualApplied)
+    return true
+end
+
 function Extra.Unload()
     state.generation += 1
     state.target, state.korblox = nil, false
@@ -1198,7 +1285,7 @@ function Extra.Unload()
     end
     table.clear(lifeConnections)
     local hadShell = state.clone ~= nil
-    removeShell()
+    Extra.RestoreCharacterVisibility(LocalPlayer.Character)
     if hadShell then
         writeAnimations(LocalPlayer.Character, nil)
         syncEmotes(descriptionCache[LocalPlayer.UserId])
