@@ -7033,7 +7033,7 @@ local function _buildPageContent(page, tabName)
         end
         return panel
     end
-    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Rage" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer" or tabName == "avatar")
+    local twoCol = (tabName == "Silent Aim" or tabName == "Combat" or tabName == "Shop" or tabName == "Visuals" or tabName == "ESP" or tabName == "Misc" or tabName == "Skin Changer" or tabName == "avatar")
     local panelTitle = "Options"
     if tabName == "Combat" then
         panelTitle = "CAMLOCK"
@@ -7042,7 +7042,6 @@ local function _buildPageContent(page, tabName)
     end
     local panel = page:AddCard(panelTitle, twoCol and 0 or "full")
     local panelR = nil
-    local panelOrbit, panelResolver
     if twoCol and tabName ~= "Rage" then
         local rightTitle = tabName == "Combat" and "CAMLOCK PREDICTION" or "Extra"
         if tabName == "Silent Aim" then rightTitle = "PREDICTION" end
@@ -7061,11 +7060,6 @@ local function _buildPageContent(page, tabName)
     state._novaHitboxPreview = nil
     state._novaAvatarPreview = nil
     state._novaWeaponPreview = nil
-    if tabName == "Rage" then
-        panelOrbit = page:AddCard("ORBIT & MISC", 0)
-        panelResolver = page:AddCard("RESOLVER", 0)
-    end
-
         if tabName == "Silent Aim" then
             do
     (function()
@@ -7849,64 +7843,6 @@ end
                 settings.Hitbox.Targets = text
                 _novaPreviewChanged()
             end)
-
-            rageToggle(panelOrbit, "Orbit", settings.Strafe.Enabled, "strafe_enabled", function(value)
-                settings.Strafe.Enabled = value
-                if not value then _strafeTarget = nil end
-            end)
-            if settings.Strafe.Enabled then
-                local bind = panelOrbit:AddKeybind("Orbit Select Bind", settings.Strafe.Bind, function(key)
-                    _playClick()
-                    settings.Strafe.Bind = key
-                    _novaPreviewChanged()
-                end)
-                local startListening = bind.StartListening
-                local stopListening = bind.StopListening
-                bind.StartListening = function(self)
-                    _keybindCapture = true
-                    startListening(self)
-                end
-                bind.StopListening = function(self)
-                    _keybindCapture = false
-                    stopListening(self)
-                end
-                rageSlider(panelOrbit, "Orbit Select Distance", 50, 5000, settings.Strafe.SelectRadius, "strafe_select", 1, function(value)
-                    settings.Strafe.SelectRadius = value
-                end)
-                rageSlider(panelOrbit, "Orbit Radius", 5, 100, settings.Strafe.Radius, "strafe_radius", 1, function(value)
-                    settings.Strafe.Radius = value
-                end)
-                rageSlider(panelOrbit, "Orbit Speed", 1, 500, settings.Strafe.Speed, "strafe_speed", 1, function(value)
-                    settings.Strafe.Speed = value
-                end)
-                rageSlider(panelOrbit, "Orbit Height", 0, 200, settings.Strafe.Height, "strafe_height", 1, function(value)
-                    settings.Strafe.Height = value
-                end)
-            end
-            if state.GameProfile ~= "HoodCustoms" and not (state._isCopy and state._siStatic and not state._copyHas.armor) then
-                rageToggle(panelOrbit, "Auto Armor", settings.AutoArmor.Enabled, "autoarmor_enabled", function(value)
-                    settings.AutoArmor.Enabled = value
-                end)
-                if settings.AutoArmor.Enabled then
-                    panelOrbit:AddLabel("Buys armor when it drops to 20%", 13)
-                end
-            end
-            rageToggle(panelOrbit, "Return After Death", settings.Misc.ReturnDeath, "returndeath", function(value)
-                settings.Misc.ReturnDeath = value
-            end)
-            panelOrbit:AddFixedLabel("Bannable", 13, Color3.fromRGB(201, 74, 90))
-
-            rageToggle(panelResolver, "Resolver", settings.Resolver.Enabled, "resolver_enabled", function(value)
-                settings.Resolver.Enabled = value
-            end)
-            if settings.Resolver.Enabled then
-                rageSlider(panelResolver, "Forgiveness", 0, 20, settings.Resolver.Forgiveness, "resolver_forg", 0.1, function(value)
-                    settings.Resolver.Forgiveness = value
-                end)
-                rageSlider(panelResolver, "Refresh Time (s)", 0.1, 10, settings.Resolver.Refresh, "resolver_refr", 0.1, function(value)
-                    settings.Resolver.Refresh = value
-                end)
-            end
 
         elseif tabName == "Skin Changer" then
             local _scTab = shared.Saved and shared.Saved.GunModifiers and shared.Saved.GunModifiers.SkinChanger
@@ -11606,8 +11542,15 @@ _loadConfig = function(name)
         end
         if _Camlock then
             local camlockActive = settings.Camlock.Active == true
-            _camDisable()
-            if settings.Camlock.Enabled and (settings.Camlock.Mode == "Always" or camlockActive) then pcall(_camEnable) end
+            if not settings.Camlock.Enabled or (not camlockActive and settings.Camlock.Mode ~= "Always") then
+                _camDisable()
+            elseif _Camlock.Active and _camTargetValid(_Camlock.Target) then
+                settings.Camlock.Active = true
+                state._camlockActive = true
+                _Camlock.bind()
+            else
+                pcall(_camEnable)
+            end
         end
         if state._novaWindow then
             local accentColor = themes[state.Current].Accent
