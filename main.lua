@@ -2934,25 +2934,34 @@ local function _getTarget(fov, forceScan)
     local _myChar = LocalPlayer.Character
     local _myRoot = _myChar and _myChar:FindFirstChild("HumanoidRootPart")
     local _origin = _myRoot and _myRoot.Position or camera.CFrame.Position
-    local _maxDist = settings.Silent.MaxDist or 500
+    local _maxDist = tonumber(settings.Silent.MaxDist) or 500
     if _maxDist <= 0 then _maxDist = 500 end
-    if (settings.Strafe.Enabled or settings.AutoTarget.Enabled) and not forceScan and _strafeTarget then
-        local schar = _strafeTarget and _strafeTarget.Character
+    local preferred = nil
+    if _Camlock.Active and _Camlock.Target then
+        preferred = _Camlock.Target
+    elseif settings.Strafe.Enabled or settings.AutoTarget.Enabled then
+        preferred = _strafeTarget
+    end
+    if preferred and not forceScan then
+        local schar = preferred.Character
         local shum = schar and schar:FindFirstChildOfClass("Humanoid")
         if shum and (not settings.Silent.Live or (shum.Health > 0 and not _checkKnock(schar)))
-            and not state._isWhitelisted(_strafeTarget) then
+            and not state._isWhitelisted(preferred) then
             local spart = _aimPartOf(schar)
             if spart and (spart.Position - _origin).Magnitude <= _maxDist and ((not settings.Silent.Wall or _silentWallClear(spart)) or (settings.Silent.VoidTarget and _voidLike(spart))) then
-                state._lastSilentPlr = _strafeTarget
+                state._lastSilentPlr = preferred
                 return spart
             end
         end
     end
+    local fovLimit = tonumber(fov or settings.Silent.FOV) or 1000
     local best, bestPlr = nil, nil
-    local bestDist = fov or settings.Silent.FOV
+    local bestDist = fovLimit
     local priOnly = settings.Silent.PriorityOnly
+    local stickyPlr = state._lastSilentPlr
+    local stickyDist = nil
     do
-        local _lp = state._lastSilentPlr
+        local _lp = stickyPlr
         if _lp and _lp.Parent and not state._isWhitelisted(_lp) then
             if not priOnly or state._isPriority(_lp) then
                 local _lc = _lp.Character
@@ -2963,10 +2972,11 @@ local function _getTarget(fov, forceScan)
                         local _lpos, _lon = camera:WorldToViewportPoint(_lpart.Position)
                         if _lon and _lpos.Z > 0 then
                             local _ld = (services._vector2New(_lpos.X, _lpos.Y) - mpos).Magnitude
-                            if _ld <= bestDist and (not settings.Silent.Wall or _silentWallClear(_lpart)) then
+                            if _ld <= fovLimit and (not settings.Silent.Wall or _silentWallClear(_lpart)) then
                                 bestDist = _ld
                                 best = _lpart
                                 bestPlr = _lp
+                                stickyDist = _ld
                             end
                         end
                     end
@@ -2987,12 +2997,18 @@ local function _getTarget(fov, forceScan)
                         local dist = (services._vector2New(pos.X, pos.Y) - mpos).Magnitude
                         local visible = on and pos.Z > 0
                         local voidTarget = settings.Silent.VoidTarget and _voidLike(part)
-                        if (visible or voidTarget) and dist <= bestDist then
+                        if (visible or voidTarget) and dist <= fovLimit then
                             local clear = visible and (not settings.Silent.Wall or _silentWallClear(part))
                             if clear or (voidTarget and not visible) then
-                                bestDist = dist
-                                best = part
-                                bestPlr = v
+                                local replace = best == nil or dist < bestDist
+                                if stickyDist and bestPlr == stickyPlr then
+                                    replace = dist + 12 < bestDist
+                                end
+                                if replace then
+                                    bestDist = dist
+                                    best = part
+                                    bestPlr = v
+                                end
                             end
                         end
                     end
@@ -3111,20 +3127,13 @@ local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
     local _mouseNow = _mouseViewportPosition()
-    local _cacheCameraPos = camera and camera.CFrame.Position or nil
-    local _cacheSelfChar = LocalPlayer.Character
-    local _cacheSelfRoot = _cacheSelfChar and _cacheSelfChar:FindFirstChild("HumanoidRootPart")
-    local _cacheSelfPos = _cacheSelfRoot and _cacheSelfRoot.Position or _cacheCameraPos
     local automatic = state._atAimOn
+        or (_Camlock.Active and _Camlock.Target ~= nil)
         or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
     local _cacheValid = state._aimCacheAutomatic == automatic
         and state._aimCacheWall == settings.Silent.Wall
-        and _cacheCameraPos and state._aimCacheCamera
-        and (state._aimCacheCamera - _cacheCameraPos).Magnitude < 0.05
-        and _cacheSelfPos and state._aimCacheSelf
-        and (state._aimCacheSelf - _cacheSelfPos).Magnitude < 0.05
         and (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
-        and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 1
+        and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 8
     if _cacheValid and _aimPartCache and state._aimCachePos then
         local _okMove, _move = pcall(function() return (_aimPartCache.Position - state._aimCachePos).Magnitude end)
         if not _okMove or _move >= 1 then _cacheValid = false end
@@ -3137,44 +3146,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     end
     local pos, tgtPart = nil, nil
     services._pcall(function()
-        local target
-        if automatic then
-            target = _getTarget()
-        else
-            local best, bestPlr = nil, nil
-            local bestDist = math.huge
-            local fov = tonumber(settings.Silent.FOV) or 1000
-            local maxDist = tonumber(settings.Silent.MaxDist) or 500
-            if maxDist <= 0 then maxDist = 500 end
-            local myChar = LocalPlayer.Character
-            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-            local origin = myRoot and myRoot.Position or camera.CFrame.Position
-            for _, player in services._ipairs(services._players:GetPlayers()) do
-                local character = player.Character
-                if player ~= LocalPlayer and character and not state._isWhitelisted(player)
-                    and (not settings.Silent.PriorityOnly or state._isPriority(player)) then
-                    local humanoid = character:FindFirstChildOfClass("Humanoid")
-                    if humanoid and (not settings.Silent.Live or (humanoid.Health > 0 and not _checkKnock(character))) then
-                        local part = _aimPartOf(character)
-                        if part and part.Parent and (part.Position - origin).Magnitude <= maxDist then
-                            local screen, onScreen = camera:WorldToViewportPoint(part.Position)
-                            if screen and onScreen and screen.Z > 0 then
-                                local dist = (Vector2.new(screen.X, screen.Y) - _mouseNow).Magnitude
-                                if dist <= fov and dist < bestDist then
-                                    if not settings.Silent.Wall or _silentWallClear(part) then
-                                        bestDist = dist
-                                        best = part
-                                        bestPlr = player
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-            target = best
-            state._lastSilentPlr = bestPlr
-        end
+        local target = _getTarget()
         if automatic and target and settings.Silent.Wall and not _silentWallClear(target) then
             target = nil
         end
@@ -3227,8 +3199,6 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     state._aimCachePos = tgtPart and tgtPart.Position or nil
     state._aimCacheAutomatic = automatic
     state._aimCacheWall = settings.Silent.Wall
-    state._aimCacheCamera = _cacheCameraPos
-    state._aimCacheSelf = _cacheSelfPos
     _aimCacheTime = now
     return pos, tgtPart
 end)
@@ -3379,6 +3349,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
         local silentPart, silentAllowed, silentAimPos, silentLimit
         local silentActive = _silentOn() and typeof(_origin) == "Vector3"
         local automatic = state._atAimOn
+            or (_Camlock.Active and _Camlock.Target ~= nil)
             or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
         local silentBlocked = false
         if silentActive then
@@ -3451,10 +3422,6 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
             end
         end
         if silentBlocked then
-            if typeof(silentAimPos) == "Vector3" then
-                local blockedOffset = silentAimPos - _origin
-                if blockedOffset.Magnitude > 0.001 then return blockedOffset.Unit, 0.001 end
-            end
             return Vector3.new(0, 1, 0), 0.001
         end
         local _results = state._vavilonGunPack(_old(origin, maxDist, ...))
