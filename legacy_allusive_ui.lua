@@ -10019,7 +10019,7 @@ local function _buildPageContent(page, tabName)
                         _playClick()
                         -- v209: track the picked player so the Spectate dock
                         -- button actually has someone to watch
-                        state._tgtSel = { [v.UserId] = true }
+                        state._tgtSel = state._tgtSel or {}
                         if state.PlayerTags[v.UserId] == "autotarget" then
                             state.PlayerTags[v.UserId] = nil
                             if state._atTagAt then state._atTagAt[v.UserId] = nil end
@@ -10030,6 +10030,7 @@ local function _buildPageContent(page, tabName)
                             if state._atRetaliate then state._atRetaliate[v.UserId] = nil end
                         else
                             state.PlayerTags[v.UserId] = "autotarget"
+                            state._tgtSel[v.UserId] = true
                             -- v301: remember WHEN it was tagged - newest selection attacks first
                             state._atTagAt = state._atTagAt or {}
                             state._atTagAt[v.UserId] = os.clock()
@@ -10048,7 +10049,8 @@ local function _buildPageContent(page, tabName)
                                 state.PlayerTags[v.UserId] = "autotarget"
                                 state._atTagAt = state._atTagAt or {}
                                 state._atTagAt[v.UserId] = os.clock()
-                                state._tgtSel = { [v.UserId] = true }
+                                state._tgtSel = state._tgtSel or {}
+                                state._tgtSel[v.UserId] = true
                             else
                                 state.PlayerTags[v.UserId] = nil
                             end
