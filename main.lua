@@ -3131,7 +3131,6 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
         or (_Camlock.Active and _Camlock.Target ~= nil)
         or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
     local _cacheValid = state._aimCacheAutomatic == automatic
-        and state._aimCacheWall == settings.Silent.Wall
         and (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
         and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 8
     if _cacheValid and _aimPartCache and state._aimCachePos then
@@ -3139,17 +3138,11 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
         if not _okMove or _move >= 1 then _cacheValid = false end
     end
     if _cacheValid then
-        if not _aimPartCache or not settings.Silent.Wall or _silentWallClear(_aimPartCache) then
-            return _aimCache, _aimPartCache
-        end
-        _cacheValid = false
+        return _aimCache, _aimPartCache
     end
     local pos, tgtPart = nil, nil
     services._pcall(function()
         local target = _getTarget()
-        if automatic and target and settings.Silent.Wall and not _silentWallClear(target) then
-            target = nil
-        end
         if not target or not target.Parent then return end
         tgtPart = target
         local pred = tonumber(_silentPrediction()) or 0
@@ -3198,7 +3191,6 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     state._aimCacheMouse = _mouseNow
     state._aimCachePos = tgtPart and tgtPart.Position or nil
     state._aimCacheAutomatic = automatic
-    state._aimCacheWall = settings.Silent.Wall
     _aimCacheTime = now
     return pos, tgtPart
 end)
@@ -3284,16 +3276,14 @@ __ctnEnv.HB_CLAMP = CTN_NO_VIRTUALIZE(function(pos, preferredPart, origin)
     return pos
 end)
 
-state._silentGunWallClear = function(origin, part, targetPosition)
-    if not settings.Silent.Wall then return true, nil end
-    if typeof(origin) ~= "Vector3" or not part or not part.Parent then return false, nil end
+state._silentGunWallClear = function(origin, part)
+    if not settings.Silent.Wall then return true end
+    if typeof(origin) ~= "Vector3" or not part or not part.Parent then return false end
     local player = _charPlayer(part)
-    if not player or not player.Character then return false, nil end
-    local destination = targetPosition or part.Position
-    if typeof(destination) ~= "Vector3" then return false, nil end
-    local offset = destination - origin
+    if not player or not player.Character then return false end
+    local offset = part.Position - origin
     local distance = offset.Magnitude
-    if distance <= 0.001 or distance ~= distance then return false, nil end
+    if distance <= 0.001 or distance ~= distance then return false end
     local params = state._silentGunWallParams
     if not params then
         params = RaycastParams.new()
@@ -3305,9 +3295,7 @@ state._silentGunWallClear = function(origin, part, targetPosition)
     if LocalPlayer.Character then table.insert(ignore, LocalPlayer.Character) end
     table.insert(ignore, player.Character)
     params.FilterDescendantsInstances = ignore
-    local ok, hit = pcall(function() return workspace:Raycast(origin, offset, params) end)
-    if not ok then return false, nil end
-    return hit == nil, hit
+    return workspace:Raycast(origin, offset, params) == nil
 end
 
 state._vavilonGunPack = table.pack or function(...)
@@ -3351,7 +3339,6 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
         local automatic = state._atAimOn
             or (_Camlock.Active and _Camlock.Target ~= nil)
             or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
-        local silentBlocked = false
         if silentActive then
             local okAim, sdir, sdist = pcall(function()
                 local aimPos, aimPart = _silentAimPos()
@@ -3385,6 +3372,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                     local mouse = _mouseViewportPosition()
                     if (Vector2.new(screen.X, screen.Y) - mouse).Magnitude > fov then return nil end
                 end
+                if not state._silentGunWallClear(_origin, aimPart) then return nil end
                 local predictedOffset = aimPos - _origin
                 local predictedDistance = predictedOffset.Magnitude
                 if predictedDistance ~= predictedDistance then return nil end
@@ -3392,19 +3380,6 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                     if predictedDistance <= 0.0001 then return nil end
                     aimPos = _origin + predictedOffset.Unit * limit
                     silentAimPos = aimPos
-                end
-                local wallClear, wallHit = state._silentGunWallClear(_origin, aimPart, aimPos)
-                if not wallClear then
-                    local hitPlayer = wallHit and _charPlayer(wallHit.Instance) or nil
-                    if wallHit and wallHit.Position and not hitPlayer then
-                        local wallOffset = wallHit.Position - _origin
-                        local wallDistance = wallOffset.Magnitude
-                        if wallDistance > 0.001 and wallDistance == wallDistance then
-                            return wallOffset.Unit, math.max(wallDistance - 0.5, 0.001)
-                        end
-                    end
-                    silentBlocked = true
-                    return nil
                 end
                 silentAllowed = true
                 return _aimDirection(_origin, aimPos, limit)
@@ -3420,9 +3395,6 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
                     return fallbackDir, fallbackDist
                 end
             end
-        end
-        if silentBlocked then
-            return Vector3.new(0, 1, 0), 0.001
         end
         local _results = state._vavilonGunPack(_old(origin, maxDist, ...))
         local fdir, fdist = _results[1], _results[2]
@@ -3497,14 +3469,6 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
             if _mth ~= "FireServer" or state._killed or __ctnEnv.CTN_DEAD() then return _namecall(self, ...) end
             local _n = select("#", ...)
             local args = { ... }
-            if not (_gh and _old) and _mth == "FireServer" and args[1] == "Shoot" and _silentOn() and settings.Silent.Wall then
-                local wallOrigin = camera and camera.CFrame.Position
-                local wallPos, wallPart = _silentAimPos()
-                if wallPart and (typeof(wallPos) ~= "Vector3"
-                    or not state._silentGunWallClear(wallOrigin, wallPart, wallPos)) then
-                    return
-                end
-            end
             -- v416: first 3 shots always print the silent state - this is the
             -- only way to see whether silent picked a target and where it
             -- pointed, without asking the user to pre-set VAVILON_DEBUG
@@ -3540,13 +3504,13 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 if args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" then
                     -- Da Hood path (unchanged since v156)
                     local npos, npart = _silentAimPos()
-                    if npos and npart and (not settings.Silent.Wall or state._silentGunWallClear(camera and camera.CFrame.Position, npart, npos)) then args[2] = npos end
+                    if npos then args[2] = npos end
                 elseif state.GameProfile == "HoodCustoms" and args[1] == "GetMousePos" then
                     -- v305: Hood Customs path - its client reports the aim point
                     -- through a separate GetMousePos packet; Da Hood never sends
                     -- this command, so the Da Hood branch above is untouched
                     local npos, npart = _silentAimPos()
-                    if npos and npart and (not settings.Silent.Wall or state._silentGunWallClear(camera and camera.CFrame.Position, npart, npos)) then args[2] = npos end
+                    if npos then args[2] = npos end
                 end
             end
             if settings.Hitbox.Enabled and not _silentOn() and (args[1] == "UpdateMousePos" or args[1] == "UpdateMousePosUnscoped" or args[1] == "GetMousePos") and typeof(args[2]) == "Vector3" then
@@ -3622,12 +3586,10 @@ state._installIndexHook = CTN_NO_VIRTUALIZE(function()
                 if state._killed or __ctnEnv.CTN_DEAD() then return _oldIndex(t, k) end
                 if settings.Silent.Enabled and _silentOn() and not (_gh and _old and not state._isCopy and state.GameProfile == "DaHood") then
                     local pos, part = _silentAimData()
-                    if part and part.Parent and typeof(pos) == "Vector3" then
-                        local origin = camera and camera.CFrame.Position
-                        if not settings.Silent.Wall or state._silentGunWallClear(origin, part, pos) then
-                            if k == "Target" then return part end
-                            if pos.X == pos.X and pos.Y == pos.Y and pos.Z == pos.Z then return CFrame.new(pos) end
-                        end
+                    if part and part.Parent then
+                        if k == "Target" then return part end
+                        local clampedPos = __ctnEnv.HB_CLAMP(pos, part)
+                        if clampedPos and clampedPos.X == clampedPos.X then return CFrame.new(clampedPos) end
                     end
                 end
             end
@@ -16482,7 +16444,7 @@ table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO
     if not screen or not onScreen or screen.Z <= 0 or fov <= 0 then return end
     if (Vector2.new(screen.X, screen.Y) - _mouseViewportPosition()).Magnitude > fov then return end
     local origin = cam.CFrame.Position
-    if not state._silentGunWallClear(origin, aimPart, aimPos) then return end
+    if not state._silentGunWallClear(origin, aimPart) then return end
     local limit = tonumber(settings.Silent.MaxDist) or 500
     if limit <= 0 then limit = 500 end
     local toolRange = state._triggerToolRange and state._triggerToolRange(tool) or 0
