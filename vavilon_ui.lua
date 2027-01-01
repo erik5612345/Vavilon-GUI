@@ -11459,8 +11459,9 @@ function ControlsSection:Slider(name, min, max, default, step, callback, options
         typing = true
         readout.Text = options.Format and formatted(value) or tostring(value)
     end)
-    self.page:_watch(readout.FocusLost, function(_, text)
+    self.page:_watch(readout.FocusLost, function()
         typing = false
+        local text = readout.Text
         local parsed
         if options.Parse then
             parsed = options.Parse(text)
