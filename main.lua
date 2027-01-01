@@ -272,9 +272,9 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local mouse = LocalPlayer:GetMouse()
 local camera = workspace.CurrentCamera
 local function _mouseViewportPosition()
-    local ok, position = pcall(function() return services.UIS:GetMouseLocation() end)
-    if ok and position then return Vector2.new(position.X, position.Y) end
     local gi = services.GuiService:GetGuiInset()
+    local ok, position = pcall(function() return services.UIS:GetMouseLocation() end)
+    if ok and position then return Vector2.new(position.X - gi.X, position.Y - gi.Y) end
     return Vector2.new(mouse.X - gi.X, mouse.Y - gi.Y)
 end
 
@@ -3124,18 +3124,24 @@ state._silentResolverPos = CTN_NO_VIRTUALIZE(function(target, troot, vel, pred, 
 end)
 
 local _aimCache, _aimPartCache, _aimCacheTime = nil, nil, 0
+local _aimFrame = 0
+table.insert(state.Connections, services.RunService.RenderStepped:Connect(CTN_NO_VIRTUALIZE(function()
+    _aimFrame = _aimFrame + 1
+end)))
 local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     local now = services._osClock()
     local _mouseNow = _mouseViewportPosition()
     local automatic = state._atAimOn
         or (_Camlock.Active and _Camlock.Target ~= nil)
         or ((settings.Strafe.Enabled or settings.AutoTarget.Enabled) and _strafeTarget ~= nil)
+    local _frameCache = _aimFrame > 0 and state._aimCacheFrame == _aimFrame
     local _cacheValid = state._aimCacheAutomatic == automatic
-        and (now - _aimCacheTime) < 0.025 and (not _aimPartCache or _aimPartCache.Parent)
-        and state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 8
+        and (not _aimPartCache or _aimPartCache.Parent)
+        and (_frameCache or (now - _aimCacheTime) < 0.025)
+        and (_frameCache or (state._aimCacheMouse and (_mouseNow - state._aimCacheMouse).Magnitude < 8))
     if _cacheValid and _aimPartCache and state._aimCachePos then
         local _okMove, _move = pcall(function() return (_aimPartCache.Position - state._aimCachePos).Magnitude end)
-        if not _okMove or _move >= 1 then _cacheValid = false end
+        if not _okMove or (not _frameCache and _move >= 1) then _cacheValid = false end
     end
     if _cacheValid then
         return _aimCache, _aimPartCache
@@ -3191,6 +3197,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
     state._aimCacheMouse = _mouseNow
     state._aimCachePos = tgtPart and tgtPart.Position or nil
     state._aimCacheAutomatic = automatic
+    state._aimCacheFrame = _aimFrame
     _aimCacheTime = now
     return pos, tgtPart
 end)
