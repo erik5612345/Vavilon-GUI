@@ -11997,6 +11997,9 @@ function Section.AddKeybind(self, label, initialBind, callback)
 	function wrapper:SetKey(value, silent) self:SetValue(value, silent) end
 	button.Activated:Connect(function() wrapper:StartListening() end)
 	wrapper.Instance = button
+	if button.Destroying then
+		button.Destroying:Connect(function() wrapper:StopListening() end)
+	end
 	return wrapper
 end
 
