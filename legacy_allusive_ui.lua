@@ -1803,7 +1803,7 @@ end
 
 local function _defaultSettings()
     return {
-    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1, AutoShoot = false },
+    Silent = { Enabled = false, Mode = "Always", Active = false, Bind = "B", FOV = 1000, MaxDist = 500, Spread = 100, Wall = false, Knock = false, Live = true, AimPart = "Head", ShowCircle = false, Prediction = 0, PredictionEnabled = true, PredictionX = 1, PredictionY = 1, PredictionZ = 1, AutoPrediction = false, PriorityOnly = false, FastLead = false, VoidTarget = false, Hookless = state._isCopy, LeadScale = 1, AutoShoot = false },
     Camlock = {
         Enabled = false, ToggleKey = "C", Mode = "Toggle", AutoToggle = false,
         HitPart = "HumanoidRootPart", EasingStyle = "Quad", EasingDirection = "Out",
@@ -1866,10 +1866,35 @@ state._setHeadless = function(char, enabled)
     end
 end
 
+state._applyKorblox = function(char, enabled)
+    if not char then return end
+    for _, partName in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot", "RightLeg" }) do
+        local part = char:FindFirstChild(partName)
+        if part then
+            local cached = state.KorbloxCache[part]
+            if enabled then
+                if not cached then
+                    cached = { mat = part.Material, col = part.Color, tr = part.Transparency }
+                    state.KorbloxCache[part] = cached
+                end
+                pcall(function() part.Transparency = 1 end)
+            elseif cached then
+                pcall(function()
+                    part.Material = cached.mat
+                    part.Color = cached.col
+                    part.Transparency = cached.tr or 0
+                end)
+                state.KorbloxCache[part] = nil
+            end
+        end
+    end
+end
+
 state._applyAvatarVisualState = function(char)
     if not char then return end
     state._setHeadless(char, settings.Avatar.Headless)
     state._accSetHidden(char, settings.Avatar.NoAccessories)
+    state._applyKorblox(char, settings.Avatar.Korblox)
 end
 -- v539: copies - camlock must not lock downed bodies by default; the
 -- universal knock check (works even when the copy renames the K.O flag)
@@ -2186,8 +2211,12 @@ local function _camGetHitPosition(Target)
     if not HitPosition then return nil end
     if settings.Camlock.PredictionEnabled and not (settings.Sticky and settings.Sticky.Enabled) then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
-        if RootPart then
-            HitPosition = HitPosition + RootPart.Velocity * services._vector3New(settings.Camlock.PredictionX, settings.Camlock.PredictionY, settings.Camlock.PredictionZ)
+        local velocity = RootPart and (RootPart.Velocity or RootPart.AssemblyLinearVelocity)
+        if velocity then
+            local predictionX = tonumber(settings.Camlock.PredictionX) or 0
+            local predictionY = tonumber(settings.Camlock.PredictionY) or 0
+            local predictionZ = tonumber(settings.Camlock.PredictionZ) or 0
+            HitPosition = HitPosition + services._vector3New(velocity.X * predictionX, velocity.Y * predictionY, velocity.Z * predictionZ)
         end
     end
     return HitPosition
@@ -2891,7 +2920,7 @@ local function _silentTrackReset(root)
     _trackRoot = root
     _trackPos = root.Position
     _trackTime = services._osClock()
-    _trackVel = root.Velocity
+    _trackVel = root.Velocity or root.AssemblyLinearVelocity or services._vector3New()
     if _trackVel.Magnitude > 600 then _trackVel = _trackVel.Unit * 600 end
     if _trackVel.X ~= _trackVel.X then _trackVel = services._vector3New() end
 end
@@ -2919,11 +2948,13 @@ local _pingTable = {
     { 60, 70, 0.1229 }, { 50, 60, 0.1225 }, { 0, 50, 0.1256 },
 }
 local function _silentPrediction()
-    if not settings.Silent.AutoPrediction then return settings.Silent.Prediction end
+    if settings.Silent.PredictionEnabled == false then return 0 end
+    local manual = tonumber(settings.Silent.Prediction) or 0
+    if not settings.Silent.AutoPrediction then return manual end
     local ok, ping = services._pcall(function()
         return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
     end)
-    if not ok or type(ping) ~= "number" then return settings.Silent.Prediction end
+    if not ok or type(ping) ~= "number" then return manual end
     for _, e in services._ipairs(_pingTable) do
         if ping >= e[1] and ping < e[2] then return e[3] end
     end
@@ -2931,6 +2962,7 @@ local function _silentPrediction()
 end
 
 state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
+    pred = tonumber(pred) or 0
     local lead = pred
     if not settings.Silent.AutoPrediction then
         if settings.Silent.FastLead then
@@ -2940,9 +2972,10 @@ state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
         end
     end
     if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
-    local yDamp = 0
-    if vertical and math.abs(vel.Y) >= 5 then yDamp = -1 end
-    local leadVel = services._vector3New(vel.X, vel.Y * yDamp, vel.Z)
+    local predictionX = tonumber(settings.Silent.PredictionX) or 1
+    local predictionY = tonumber(settings.Silent.PredictionY) or 1
+    local predictionZ = tonumber(settings.Silent.PredictionZ) or 1
+    local leadVel = services._vector3New(vel.X * predictionX, vel.Y * (vertical and predictionY or 0), vel.Z * predictionZ)
     local offset = leadVel * lead
     if offset.Magnitude > 5 then offset = offset.Unit * 5 end
     return offset
@@ -2990,6 +3023,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             local tchar = target.Parent
             local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
             if troot ~= _trackRoot then _silentTrackReset(troot) end
+            _silentTrack()
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
             pos = state._silentPredictionPos(target, vel, pred)
@@ -3013,6 +3047,7 @@ local _silentAimData; _silentAimData = CTN_NO_VIRTUALIZE(function()
             local tchar = target.Parent
             local troot = (tchar and tchar:FindFirstChild("HumanoidRootPart")) or target
             if troot ~= _trackRoot then _silentTrackReset(troot) end
+            _silentTrack()
             local vel = _trackVel
             if vel.X ~= vel.X or vel.Y ~= vel.Y or vel.Z ~= vel.Z then vel = services._vector3New() end
             local resolvedPos = state._silentResolverPos(target, troot, vel, pred, pos)
@@ -3222,7 +3257,7 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
         if settings.Hitbox.Enabled and typeof(_origin) == "Vector3"
             and typeof(fdir) == "Vector3" and typeof(fdist) == "number" then
             local aimPos = _origin + fdir * fdist
-            local fallbackPart = silentAllowed and _aimPartCache or nil
+            local fallbackPart = silentAllowed and silentPart or nil
             local clamped = __ctnEnv.HB_CLAMP(aimPos, fallbackPart, _origin)
             if clamped ~= aimPos then
                 local off = clamped - _origin
@@ -3339,7 +3374,11 @@ state._installShotHook = CTN_NO_VIRTUALIZE(function()
                 args[2] = __ctnEnv.HB_CLAMP(args[2])
             end
             if settings.Hitbox.Enabled and args[1] == "Shoot" then
-                local shotPart = _silentOn() and _aimPartCache or nil
+                local shotPart
+                if _silentOn() then
+                    local _, currentPart = _silentAimPos()
+                    shotPart = currentPart
+                end
                 if type(args[2]) == "table" and typeof(args[2].AIM) == "Vector3" then
                     local shotOrigin = typeof(args[2].ORIGIN) == "Vector3" and args[2].ORIGIN or nil
                     args[2].AIM = __ctnEnv.HB_CLAMP(args[2].AIM, shotPart, shotOrigin)
@@ -4396,6 +4435,7 @@ local function _applyFooterAvatar()
     if okAV then return resAV end
     return false
 end
+state._applyFooterAvatar = _applyFooterAvatar
 
 task.spawn(_applyFooterAvatar)
 
@@ -7312,26 +7352,14 @@ local function _killAll()
 
         -- v166: one-time eject diagnostics for the plasticine hunt
         VAVILON_LOG("[Vavilon] Eject: diag silent=" .. tostring(settings.Silent.Enabled) .. "/" .. tostring(settings.Silent.Active) .. " namecallHook=" .. tostring(_namecallOk) .. " mouseIndexHook=" .. tostring(_mouseHitOk) .. " spreadHook=" .. tostring(_spreadLib ~= nil and _originalRoll ~= nil))
-        if LocalPlayer.Character then
+        if state._avatarCleanup then
+            pcall(state._avatarCleanup, { restoreAppearance = true })
+        elseif LocalPlayer.Character then
             local char = LocalPlayer.Character
             state._setHeadless(char, false)
-            -- v126: Korblox hides the RIGHT leg, so restore the RIGHT leg (from cache values)
-            for _, pn in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
-                local part = char:FindFirstChild(pn)
-                if part then
-                    local kc = state.KorbloxCache[part]
-                    if kc then
-                        pcall(function() part.Material = kc.mat end)
-                        pcall(function() part.Color = kc.col end)
-                    end
-                    pcall(function() part.Transparency = (kc and kc.tr) or 0 end)
-                end
-            end
-            state.KorbloxCache = setmetatable({}, { __mode = "k" })
+            state._accSetHidden(char, false)
+            state._applyKorblox(char, false)
         end
-        -- v152: bring hidden accessories back (v171: the old call read an undefined
-        -- global char - always nil - so hidden accessories silently stayed hidden)
-        if LocalPlayer.Character then state._accSetHidden(LocalPlayer.Character, false) end
         state._diagProbe("eject+b1", true)
         if _hoverSound then pcall(function() _hoverSound:Destroy() end) end
         if _clickSound then pcall(function() _clickSound:Destroy() end) end
@@ -9597,8 +9625,11 @@ local function _buildPageContent(page, tabName)
                 task.spawn(function()
                     local userId = state._avatarResolveUserId and state._avatarResolveUserId(nick)
                     if not userId then return end
-                    local ok = state._avatarApply and state._avatarApply(userId)
-                    if ok then setPreview(userId) end
+                    local ok = state._avatarApply and state._avatarApply(userId, nick)
+                    if ok then
+                        state._avatarAppliedNickname = nick
+                        setPreview(userId)
+                    end
                 end)
             end
             local row
@@ -12257,7 +12288,7 @@ _saveConfig = function(name)
             Theme = state.Current,
             MenuKey = settings.MenuKey,
             UIScale = settings.UIScale,
-            Silent = { Enabled = settings.Silent.Enabled, AutoShoot = settings.Silent.AutoShoot, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
+            Silent = { Enabled = settings.Silent.Enabled, AutoShoot = settings.Silent.AutoShoot, FOV = settings.Silent.FOV, MaxDist = settings.Silent.MaxDist or 500, Spread = settings.Silent.Spread, Wall = settings.Silent.Wall, Knock = settings.Silent.Knock, Live = settings.Silent.Live, AimPart = settings.Silent.AimPart, ShowCircle = settings.Silent.ShowCircle, Mode = settings.Silent.Mode, Active = settings.Silent.Active, Bind = settings.Silent.Bind, Prediction = settings.Silent.Prediction, PredictionEnabled = settings.Silent.PredictionEnabled ~= false, PredictionX = settings.Silent.PredictionX or 1, PredictionY = settings.Silent.PredictionY or 1, PredictionZ = settings.Silent.PredictionZ or 1, AutoPrediction = settings.Silent.AutoPrediction, PriorityOnly = settings.Silent.PriorityOnly, FastLead = settings.Silent.FastLead, VoidTarget = settings.Silent.VoidTarget, LeadScale = settings.Silent.LeadScale, Hookless = settings.Silent.Hookless },
             Camlock = {
                 Enabled = settings.Camlock.Enabled, ToggleKey = settings.Camlock.ToggleKey, Mode = settings.Camlock.Mode, AutoToggle = settings.Camlock.AutoToggle,
                 HitPart = settings.Camlock.HitPart, EasingStyle = settings.Camlock.EasingStyle, EasingDirection = settings.Camlock.EasingDirection,
@@ -12403,6 +12434,10 @@ _loadConfig = function(name)
             if data.Silent.Active ~= nil then settings.Silent.Active = data.Silent.Active == true and settings.Silent.Enabled == true else settings.Silent.Active = settings.Silent.Enabled == true and settings.Silent.Mode == "Always" or false end
             if data.Silent.Bind ~= nil then loadBind(settings.Silent, "Bind", data.Silent.Bind) end
             if type(data.Silent.Prediction) == "number" then settings.Silent.Prediction = data.Silent.Prediction end
+            if data.Silent.PredictionEnabled ~= nil then settings.Silent.PredictionEnabled = data.Silent.PredictionEnabled == true end
+            if type(data.Silent.PredictionX) == "number" then settings.Silent.PredictionX = data.Silent.PredictionX end
+            if type(data.Silent.PredictionY) == "number" then settings.Silent.PredictionY = data.Silent.PredictionY end
+            if type(data.Silent.PredictionZ) == "number" then settings.Silent.PredictionZ = data.Silent.PredictionZ end
             if data.Silent.AutoPrediction ~= nil then settings.Silent.AutoPrediction = data.Silent.AutoPrediction end
             if data.Silent.FastLead ~= nil then settings.Silent.FastLead = data.Silent.FastLead and true or false end
             if data.Silent.VoidTarget ~= nil then settings.Silent.VoidTarget = data.Silent.VoidTarget and true or false end
@@ -12439,18 +12474,11 @@ _loadConfig = function(name)
             end
         end
         if type(data.Avatar) == "table" then
-            if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless end
-            if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox end
-            if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories end
+            if data.Avatar.Headless ~= nil then settings.Avatar.Headless = data.Avatar.Headless == true end
+            if data.Avatar.Korblox ~= nil then settings.Avatar.Korblox = data.Avatar.Korblox == true end
+            if data.Avatar.NoAccessories ~= nil then settings.Avatar.NoAccessories = data.Avatar.NoAccessories == true end
             if LocalPlayer.Character then
-                pcall(function()
-                    state._setHeadless(LocalPlayer.Character, settings.Avatar.Headless)
-                    if settings.Avatar.NoAccessories then
-                        state._accSetHidden(LocalPlayer.Character, true)
-                    else
-                        state._accSetHidden(LocalPlayer.Character, false)
-                    end
-                end)
+                pcall(function() state._applyAvatarVisualState(LocalPlayer.Character) end)
             end
         end
         if type(data.AntiStomp) == "table" then
@@ -12743,9 +12771,13 @@ _resetToDefaults = function()
     if _vis then
         pcall(_vis.applyWorldVisuals)
     end
-    if LocalPlayer.Character then
+    if state._avatarCleanup then
+        pcall(state._avatarCleanup, { restoreAppearance = true })
+    elseif LocalPlayer.Character then
         pcall(function()
             state._setHeadless(LocalPlayer.Character, false)
+            state._accSetHidden(LocalPlayer.Character, false)
+            state._applyKorblox(LocalPlayer.Character, false)
         end)
     end
     _applySky(settings.Sky.Preset, settings.Sky.Custom)
@@ -18235,7 +18267,12 @@ if type(getgenv) == "function" then
         -- v139: restore game visuals (executor eject never did - other players stayed glitched)
         do
             local _lch = LocalPlayer.Character
-            if _lch then
+            local _unloadHadCustom = state._avatarAppliedTarget ~= nil or state._avatarAppliedNickname ~= nil
+                or (state._avatarOriginalDescriptions and next(state._avatarOriginalDescriptions) ~= nil)
+            if state._avatarCleanup then
+                pcall(state._avatarCleanup, { restoreAppearance = true, hadTarget = _unloadHadCustom })
+            end
+            if not state._avatarCleanup and _lch then
                 pcall(function()
                     state._setHeadless(_lch, false)
                 end)
@@ -18352,6 +18389,67 @@ do
         end
         return nil
     end
+    state._avatarOriginalDescriptions = state._avatarOriginalDescriptions or setmetatable({}, { __mode = "k" })
+
+    local function avatarRememberOriginal(char, humanoid)
+        if not char or not humanoid or state._avatarOriginalDescriptions[char] then return end
+        local original
+        if humanoid.GetAppliedDescription then
+            local ok, description = pcall(function() return humanoid:GetAppliedDescription() end)
+            if ok then original = description end
+        end
+        if not original then
+            local ok, description = pcall(function()
+                return Players:GetHumanoidDescriptionFromUserIdAsync(LocalPlayer.UserId)
+            end)
+            if ok then original = description end
+        end
+        if original then state._avatarOriginalDescriptions[char] = original end
+    end
+
+    state._restoreAvatarAppearance = function(char)
+        local original = char and state._avatarOriginalDescriptions[char]
+        if not original then return false end
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        if not humanoid then return false end
+        local ok = pcall(function()
+            if humanoid.ApplyDescription then
+                humanoid:ApplyDescription(original)
+            else
+                humanoid:ApplyDescriptionAsync(original)
+            end
+        end)
+        if ok then
+            state._avatarOriginalDescriptions[char] = nil
+            return true
+        end
+        return false
+    end
+
+    state._avatarCleanup = function(options)
+        options = options or {}
+        local char = LocalPlayer.Character
+        local hadOriginal = char and state._avatarOriginalDescriptions[char] ~= nil
+        local hadTarget = options.hadTarget == true or state._avatarAppliedTarget ~= nil
+            or state._avatarAppliedNickname ~= nil or hadOriginal
+        state._avatarAppliedTarget = nil
+        state._avatarAppliedNickname = nil
+        settings.Avatar.Headless = false
+        settings.Avatar.Korblox = false
+        settings.Avatar.NoAccessories = false
+        settings.CustomAvatar.Enabled = false
+        settings.CustomAvatar.Image = ""
+        settings.CustomAvatar.Name = ""
+        if char then
+            pcall(function() state._setHeadless(char, false) end)
+            pcall(function() state._accSetHidden(char, false) end)
+            pcall(function() state._applyKorblox(char, false) end)
+            if options.restoreAppearance and hadTarget then pcall(state._restoreAvatarAppearance, char) end
+        end
+        if state._applyFooterAvatar then pcall(state._applyFooterAvatar) end
+        return hadTarget
+    end
+
     state._avatarApply = function(userId)
         local okAvatar, avatarText = pcall(function()
             return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(userId) .. "/avatar")
@@ -18371,6 +18469,7 @@ do
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hum then return false, "no character" end
+        avatarRememberOriginal(char, hum)
         local function applyDesc()
             if hum.ApplyDescription then hum:ApplyDescription(desc)
             else hum:ApplyDescriptionAsync(desc) end
@@ -18381,6 +18480,7 @@ do
             local ok2, err2 = pcall(applyDesc)
             if not ok2 then return false, tostring(err2 or errApply) end
         end
+        state._avatarAppliedTarget = userId
         return true
     end
     local function _charHandle(text)
