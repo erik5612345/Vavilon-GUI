@@ -10700,6 +10700,925 @@ Adapter.Accents = {
 	Cyber = Color3.fromRGB(158, 176, 204),
 }
 
+local Controls = {}
+Controls.__index = Controls
+
+local VOID, BG, PANEL, LINE = Color3.fromHex("#050507"), Color3.fromHex("#0B0C10"), Color3.fromHex("#12151E"), Color3.fromHex("#1F212B")
+local ICE, GLINT, CYAN, DIM = Color3.fromHex("#9EB0CC"), Color3.fromHex("#D6E4FF"), Color3.fromHex("#5CE1E6"), Color3.fromHex("#5C6478")
+local CARD_W, GAP = 286, 8
+local ControlsSection = {}
+ControlsSection.__index = ControlsSection
+setmetatable(ControlsSection, { __index = Section })
+
+local function controlsNew(class, parent, props)
+    local object = Instance.new(class)
+    for key, value in pairs(props) do
+        object[key] = value
+    end
+    object.Parent = parent
+    return object
+end
+
+local function controlsFrame(parent, x, y, width, height, color, z)
+    return controlsNew("Frame", parent, {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(width, height),
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        ZIndex = z,
+    })
+end
+
+local function controlsText(parent, value, size, color, z, props)
+    local label = controlsNew("TextLabel", parent, {
+        BackgroundTransparency = 1,
+        Text = tostring(value or ""),
+        TextSize = size,
+        TextColor3 = color,
+        Font = Enum.Font.Code,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        ZIndex = z,
+    })
+    for key, item in pairs(props or {}) do
+        label[key] = item
+    end
+    return label
+end
+
+local function controlsPress(input)
+    return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+function Controls.new(parent, options)
+    options = options or {}
+    local embedded = options.embedded == true
+    local z = (parent.ZIndex or 1) + 1
+    local root = controlsNew("ScrollingFrame", parent, {
+        Name = "VavilonControls",
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Size = embedded and UDim2.new(1, 0, 0, 0) or UDim2.fromScale(1, 1),
+        CanvasSize = UDim2.new(),
+        ScrollBarThickness = embedded and 0 or 3,
+        ScrollBarImageColor3 = ICE,
+        ScrollingEnabled = not embedded,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        LayoutOrder = 2,
+        ZIndex = z,
+    })
+    local self = setmetatable({
+        root = root,
+        z = z,
+        sections = {},
+        conns = {},
+        drags = {},
+        rows = {},
+        cleanups = {},
+        alive = true,
+        embedded = embedded,
+        tab = options.tab,
+    }, Controls)
+    self:_watch(root:GetPropertyChangedSignal("AbsoluteSize"), function()
+        self:_layout()
+    end)
+    self:_watch(root.Destroying, function()
+        self:Destroy()
+    end)
+    self:_layout()
+    return self
+end
+
+function Controls:_watch(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(self.conns, connection)
+    return connection
+end
+
+function Controls:_layout()
+    if not self.alive or self._layingOut then return end
+    self._layingOut = true
+    local width = self.root.AbsoluteSize.X
+    if width <= 0 then
+        width = self.tab and self.tab._width or (CARD_W * 2 + GAP * 3)
+    end
+    local columns = width >= CARD_W * 2 + GAP * 3 and 2 or 1
+    local card = math.max(1, math.min(CARD_W, width - GAP * 2))
+    local left = math.max(GAP, math.floor((width - columns * card - (columns - 1) * GAP) / 2))
+    local heights = {}
+    for index = 1, columns do
+        heights[index] = GAP
+    end
+    for _, section in ipairs(self.sections) do
+        local column = columns == 2 and heights[2] < heights[1] and 2 or 1
+        section.frame.Position = UDim2.fromOffset(left + (column - 1) * (card + GAP), heights[column])
+        section.frame.Size = UDim2.fromOffset(card, section.height)
+        heights[column] += section.height + GAP
+    end
+    local canvasHeight = math.max(heights[1], heights[2] or 0)
+    self.root.CanvasSize = UDim2.fromOffset(0, canvasHeight)
+    if self.embedded then
+        self.root.Size = UDim2.new(1, 0, 0, canvasHeight)
+    end
+    self._layingOut = false
+end
+
+function Controls:_endDrag()
+    for _, connection in ipairs(self.drags) do
+        pcall(function()
+            connection:Disconnect()
+        end)
+    end
+    table.clear(self.drags)
+    if self.alive then
+        self.root.ScrollingEnabled = not self.embedded
+    end
+end
+
+function Controls:Destroy()
+    if not self.alive then return end
+    self.alive = false
+    self:_endDrag()
+    for _, connection in ipairs(self.conns) do
+        pcall(function()
+            connection:Disconnect()
+        end)
+    end
+    table.clear(self.conns)
+    for _, row in ipairs(self.rows) do
+        if row and row.Parent then
+            pcall(function()
+                row:Destroy()
+            end)
+        end
+    end
+    table.clear(self.rows)
+    for _, cleanup in ipairs(self.cleanups) do
+        pcall(cleanup)
+    end
+    table.clear(self.cleanups)
+    table.clear(self.sections)
+    if self.root then
+        pcall(function()
+            self.root:Destroy()
+        end)
+    end
+end
+
+function Controls:Section(title)
+    if type(title) == "table" then
+        title = title.Name
+    end
+    local z = self.z + 1
+    local card = controlsFrame(self.root, 0, 0, CARD_W, 32, BG, z)
+    card.Name = tostring(title or "Section")
+    controlsNew("UIStroke", card, { Color = LINE })
+    controlsNew("Frame", card, {
+        Position = UDim2.fromOffset(1, 1),
+        Size = UDim2.new(1, -2, 0, 1),
+        BackgroundColor3 = ICE,
+        BackgroundTransparency = 0.45,
+        BorderSizePixel = 0,
+        ZIndex = z + 1,
+    })
+    controlsFrame(card, 9, 9, 3, 12, CYAN, z + 1)
+    controlsText(card, title, 12, GLINT, z + 1, {
+        Position = UDim2.fromOffset(18, 7),
+        Size = UDim2.new(1, -26, 0, 16),
+    })
+    controlsNew("Frame", card, {
+        Position = UDim2.fromOffset(8, 27),
+        Size = UDim2.new(1, -16, 0, 1),
+        BackgroundColor3 = LINE,
+        BorderSizePixel = 0,
+        ZIndex = z + 1,
+    })
+    for _, corner in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+        local cx, cy = corner[1], corner[2]
+        controlsNew("Frame", card, {
+            Position = UDim2.new(cx, cx == 1 and -6 or 0, cy, cy == 1 and -2 or 0),
+            Size = UDim2.fromOffset(6, 2),
+            BackgroundColor3 = ICE,
+            BorderSizePixel = 0,
+            ZIndex = z + 2,
+        })
+        controlsNew("Frame", card, {
+            Position = UDim2.new(cx, cx == 1 and -2 or 0, cy, cy == 1 and -6 or 0),
+            Size = UDim2.fromOffset(2, 6),
+            BackgroundColor3 = ICE,
+            BorderSizePixel = 0,
+            ZIndex = z + 2,
+        })
+    end
+    local section = setmetatable({
+        page = self,
+        frame = card,
+        height = 36,
+        z = z + 1,
+        Tab = self.tab,
+        Window = self.tab and self.tab.Window,
+        List = card,
+        Instance = card,
+        _order = 0,
+    }, ControlsSection)
+    table.insert(self.sections, section)
+    self:_layout()
+    return section
+end
+
+function ControlsSection:_nextOrder()
+    self._order += 1
+    return self._order
+end
+
+function ControlsSection:_row(height)
+    height = tonumber(height) or 22
+    local row = controlsNew("Frame", self.frame, {
+        Name = "Row",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(9, self.height - 4),
+        Size = UDim2.new(1, -18, 0, height),
+        ZIndex = self.z,
+    })
+    self.height += height + 2
+    table.insert(self.page.rows, row)
+    self.page:_layout()
+    return row
+end
+
+function ControlsSection:_autoRow()
+    local row = self:_row(0)
+    row.AutomaticSize = Enum.AutomaticSize.Y
+    row.Size = UDim2.new(1, -18, 0, 0)
+    local layout = Instance.new("UIListLayout")
+    layout.FillDirection = Enum.FillDirection.Vertical
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+    layout.VerticalAlignment = Enum.VerticalAlignment.Top
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 4)
+    layout.Parent = row
+    local heights = { [row] = 0 }
+    self.page:_watch(row:GetPropertyChangedSignal("AbsoluteSize"), function()
+        local height = math.ceil(row.AbsoluteSize.Y)
+        if heights[row] == height then return end
+        self.height += height - heights[row]
+        heights[row] = height
+        self.page:_layout()
+    end)
+    return row
+end
+
+function ControlsSection:_legacyRow(height)
+    local row = height == "auto" and self:_autoRow() or self:_row(height)
+    if height ~= "auto" then
+        local layout = Instance.new("UIListLayout")
+        layout.FillDirection = Enum.FillDirection.Vertical
+        layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+        layout.VerticalAlignment = Enum.VerticalAlignment.Top
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Padding = UDim.new(0, 4)
+        layout.Parent = row
+    end
+    local adapter = setmetatable({
+        Tab = self.Tab,
+        Window = self.Window,
+        Instance = self.frame,
+        List = row,
+        _order = 0,
+        _controlsSection = self,
+    }, { __index = Section })
+    return row, adapter
+end
+
+function ControlsSection:_legacy(height, method, ...)
+    local _, adapter = self:_legacyRow(height)
+    return method(adapter, ...)
+end
+
+function ControlsSection:Toggle(name, default, callback, options)
+    options = options or {}
+    local z, page = self.z, self.page
+    local row = self:_row(22)
+    local value = default == true
+    local hit = controlsNew("TextButton", row, {
+        BackgroundTransparency = 1,
+        Text = "",
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = z + 1,
+    })
+    local modes = options.modes
+    local label = controlsText(row, name, 12, ICE, z + 2, {
+        Size = UDim2.new(1, modes and -90 or -26, 1, 0),
+    })
+    local box = controlsNew("Frame", row, {
+        Position = UDim2.new(1, -18, 0, 2),
+        Size = UDim2.fromOffset(18, 18),
+        BackgroundColor3 = VOID,
+        BorderSizePixel = 0,
+        ZIndex = z + 2,
+    })
+    local border = controlsNew("UIStroke", box, { Color = LINE })
+    local wax = controlsFrame(box, 7, 9, 4, 6, DIM, z + 3)
+    controlsFrame(box, 4, 15, 10, 1, DIM, z + 3)
+    controlsFrame(box, 8, 7, 1, 2, DIM, z + 3)
+    local flame = {
+        controlsFrame(box, 8, 3, 2, 5, CYAN, z + 4),
+        controlsFrame(box, 7, 5, 4, 3, CYAN, z + 4),
+        controlsFrame(box, 8, 6, 2, 2, GLINT, z + 5),
+    }
+    local modeButton
+    local handle = {
+        Instance = row,
+        Value = value,
+        DefaultValue = value,
+        Mode = modes and modes[1] or "Toggle",
+    }
+    local function paint()
+        for _, item in ipairs(flame) do
+            item.Visible = value
+        end
+        wax.BackgroundColor3 = value and GLINT or DIM
+        border.Color = value and ICE or LINE
+        box.BackgroundColor3 = value and PANEL or VOID
+        label.TextColor3 = value and GLINT or ICE
+    end
+    function handle:Get()
+        return value
+    end
+    function handle:Set(nextValue, silent)
+        if self ~= handle then
+            silent = nextValue
+            nextValue = self
+        end
+        value = nextValue == true
+        handle.Value = value
+        paint()
+        if not silent and callback then
+            callback(value)
+        end
+    end
+    function handle:GetValue()
+        return handle.Value
+    end
+    function handle:SetValue(nextValue, silent)
+        if self ~= handle then
+            silent = nextValue
+            nextValue = self
+        end
+        handle:Set(nextValue, silent)
+    end
+    function handle:SetDisabled(disabled)
+        disabled = disabled == true
+        hit.Active = not disabled
+        hit.AutoButtonColor = not disabled
+        label.TextTransparency = disabled and 0.5 or 0
+        if modeButton then
+            modeButton.Active = not disabled
+            modeButton.TextTransparency = disabled and 0.5 or 0
+        end
+    end
+    function handle:SetMode(nextMode)
+        if self ~= handle then
+            nextMode = self
+        end
+        if not modes then return end
+        local index = table.find(modes, nextMode)
+        if not index then return end
+        handle.Mode = nextMode
+        if modeButton then
+            modeButton.Text = nextMode
+        end
+        if options.onMode then
+            options.onMode(nextMode)
+        end
+    end
+    paint()
+    page:_watch(hit.Activated, function()
+        handle:Set(not value)
+    end)
+    if modes and #modes > 0 then
+        local index = table.find(modes, options.mode or options.initialMode) or 1
+        handle.Mode = modes[index]
+        modeButton = controlsNew("TextButton", row, {
+            Position = UDim2.new(1, -86, 0, 2),
+            Size = UDim2.fromOffset(62, 18),
+            BackgroundColor3 = PANEL,
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Font = Enum.Font.Code,
+            TextSize = 11,
+            TextColor3 = GLINT,
+            Text = modes[index],
+            ZIndex = z + 3,
+        })
+        controlsNew("UIStroke", modeButton, { Color = LINE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+        page:_watch(modeButton.Activated, function()
+            index = index % #modes + 1
+            modeButton.Text = modes[index]
+            handle.Mode = modes[index]
+            if options.onMode then
+                options.onMode(modes[index])
+            end
+        end)
+    end
+    if options.disabled then
+        handle:SetDisabled(true)
+    end
+    return handle
+end
+
+function ControlsSection:Slider(name, min, max, default, step, callback, options)
+    options = options or {}
+    local z, page = self.z, self.page
+    min = tonumber(min) or 0
+    max = tonumber(max) or 100
+    if max == min then max = min + 1 end
+    step = tonumber(step) or 1
+    if step <= 0 then step = 0.000001 end
+    default = tonumber(default) or min
+    local row = self:_row(30)
+    local label = controlsText(row, name, 12, ICE, z + 1, {
+        Size = UDim2.new(1, -56, 0, 16),
+    })
+    local readout = controlsNew("TextBox", row, {
+        Position = UDim2.new(1, -54, 0, 0),
+        Size = UDim2.fromOffset(54, 16),
+        BackgroundTransparency = 1,
+        Text = "",
+        TextSize = 11,
+        TextColor3 = GLINT,
+        Font = Enum.Font.Code,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        ClearTextOnFocus = false,
+        ZIndex = z + 2,
+    })
+    local track = controlsNew("TextButton", row, {
+        Position = UDim2.fromOffset(0, 19),
+        Size = UDim2.new(1, 0, 0, 8),
+        BackgroundColor3 = VOID,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = "",
+        ZIndex = z + 1,
+    })
+    controlsNew("UIStroke", track, { Color = LINE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+    local fill = controlsNew("Frame", track, {
+        BackgroundColor3 = ICE,
+        BorderSizePixel = 0,
+        ZIndex = z + 2,
+        Position = UDim2.fromOffset(1, 2),
+        Size = UDim2.fromOffset(0, 4),
+    })
+    local knob = controlsNew("Frame", track, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = GLINT,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(5, 12),
+        ZIndex = z + 3,
+    })
+    controlsNew("UIStroke", knob, { Color = CYAN, Transparency = 0.4 })
+    for index = 1, 4 do
+        controlsNew("Frame", track, {
+            Position = UDim2.new(index / 5, 0, 0, 3),
+            Size = UDim2.fromOffset(1, 2),
+            BackgroundColor3 = DIM,
+            BorderSizePixel = 0,
+            ZIndex = z + 2,
+        })
+    end
+    local decimals = 0
+    while decimals < 4 and math.abs(step * 10 ^ decimals - math.floor(step * 10 ^ decimals + 0.5)) > 1e-6 do
+        decimals += 1
+    end
+    local value
+    local typing = false
+    local handle = {
+        Instance = row,
+        Min = min,
+        Max = max,
+        Step = step,
+        DefaultValue = default,
+    }
+    local function formatted(nextValue)
+        if options.Format then
+            return tostring(options.Format(nextValue))
+        end
+        return string.format("%." .. decimals .. "f", nextValue) .. tostring(options.Suffix or "")
+    end
+    function handle:Get()
+        return value
+    end
+    function handle:Set(nextValue, silent)
+        if self ~= handle then
+            silent = nextValue
+            nextValue = self
+        end
+        local numeric = tonumber(nextValue) or value or min
+        numeric = math.clamp(numeric, min, max)
+        local snapped = min + math.floor((numeric - min) / step + 0.5) * step
+        if step >= 0.0001 then
+            local factor = 10 ^ decimals
+            snapped = math.floor(snapped * factor + 0.5) / factor
+        end
+        snapped = math.clamp(snapped, min, max)
+        local changed = snapped ~= value
+        value = snapped
+        handle.Value = value
+        local share = max > min and (value - min) / (max - min) or 0
+        fill.Size = UDim2.new(share, -2 * share, 0, 4)
+        knob.Position = UDim2.fromScale(share, 0.5)
+        if not typing then
+            readout.Text = formatted(value)
+        end
+        if changed and not silent and callback then
+            callback(value)
+        end
+    end
+    function handle:GetValue()
+        return handle.Value
+    end
+    function handle:SetValue(nextValue, silent)
+        if self ~= handle then
+            silent = nextValue
+            nextValue = self
+        end
+        handle:Set(nextValue, silent)
+    end
+    function handle:SetDisabled(disabled)
+        disabled = disabled == true
+        track.Active = not disabled
+        readout.Active = not disabled
+        label.TextTransparency = disabled and 0.5 or 0
+        readout.TextTransparency = disabled and 0.5 or 0
+    end
+    handle.Set(default, true)
+    self.page:_watch(readout.Focused, function()
+        typing = true
+        readout.Text = options.Format and formatted(value) or tostring(value)
+    end)
+    self.page:_watch(readout.FocusLost, function(_, text)
+        typing = false
+        local parsed
+        if options.Parse then
+            parsed = options.Parse(text)
+        else
+            parsed = tonumber((string.gsub(string.gsub(text, ",", "."), "[^%d%.%-]", "")))
+        end
+        if parsed then
+            handle.Set(parsed)
+        else
+            readout.Text = formatted(value)
+        end
+    end)
+    local function from(input)
+        local width = track.AbsoluteSize.X
+        if width > 0 then
+            handle.Set(min + (max - min) * math.clamp((input.Position.X - track.AbsolutePosition.X) / width, 0, 1))
+        end
+    end
+    page:_watch(track.InputBegan, function(input)
+        if not controlsPress(input) then return end
+        page:_endDrag()
+        from(input)
+        table.insert(page.drags, UserInputService.InputChanged:Connect(function(changed)
+            if changed.UserInputType == Enum.UserInputType.MouseMovement or changed.UserInputType == Enum.UserInputType.Touch then
+                from(changed)
+            end
+        end))
+        table.insert(page.drags, UserInputService.InputEnded:Connect(function(ended)
+            if controlsPress(ended) then
+                page:_endDrag()
+            end
+        end))
+        page.root.ScrollingEnabled = false
+    end)
+    if options.disabled then
+        handle.SetDisabled(true)
+    end
+    return handle
+end
+
+local function controlsButton(page, parent, name, callback, style, z, size)
+    style = string.lower(tostring(style or "Secondary"))
+    local background = PANEL
+    local foreground = GLINT
+    local border = LINE
+    if style == "primary" then
+        background = ICE
+        foreground = VOID
+        border = GLINT
+    elseif style == "danger" or style == "dangersolid" then
+        foreground = Color3.fromRGB(201, 74, 90)
+        border = foreground
+    end
+    local button = controlsNew("TextButton", parent, {
+        Size = size or UDim2.new(1, 0, 0, 30),
+        BackgroundColor3 = background,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        TextColor3 = foreground,
+        Text = tostring(name or ""),
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        TextScaled = false,
+        ZIndex = z,
+    })
+    local stroke = controlsNew("UIStroke", button, { Color = border, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+    local function paint(hovered)
+        button.BackgroundColor3 = hovered and (style == "primary" and GLINT or Color3.fromRGB(20, 24, 36)) or background
+        stroke.Color = hovered and (style == "primary" and GLINT or ICE) or border
+    end
+    page:_watch(button.MouseEnter, function()
+        paint(true)
+    end)
+    page:_watch(button.MouseLeave, function()
+        paint(false)
+    end)
+    page:_watch(button.Activated, function()
+        if callback then
+            callback(button)
+        end
+    end)
+    return button
+end
+
+function ControlsSection:Button(name, callback, options)
+    options = options or {}
+    local row = self:_row(options.height or 24)
+    return controlsButton(self.page, row, name, callback, options.style or options.Style, self.z + 1, UDim2.new(1, 0, 1, -2))
+end
+
+function ControlsSection:AddToggle(label, initialValue, callback, description, modes, initialMode, onMode)
+    if type(label) == "table" then
+        local options = label
+        local handle = self:Toggle(options.Name, options.Default, options.Callback, {
+            modes = options.Modes or options.modes,
+            mode = options.Mode or options.mode,
+            onMode = options.OnMode or options.onMode,
+            disabled = options.Disabled,
+        })
+        return handle
+    end
+    return self:Toggle(label, initialValue, callback, {
+        modes = modes,
+        mode = initialMode,
+        onMode = onMode,
+    })
+end
+
+function ControlsSection:AddSlider(label, minimum, maximum, initialValue, callback, format, step)
+    if type(label) == "table" then
+        local options = label
+        return self:Slider(options.Name, options.Min, options.Max, options.Default, options.Step, options.Callback, {
+            Suffix = options.Suffix,
+            Format = options.Format,
+            Parse = options.Parse,
+            disabled = options.Disabled,
+        })
+    end
+    minimum = tonumber(minimum) or 0
+    maximum = tonumber(maximum) or 100
+    if maximum == minimum then maximum = minimum + 1 end
+    step = tonumber(step)
+    if not step or step <= 0 then step = 0.000001 end
+    initialValue = tonumber(initialValue) or minimum
+    local formatFunction
+    if type(format) == "string" then
+        formatFunction = function(value)
+            return string.format(format, value)
+        end
+    elseif type(format) == "function" then
+        formatFunction = format
+    else
+        formatFunction = function(value)
+            return string.format("%.2f", value)
+        end
+    end
+    return self:Slider(label, minimum, maximum, initialValue, step, callback, { Format = formatFunction })
+end
+
+function ControlsSection:AddButton(text, style, callback, parent)
+    if type(text) == "table" then
+        local options = text
+        local button = self:Button(options.Name, function()
+            if options.Callback then
+                options.Callback()
+            end
+        end, { style = options.Style or options.style or (options.Primary and "Primary" or "Secondary") })
+        local control = { Instance = button.Parent, Button = button }
+        function control:SetText(value)
+            button.Text = tostring(value or "")
+        end
+        function control:SetDisabled(disabled)
+            button.Active = not disabled
+            button.BackgroundTransparency = disabled and 0.5 or 0
+        end
+        function control:Get()
+            return nil
+        end
+        function control:Set()
+        end
+        function control:_fire()
+            if options.Callback then
+                options.Callback()
+            end
+        end
+        if options.Disabled then
+            control:SetDisabled(true)
+        end
+        return control
+    end
+    if type(style) == "function" then
+        callback = style
+        style = "Secondary"
+    end
+    if parent then
+        return controlsButton(self.page, parent, text, callback, style, self.z + 1)
+    end
+    return self:Button(text, callback, { style = style })
+end
+
+function ControlsSection:AddChoice(...)
+    return self:_legacy(34, Section.AddChoice, ...)
+end
+
+function ControlsSection:AddDropdown(label, items, selectedIndex, callback)
+    if type(label) == "table" then
+        return self:_legacy(34, Section.AddDropdown, label)
+    end
+    items = items or {}
+    selectedIndex = selectedIndex or 1
+    local wrapper = { SelectedIndex = selectedIndex, SelectedValue = items[selectedIndex], Value = items[selectedIndex] }
+    local control = self:_legacy(34, Section.AddDropdown, {
+        Name = label,
+        Options = items,
+        Default = items[selectedIndex],
+        Callback = function(value)
+            local index = 1
+            for itemIndex, item in ipairs(items) do
+                if item == value then
+                    index = itemIndex
+                    break
+                end
+            end
+            wrapper.SelectedIndex = index
+            wrapper.SelectedValue = value
+            wrapper.Value = value
+            if callback then
+                callback(index, value)
+            end
+        end,
+    })
+    wrapper.Instance = control.Instance
+    function wrapper:GetValue()
+        return self.SelectedValue
+    end
+    function wrapper:SetValue(value, silent)
+        for index, item in ipairs(items) do
+            if item == value then
+                self:SetSelectedIndex(index, silent)
+                return
+            end
+        end
+    end
+    function wrapper:SetSelectedIndex(index, silent)
+        index = math.clamp(math.floor(tonumber(index) or 1), 1, math.max(1, #items))
+        self.SelectedIndex = index
+        self.SelectedValue = items[index]
+        self.Value = items[index]
+        control:Set(items[index], silent)
+    end
+    function wrapper:SetDisabled(disabled)
+        control:SetDisabled(disabled)
+    end
+    return wrapper
+end
+
+function ControlsSection:AddKeybind(...)
+    return self:_legacy(36, Section.AddKeybind, ...)
+end
+
+function ControlsSection:AddColorPicker(label, initialColor, callback)
+    if type(label) == "table" then
+        return self:_legacy(34, Section.AddColorPicker, label)
+    end
+    local wrapper = { Value = initialColor, DefaultValue = initialColor }
+    local control = self:_legacy(34, Section.AddColorPicker, {
+        Name = label,
+        Default = initialColor,
+        Callback = function(color)
+            wrapper.Value = color
+            if callback then
+                callback(color)
+            end
+        end,
+    })
+    wrapper.Instance = control.Instance
+    function wrapper:GetValue()
+        return self.Value
+    end
+    function wrapper:SetValue(value, silent)
+        self.Value = value
+        control:Set(value, silent)
+    end
+    function wrapper:SetColor(value, silent)
+        self.Value = value
+        control:Set(value, silent)
+    end
+    function wrapper:SetDisabled(disabled)
+        control:SetDisabled(disabled)
+    end
+    return wrapper
+end
+
+function ControlsSection:AddInput(options)
+    return self:_legacy(34, Section.AddInput, options)
+end
+
+function ControlsSection:AddGraph(options)
+    return self:_legacy(82, Section.AddGraph, options)
+end
+
+function ControlsSection:AddLabel(text, textSize, color, parent)
+    if type(text) == "table" then
+        if text.Parent then
+            return Section.AddLabel(self, text)
+        end
+        return self:_legacy(32, Section.AddLabel, text)
+    end
+    if parent then
+        return Section.AddLabel(self, text, textSize, color, parent)
+    end
+    return self:_legacy(32, Section.AddLabel, text, textSize, color, parent)
+end
+
+function ControlsSection:AddFixedLabel(text, textSize, color, parent)
+    if parent then
+        return Section.AddFixedLabel(self, text, textSize, color, parent)
+    end
+    return self:_legacy(32, Section.AddFixedLabel, text, textSize, color, parent)
+end
+
+function ControlsSection:AddTextBox(...)
+    return self:_legacy(34, Section.AddTextBox, ...)
+end
+
+function ControlsSection:AddParagraph(options)
+    return self:_legacy("auto", Section.AddParagraph, options)
+end
+
+function ControlsSection:AddDivider(options)
+    return self:_legacy(16, Section.AddDivider, options)
+end
+
+function ControlsSection:AddInfoRow(...)
+    return self:_legacy(30, Section.AddInfoRow, ...)
+end
+
+function ControlsSection:AddAvatarPreview(options)
+    return self:_legacy(294, Section.AddAvatarPreview, options)
+end
+
+function ControlsSection:AddWeaponPreview(options)
+    return self:_legacy(174, Section.AddWeaponPreview, options)
+end
+
+function ControlsSection:AddFovPreview(...)
+    return self:_legacy(194, Section.AddFovPreview, ...)
+end
+
+function ControlsSection:AddHitboxPreview()
+    return self:_legacy(194, Section.AddHitboxPreview)
+end
+
+function ControlsSection:AddScrollingList(height)
+    return self:_legacy((tonumber(height) or 180) + 4, Section.AddScrollingList, height)
+end
+
+function ControlsSection:AddPlayerRow(playerName, items, selectedIndex, onSelect, onTag, player, parent)
+    if parent then
+        return Section.AddPlayerRow(self, playerName, items, selectedIndex, onSelect, onTag, player, parent)
+    end
+    return self:_legacy(40, Section.AddPlayerRow, playerName, items, selectedIndex, onSelect, onTag, player, parent)
+end
+
+function ControlsSection:AddPriorityPicker(getTag, setTag)
+    return self:_legacy(224, Section.AddPriorityPicker, getTag, setTag)
+end
+
+function ControlsSection:AddFPSGraph()
+    return self:_legacy(79, Section.AddFPSGraph)
+end
+
+function ControlsSection:AddAccentPresets(onChange)
+    return self:_legacy(34, Section.AddAccentPresets, onChange)
+end
+
+Adapter.Controls = Controls
 local PIXEL_ICONS = {
 	VavilonCrosshair = {
 		"....#....",
@@ -10934,22 +11853,25 @@ local function addTabMethods(tab, name, subtitle)
 	function tab:_registerDemoCleanup(cleanup)
 		if cleanup then table.insert(self._demoCleanups, cleanup) end
 	end
-	function tab:AddCard(title, column)
-		if column == "full" then
-			self._sections = self._sections + 1
-			local container = Core.new("Frame", {
-				Name = "FullCards",
-				AutomaticSize = Enum.AutomaticSize.Y,
-				BackgroundTransparency = 1,
-				LayoutOrder = 3,
-				Size = UDim2.new(1, 0, 0, 0),
-				Parent = self._content,
-			})
-			Core.list(container, 8)
-			return Section.new(self, { Name = title }, self._sections, container)
+	function tab:_getControls()
+		if not self._controls or not self._controls.alive then
+			self._controls = Controls.new(self._content, { embedded = true, tab = self })
+			self._columns.Visible = false
+			self._controlsDestroyed = nil
 		end
-		local side = column == 1 and "Right" or "Left"
-		return self:AddSection({ Name = title, Side = side })
+		return self._controls
+	end
+	function tab:AddSection(options)
+		if type(options) == "string" then
+			options = { Name = options }
+		end
+		options = options or {}
+		self._sections += 1
+		return self:_getControls():Section(options.Name or "Section")
+	end
+	function tab:AddCard(title, _column)
+		self._sections += 1
+		return self:_getControls():Section(title)
 	end
 	function tab:ClearCards()
 		for _, cleanup in ipairs(self._demoCleanups) do pcall(cleanup) end
@@ -10959,14 +11881,19 @@ local function addTabMethods(tab, name, subtitle)
 			self.Scene.Instance:Destroy()
 			self.Scene = nil
 		end
+		if self._controls then
+			self._controls:Destroy()
+			self._controls = nil
+		end
 		for _, side in ipairs({ "Left", "Right" }) do
 			for _, child in ipairs(self[side]:GetChildren()) do
-				if child:IsA("Frame") then child:Destroy() end
+				child:Destroy()
 			end
 		end
 		for _, child in ipairs(self._content:GetChildren()) do
 			if child.Name == "FullCards" then child:Destroy() end
 		end
+		self._columns.Visible = false
 		self._sections = 0
 		self._flames = {}
 	end
@@ -11047,6 +11974,11 @@ function Adapter.CreateWindow(self, options)
 	end
 
 	function window:SelectTab(tab, instant)
+		local previous = self._current
+		if previous and previous ~= tab and previous._controls then
+			previous._controlsDestroyed = true
+			previous:ClearCards()
+		end
 		baseSelectTab(self, tab)
 		if self._gothicTabs and tab then
 			self._gothicTabs:SetActive(tab.Name)
@@ -11068,6 +12000,11 @@ function Adapter.CreateWindow(self, options)
 	end
 
 	function window:Destroy(keepGui)
+		for _, tab in ipairs(self.Tabs or {}) do
+			if tab._controls or tab.Scene or (tab._demoCleanups and #tab._demoCleanups > 0) then
+				tab:ClearCards()
+			end
+		end
 		if self._gothicTabs then
 			self._gothicTabs:Destroy()
 			self._gothicTabs = nil

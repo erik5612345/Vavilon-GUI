@@ -6574,7 +6574,7 @@ do
         grid.AutomaticSize = Enum.AutomaticSize.Y
         grid.Size = UDim2.new(1, 0, 0, 0)
         grid.LayoutOrder = panel:_nextOrder()
-        grid.Parent = panel.List
+        grid.Parent = panel:_autoRow()
         local stroke = Instance.new("UIStroke")
         stroke.Color = Color3.fromRGB(31, 33, 43)
         stroke.Thickness = 1
@@ -12906,7 +12906,7 @@ do
     local function buildTab(name)
         local tab = state._novaTabs[name]
         if not tab or building then return end
-        if _demoTabNames[name] and state._novaBuilt[name] then return end
+        if _demoTabNames[name] and state._novaBuilt[name] and not tab._controlsDestroyed then return end
         building = true
         tab:ClearCards()
         local ok, err = pcall(function()
@@ -12958,7 +12958,7 @@ do
     window:_registerTabCallback(function(currentTab)
         if not currentTab then return end
         state.CurrentTab = currentTab.Name
-        if not state._novaBuilt[currentTab.Name] then buildTab(currentTab.Name) end
+        if not state._novaBuilt[currentTab.Name] or currentTab._controlsDestroyed then buildTab(currentTab.Name) end
     end)
 
     for _, tabName in ipairs(_demoTabList) do
