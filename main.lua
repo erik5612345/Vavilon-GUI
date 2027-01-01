@@ -2085,7 +2085,9 @@ local _camAllHitPartOptions = {
 }
 
 local function _camGetKeyCode(keyName)
+    if not keyName then return Enum.KeyCode.C end
     if typeof(keyName) == "EnumItem" then return keyName end
+    if type(keyName) ~= "string" then return Enum.KeyCode.C end
     local keyMap = {
         A = Enum.KeyCode.A, B = Enum.KeyCode.B, C = Enum.KeyCode.C, D = Enum.KeyCode.D,
         E = Enum.KeyCode.E, F = Enum.KeyCode.F, G = Enum.KeyCode.G, H = Enum.KeyCode.H,
@@ -2286,18 +2288,26 @@ local function _camGetHitPosition(Target)
     if not HitPosition then return nil end
     if settings.Camlock.PredictionEnabled and not (settings.Sticky and settings.Sticky.Enabled) then
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
-        if RootPart then
-            HitPosition = HitPosition + RootPart.Velocity * services._vector3New(settings.Camlock.PredictionX, settings.Camlock.PredictionY, settings.Camlock.PredictionZ)
+        local velocity = RootPart and (RootPart.Velocity or RootPart.AssemblyLinearVelocity)
+        if velocity then
+            local predictionX = tonumber(settings.Camlock.PredictionX) or 0
+            local predictionY = tonumber(settings.Camlock.PredictionY) or 0
+            local predictionZ = tonumber(settings.Camlock.PredictionZ) or 0
+            HitPosition = HitPosition + velocity * services._vector3New(predictionX, predictionY, predictionZ)
         end
     end
     return HitPosition
 end
 
 local function _camGetBestTarget(excludePlayer, aliveOnly)
+    local currentCamera = workspace.CurrentCamera
+    if not currentCamera then return nil end
+    local fovRadius = tonumber(settings.Camlock.FOVRadius) or 0
+    local maxDistance = tonumber(settings.Camlock.MaxDistance) or 0
     local Closest = nil
-    local Distance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
+    local Distance = fovRadius > 0 and fovRadius or math.huge
     local pClosest = nil
-    local pDistance = settings.Camlock.FOVRadius > 0 and settings.Camlock.FOVRadius or math.huge
+    local pDistance = fovRadius > 0 and fovRadius or math.huge
     local MousePosition = _mouseViewportPosition()
     -- v575: my root was re-resolved twice per candidate; it is loop-invariant
     local _myChar = LocalPlayer.Character
@@ -2312,7 +2322,7 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                 if not hum or hum.Health <= 0 or _camIsKnocked(Character, allowAirborne) then HumanoidRootPart = nil end
             end
             if HumanoidRootPart then
-                local Position, OnScreen = camera:WorldToViewportPoint(HumanoidRootPart.Position)
+                local Position, OnScreen = currentCamera:WorldToViewportPoint(HumanoidRootPart.Position)
                 do
                     local skip = false
                     if not Position or Position.Z <= 0 then skip = true end
@@ -2320,8 +2330,8 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
                     if not skip and settings.Camlock.Conditions.Carried and _camIsGrabbed(plr) then skip = true end
                     if not skip and settings.Camlock.Conditions.Knocked and _camIsKnocked(Character) then skip = true end
                     if not skip and settings.Camlock.Conditions.SelfKnocked and _camIsKnocked(LocalPlayer.Character) then skip = true end
-                    if not skip and settings.Camlock.MaxDistance > 0 and _myRoot then
-                        if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > settings.Camlock.MaxDistance then skip = true end
+                    if not skip and maxDistance > 0 and _myRoot then
+                        if (_myRoot.Position - HumanoidRootPart.Position).Magnitude > maxDistance then skip = true end
                     end
                     if not skip and settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then skip = true end
                     if not skip then
@@ -2346,22 +2356,35 @@ local function _camGetBestTarget(excludePlayer, aliveOnly)
 end
 
 local _Camlock = { Target = nil, Active = false, Connection = nil, AutoTarget = false }
+
+local function _camTargetValid(target)
+    return target and target.Parent and target.Character
+        and target.Character:FindFirstChild("HumanoidRootPart") ~= nil
+end
+
+local function _camResetTarget()
+    _Camlock.Active = false
+    _Camlock.Target = nil
+    _Camlock.AutoTarget = false
+    if settings.Camlock then settings.Camlock.Active = false end
+    state._camlockActive = false
+end
+
 _Camlock.PauseForSilent = function()
     return _Camlock.SilentOn and _Camlock.SilentOn() == true
 end
 
-local _camUpdate = CTN_NO_VIRTUALIZE(function()
+local _camUpdate = CTN_NO_VIRTUALIZE(function(deltaTime)
+    local dt = math.clamp(tonumber(deltaTime) or (1 / 60), 0.001, 0.25)
     state._camlockActive = _Camlock.Active
     if not settings.Camlock.Enabled then
-        _Camlock.Active = false
-        _Camlock.Target = nil
-        _Camlock.AutoTarget = false
+        _camResetTarget()
         return
     end
     local autoCamActive = false
     if settings.AutoTarget.Enabled then
         local autoCamTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
-        if autoCamTarget and autoCamTarget.Parent and autoCamTarget.Character and (_Camlock.Active or settings.Camlock.Mode == "Always") then
+        if _camTargetValid(autoCamTarget) and (_Camlock.Active or settings.Camlock.Mode == "Always") then
             _Camlock.Target = autoCamTarget
             _Camlock.Active = true
             _Camlock.AutoTarget = true
@@ -2369,9 +2392,7 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
         end
     end
     if not autoCamActive and _Camlock.AutoTarget then
-        _Camlock.Active = false
-        _Camlock.Target = nil
-        _Camlock.AutoTarget = false
+        _camResetTarget()
     end
     local silentPaused = _Camlock.PauseForSilent()
     if silentPaused and not autoCamActive then return end
@@ -2383,10 +2404,11 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
             _Camlock.AutoTarget = false
         end
     end
+    settings.Camlock.Active = _Camlock.Active
+    state._camlockActive = _Camlock.Active
     if not _Camlock.Active then return end
-    if not _Camlock.Target or not _Camlock.Target.Character then _Camlock.Active = false return end
+    if not _camTargetValid(_Camlock.Target) then _camResetTarget() return end
     local Character = _Camlock.Target.Character
-    if not Character:FindFirstChild("HumanoidRootPart") then _Camlock.Active = false return end
     do
         local tHum = Character:FindFirstChildOfClass("Humanoid")
         local tDead = (not tHum) or tHum.Health <= 0
@@ -2398,8 +2420,7 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
                 _Camlock.Target = nextTarget
                 Character = nextTarget.Character
             else
-                _Camlock.Active = false
-                _Camlock.Target = nil
+                _camResetTarget()
                 return
             end
         end
@@ -2411,37 +2432,53 @@ local _camUpdate = CTN_NO_VIRTUALIZE(function()
     if settings.Camlock.Conditions.Visible and not state._camTargetVisible(Character) then return end
     local HitPosition = _camGetHitPosition(_Camlock.Target)
     if not HitPosition then return end
-    local Smoothness = math.clamp(settings.Camlock.Smooth or 0, 0, 1)
-    local Smoothing = 1 - Smoothness
+    local Smoothness = math.clamp(tonumber(settings.Camlock.Smooth) or 0, 0, 1)
+    local currentCamera = workspace.CurrentCamera
+    if not currentCamera then return end
+    local goalCFrame = currentCamera.CFrame
+    if (HitPosition - currentCamera.CFrame.Position).Magnitude > 0.001 then
+        goalCFrame = CFrame.lookAt(currentCamera.CFrame.Position, HitPosition)
+    end
+    if Smoothness <= 0 then
+        currentCamera.CFrame = goalCFrame
+        return
+    end
+    local alpha
     if settings.Camlock.PullStrengthEnabled then
+        local Smoothing = 1 - Smoothness
         local RootPart = Character:FindFirstChild("HumanoidRootPart")
         if RootPart then
-            if RootPart.Velocity.Magnitude > 15 then
-                Smoothing = settings.Camlock.PullStrengthMove
+            local velocity = RootPart.Velocity or RootPart.AssemblyLinearVelocity
+            if velocity and velocity.Magnitude > 15 then
+                Smoothing = tonumber(settings.Camlock.PullStrengthMove) or Smoothing
             else
-                Smoothing = settings.Camlock.PullStrengthBase
+                Smoothing = tonumber(settings.Camlock.PullStrengthBase) or Smoothing
             end
         end
-    end
-    local EasedSmoothing
-    do
-        -- v575: Enum.EasingStyle[..] does a key search per frame; memoize it
+        Smoothing = math.clamp(Smoothing, 0, 1)
         local ec = state._camEase
         if not ec then ec = { s = {}, d = {} } state._camEase = ec end
-        local es = ec.s[settings.Camlock.EasingStyle]
-        if not es then es = Enum.EasingStyle[settings.Camlock.EasingStyle] ec.s[settings.Camlock.EasingStyle] = es end
-        local ed = ec.d[settings.Camlock.EasingDirection]
-        if not ed then ed = Enum.EasingDirection[settings.Camlock.EasingDirection] ec.d[settings.Camlock.EasingDirection] = ed end
-        EasedSmoothing = math.clamp(services.TweenService:GetValue(Smoothing, es, ed), 0.05, 1)
-        if not settings.Camlock.PullStrengthEnabled then
-            if Smoothness <= 0 then
-                EasedSmoothing = 1
-            elseif Smoothness >= 1 then
-                EasedSmoothing = 0.05
-            end
+        local esName = settings.Camlock.EasingStyle or "Quad"
+        local edName = settings.Camlock.EasingDirection or "Out"
+        local es = ec.s[esName]
+        if not es then
+            local okEs, resolvedEs = pcall(function() return Enum.EasingStyle[esName] end)
+            es = (okEs and resolvedEs) or Enum.EasingStyle.Quad
+            ec.s[esName] = es
         end
+        local ed = ec.d[edName]
+        if not ed then
+            local okEd, resolvedEd = pcall(function() return Enum.EasingDirection[edName] end)
+            ed = (okEd and resolvedEd) or Enum.EasingDirection.Out
+            ec.d[edName] = ed
+        end
+        alpha = math.clamp(services.TweenService:GetValue(Smoothing, es, ed), 0.05, 1)
+    else
+        local t = Smoothness
+        alpha = 1 - math.pow(0.02 + t * 0.96, dt * 60)
     end
-    camera.CFrame = camera.CFrame:Lerp(services._cframeNew(camera.CFrame.Position, HitPosition), EasedSmoothing)
+    alpha = math.clamp(alpha, 0.0001, 1)
+    currentCamera.CFrame = currentCamera.CFrame:Lerp(goalCFrame, alpha)
 end)
 
 _Camlock.StepName = "VavilonCamlock_" .. tostring(state)
@@ -2468,24 +2505,29 @@ _Camlock.unbind = function()
 end
 
 local function _camEnable()
-    if not settings.Camlock.Enabled then return end
+    if not settings.Camlock.Enabled then _camResetTarget() return end
+    if _Camlock.Active and _camTargetValid(_Camlock.Target) then
+        settings.Camlock.Active = true
+        state._camlockActive = true
+        _Camlock.bind()
+        return
+    end
     local target = _camGetBestTarget()
     if settings.AutoTarget.Enabled then
         local autoTarget = state._atActivePlr or state._atCamPlr or state._hcAutoTarget
-        if autoTarget and autoTarget.Parent and autoTarget.Character then target = autoTarget end
+        if _camTargetValid(autoTarget) then target = autoTarget end
     end
-    if target then
-        _Camlock.Target = target
-        _Camlock.Active = true
-        _Camlock.AutoTarget = false
-        _Camlock.bind()
-    end
+    if not _camTargetValid(target) then _camResetTarget() return end
+    _Camlock.Target = target
+    _Camlock.Active = true
+    _Camlock.AutoTarget = false
+    settings.Camlock.Active = true
+    state._camlockActive = true
+    _Camlock.bind()
 end
 
 local function _camDisable()
-    _Camlock.Active = false
-    _Camlock.Target = nil
-    _Camlock.AutoTarget = false
+    _camResetTarget()
 end
 
 _Camlock.bind()
@@ -6882,8 +6924,7 @@ local function _buildPageContent(page, tabName)
             if _novaRequestRefresh then _novaRequestRefresh() end
         end, nil, { "Always", "Toggle", "Hold" }, settings.Camlock.Mode, function(mode)
             settings.Camlock.Mode = mode
-            settings.Camlock.Active = false
-            if mode == "Always" then _camDisable() end
+            _camDisable()
             changed()
         end)
         if settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
@@ -6918,11 +6959,11 @@ local function _buildPageContent(page, tabName)
             state.Values["cam_max_dist"] = value
             changed()
         end, nil, 1)
-        panel:AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
+        panel:AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth or 0, function(value)
             settings.Camlock.Smooth = value
             state.Values["cam_smooth"] = value
             changed()
-        end, nil, 0.001)
+        end, nil, 0.01)
         panel:AddToggle("Wall Check", settings.Camlock.Conditions.Visible, function(value)
             settings.Camlock.Conditions.Visible = value
             _playClick()
@@ -7504,10 +7545,14 @@ end
     local callback = function(v, m)
                 if m then
                     settings.Camlock.Mode = m
-                    if m == "Always" then _camDisable() end
+                    _camDisable()
                 else
                     settings.Camlock.Enabled = v
-                    if not v then _camDisable() end
+                    if not v then
+                        _camDisable()
+                    else
+                        pcall(_camEnable)
+                    end
                 end
             end
     local onMode = nil
@@ -7599,11 +7644,11 @@ end
             do
     (function()
     local callback = function(v) settings.Camlock.Smooth = v end
-    return (panel):AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth, function(value)
+    return (panel):AddSlider("Smoothness", 0, 1, settings.Camlock.Smooth or 0, function(value)
         state.Values["cam_smooth"] = value
         if callback then callback(value) end
         _novaPreviewChanged()
-    end, nil, 0.001)
+    end, nil, 0.01)
 end)()
 end
  yOff = yOff + 35
@@ -17402,7 +17447,7 @@ local function _legacyInputBegan(input, gpe)
     -- v442: resolved through the safe enum map
     local _mouseBtnName = _mouseBtnNameOf(input.UserInputType)
     if input.UserInputType == Enum.UserInputType.Keyboard or _mouseBtnName then
-        local key = _mouseBtnName or input.KeyCode.Name
+        local key = _mouseBtnName or (input.KeyCode and input.KeyCode.Name)
         if key == settings.MenuKey then return end
         if key == settings.Silent.Bind and settings.Silent.Enabled and settings.Silent.Mode ~= "Always" then
             if settings.Silent.Mode == "Hold" then
@@ -17491,7 +17536,9 @@ local function _legacyInputBegan(input, gpe)
                 if state._espSyncRender then state._espSyncRender() end
             end
         end
-        if key == settings.Camlock.ToggleKey and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
+        local _camToggleKey = settings.Camlock.ToggleKey
+        if (key == _camToggleKey or input.KeyCode == _camGetKeyCode(_camToggleKey) or input.UserInputType == _camToggleKey)
+            and settings.Camlock.Enabled and settings.Camlock.Mode ~= "Always" then
             if settings.Camlock.Mode == "Hold" then
                 _camEnable()
             else
@@ -17506,7 +17553,7 @@ local function _legacyInputEnded(input)
     -- v441: Hold binds release on mouse buttons too
     -- v442: resolved through the safe enum map
     local _mouseEnd = _mouseBtnNameOf(input.UserInputType)
-    local _endKey = _mouseEnd or input.KeyCode.Name
+    local _endKey = _mouseEnd or (input.KeyCode and input.KeyCode.Name)
     if settings.Silent.Enabled and settings.Silent.Mode == "Hold" and _endKey == settings.Silent.Bind then
         settings.Silent.Active = false
         if _updateFovCircle then _updateFovCircle() end
@@ -17516,9 +17563,10 @@ local function _legacyInputEnded(input)
         settings.TriggerBot.Active = false
     end
     if settings.Camlock.Enabled and settings.Camlock.Mode == "Hold" then
+        local _camToggleKey = settings.Camlock.ToggleKey
         if _mouseEnd then
-            if _mouseEnd == settings.Camlock.ToggleKey then _camDisable() end
-        elseif _endKey == settings.Camlock.ToggleKey or input.KeyCode == _camGetKeyCode(settings.Camlock.ToggleKey) then
+            if _mouseEnd == _camToggleKey or input.UserInputType == _camToggleKey then _camDisable() end
+        elseif _endKey == _camToggleKey or (input.KeyCode and input.KeyCode == _camGetKeyCode(_camToggleKey)) then
             _camDisable()
         end
     end
