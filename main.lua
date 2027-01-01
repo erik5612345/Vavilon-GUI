@@ -26,14 +26,6 @@ if type(getfenv) == "function" then
     local __okCtn, __envCtn = pcall(getfenv)
     if __okCtn and type(__envCtn) == "table" then __ctnEnv = __envCtn end
 end
-local function _vavilonGunEnv()
-    if type(getgenv) == "function" then
-        local ok, env = pcall(getgenv)
-        if ok and type(env) == "table" then return env end
-    end
-    if type(shared) == "table" then return shared end
-    return nil
-end
 do
     -- v198: C stack overflow storm breaker. On a "real" injector the hook
     -- pass-throughs can saturate the C stack; while it is saturated every
@@ -150,9 +142,8 @@ do
         -- v299: restore the game's true getAim before re-hooking - a dead wrapper
         -- left chained here was the second layer-stacking path in one session
         pcall(function()
-            local _gunEnv = _vavilonGunEnv()
-            local _gmod = _gunEnv and _gunEnv.VAVILON_GUN_MOD or nil
-            local _gorig = _gunEnv and _gunEnv.VAVILON_GUN_ORIG or nil
+            local _gmod = type(getgenv) == "function" and getgenv().VAVILON_GUN_MOD or nil
+            local _gorig = type(getgenv) == "function" and getgenv().VAVILON_GUN_ORIG or nil
             if _gmod and _gorig and _gmod.getAim ~= _gorig then _gmod.getAim = _gorig end
         end)
         if type(getgenv) == "function" then getgenv().VAVILON_HOOKS = {} end
@@ -2999,12 +2990,11 @@ local _pingTable = {
 }
 local function _silentPrediction()
     if settings.Silent.PredictionEnabled == false then return 0 end
-    local manual = tonumber(settings.Silent.Prediction) or 0
-    if not settings.Silent.AutoPrediction then return manual end
+    if not settings.Silent.AutoPrediction then return settings.Silent.Prediction end
     local ok, ping = services._pcall(function()
         return services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
     end)
-    if not ok or type(ping) ~= "number" then return manual end
+    if not ok or type(ping) ~= "number" then return settings.Silent.Prediction end
     for _, e in services._ipairs(_pingTable) do
         if ping >= e[1] and ping < e[2] then return e[3] end
     end
@@ -3012,7 +3002,6 @@ local function _silentPrediction()
 end
 
 state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
-    pred = tonumber(pred) or 0
     local lead = pred
     if not settings.Silent.AutoPrediction then
         if settings.Silent.FastLead then
@@ -3024,10 +3013,7 @@ state._silentLeadOffset = CTN_NO_VIRTUALIZE(function(vel, pred, vertical)
     if vel.Magnitude < 20 then lead = lead * math.max(vel.Magnitude / 20, 0.25) end
     local yDamp = 0
     if vertical and math.abs(vel.Y) >= 5 then yDamp = -1 end
-    local predictionX = tonumber(settings.Silent.PredictionX) or 1
-    local predictionY = tonumber(settings.Silent.PredictionY) or 1
-    local predictionZ = tonumber(settings.Silent.PredictionZ) or 1
-    local leadVel = services._vector3New(vel.X * predictionX, vel.Y * yDamp * predictionY, vel.Z * predictionZ)
+    local leadVel = services._vector3New(vel.X * (settings.Silent.PredictionX or 1), vel.Y * yDamp * (settings.Silent.PredictionY or 1), vel.Z * (settings.Silent.PredictionZ or 1))
     local offset = leadVel * lead
     if offset.Magnitude > 5 then offset = offset.Unit * 5 end
     return offset
@@ -3232,13 +3218,12 @@ if _ok and type(_res) == "table" and type(_res.getAim) == "function" then
     -- chained (the old instance never restored it), so every new inject wrapped
     -- the previous wrapper and the C stack overflowed. The registry keeps the
     -- TRUE original per module - a re-inject always wraps the original, never a layer.
-    local _gunEnv = _vavilonGunEnv()
-    if _gunEnv then
-        if rawequal(_gunEnv.VAVILON_GUN_MOD, _gh) and type(_gunEnv.VAVILON_GUN_ORIG) == "function" then
-            _old = _gunEnv.VAVILON_GUN_ORIG
+    if type(getgenv) == "function" then
+        if rawequal(getgenv().VAVILON_GUN_MOD, _gh) and type(getgenv().VAVILON_GUN_ORIG) == "function" then
+            _old = getgenv().VAVILON_GUN_ORIG
         else
-            _gunEnv.VAVILON_GUN_MOD = _gh
-            _gunEnv.VAVILON_GUN_ORIG = _old
+            getgenv().VAVILON_GUN_MOD = _gh
+            getgenv().VAVILON_GUN_ORIG = _old
         end
     end
     _gh.getAim = CTN_NO_VIRTUALIZE(function(origin, maxDist, ...)
@@ -17658,9 +17643,8 @@ if type(getgenv) == "function" then
         -- v299: prefer the TRUE original from the registry (a re-executed instance
         -- captured _old while a dead layer was still chained)
         pcall(function()
-            local _gunEnv = _vavilonGunEnv()
-            local _gorig = _gunEnv and _gunEnv.VAVILON_GUN_ORIG or nil
-            local _gmod = _gunEnv and _gunEnv.VAVILON_GUN_MOD or nil
+            local _gorig = type(getgenv) == "function" and getgenv().VAVILON_GUN_ORIG or nil
+            local _gmod = type(getgenv) == "function" and getgenv().VAVILON_GUN_MOD or nil
             if _gmod and _gorig and rawequal(_gmod, _gh) then _gh.getAim = _gorig
             elseif _gh and _old then _gh.getAim = _old end
         end)
